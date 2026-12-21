@@ -42,18 +42,16 @@ npm run invite -- --count 5 --origin https://crew.example.com
 
 Treat invite URLs like passwords. DM them; do not post publicly.
 
-When signed in, the sidebar's **Copy invite link** button copies the
-current session's invite URL (built from `VITE_APP_ORIGIN`, or the page's
-own http(s) origin on the web — set `VITE_APP_ORIGIN` to your public
-deployed URL so links copied from the desktop app work for invitees).
-The copied token is the one you signed in with, so it stays valid until
-its hash is removed from `VITE_INVITE_HASHES` and the app is rebuilt.
+When signed in, the sidebar's single **Copy link** button copies a
+direct `vdo.ninja` URL for the current channel (General when idle) with
+the Crew theme encoded — no Crew app or web deployment needed on the
+recipient's side. It bypasses the invite gate and contains the room
+password, so DM it privately only. The recipient appears as “Guest”
+and uses their own default mic/camera.
 
-The sidebar also has **Copy VDO link** (active while in a channel): a
-direct `vdo.ninja` URL for that channel with the Crew theme encoded —
-for invitees with no Crew app/web deployment. It bypasses the invite
-gate and contains the room password, so DM it privately only. The
-recipient appears as “Guest” and uses their own default mic/camera.
+Crew invite links (`https://your-domain/#/i/<token>`, minted with
+`npm run invite`) still work for hosted web deployments — set
+`VITE_APP_ORIGIN` to the public deployed URL at build time.
 
 ## Channels
 
