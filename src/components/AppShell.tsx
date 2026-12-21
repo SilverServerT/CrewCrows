@@ -178,6 +178,30 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     },
     [appendChat, channel],
   );
+
+  const sendChatImage = useCallback(
+    (dataUrl: string, name: string) => {
+      if (!channel) return;
+      appendChat({
+        text: "",
+        from: sessionRef.current.displayName,
+        self: true,
+        time: Date.now(),
+        image: dataUrl,
+        imageName: name,
+      });
+      bridgeRef.current?.send({
+        sendData: {
+          crewChatImage: {
+            dataUrl,
+            from: sessionRef.current.displayName,
+            name,
+          },
+        },
+      });
+    },
+    [appendChat, channel],
+  );
   const selectedMicRef = useRef<MicSelection | null>(micSelection);
   const appliedMicRef = useRef<string | null>(null);
 
@@ -373,6 +397,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
           from: msg.from || "Peer",
           self: msg.from === selfName,
           time: msg.time,
+          image: msg.image,
+          imageName: msg.imageName,
         });
       },
       onDevices: (all: VdoDevice[]) => {
@@ -536,6 +562,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
             channelName={channel?.name ?? null}
             messages={chatMessages}
             onSend={sendChat}
+            onSendImage={sendChatImage}
           />
           <Stage
             ref={iframeRef}

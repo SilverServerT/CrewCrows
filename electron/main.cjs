@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, Tray, nativeImage, session } = require("electron");
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
@@ -102,6 +102,25 @@ function isTrustedRequest(details) {
   } catch {
     return false;
   }
+}
+
+function installDownloadHandler() {
+  session.defaultSession.on("will-download", (event, item) => {
+    const filename = item.getFilename();
+    console.log(`[crew] download requested: ${filename}`);
+    const result = dialog.showSaveDialogSync({
+      defaultPath: filename,
+      filters: [
+        { name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    });
+    if (!result || !result.filePath) {
+      event.preventDefault();
+      return;
+    }
+    item.setSavePath(result.filePath);
+  });
 }
 
 function installPermissionHandlers() {
@@ -355,6 +374,7 @@ if (!hasLock) {
 
   void app.whenReady().then(() => {
     installPermissionHandlers();
+    installDownloadHandler();
     registerIpc();
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);

@@ -29,6 +29,9 @@ export type VdoChatMessage = {
   /** Sender display name when known (may be ""). */
   from: string;
   time: number;
+  /** JPEG data URL when the message carries an image. */
+  image?: string;
+  imageName?: string;
 };
 
 export type BuildVdoUrlOptions = {
@@ -275,8 +278,32 @@ export class VdoPeerTracker {
 
     // Crew chat over the sendData pipe: { dataReceived: { crewChat: { text, from } } }
     const received = payload.dataReceived as
-      | { crewChat?: { text?: unknown; from?: unknown } }
+      | {
+          crewChat?: { text?: unknown; from?: unknown };
+          crewChatImage?: { dataUrl?: unknown; from?: unknown; name?: unknown };
+        }
       | undefined;
+    if (
+      received?.crewChatImage &&
+      typeof received.crewChatImage.dataUrl === "string" &&
+      received.crewChatImage.dataUrl.startsWith("data:image/") &&
+      received.crewChatImage.dataUrl.length <= 300_000
+    ) {
+      this.handlers.onChat?.({
+        text: "",
+        from:
+          typeof received.crewChatImage.from === "string"
+            ? received.crewChatImage.from
+            : "",
+        time: Date.now(),
+        image: received.crewChatImage.dataUrl,
+        imageName:
+          typeof received.crewChatImage.name === "string"
+            ? received.crewChatImage.name
+            : undefined,
+      });
+      return;
+    }
     if (received?.crewChat && typeof received.crewChat.text === "string" && received.crewChat.text) {
       this.handlers.onChat?.({
         text: received.crewChat.text,

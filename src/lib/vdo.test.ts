@@ -296,6 +296,36 @@ describe("VdoPeerTracker", () => {
     ]);
   });
 
+  it("parses crew chat images over the sendData pipe", () => {
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
+    tracker.handle({
+      dataReceived: {
+        crewChatImage: {
+          dataUrl: "data:image/jpeg;base64,AAAA",
+          from: "Peer2",
+          name: "pic.jpg",
+        },
+      },
+      UUID: "u-1",
+    });
+    expect(seen).toEqual([
+      {
+        text: "",
+        from: "Peer2",
+        time: expect.any(Number),
+        image: "data:image/jpeg;base64,AAAA",
+        imageName: "pic.jpg",
+      },
+    ]);
+
+    // Non-image payloads are rejected.
+    tracker.handle({
+      dataReceived: { crewChatImage: { dataUrl: "data:text/html;base64,AAAA" } },
+    });
+    expect(seen).toHaveLength(1);
+  });
+
   it("ignores payloads without an action or UUID", () => {
     const seen: VdoPeer[][] = [];
     const tracker = new VdoPeerTracker({ onPeers: (p) => seen.push(p) });

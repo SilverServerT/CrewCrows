@@ -692,6 +692,68 @@ button {
   padding: 0.6rem 0.9rem;
 }
 
+.chat--dragover {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+}
+
+.chat__imgbtn {
+  display: block;
+  margin-top: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 2px;
+  background: var(--bg-deep);
+  cursor: zoom-in;
+  max-width: 100%;
+}
+
+.chat__img {
+  display: block;
+  width: 100%;
+  max-width: 230px;
+  height: auto;
+  border-radius: 8px;
+}
+
+.chat__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.82rem;
+}
+
+.chat__imgpick {
+  padding: 0.6rem 0.8rem;
+}
+
+.chat__lightbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.88);
+  display: grid;
+  place-items: center;
+  z-index: 60;
+  cursor: zoom-out;
+  padding: 2rem;
+}
+
+.chat__lightbox img {
+  max-width: 92vw;
+  max-height: 82vh;
+  border-radius: 8px;
+}
+
+.chat__lightbox-inner {
+  margin: 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+}
+
+.chat__download {
+  padding: 0.55rem 1.1rem;
+}
+
 .channel-list li {
   display: flex;
   align-items: center;
