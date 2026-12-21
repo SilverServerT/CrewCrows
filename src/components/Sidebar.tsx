@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { Channel, ChannelMode } from "../config";
 import {
   canRotateCrewCredentials,
@@ -126,6 +126,15 @@ export function Sidebar({
   const [rotateAck, setRotateAck] = useState(false);
   const activeCrew = crews.find((c) => c.id === activeCrewId) ?? null;
   const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen]);
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
 
@@ -586,9 +595,28 @@ export function Sidebar({
         )}
       </div>
 
-      <details className="sidebar__section side-details side-details--pop">
-        <summary className="sidebar__label">Video crop</summary>
-        <div className="side-pop">
+      <div className="sidebar__section settings-zone">
+        <button
+          type="button"
+          className="btn btn--ghost settings-btn"
+          onClick={() => setSettingsOpen((v) => !v)}
+          aria-expanded={settingsOpen}
+          aria-haspopup="dialog"
+        >
+          {"\u2699\uFE0F"} Settings
+        </button>
+        {settingsOpen ? (
+          <>
+            <div
+              className="settings-backdrop"
+              onClick={() => setSettingsOpen(false)}
+              aria-hidden
+            />
+            <div className="settings-popup" role="dialog" aria-label="Settings">
+              <div className="settings-scroll">
+      <div className="settings-group">
+        <h2 className="sidebar__label">Video crop</h2>
+        <div>
           <select
             className="mic-select"
             aria-label="Camera"
@@ -636,7 +664,7 @@ export function Sidebar({
             </label>
           </div>
         </div>
-      </details>
+      </div>
 
       <div className="sidebar__section">
         <h2 className="sidebar__label">Microphone</h2>
@@ -662,8 +690,7 @@ export function Sidebar({
               </option>
             ))}
         </select>
-        <details className="side-details side-details--pop">
-          <summary className="sidebar__label">Audio filters</summary>
+        <h3 className="sidebar__label">Audio filters</h3>
           <div className="audio-filters">
             {(
               [
@@ -694,12 +721,11 @@ export function Sidebar({
               <span>Pro audio</span>
             </label>
           </div>
-        </details>
       </div>
 
       {canRotate && activeCrew ? (
-        <details className="sidebar__section side-details crew-settings">
-          <summary className="sidebar__label">Crew settings</summary>
+        <div className="settings-group">
+          <h2 className="sidebar__label">Crew settings</h2>
           {confirmingRotate ? (
             <div
               className="rotate-confirm"
@@ -762,8 +788,13 @@ export function Sidebar({
               Rotate room key &amp; pass
             </button>
           )}
-        </details>
+        </div>
       ) : null}
+              </div>
+            </div>
+          </>
+        ) : null}
+      </div>
 
       <div className="sidebar__section sidebar__section--grow">
         <h2 className="sidebar__label">In channel</h2>

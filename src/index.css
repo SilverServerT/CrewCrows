@@ -727,6 +727,66 @@ button {
   border: 1px solid var(--line);
 }
 
+/* Settings popup (video crop / microphone / crew settings live here) */
+.settings-zone {
+  position: relative;
+}
+
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.settings-popup {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 41;
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-panel);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+
+.settings-scroll {
+  display: grid;
+  gap: 1rem;
+  max-height: 52vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.settings-group {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.settings-group > .sidebar__label {
+  padding-left: 0;
+}
+
+/* Hide scrollbars everywhere scrolling is internal (scroll still works). */
+.chat__messages,
+.sidebar,
+.crew-list,
+.member-list,
+.start-panel,
+.settings-scroll {
+  scrollbar-width: none;
+}
+
+.chat__messages::-webkit-scrollbar,
+.sidebar::-webkit-scrollbar,
+.crew-list::-webkit-scrollbar,
+.member-list::-webkit-scrollbar,
+.start-panel::-webkit-scrollbar,
+.settings-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .rail-crews {
   margin-top: 0.2rem;
 }
@@ -1152,7 +1212,7 @@ button {
 /* —— Chat + stage row —— */
 .stage-row {
   display: grid;
-  grid-template-columns: var(--chat-w, 300px) minmax(0, 1fr);
+  grid-template-columns: var(--chat-w, 460px) minmax(0, 1fr);
   min-height: 0;
 }
 

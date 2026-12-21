@@ -211,7 +211,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [chatWidth, setChatWidth] = useState<number>(() => {
     try {
       const raw = Number(localStorage.getItem("crew.chatWidth.v1"));
-      return Number.isFinite(raw) && raw >= 180 && raw <= 560 ? raw : 300;
+      if (Number.isFinite(raw) && raw >= 180 && raw <= 560) return raw;
+      return typeof window !== "undefined" && window.innerWidth >= 1200
+        ? 460
+        : 300;
     } catch {
       return 300;
     }
