@@ -51,7 +51,7 @@ built-in crew) or ship generic with nothing baked in:
   `room`+`password` params, or an app `#/join/…` link, also works).
   Treat invite codes like passwords — DM only.
 - **Compromised room/password?** The crew owner (whoever created it on
-  that device) can *Rotate room key & pass* in the sidebar. It needs an
+  that device) can *Rotate room key & pass* under the collapsed Crew settings section in the sidebar. It needs an
   explicit confirmation warning that everyone in the crew will need new
   invites, generates a fresh room + password, and disconnects you;
   share the new invite afterwards. Joined (non-owned) crews can't be

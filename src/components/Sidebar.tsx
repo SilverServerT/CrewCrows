@@ -422,7 +422,6 @@ export function Sidebar({
             </div>
           </form>
         ) : (
-          <>
           <div className="crew-actions">
             <button
               type="button"
@@ -447,73 +446,6 @@ export function Sidebar({
               Join crew
             </button>
           </div>
-          {canRotate && activeCrew ? (
-            confirmingRotate ? (
-              <div
-                className="rotate-confirm"
-                role="alertdialog"
-                aria-label={`Rotate room key and password for ${activeCrew.name}`}
-              >
-                <p className="rotate-confirm__title">
-                  Rotate room key &amp; password?
-                </p>
-                <p className="rotate-confirm__body">
-                  This gives <strong>{activeCrew.name}</strong> a brand-new
-                  room and password. Old invite codes and links stop
-                  working immediately —{" "}
-                  <strong>
-                    everyone in the crew will need a new invite
-                  </strong>{" "}
-                  from you. You&apos;ll be disconnected from any channel.
-                </p>
-                <label className="rotate-confirm__ack">
-                  <input
-                    type="checkbox"
-                    checked={rotateAck}
-                    onChange={(e) => setRotateAck(e.target.checked)}
-                  />
-                  <span>Yes — my crew will need new invites</span>
-                </label>
-                <div className="room-create__row">
-                  <button
-                    type="button"
-                    className="btn btn--danger room-create__btn"
-                    disabled={!rotateAck}
-                    onClick={() => {
-                      setConfirmingRotate(false);
-                      setRotateAck(false);
-                      onRotateCrew();
-                    }}
-                  >
-                    Rotate now
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--ghost room-create__btn"
-                    onClick={() => {
-                      setConfirmingRotate(false);
-                      setRotateAck(false);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="btn btn--ghost crew-rotate-btn"
-                title="Generate a new room id and password for this crew (use if the old ones may be compromised)"
-                onClick={() => {
-                  setConfirmingRotate(true);
-                  setRotateAck(false);
-                }}
-              >
-                Rotate room key &amp; pass
-              </button>
-            )
-          ) : null}
-          </>
         )}
         {crewFormError ? (
           <p className="gate__hint" role="alert">
@@ -726,6 +658,74 @@ export function Sidebar({
           </div>
         </details>
       </div>
+
+      {canRotate && activeCrew ? (
+        <details className="sidebar__section side-details crew-settings">
+          <summary className="sidebar__label">Crew settings</summary>
+          {confirmingRotate ? (
+            <div
+              className="rotate-confirm"
+              role="alertdialog"
+              aria-label={`Rotate room key and password for ${activeCrew.name}`}
+            >
+              <p className="rotate-confirm__title">
+                Rotate room key &amp; password?
+              </p>
+              <p className="rotate-confirm__body">
+                This gives <strong>{activeCrew.name}</strong> a brand-new
+                room and password. Old invite codes and links stop
+                working immediately —{" "}
+                <strong>everyone in the crew will need a new invite</strong>{" "}
+                from you. You&apos;ll be disconnected from any channel.
+              </p>
+              <label className="rotate-confirm__ack">
+                <input
+                  type="checkbox"
+                  checked={rotateAck}
+                  onChange={(e) => setRotateAck(e.target.checked)}
+                />
+                <span>Yes — my crew will need new invites</span>
+              </label>
+              <div className="room-create__row">
+                <button
+                  type="button"
+                  className="btn btn--danger room-create__btn"
+                  disabled={!rotateAck}
+                  onClick={() => {
+                    setConfirmingRotate(false);
+                    setRotateAck(false);
+                    onRotateCrew();
+                  }}
+                >
+                  Rotate now
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost room-create__btn"
+                  onClick={() => {
+                    setConfirmingRotate(false);
+                    setRotateAck(false);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--ghost crew-rotate-btn"
+              title="Generate a new room id and password for this crew (use if the old ones may be compromised)"
+              onClick={() => {
+                setConfirmingRotate(true);
+                setRotateAck(false);
+              }}
+            >
+              Rotate room key &amp; pass
+            </button>
+          )}
+        </details>
+      ) : null}
 
       <div className="sidebar__section sidebar__section--grow">
         <h2 className="sidebar__label">In channel</h2>
