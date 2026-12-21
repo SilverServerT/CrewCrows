@@ -127,6 +127,7 @@ export function Sidebar({
               onChange={(e) => setNameDraft(e.target.value)}
               maxLength={32}
               autoFocus
+              onFocus={(e) => e.target.select()}
               aria-label="Display name"
             />
             <button type="submit" className="btn btn--primary name-edit__btn">

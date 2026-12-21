@@ -403,14 +403,16 @@ button {
 
 .name-edit {
   display: flex;
-  gap: 0.35rem;
-  margin-top: 0.35rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
 }
 
 .name-edit input {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
-  padding: 0.4rem 0.55rem;
+  padding: 0.6rem 0.7rem;
+  font-size: 0.95rem;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--bg-deep);
@@ -424,8 +426,9 @@ button {
 }
 
 .name-edit__btn {
-  padding: 0.4rem 0.7rem;
-  font-size: 0.82rem;
+  flex: 1;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.85rem;
 }
 
 .invite-copy {
