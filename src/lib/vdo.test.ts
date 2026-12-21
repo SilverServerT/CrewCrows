@@ -42,6 +42,10 @@ describe("buildVdoUrl", () => {
     expect(decoded).toContain(".video-label");
     expect(decoded).toContain("#3dba8c");
     expect(decoded).toContain("data-speaking");
+    // Per-tile gradient overlays + numbered tile pills.
+    expect(decoded).toContain("counter(crew-tile)");
+    expect(decoded).toContain("linear-gradient");
+    expect(decoded).toContain("nth-child(4n+2)");
   });
 
   it("sets audiodevice only for a specific microphone", () => {

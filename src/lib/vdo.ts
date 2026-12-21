@@ -73,10 +73,20 @@ export type VdoDevice = {
 export const VDO_THEME_CSS = `
 body{background:#0c1412!important}
 #main,.main,#videos,.videoContainer{background:#0c1412!important}
-.holder{background:transparent!important;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+#videos{counter-reset:crew-tile}
+.holder{position:relative;counter-increment:crew-tile;background:transparent!important;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .holder>video{border:2px solid rgba(61,186,140,.45)!important;border-radius:14px;background:#000}
-video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!important;outline-offset:-3px}
-.video-label{background:rgba(10,18,16,.86)!important;color:#e8f2ed!important;border:1px solid rgba(180,210,198,.14)!important;border-radius:8px!important;padding:5px 10px!important;font-family:system-ui,-apple-system,'Segoe UI',sans-serif!important;font-weight:600}
+.holder::after{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:2;background:linear-gradient(180deg,transparent 52%,rgba(3,9,7,.62))}
+.holder:nth-child(4n+1)::after{background:linear-gradient(180deg,rgba(61,186,140,.20),transparent 42%,transparent 58%,rgba(3,9,7,.62))}
+.holder:nth-child(4n+2)::after{background:linear-gradient(180deg,rgba(96,150,255,.18),transparent 42%,transparent 58%,rgba(3,9,7,.62))}
+.holder:nth-child(4n+3)::after{background:linear-gradient(180deg,rgba(178,132,255,.18),transparent 42%,transparent 58%,rgba(3,9,7,.62))}
+.holder:nth-child(4n+4)::after{background:linear-gradient(180deg,rgba(255,176,84,.16),transparent 42%,transparent 58%,rgba(3,9,7,.62))}
+.holder::before{content:counter(crew-tile);position:absolute;top:8px;left:8px;z-index:6;min-width:22px;height:22px;padding:0 6px;display:grid;place-items:center;border-radius:999px;background:linear-gradient(135deg,#4fd39f,#2f9a74);color:#04120c;font-size:12px;font-weight:800;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.holder:nth-child(4n+2)::before{background:linear-gradient(135deg,#7fb0ff,#4d84e8);color:#061224}
+.holder:nth-child(4n+3)::before{background:linear-gradient(135deg,#c39aff,#8b5ce8);color:#170b2e}
+.holder:nth-child(4n+4)::before{background:linear-gradient(135deg,#ffc46b,#e08a2e);color:#2b1602}
+video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!important;outline-offset:-3px;box-shadow:0 0 0 2px rgba(61,186,140,.35),0 0 20px rgba(61,186,140,.5)!important}
+.video-label{z-index:5;background:linear-gradient(180deg,rgba(17,32,26,.94),rgba(8,16,13,.94))!important;color:#e8f2ed!important;border:1px solid rgba(180,210,198,.16)!important;border-radius:8px!important;padding:5px 10px!important;font-family:system-ui,-apple-system,'Segoe UI',sans-serif!important;font-weight:600}
 .video-label>span:nth-child(2){color:#9bb5aa!important}
 `.trim();
 
