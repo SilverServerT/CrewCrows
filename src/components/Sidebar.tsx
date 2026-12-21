@@ -7,6 +7,7 @@ import {
 } from "../lib/crews";
 import { APP_NAME } from "../branding";
 import crowMark from "../assets/brand/crow-mark.webp";
+import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 import type {
   AudioFilters,
@@ -346,7 +347,10 @@ export function Sidebar({
           </form>
         ) : (
           <p className="sidebar__you">
-            Signed in as {selfName}{" "}
+            <CrowAvatar name={selfName} size={22} />
+            <span>
+              Signed in as {selfName}{" "}
+            </span>
             <button
               type="button"
               className="name-edit-btn"
@@ -767,12 +771,23 @@ export function Sidebar({
           <>
           <ul className="member-list">
             <li className="member member--self">
-              <span>{selfName} (you)</span>
+              <span className="member__who">
+                <CrowAvatar name={selfName} size={26} />
+                <span className="member__name">{selfName} (you)</span>
+              </span>
               <LevelMeter level={selfLevel} />
             </li>
             {peers.map((peer) => (
               <li key={peer.uuid} className="member">
-                <span>{peer.label || peer.streamID || "Peer"}</span>
+                <span className="member__who">
+                  <CrowAvatar
+                    name={peer.label || peer.streamID || "Peer"}
+                    size={26}
+                  />
+                  <span className="member__name">
+                    {peer.label || peer.streamID || "Peer"}
+                  </span>
+                </span>
                 <LevelMeter
                   level={peer.streamID ? (levels[peer.streamID] ?? 0) : null}
                 />

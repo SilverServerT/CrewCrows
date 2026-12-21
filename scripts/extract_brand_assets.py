@@ -6,6 +6,7 @@ Sources (read-only, in repo root):
   Gemini_Generated_Image_c81fcf57a2cddb80.jpeg  simplified mark, 2048x2048
   watermarked_img_12429627150632511673.jpg      brand sheet, 1344x756
   Gemini_Generated_Image_cfadd1373d1b2f45.jpeg  inverse-status sheet, 2688x1512
+  Gemini_Generated_Image_8061e882ca5b4975.jpeg  profile-picture sheet, 2304x1728
 
 Outputs only:
   src/assets/brand/*.webp, public/favicon.png, public/apple-touch-icon.png,
@@ -21,6 +22,15 @@ FULL_MASTER = ROOT / "Gemini_Generated_Image_45e304b0c0c32ccd.jpeg"
 SIMPLIFIED_MARK = ROOT / "Gemini_Generated_Image_c81fcf57a2cddb80.jpeg"
 BRAND_SHEET = ROOT / "watermarked_img_12429627150632511673.jpg"
 INVERSE_SHEET = ROOT / "Gemini_Generated_Image_cfadd1373d1b2f45.jpeg"
+PROFILE_SHEET = ROOT / "Gemini_Generated_Image_8061e882ca5b4975.jpeg"
+
+# Profile pictures: 5x4 grid, row-major avatar keys.
+PROFILE_NAMES = [
+    "gamer", "cozy", "chef", "artist", "coder",
+    "musician", "reader", "skater", "gardener", "explorer",
+    "sleepy", "bookworm", "coffee", "chill", "wizard",
+    "pilot", "photographer", "detective", "athlete", "mystic",
+]
 
 BRAND_DIR = ROOT / "src" / "assets" / "brand"
 PUBLIC_DIR = ROOT / "public"
@@ -165,6 +175,9 @@ def main():
     with Image.open(INVERSE_SHEET) as im:
         assert im.size == (2688, 1512), f"inverse sheet size {im.size} != (2688, 1512)"
         inverse = im.convert("RGB")
+    with Image.open(PROFILE_SHEET) as im:
+        assert im.size == (2304, 1728), f"profile sheet size {im.size} != (2304, 1728)"
+        profiles = im.convert("RGB")
 
     # 1. Full logo.
     crow_logo = BRAND_DIR / "crow-logo.webp"
@@ -213,6 +226,45 @@ def main():
         )
         verify(out, "WEBP", (240, 240))
 
+    # 3c. Profile pictures: detect each teal medallion per grid cell.
+    import numpy as np
+
+    pw, ph = profiles.size
+    arr = np.asarray(profiles).astype(int)
+    teal = (arr[..., 1] > arr[..., 0] + 18) & (arr[..., 1] > 80) & (arr[..., 1] >= arr[..., 2])
+    cols, rows = 5, 4
+    for idx, avatar_name in enumerate(PROFILE_NAMES):
+        col, row = idx % cols, idx // cols
+        x0 = round(col * pw / cols)
+        x1 = round((col + 1) * pw / cols)
+        y0 = round(row * ph / rows)
+        y1 = round((row + 1) * ph / rows)
+        ys, xs = np.where(teal[y0:y1, x0:x1])
+        assert len(xs) > 1000, f"profile cell {avatar_name} has too few teal pixels"
+        bx0, bx1 = int(xs.min()) + x0, int(xs.max()) + x0
+        by0, by1 = int(ys.min()) + y0, int(ys.max()) + y0
+        pad = 14
+        bx0 = max(0, bx0 - pad)
+        by0 = max(0, by0 - pad)
+        bx1 = min(pw, bx1 + pad + 1)
+        by1 = min(ph, by1 + pad + 1)
+        # Square around the medallion centre, clamped to the cell's artwork
+        # band (excludes the baked label below the circle and neighbours).
+        side = max(bx1 - bx0, by1 - by0)
+        ax0, ay0 = x0 + 6, y0 + 6
+        ax1, ay1 = x1 - 6, y1 - 78
+        side = min(side, ax1 - ax0, ay1 - ay0)
+        cxm = (bx0 + bx1) // 2
+        cym = (by0 + by1) // 2
+        sx = max(ax0, min(cxm - side // 2, ax1 - side))
+        sy = max(ay0, min(cym - side // 2, ay1 - side))
+        box = (sx, sy, sx + side, sy + side)
+        out = BRAND_DIR / f"avatar-{avatar_name}.webp"
+        profiles.crop(box).resize((128, 128), LANCZOS).save(
+            out, "WebP", quality=90, method=6
+        )
+        verify(out, "WEBP", (128, 128))
+
     # 4. App icon PNG from full master.
     icon_png = BUILD_DIR / "icon.png"
     full.resize((512, 512), LANCZOS).save(icon_png, "PNG")
@@ -249,6 +301,7 @@ def main():
     brand_files = [BRAND_DIR / "crow-logo.webp", BRAND_DIR / "crow-mark.webp"]
     brand_files += [BRAND_DIR / name for name, _ in SHEET_CROPS]
     brand_files += [BRAND_DIR / name for name, _ in INVERSE_CROPS]
+    brand_files += [BRAND_DIR / f"avatar-{name}.webp" for name in PROFILE_NAMES]
     total = sum(p.stat().st_size for p in brand_files)
     print("-" * 90)
     print(f"src/assets/brand total: {total} bytes ({len(brand_files)} files)")

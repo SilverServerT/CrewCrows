@@ -10,6 +10,7 @@ import {
 import { fileToChatImage } from "../lib/image";
 import { insertAtCursor } from "../lib/insertText";
 import { tokenizeMessageLinks } from "../lib/links";
+import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 
 import type { ChatEntry } from "../lib/chatHistory";
@@ -232,6 +233,7 @@ export function ChatPanel({
               key={message.id}
               className={`chat__msg${message.self ? " chat__msg--self" : ""}`}
             >
+              <CrowAvatar name={message.from || "Peer"} size={24} />
               <span className="chat__time">{formatChatTime(message.time)}</span>
               <span className="chat__from">{message.from}: </span>
               {message.image ? (

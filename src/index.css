@@ -696,6 +696,37 @@ button {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
+.crow-avatar {
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.member__who {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.member__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar__you {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.chat__msg .crow-avatar {
+  vertical-align: -8px;
+  margin-right: 0.4rem;
+  border: 1px solid var(--line);
+}
+
 .rail-crews {
   margin-top: 0.2rem;
 }
