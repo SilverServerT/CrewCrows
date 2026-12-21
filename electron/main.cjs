@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
@@ -100,46 +100,10 @@ function resolveIcon() {
 // ---------------------------------------------------------------------------
 let injectedThemeCss = "";
 
-function installVdoThemeHandler() {
-  protocol.handle("https", async (request) => {
-    const url = request.url;
-    if (
-      !injectedThemeCss ||
-      (url !== VDO_ORIGIN && !url.startsWith(VDO_ORIGIN + "/"))
-    ) {
-      return net.fetch(request);
-    }
-    let response;
-    try {
-      response = await net.fetch(request);
-    } catch {
-      return net.fetch(request);
-    }
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("text/html")) return response;
-    try {
-      const html = await response.text();
-      if (!html.includes("</head>")) return new Response(html, response);
-      const styled = html.replace(
-        "</head>",
-        `<style>${injectedThemeCss}</style></head>`,
-      );
-      const headers = new Headers(response.headers);
-      headers.delete("content-length");
-      headers.delete("content-encoding");
-      return new Response(styled, { status: response.status, headers });
-    } catch {
-      return response;
-    }
-  });
-}
-
-function applyThemeToWindow(win) {
-  win.webContents.on("did-frame-finish-load", () => {
-    if (injectedThemeCss) {
-      void win.webContents.insertCSS(injectedThemeCss).catch(() => {});
-    }
-  });
+function installVdoThemePreload() {
+  session.defaultSession.setPreloads([
+    path.join(__dirname, "vdoThemePreload.cjs"),
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +239,6 @@ function createMainWindow(pinned) {
 
   applyAlwaysOnTop(mainWindow, mainPinned);
   installExternalLinkHandler(mainWindow);
-  applyThemeToWindow(mainWindow);
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
@@ -322,7 +285,6 @@ function createStageWindow(url, title) {
 
   applyAlwaysOnTop(stageWindow, stagePinned);
   installExternalLinkHandler(stageWindow);
-  applyThemeToWindow(stageWindow);
 
   stageWindow.on("closed", () => {
     stageWindow = null;
@@ -352,10 +314,10 @@ function registerIpc() {
   ipcMain.handle("vdo:setTheme", (_event, css) => {
     if (typeof css === "string" && css.length > 0 && css.length < 300000) {
       injectedThemeCss = css;
-      for (const win of BrowserWindow.getAllWindows()) {
-        void win.webContents.insertCSS(css).catch(() => {});
-      }
     }
+  });
+  ipcMain.on("vdo:getThemeCss", (event) => {
+    event.returnValue = injectedThemeCss;
   });
   ipcMain.handle("window:focus", () => {
     focusMainWindow();
@@ -479,7 +441,7 @@ if (!hasLock) {
   void app.whenReady().then(() => {
     installPermissionHandlers();
     installDownloadHandler();
-    installVdoThemeHandler();
+    installVdoThemePreload();
     registerIpc();
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);

@@ -1,15 +1,18 @@
 import { forwardRef } from "react";
 import type { Channel } from "../config";
+import camOffBanner from "../assets/brand/cam-off-banner.webp";
 import welcomeCard from "../assets/brand/welcome-card.webp";
 
 type Props = {
   channel: Channel | null;
   iframeSrc: string | null;
   popped?: boolean;
+  /** Solo in a channel with camera off: show the cam-off banner image. */
+  showBanner?: boolean;
 };
 
 export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
-  { channel, iframeSrc, popped = false },
+  { channel, iframeSrc, popped = false, showBanner = false },
   ref,
 ) {
   return (
@@ -27,6 +30,12 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           ) : (
             <>
               <img
+                className="stage__banner-bg"
+                src={camOffBanner}
+                alt=""
+                aria-hidden
+              />
+              <img
                 className="stage__welcome-img"
                 src={welcomeCard}
                 alt=""
@@ -42,14 +51,24 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           )}
         </div>
       ) : (
-        <iframe
-          ref={ref}
-          className="stage__frame"
-          title={`VDO.Ninja · ${channel.name}`}
-          src={iframeSrc}
-          allow="camera;microphone;fullscreen;display-capture;autoplay"
-          allowFullScreen
-        />
+        <>
+          <iframe
+            ref={ref}
+            className="stage__frame"
+            title={`VDO.Ninja · ${channel.name}`}
+            src={iframeSrc}
+            allow="camera;microphone;fullscreen;display-capture;autoplay"
+            allowFullScreen
+          />
+          {showBanner && !popped ? (
+            <img
+              className="stage__banner-overlay"
+              src={camOffBanner}
+              alt=""
+              aria-hidden
+            />
+          ) : null}
+        </>
       )}
     </section>
   );
