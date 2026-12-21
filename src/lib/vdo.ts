@@ -209,31 +209,6 @@ export function buildPresenceUrl(): string {
   return url.toString();
 }
 
-export type PresenceGuest = {
-  streamID: string;
-  label: string;
-  groups: string[];
-};
-
-/** Parse guest list (streamID/label/groups) from a getDetails reply object. */
-export function parsePresenceGuests(
-  details: Record<string, unknown>,
-): PresenceGuest[] {
-  const guests: PresenceGuest[] = [];
-  for (const [streamID, detail] of Object.entries(details)) {
-    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
-    const d = detail as { label?: unknown; group?: unknown };
-    guests.push({
-      streamID,
-      label: typeof d.label === "string" ? d.label : "",
-      groups: Array.isArray(d.group)
-        ? d.group.filter((g): g is string => typeof g === "string" && Boolean(g))
-        : [],
-    });
-  }
-  return guests;
-}
-
 /** Count streams per group from a getDetails reply object. */
 export function parsePresenceCounts(
   details: Record<string, unknown>,
@@ -286,10 +261,6 @@ export type VdoBridgeHandlers = {
   onChat?: (message: VdoChatMessage) => void;
   /** A peer started typing (crewTyping pipe message, sender display name). */
   onTyping?: (from: string) => void;
-  /** Someone admitted you from the waiting state (crewAdmit pipe message). */
-  onAdmit?: (from: string) => void;
-  /** A peer acknowledged being admitted (crewAdmitted pipe message). */
-  onAdmitted?: (from: string, uuid?: string) => void;
 };
 
 export function parseChatLabel(label: unknown): string | undefined {
@@ -351,21 +322,8 @@ export class VdoPeerTracker {
           crewChat?: { text?: unknown; from?: unknown };
           crewChatImage?: { dataUrl?: unknown; from?: unknown; name?: unknown };
           crewTyping?: { from?: unknown };
-          crewAdmit?: { from?: unknown };
-          crewAdmitted?: { from?: unknown };
         }
       | undefined;
-    if (typeof received?.crewAdmitted?.from === "string" && received.crewAdmitted.from) {
-      this.handlers.onAdmitted?.(
-        received.crewAdmitted.from,
-        typeof payload.UUID === "string" ? payload.UUID : undefined,
-      );
-      return;
-    }
-    if (typeof received?.crewAdmit?.from === "string" && received.crewAdmit.from) {
-      this.handlers.onAdmit?.(received.crewAdmit.from);
-      return;
-    }
     if (typeof received?.crewTyping?.from === "string" && received.crewTyping.from) {
       this.handlers.onTyping?.(received.crewTyping.from);
       return;

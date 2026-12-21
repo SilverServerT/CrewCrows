@@ -17,7 +17,8 @@ export type { ChatEntry } from "../lib/chatHistory";
 type Props = {
   channelName: string | null;
   messages: ChatEntry[];
-  admitted: boolean;
+  onChatWidthChange?: (width: number) => void;
+  onChatWidthCommit?: (width: number) => void;
   typingLabel: string | null;
   onTyping?: () => void;
   onSend: (text: string) => void;
@@ -44,7 +45,8 @@ function formatChatTime(ts: number): string {
 export function ChatPanel({
   channelName,
   messages,
-  admitted,
+  onChatWidthChange,
+  onChatWidthCommit,
   typingLabel,
   onTyping,
   onSend,
@@ -57,6 +59,7 @@ export function ChatPanel({
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -99,7 +102,7 @@ export function ChatPanel({
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }
 
-  const canChat = Boolean(channelName) && admitted;
+  const canChat = Boolean(channelName);
 
   function sendDraft() {
     const text = draft.trim();
@@ -108,6 +111,32 @@ export function ChatPanel({
     setShowJump(false);
     onSend(text);
     setDraft("");
+  }
+
+  function onResizePointerDown(e: React.PointerEvent) {
+    e.preventDefault();
+    // Capture so moves over the cross-origin stage iframe still reach us.
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture unavailable — window listeners still get moves outside the iframe.
+    }
+    const startX = e.clientX;
+    const startW = panelRef.current?.getBoundingClientRect().width ?? 300;
+    let lastW = startW;
+    const move = (ev: PointerEvent) => {
+      lastW = Math.round(
+        Math.min(560, Math.max(180, startW + (ev.clientX - startX))),
+      );
+      onChatWidthChange?.(lastW);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      onChatWidthCommit?.(lastW);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   }
 
   function onDraftChange(e: ChangeEvent<HTMLInputElement>) {
@@ -168,6 +197,7 @@ export function ChatPanel({
 
   return (
     <section
+      ref={panelRef}
       className={`chat${dragOver ? " chat--dragover" : ""}`}
       aria-label="Chat"
       onDragOver={(e) => {
@@ -260,13 +290,7 @@ export function ChatPanel({
               sendDraft();
             }
           }}
-          placeholder={
-            canChat
-              ? "Message…"
-              : channelName
-                ? "Waiting to be let in…"
-                : "Join a channel first"
-          }
+          placeholder={canChat ? "Message…" : "Join a channel first"}
           disabled={!canChat}
           aria-label="Chat message"
         />
@@ -307,6 +331,14 @@ export function ChatPanel({
           Send
         </button>
       </form>
+      <div
+        className="chat__resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize chat"
+        title="Drag to resize chat"
+        onPointerDown={onResizePointerDown}
+      />
       {lightbox ? (
         <div
           className="chat__lightbox"

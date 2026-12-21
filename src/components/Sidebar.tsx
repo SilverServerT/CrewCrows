@@ -1,8 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { config, type Channel, type ChannelMode } from "../config";
 import type {
   AudioFilters,
-  PresenceGuest,
   VdoDevice,
   VdoPeer,
 } from "../lib/vdo";
@@ -21,9 +20,6 @@ type Props = {
   selectedMicId: string | null;
   onSelectMic: (deviceId: string | null, label: string | null) => void;
   onRenameName: (name: string) => void;
-  waitingGuests: PresenceGuest[];
-  roomCodePlain: string;
-  onSetRoomCode: (code: string) => Promise<void>;
   /** Direct vdo.ninja link (current channel, or first channel when idle). */
   copyLink: string;
   audioFilters: AudioFilters;
@@ -71,9 +67,6 @@ export function Sidebar({
   selectedMicId,
   onSelectMic,
   onRenameName,
-  waitingGuests,
-  roomCodePlain,
-  onSetRoomCode,
   copyLink,
   audioFilters,
   onToggleAudioFilter,
@@ -95,11 +88,6 @@ export function Sidebar({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
   const [copied, setCopied] = useState(false);
-  const [roomCodeDraft, setRoomCodeDraft] = useState(roomCodePlain);
-  const [roomCodeMsg, setRoomCodeMsg] = useState<string | null>(null);
-  useEffect(() => {
-    setRoomCodeDraft(roomCodePlain);
-  }, [roomCodePlain]);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
@@ -140,14 +128,6 @@ export function Sidebar({
     if (!ok) return;
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
-  }
-
-  async function submitRoomCode(e: FormEvent) {
-    e.preventDefault();
-    const code = roomCodeDraft.trim();
-    if (!code) return;
-    await onSetRoomCode(code);
-    setRoomCodeMsg("Room code saved.");
   }
 
   function saveName(e: FormEvent) {
@@ -447,38 +427,6 @@ export function Sidebar({
         </details>
       </div>
 
-      <div className="sidebar__section">
-        <h2 className="sidebar__label">Room code</h2>
-        {config.guestPasswordHash ? (
-          <p className="gate__hint">
-            Set by this build — guests enter it in the waiting room.
-          </p>
-        ) : (
-          <form className="room-code-form" onSubmit={submitRoomCode}>
-            <input
-              type="text"
-              className="mic-select"
-              value={roomCodeDraft}
-              onChange={(e) => setRoomCodeDraft(e.target.value)}
-              placeholder="Set a room code"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="Room code"
-            />
-            <button
-              type="submit"
-              className="btn btn--primary name-edit__btn"
-              disabled={
-                !roomCodeDraft.trim() || roomCodeDraft.trim() === roomCodePlain
-              }
-            >
-              {roomCodePlain ? "Update code" : "Save code"}
-            </button>
-            {roomCodeMsg ? <p className="gate__hint">{roomCodeMsg}</p> : null}
-          </form>
-        )}
-      </div>
-
       <div className="sidebar__section sidebar__section--grow">
         <h2 className="sidebar__label">In channel</h2>
         {activeChannelId ? (
@@ -497,24 +445,6 @@ export function Sidebar({
               </li>
             ))}
           </ul>
-          {waitingGuests.length > 0 ? (
-            <>
-              <h3 className="sidebar__label">Waiting</h3>
-              <ul className="member-list">
-                {waitingGuests.slice(0, 3).map((guest) => (
-                  <li key={guest.streamID} className="member">
-                    <span>{guest.label || guest.streamID}</span>
-                    <span className="member__waiting-note">in lobby</span>
-                  </li>
-                ))}
-                {waitingGuests.length > 3 ? (
-                  <li className="member">
-                    <span>+{waitingGuests.length - 3} more waiting</span>
-                  </li>
-                ) : null}
-              </ul>
-            </>
-          ) : null}
           </>
         ) : (
           <p className="sidebar__hint">Join a channel to see who’s here.</p>

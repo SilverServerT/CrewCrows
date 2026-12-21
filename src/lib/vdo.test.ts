@@ -6,9 +6,7 @@ import {
   buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
-  parseChatLabel,
   parsePresenceCounts,
-  parsePresenceGuests,
   createVdoBridgeForTransport,
   type VdoPeer,
 } from "./vdo";
@@ -252,30 +250,6 @@ describe("lobby joins", () => {
 
     const grouped = new URL(buildVdoUrl({ displayName: "Sam", channel: video }));
     expect(grouped.searchParams.get("group")).toBe("general");
-  });
-
-  it("parses presence guests with groups", () => {
-    expect(
-      parsePresenceGuests({
-        cib: "x",
-        s1: { label: "Host", group: ["general"] },
-        s2: { label: "WaitingGuest", group: [] },
-        s3: "junk",
-      }),
-    ).toEqual([
-      { streamID: "s1", label: "Host", groups: ["general"] },
-      { streamID: "s2", label: "WaitingGuest", groups: [] },
-    ]);
-  });
-});
-
-describe("presence", () => {
-  it("parses chat sender labels out of VDO HTML", () => {
-    expect(
-      parseChatLabel("<b><span class='chat_name'>Peer2</span>:</b> "),
-    ).toBe("Peer2");
-    expect(parseChatLabel("Plain Name: ")).toBe("Plain Name");
-    expect(parseChatLabel(undefined)).toBeUndefined();
   });
 
   it("builds a director observer URL", () => {

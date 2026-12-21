@@ -55,6 +55,7 @@ export function InviteGate({ initialToken, onAuthenticated }: Props) {
           </p>
         ) : (
           <form className="gate__form" onSubmit={onSubmit}>
+            {config.guestPasswordHash ? (
             <div className="gate-mode" role="tablist" aria-label="Join method">
               <button
                 type="button"
@@ -81,6 +82,7 @@ export function InviteGate({ initialToken, onAuthenticated }: Props) {
                 Password
               </button>
             </div>
+            ) : null}
             {mode === "invite" ? (
               <label className="field">
                 <span>Invite token</span>

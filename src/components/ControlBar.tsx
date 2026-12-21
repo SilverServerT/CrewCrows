@@ -7,8 +7,6 @@ type Props = {
   connected: boolean;
   /** Microphone track published at all (chat-first joins start false). */
   micEnabled: boolean;
-  /** False while waiting in the lobby for the room code. */
-  admitted: boolean;
   /** Own microphone loudness 0..1 for the input meter, null when unknown. */
   selfLevel: number | null;
   onToggleMic: () => void;
@@ -28,7 +26,6 @@ export function ControlBar({
   camEnabled,
   connected,
   micEnabled,
-  admitted,
   selfLevel,
   onToggleMic,
   onToggleCam,
@@ -83,17 +80,15 @@ export function ControlBar({
           type="button"
           className={`ctrl ${!micEnabled || micMuted ? "ctrl--off" : ""}`}
           onClick={onToggleMic}
-          disabled={!channel || channel.mode === "idle" || !admitted}
+          disabled={!channel || channel.mode === "idle"}
           title={
             channel?.mode === "idle"
               ? "Idle channel — no microphone"
-              : !admitted
-                ? "Waiting to be let in"
-                : !micEnabled
-                  ? "Turn microphone on"
-                  : micMuted
-                    ? "Unmute mic"
-                    : "Mute mic"
+              : !micEnabled
+                ? "Turn microphone on"
+                : micMuted
+                  ? "Unmute mic"
+                  : "Mute mic"
           }
         >
           {micEnabled && !micMuted ? "Mic on" : "Mic off"}
@@ -102,11 +97,9 @@ export function ControlBar({
           type="button"
           className={`ctrl ${!camEnabled ? "ctrl--off" : ""}`}
           onClick={onToggleCam}
-          disabled={!channel || !camAllowed || !admitted}
+          disabled={!channel || !camAllowed}
           title={
-            channel && !admitted
-              ? "Waiting to be let in"
-              : camAllowed
+            camAllowed
                 ? camEnabled
                   ? "Camera off"
                   : "Camera on"
