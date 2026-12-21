@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
@@ -150,6 +150,19 @@ let tray = null;
 let mainPinned = false;
 let stagePinned = true;
 
+/**
+ * Links that try to open a new window (chat links use target=_blank)
+ * go to the user's default browser instead of spawning app windows.
+ */
+function installExternalLinkHandler(win) {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|mailto):/i.test(url)) {
+      void shell.openExternal(url).catch(() => {});
+    }
+    return { action: "deny" };
+  });
+}
+
 function focusMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createMainWindow(mainPinned);
@@ -209,6 +222,7 @@ function createMainWindow(pinned) {
   });
 
   applyAlwaysOnTop(mainWindow, mainPinned);
+  installExternalLinkHandler(mainWindow);
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
@@ -254,6 +268,7 @@ function createStageWindow(url, title) {
   });
 
   applyAlwaysOnTop(stageWindow, stagePinned);
+  installExternalLinkHandler(stageWindow);
 
   stageWindow.on("closed", () => {
     stageWindow = null;

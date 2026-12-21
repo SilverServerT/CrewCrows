@@ -9,6 +9,7 @@ import {
 } from "react";
 import { fileToChatImage } from "../lib/image";
 import { insertAtCursor } from "../lib/insertText";
+import { tokenizeMessageLinks } from "../lib/links";
 
 import type { ChatEntry } from "../lib/chatHistory";
 
@@ -253,7 +254,25 @@ export function ChatPanel({
                   />
                 </button>
               ) : null}
-              {message.text ? <span>{message.text}</span> : null}
+              {message.text ? (
+                <span>
+                  {tokenizeMessageLinks(message.text).map((chunk, i) =>
+                    chunk.type === "link" ? (
+                      <a
+                        key={i}
+                        className="chat__link"
+                        href={chunk.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {chunk.text}
+                      </a>
+                    ) : (
+                      <span key={i}>{chunk.text}</span>
+                    ),
+                  )}
+                </span>
+              ) : null}
             </div>
           ))
         )}

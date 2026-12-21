@@ -1154,6 +1154,17 @@ button {
   overflow-wrap: anywhere;
 }
 
+.chat__link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.chat__link:hover {
+  color: var(--text);
+}
+
 .chat__from {
   color: var(--accent);
   font-weight: 600;
