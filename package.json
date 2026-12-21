@@ -74,9 +74,13 @@
       "icon": "build-resources/icon.ico"
     },
     "nsis": {
+      "artifactName": "Crew-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "Crew-${version}-${arch}.${ext}"
     }
   }
 }
