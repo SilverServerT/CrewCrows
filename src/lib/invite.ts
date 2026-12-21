@@ -1,15 +1,40 @@
 import { config } from "../config";
 
 const SESSION_KEY = "crew.session.v1";
+/** Last used display name, so the start screen can prefill it. */
+const DISPLAY_NAME_KEY = "crew.displayName.v1";
 
 export type Session = {
   /** Present for invite-link sessions. */
   inviteToken?: string;
   /** SHA-256 of the guest password, for password sessions. */
   passwordHash?: string;
+  /**
+   * Local crew profile (generic binaries with nothing baked in): the
+   * crew's own VDO room password is the credential, this session only
+   * carries the display name.
+   */
+  local?: boolean;
   displayName: string;
   expiresAt: number;
 };
+
+export function rememberDisplayName(displayName: string): void {
+  try {
+    const name = displayName.trim().slice(0, 32);
+    if (name) localStorage.setItem(DISPLAY_NAME_KEY, name);
+  } catch {
+    // Best-effort.
+  }
+}
+
+export function storedDisplayName(): string {
+  try {
+    return localStorage.getItem(DISPLAY_NAME_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
 
 export async function sha256Hex(value: string): Promise<string> {
   const data = new TextEncoder().encode(value);
@@ -33,7 +58,8 @@ export function readSession(): Session | null {
     const parsed = JSON.parse(raw) as Session;
     if (
       (typeof parsed.inviteToken !== "string" &&
-        typeof parsed.passwordHash !== "string") ||
+        typeof parsed.passwordHash !== "string" &&
+        parsed.local !== true) ||
       typeof parsed.displayName !== "string" ||
       typeof parsed.expiresAt !== "number"
     ) {
@@ -57,7 +83,14 @@ export async function validateSession(
     clearSession();
     return null;
   }
+  if (session.local) {
+    return session;
+  }
   if (session.inviteToken) {
+    // Generic binaries bake in no invite hashes: the stored session is
+    // accepted on trust (it only carries the display name — crew access
+    // still needs each crew's own VDO room password).
+    if (config.inviteHashes.length === 0) return session;
     if (!(await isValidInviteToken(session.inviteToken))) {
       clearSession();
       return null;
@@ -65,10 +98,8 @@ export async function validateSession(
     return session;
   }
   if (session.passwordHash) {
-    if (
-      !config.guestPasswordHash ||
-      session.passwordHash.toLowerCase() !== config.guestPasswordHash
-    ) {
+    if (!config.guestPasswordHash) return session;
+    if (session.passwordHash.toLowerCase() !== config.guestPasswordHash) {
       clearSession();
       return null;
     }
@@ -114,6 +145,7 @@ export async function createPasswordSession(
     // Remember the entered code visibly for this device (same trust
     // level as the stored invite token).
     localStorage.setItem("crew.roomCode.plain.v1", password);
+    rememberDisplayName(name);
   } catch {
     return { ok: false, error: "Storage unavailable in this browser." };
   }
@@ -152,6 +184,32 @@ function safeDecode(value: string): string {
   }
 }
 
+/**
+ * Create a local crew-profile session (generic binaries): only a
+ * display name is stored; joining a crew supplies the real credential
+ * (that crew's VDO room password).
+ */
+export function createLocalSession(
+  displayName: string,
+): { ok: true; session: Session } | { ok: false; error: string } {
+  const name = displayName.trim().slice(0, 32);
+  if (!name) {
+    return { ok: false, error: "Pick a display name." };
+  }
+  const session: Session = {
+    local: true,
+    displayName: name,
+    expiresAt: Date.now() + 365 * 24 * 60 * 60 * 1000,
+  };
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    return { ok: false, error: "Storage unavailable in this browser." };
+  }
+  rememberDisplayName(name);
+  return { ok: true, session };
+}
+
 /** Update the stored session's display name. Returns the new session, or null. */
 export function updateDisplayName(displayName: string): Session | null {
   const session = readSession();
@@ -164,6 +222,7 @@ export function updateDisplayName(displayName: string): Session | null {
   } catch {
     return null;
   }
+  rememberDisplayName(name);
   return next;
 }
 
@@ -207,6 +266,7 @@ export async function createSession(
     expiresAt: Date.now() + config.sessionDays * 24 * 60 * 60 * 1000,
   };
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  rememberDisplayName(name);
   return { ok: true, session };
 }
 

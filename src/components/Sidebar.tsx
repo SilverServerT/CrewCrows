@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { config, type Channel, type ChannelMode } from "../config";
+import type { Channel, ChannelMode } from "../config";
+import { encodeCrewInvite, type Crew } from "../lib/crews";
 import type {
   AudioFilters,
   VdoDevice,
@@ -39,6 +40,14 @@ type Props = {
   selfName: string;
   onSelectChannel: (channel: Channel) => void;
   onSignOut: () => void;
+  /** Active crew display name (sidebar header). */
+  crewName: string;
+  crews: Crew[];
+  activeCrewId: string;
+  onSwitchCrew: (crewId: string) => void;
+  onCreateCrew: (name: string) => { ok: true } | { ok: false; error: string };
+  onJoinCrew: (code: string) => string | null;
+  onLeaveCrew: (crewId: string) => void;
 };
 
 function LevelMeter({ level }: { level: number | null }) {
@@ -84,11 +93,25 @@ export function Sidebar({
   selfName,
   onSelectChannel,
   onSignOut,
+  crewName,
+  crews,
+  activeCrewId,
+  onSwitchCrew,
+  onCreateCrew,
+  onJoinCrew,
+  onLeaveCrew,
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
   const [copied, setCopied] = useState(false);
   const [creatingRoom, setCreatingRoom] = useState(false);
+  const [creatingCrew, setCreatingCrew] = useState(false);
+  const [newCrewName, setNewCrewName] = useState("");
+  const [joiningCrew, setJoiningCrew] = useState(false);
+  const [joinCodeText, setJoinCodeText] = useState("");
+  const [crewFormError, setCrewFormError] = useState<string | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const activeCrew = crews.find((c) => c.id === activeCrewId) ?? null;
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
 
@@ -99,6 +122,42 @@ export function Sidebar({
     onCreateRoom(name, roomMode);
     setCreatingRoom(false);
     setRoomName("");
+  }
+
+  function submitCrew(e: FormEvent) {
+    e.preventDefault();
+    const name = newCrewName.trim();
+    if (!name) return;
+    const result = onCreateCrew(name);
+    if (!result.ok) {
+      setCrewFormError(result.error);
+      return;
+    }
+    setCreatingCrew(false);
+    setNewCrewName("");
+    setCrewFormError(null);
+  }
+
+  function submitJoinCrew(e: FormEvent) {
+    e.preventDefault();
+    const error = onJoinCrew(joinCodeText);
+    if (error) {
+      setCrewFormError(error);
+      return;
+    }
+    setJoiningCrew(false);
+    setJoinCodeText("");
+    setCrewFormError(null);
+  }
+
+  function leaveCrew(crew: Crew) {
+    if (
+      window.confirm(
+        `Leave "${crew.name}"? This device will forget it — rejoin anytime with an invite code.`,
+      )
+    ) {
+      onLeaveCrew(crew.id);
+    }
   }
 
   function startEditName() {
@@ -130,6 +189,31 @@ export function Sidebar({
     window.setTimeout(() => setCopied(false), 2000);
   }
 
+  async function copyCrewInvite() {
+    if (!activeCrew) return;
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(encodeCrewInvite(activeCrew));
+      ok = true;
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = encodeCrewInvite(activeCrew);
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        ta.remove();
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) return;
+    setCopiedInvite(true);
+    window.setTimeout(() => setCopiedInvite(false), 2000);
+  }
+
   function saveName(e: FormEvent) {
     e.preventDefault();
     const name = nameDraft.trim();
@@ -150,6 +234,21 @@ export function Sidebar({
         >
           »
         </button>
+        <div className="rail-channels rail-crews" aria-label="Your crews">
+          {crews.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`rail-btn rail-btn--crew${c.id === activeCrewId ? " rail-btn--active" : ""}`}
+              title={c.name}
+              aria-label={c.name}
+              onClick={() => onSwitchCrew(c.id)}
+            >
+              {c.name.trim().charAt(0).toUpperCase() || "C"}
+            </button>
+          ))}
+        </div>
+        <div className="rail-divider" aria-hidden />
         <div className="rail-channels">
           {channels.map((channel) => (
             <button
@@ -172,7 +271,7 @@ export function Sidebar({
     <aside className="sidebar">
       <header className="sidebar__header">
         <div className="sidebar__header-row">
-          <h1 className="sidebar__brand">{config.serverName}</h1>
+          <h1 className="sidebar__brand">{crewName}</h1>
           <button
             type="button"
             className="rail-btn rail-btn--small"
@@ -221,6 +320,129 @@ export function Sidebar({
           </p>
         )}
       </header>
+
+      <div className="sidebar__section">
+        <h2 className="sidebar__label">Your crews</h2>
+        <ul className="crew-list">
+          {crews.map((c) => (
+            <li key={c.id} className="crew-row">
+              <button
+                type="button"
+                className={`crew-btn${c.id === activeCrewId ? " crew-btn--active" : ""}`}
+                onClick={() => onSwitchCrew(c.id)}
+                title={c.id === activeCrewId ? `${c.name} (current)` : `Switch to ${c.name}`}
+              >
+                <span className="crew-btn__avatar" aria-hidden>
+                  {c.name.trim().charAt(0).toUpperCase() || "C"}
+                </span>
+                <span className="crew-btn__name">{c.name}</span>
+              </button>
+              <button
+                type="button"
+                className="crew__leave"
+                title={`Leave ${c.name}`}
+                aria-label={`Leave ${c.name}`}
+                onClick={() => leaveCrew(c)}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+        {creatingCrew ? (
+          <form className="room-create" onSubmit={submitCrew}>
+            <input
+              className="mic-select"
+              value={newCrewName}
+              onChange={(e) => setNewCrewName(e.target.value)}
+              placeholder="New crew name"
+              maxLength={40}
+              autoFocus
+              aria-label="New crew name"
+            />
+            <div className="room-create__row">
+              <button
+                type="submit"
+                className="btn btn--primary room-create__btn"
+                disabled={!newCrewName.trim()}
+              >
+                Create
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost room-create__btn"
+                onClick={() => {
+                  setCreatingCrew(false);
+                  setCrewFormError(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : joiningCrew ? (
+          <form className="room-create" onSubmit={submitJoinCrew}>
+            <textarea
+              className="mic-select crew-join-input"
+              value={joinCodeText}
+              onChange={(e) => setJoinCodeText(e.target.value)}
+              placeholder="Paste crew invite code or link"
+              rows={3}
+              autoFocus
+              aria-label="Crew invite code or link"
+            />
+            <div className="room-create__row">
+              <button
+                type="submit"
+                className="btn btn--primary room-create__btn"
+                disabled={!joinCodeText.trim()}
+              >
+                Join
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost room-create__btn"
+                onClick={() => {
+                  setJoiningCrew(false);
+                  setCrewFormError(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="crew-actions">
+            <button
+              type="button"
+              className="btn btn--ghost room-new-btn"
+              onClick={() => {
+                setCreatingCrew(true);
+                setJoiningCrew(false);
+                setCrewFormError(null);
+              }}
+            >
+              + New crew
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost room-new-btn"
+              onClick={() => {
+                setJoiningCrew(true);
+                setCreatingCrew(false);
+                setCrewFormError(null);
+              }}
+            >
+              Join crew
+            </button>
+          </div>
+        )}
+        {crewFormError ? (
+          <p className="gate__hint" role="alert">
+            {crewFormError}
+          </p>
+        ) : null}
+      </div>
 
       <div className="sidebar__section">
         <h2 className="sidebar__label">Channels</h2>
@@ -452,6 +674,15 @@ export function Sidebar({
       </div>
 
       <footer className="sidebar__footer">
+        <button
+          type="button"
+          className="btn btn--ghost invite-copy"
+          onClick={() => void copyCrewInvite()}
+          disabled={copiedInvite || !activeCrew}
+          title="Copy this crew's invite code — friends paste it under “Join a crew”. Contains the room password, DM only"
+        >
+          {copiedInvite ? "Copied!" : "Copy invite"}
+        </button>
         <button
           type="button"
           className="btn btn--ghost invite-copy"

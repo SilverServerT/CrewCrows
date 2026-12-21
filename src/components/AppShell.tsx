@@ -6,12 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import {
-  config,
-  uniqueRoomId,
-  type Channel,
-  type ChannelMode,
-} from "../config";
+import { uniqueRoomId, type Channel, type ChannelMode } from "../config";
 import { getDesktop } from "../lib/desktop";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -28,6 +23,7 @@ import {
   type VdoDevice,
   type VdoPeer,
 } from "../lib/vdo";
+import type { Crew } from "../lib/crews";
 import { ChatPanel } from "./ChatPanel";
 import {
   loadChatHistory,
@@ -39,10 +35,19 @@ import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
 import { Stage } from "./Stage";
 
+type StartResult = { ok: true } | { ok: false; error: string };
+
 type Props = {
   session: Session;
+  crew: Crew;
+  crews: Crew[];
   onRename: (session: Session) => void;
   onSignOut: () => void;
+  onSwitchCrew: (crewId: string) => void;
+  onCreateCrew: (crewName: string, displayName: string) => StartResult;
+  onJoinCrew: (code: string, displayName: string) => StartResult;
+  onLeaveCrew: (crewId: string) => void;
+  onUpdateCrew: (crew: Crew) => void;
 };
 
 const MIC_DEVICES_KEY = "crew.audioDevices.v1";
@@ -144,27 +149,6 @@ function persistCamSelection(sel: MicSelection | null): void {
 
 const AUDIO_FILTERS_KEY = "crew.audioFilters.v1";
 
-const CUSTOM_CHANNELS_KEY = "crew.customChannels.v1";
-
-function loadCustomChannels(): Channel[] {
-  try {
-    const raw = localStorage.getItem(CUSTOM_CHANNELS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Channel[];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (c) =>
-        c &&
-        typeof c.id === "string" &&
-        c.id &&
-        typeof c.name === "string" &&
-        (c.mode === "video" || c.mode === "voice"),
-    );
-  } catch {
-    return [];
-  }
-}
-
 function loadAudioFilters(): AudioFilters {
   try {
     const raw = localStorage.getItem(AUDIO_FILTERS_KEY);
@@ -176,7 +160,7 @@ function loadAudioFilters(): AudioFilters {
 }
 
 
-export function AppShell({ session, onRename, onSignOut }: Props) {
+export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
@@ -192,7 +176,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
-  const [customChannels, setCustomChannels] = useState<Channel[]>(loadCustomChannels);
+  const [customChannels, setCustomChannels] = useState<Channel[]>(crew.customChannels);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
   const [videoDevices, setVideoDevices] = useState<VdoDevice[]>(loadCachedVideoDevices);
@@ -258,6 +242,17 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
   const prefsRef = useRef({ micMuted: true, camEnabled: false });
+  const crewRef = useRef(crew);
+  crewRef.current = crew;
+  const channels = useMemo<Channel[]>(
+    () => [
+      ...crew.channels,
+      ...customChannels.filter(
+        (c) => !crew.channels.some((cfg) => cfg.id === c.id),
+      ),
+    ],
+    [crew, customChannels],
+  );
   const sessionRef = useRef(session);
   useEffect(() => {
     sessionRef.current = session;
@@ -271,7 +266,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       const full: ChatEntry = { ...entry, id: chatIdRef.current };
       setChatMessages((prev) => {
         const next = [...prev.slice(-199), full];
-        saveChatHistory(channelId, next);
+        saveChatHistory(`${crewRef.current.id}:${channelId}`, next);
         return next;
       });
     },
@@ -460,7 +455,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       setConnected(false);
       setPeers([]);
       setLevels({});
-      const history = loadChatHistory(next.id);
+      const history = loadChatHistory(`${crew.id}:${next.id}`);
       chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
       setChatMessages(history);
       lastSentChatRef.current = null;
@@ -472,26 +467,25 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       prefsRef.current.camEnabled = false;
       setChannel(next);
     },
-    [desktop, stagePopped, teardownBridge],
+    [crew.id, desktop, stagePopped, teardownBridge],
   );
 
-  const persistCustomChannels = useCallback((next: Channel[]) => {
-    setCustomChannels(next);
-    try {
-      localStorage.setItem(CUSTOM_CHANNELS_KEY, JSON.stringify(next));
-    } catch {
-      // Persistence is best-effort.
-    }
-  }, []);
+  const persistCustomChannels = useCallback(
+    (next: Channel[]) => {
+      setCustomChannels(next);
+      onUpdateCrew({ ...crewRef.current, customChannels: next });
+    },
+    [onUpdateCrew],
+  );
 
   const createRoom = useCallback(
     (name: string, mode: ChannelMode) => {
       const trimmed = name.trim().slice(0, 40);
       if (!trimmed) return;
       const all = [
-        ...config.channels,
+        ...crewRef.current.channels,
         ...customChannels.filter(
-          (c) => !config.channels.some((cfg) => cfg.id === c.id),
+          (c) => !crewRef.current.channels.some((cfg) => cfg.id === c.id),
         ),
       ];
       const channel: Channel = {
@@ -527,6 +521,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     const url = buildVdoUrl({
       displayName: session.displayName,
       channel,
+      room: crew.room,
+      password: crew.password,
       audioDevice: micSelection?.deviceId ?? undefined,
       videoDevice: camSelection?.deviceId ?? undefined,
       micEnabled,
@@ -543,7 +539,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         setStagePopped(true);
       }
     });
-  }, [audioFilters, camEnabled, camSelection, channel, desktop, faceCrop, micEnabled, micSelection, session.displayName, stagePopped, videoAspect]);
+  }, [audioFilters, camEnabled, camSelection, channel, desktop, faceCrop, micEnabled, micSelection, session.displayName, stagePopped, videoAspect, crew.room, crew.password]);
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
   useEffect(() => {
@@ -617,13 +613,12 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       if (id === channel?.id) continue;
       if (count > (prev[id] ?? 0)) {
         const name =
-          [...config.channels, ...customChannels].find((c) => c.id === id)?.name ??
-          id;
+          channels.find((c) => c.id === id)?.name ?? id;
         notify(`${name} — ${count} ${count === 1 ? "person" : "people"}`, "Someone joined");
         break;
       }
     }
-  }, [roomCounts, channel, customChannels, notify]);
+  }, [roomCounts, channel, channels, customChannels, notify]);
 
   // Prune expired typing indicators.
   useEffect(() => {
@@ -659,8 +654,6 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       },
       onChat: (msg: VdoChatMessage) => {
         const selfName = sessionRef.current.displayName;
-        // Code attempts are transport, not chat — never render/persist them.
-        if (msg.text.startsWith("crew-code:")) return;
         const last = lastSentChatRef.current;
         // Swallow a possible self-echo of just-sent text.
         if (
@@ -854,6 +847,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       ? buildVdoUrl({
           displayName: session.displayName,
           channel,
+          room: crew.room,
+          password: crew.password,
           audioDevice: micSelection?.deviceId ?? undefined,
           videoDevice: camSelection?.deviceId ?? undefined,
           micEnabled,
@@ -883,21 +878,31 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         ? `${typingNames[0]} is typing…`
         : `${typingNames[0]} and ${typingNames.length - 1} more typing…`;
 
-  const channels = [
-    ...config.channels,
-    ...customChannels.filter(
-      (c) => !config.channels.some((cfg) => cfg.id === c.id),
-    ),
-  ];
-
   return (
     <div className={`shell${sidebarCollapsed ? " shell--collapsed" : ""}`}>
-      <PresenceObserver url={buildPresenceUrl()} onCounts={setRoomCounts} />
+      <PresenceObserver
+        key={crew.id}
+        url={buildPresenceUrl({ room: crew.room, password: crew.password })}
+        onCounts={setRoomCounts}
+      />
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleSidebar={toggleSidebar}
         roomCounts={roomCounts}
         channels={channels}
+        crewName={crew.name}
+        crews={crews}
+        activeCrewId={crew.id}
+        onSwitchCrew={(id) => {
+          leaveChannel();
+          onSwitchCrew(id);
+        }}
+        onCreateCrew={(name) => onCreateCrew(name, session.displayName)}
+        onJoinCrew={(code) => {
+          const result = onJoinCrew(code, session.displayName);
+          return result.ok ? null : result.error;
+        }}
+        onLeaveCrew={onLeaveCrew}
         customChannelIds={customChannels.map((c) => c.id)}
         onCreateRoom={createRoom}
         onDeleteRoom={deleteRoom}
@@ -913,7 +918,9 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         onSelectCam={selectCam}
         onRenameName={renameName}
         copyLink={buildStandaloneVdoLink({
-          channel: channel ?? config.channels[0],
+          channel: channel ?? crew.channels[0],
+          room: crew.room,
+          password: crew.password,
           audioFilters,
           aspectRatio: videoAspect ?? undefined,
           faceCrop,

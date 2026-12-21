@@ -37,6 +37,10 @@ export type VdoChatMessage = {
 export type BuildVdoUrlOptions = {
   displayName: string;
   channel: Channel;
+  /** VDO room id; defaults to the build-configured room. */
+  room?: string;
+  /** VDO room password; defaults to the build-configured password. */
+  password?: string;
   /** Selected microphone deviceId (inside VDO.Ninja). Omit for system default. */
   audioDevice?: string;
   /** Selected camera deviceId for video channels. Omit for system default. */
@@ -83,8 +87,8 @@ function base64Encode(ascii: string): string {
 
 export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   const url = new URL(config.vdoOrigin + "/");
-  url.searchParams.set("room", config.vdoRoom);
-  url.searchParams.set("password", config.vdoPassword);
+  url.searchParams.set("room", opts.room ?? config.vdoRoom);
+  url.searchParams.set("password", opts.password ?? config.vdoPassword);
   url.searchParams.set("label", opts.displayName);
   if (opts.groupJoin !== false) url.searchParams.set("group", opts.channel.id);
   // Boolean flags: empty value is enough for VDO.Ninja
@@ -174,6 +178,8 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
  */
 export function buildStandaloneVdoLink(opts: {
   channel: Channel;
+  room?: string;
+  password?: string;
   audioFilters?: AudioFilters;
   aspectRatio?: string;
   faceCrop?: boolean;
@@ -182,6 +188,8 @@ export function buildStandaloneVdoLink(opts: {
     buildVdoUrl({
       displayName: "Guest",
       channel: opts.channel,
+      room: opts.room,
+      password: opts.password,
       audioFilters: opts.audioFilters,
       aspectRatio: opts.aspectRatio,
       faceCrop: opts.faceCrop,
@@ -198,10 +206,10 @@ export function buildStandaloneVdoLink(opts: {
  * the room (all Crew channels), which a normal group member cannot see.
  * `pauseinvisible` keeps the hidden director page from decoding media.
  */
-export function buildPresenceUrl(): string {
+export function buildPresenceUrl(opts?: { room?: string; password?: string }): string {
   const url = new URL(config.vdoOrigin + "/");
-  url.searchParams.set("director", config.vdoRoom);
-  url.searchParams.set("password", config.vdoPassword);
+  url.searchParams.set("director", opts?.room ?? config.vdoRoom);
+  url.searchParams.set("password", opts?.password ?? config.vdoPassword);
   url.searchParams.set("label", "CrewPresence");
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");

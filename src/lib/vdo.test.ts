@@ -275,6 +275,37 @@ describe("lobby joins", () => {
   });
 });
 
+describe("per-crew room/password", () => {
+  it("uses explicit room/password when given", () => {
+    const url = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: video,
+        room: "crew-game-night-abc123",
+        password: "pw-123",
+      }),
+    );
+    expect(url.searchParams.get("room")).toBe("crew-game-night-abc123");
+    expect(url.searchParams.get("password")).toBe("pw-123");
+
+    const presence = new URL(
+      buildPresenceUrl({ room: "crew-game-night-abc123", password: "pw-123" }),
+    );
+    expect(presence.searchParams.get("director")).toBe("crew-game-night-abc123");
+    expect(presence.searchParams.get("password")).toBe("pw-123");
+
+    const standalone = new URL(
+      buildStandaloneVdoLink({
+        channel: video,
+        room: "crew-game-night-abc123",
+        password: "pw-123",
+      }),
+    );
+    expect(standalone.searchParams.get("room")).toBe("crew-game-night-abc123");
+    expect(standalone.searchParams.get("password")).toBe("pw-123");
+  });
+});
+
 describe("VdoPeerTracker", () => {
   it("tracks peers by UUID across view/push directions and labels", () => {
     const seen: VdoPeer[][] = [];

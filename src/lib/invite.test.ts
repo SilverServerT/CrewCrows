@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createLocalSession,
   createPasswordSession,
   extractInviteToken,
   inviteLinkForToken,
@@ -7,6 +8,8 @@ import {
   sha256Hex,
   tokenFromLocation,
   updateDisplayName,
+  validateSession,
+  type Session,
 } from "./invite";
 
 // Fictional 43-char base64url token (same shape as generated invites).
@@ -106,5 +109,20 @@ describe("updateDisplayName", () => {
 describe("isValidInviteToken", () => {
   it("rejects short tokens without hashing", async () => {
     expect(await isValidInviteToken("short")).toBe(false);
+  });
+});
+
+describe("local crew profiles", () => {
+  it("accepts local sessions without any baked-in credential", async () => {
+    const session: Session = {
+      local: true,
+      displayName: "Sam",
+      expiresAt: Date.now() + 1000,
+    };
+    expect(await validateSession(session)).toEqual(session);
+  });
+
+  it("createLocalSession validates the display name", () => {
+    expect(createLocalSession("   ").ok).toBe(false);
   });
 });

@@ -1,0 +1,451 @@
+import { config, slugifyRoomId, type Channel } from "../config";
+import { CHAT_HISTORY_KEY } from "./chatHistory";
+
+/**
+ * A Crew is one private "server": its own VDO.Ninja room + password and
+ * its own channel list. Crews live entirely in localStorage — nothing is
+ * baked into the binary. A friend joins by pasting a crew invite code
+ * (see encodeCrewInvite), which carries name/room/password/channels.
+ */
+
+export type Crew = {
+  id: string;
+  name: string;
+  /** VDO.Ninja room id. */
+  room: string;
+  /** VDO.Ninja room password (the actual credential for a crew). */
+  password: string;
+  /** The crew migrated from build-time config (legacy single-server builds). */
+  builtin?: boolean;
+  channels: Channel[];
+  /** User-created rooms inside this crew. */
+  customChannels: Channel[];
+};
+
+export type CrewStorage = {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+};
+
+export const CREWS_KEY = "crew.crews.v1";
+export const ACTIVE_CREW_KEY = "crew.activeCrew.v1";
+export const BUILTIN_CREW_ID = "builtin";
+const LEGACY_CUSTOM_CHANNELS_KEY = "crew.customChannels.v1";
+export const CREW_INVITE_PREFIX = "crew1.";
+
+function defaultStorage(): CrewStorage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function defaultChannels(): Channel[] {
+  return [
+    { id: "general", name: "General", mode: "video" },
+    { id: "hangout", name: "Hangout", mode: "video" },
+    { id: "voice", name: "Voice", mode: "voice" },
+    { id: "afk", name: "AFK", mode: "idle" },
+  ];
+}
+
+function isValidChannel(value: unknown): value is Channel {
+  if (!value || typeof value !== "object") return false;
+  const c = value as Record<string, unknown>;
+  return (
+    typeof c.id === "string" &&
+    c.id.length > 0 &&
+    typeof c.name === "string" &&
+    (c.mode === "video" || c.mode === "voice" || c.mode === "idle")
+  );
+}
+
+function validChannels(value: unknown): Channel[] | null {
+  if (!Array.isArray(value)) return null;
+  const seen = new Set<string>();
+  const out: Channel[] = [];
+  for (const entry of value) {
+    if (!isValidChannel(entry) || seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    out.push({ id: entry.id, name: entry.name, mode: entry.mode });
+  }
+  return out.length > 0 ? out : null;
+}
+
+function parseCrew(value: unknown): Crew | null {
+  if (!value || typeof value !== "object") return null;
+  const c = value as Record<string, unknown>;
+  if (
+    typeof c.id !== "string" ||
+    !c.id ||
+    typeof c.name !== "string" ||
+    !c.name ||
+    typeof c.room !== "string" ||
+    !c.room ||
+    typeof c.password !== "string" ||
+    !c.password
+  ) {
+    return null;
+  }
+  return {
+    id: c.id,
+    name: c.name,
+    room: c.room,
+    password: c.password,
+    builtin: c.builtin === true || undefined,
+    channels: validChannels(c.channels) ?? defaultChannels(),
+    customChannels: validChannels(c.customChannels) ?? [],
+  };
+}
+
+function loadLegacyCustomChannels(storage: CrewStorage): Channel[] {
+  try {
+    const raw = storage.getItem(LEGACY_CUSTOM_CHANNELS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    const valid = validChannels(parsed) ?? [];
+    // Drop anything that now collides with a built-in channel id.
+    return valid.filter((c) => !config.channels.some((cfg) => cfg.id === c.id));
+  } catch {
+    return [];
+  }
+}
+
+/** Prefix pre-crews chat history keys with the builtin crew id, once. */
+function migrateLegacyChatHistory(storage: CrewStorage): void {
+  try {
+    const raw = storage.getItem(CHAT_HISTORY_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return;
+    const next: Record<string, unknown> = {};
+    let changed = false;
+    for (const [key, entries] of Object.entries(parsed)) {
+      if (key.includes(":")) {
+        next[key] = entries;
+      } else {
+        next[`${BUILTIN_CREW_ID}:${key}`] = entries;
+        changed = true;
+      }
+    }
+    if (changed) storage.setItem(CHAT_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // History migration is best-effort.
+  }
+}
+
+function builtinCrewFromConfig(storage: CrewStorage): Crew | null {
+  if (!config.vdoRoom || !config.vdoPassword) return null;
+  migrateLegacyChatHistory(storage);
+  return {
+    id: BUILTIN_CREW_ID,
+    name: config.serverName || "Crew",
+    room: config.vdoRoom,
+    password: config.vdoPassword,
+    builtin: true,
+    channels: config.channels,
+    customChannels: loadLegacyCustomChannels(storage),
+  };
+}
+
+/**
+ * Load this device's crews. First run migrates the legacy single-server
+ * setup (build-config room/password/channels/custom rooms/chat history)
+ * into a "builtin" crew so existing users land exactly where they were.
+ * Generic binaries (no baked room) start with an empty list.
+ */
+export function loadCrews(storage: CrewStorage | null = defaultStorage()): Crew[] {
+  if (!storage) {
+    const builtin = builtinCrewFromConfig({
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    return builtin ? [builtin] : [];
+  }
+  try {
+    const raw = storage.getItem(CREWS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        const crews = parsed
+          .map(parseCrew)
+          .filter((c): c is Crew => c !== null);
+        // Dedupe ids defensively.
+        return crews.filter(
+          (c, i) => crews.findIndex((o) => o.id === c.id) === i,
+        );
+      }
+      return [];
+    }
+  } catch {
+    return [];
+  }
+  const builtin = builtinCrewFromConfig(storage);
+  if (!builtin) return [];
+  const crews = [builtin];
+  saveCrews(crews, storage);
+  return crews;
+}
+
+export function saveCrews(
+  crews: Crew[],
+  storage: CrewStorage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(CREWS_KEY, JSON.stringify(crews));
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+export function loadActiveCrewId(
+  storage: CrewStorage | null = defaultStorage(),
+): string | null {
+  try {
+    return storage?.getItem(ACTIVE_CREW_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveCrewId(
+  id: string,
+  storage: CrewStorage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(ACTIVE_CREW_KEY, id);
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+export function resolveActiveCrew(
+  crews: Crew[],
+  storage: CrewStorage | null = defaultStorage(),
+): Crew | null {
+  if (crews.length === 0) return null;
+  const storedId = loadActiveCrewId(storage);
+  return (
+    crews.find((c) => c.id === storedId) ??
+    crews.find((c) => c.id === BUILTIN_CREW_ID) ??
+    crews[0] ??
+    null
+  );
+}
+
+const RANDOM_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+function randomToken(length: number): string {
+  const bytes = new Uint8Array(length);
+  const source =
+    typeof crypto !== "undefined" && "getRandomValues" in crypto
+      ? crypto
+      : null;
+  if (source) {
+    source.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return [...bytes].map((b) => RANDOM_ALPHABET[b % RANDOM_ALPHABET.length]).join("");
+}
+
+function uniqueCrewId(existingIds: Iterable<string>): string {
+  const taken = new Set(existingIds);
+  for (;;) {
+    const candidate = `crew-${randomToken(8)}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Create a brand-new crew: fresh unguessable VDO room + password, default
+ * channels. The creator shares `encodeCrewInvite(crew)` so friends can
+ * join without anything baked into the binary.
+ */
+export function createCrew(
+  name: string,
+  existingIds: Iterable<string> = [],
+): Crew {
+  const trimmed = name.trim().slice(0, 40) || "My Crew";
+  const slug = slugifyRoomId(trimmed).slice(0, 20);
+  return {
+    id: uniqueCrewId(existingIds),
+    name: trimmed,
+    room: `crew-${slug}-${randomToken(6)}`,
+    password: randomToken(24),
+    channels: defaultChannels(),
+    customChannels: [],
+  };
+}
+
+/** Same room+password already joined? Returns the existing crew. */
+export function findCrewByRoomPassword(
+  crews: Crew[],
+  room: string,
+  password: string,
+): Crew | null {
+  return crews.find((c) => c.room === room && c.password === password) ?? null;
+}
+
+export function removeCrew(crews: Crew[], id: string): Crew[] {
+  return crews.filter((c) => c.id !== id);
+}
+
+// ---------------------------------------------------------------------------
+// Crew invite codes: `crew1.<base64url(JSON)>` carrying name/room/password
+// (and channels when non-default). Treat like a password — DM only.
+// ---------------------------------------------------------------------------
+
+export type CrewInvitePayload = {
+  v: 1;
+  name: string;
+  room: string;
+  password: string;
+  channels?: Channel[];
+};
+
+function base64UrlEncode(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+}
+
+function base64UrlDecode(encoded: string): string {
+  const base64 = encoded.replaceAll("-", "+").replaceAll("_", "/");
+  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+export function encodeCrewInvite(crew: Crew): string {
+  const payload: CrewInvitePayload = {
+    v: 1,
+    name: crew.name,
+    room: crew.room,
+    password: crew.password,
+    channels: [...crew.channels, ...crew.customChannels],
+  };
+  return CREW_INVITE_PREFIX + base64UrlEncode(JSON.stringify(payload));
+}
+
+function payloadFromObject(value: unknown): CrewInvitePayload | null {
+  if (!value || typeof value !== "object") return null;
+  const p = value as Record<string, unknown>;
+  const room = typeof p.room === "string" ? p.room.trim() : "";
+  const password = typeof p.password === "string" ? p.password.trim() : "";
+  if (!room || !password || room.length > 200 || password.length > 200) {
+    return null;
+  }
+  const name =
+    typeof p.name === "string" && p.name.trim()
+      ? p.name.trim().slice(0, 40)
+      : "Joined Crew";
+  return {
+    v: 1,
+    name,
+    room,
+    password,
+    channels: validChannels(p.channels) ?? undefined,
+  };
+}
+
+function payloadFromVdoUrl(input: string): CrewInvitePayload | null {
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return null;
+  }
+  // Any pasted vdo.ninja (or app) URL carrying room+password works.
+  const room = url.searchParams.get("room")?.trim() ?? "";
+  const password = url.searchParams.get("password")?.trim() ?? "";
+  if (!room || !password) return null;
+  return payloadFromObject({ name: "Joined Crew", room, password });
+}
+
+/**
+ * Decode whatever the joiner pasted: a `crew1.` invite code, an app
+ * `#/join/<code>` link, raw invite JSON, or a direct vdo.ninja link
+ * (room+password query params).
+ */
+export function decodeCrewInvite(input: string): CrewInvitePayload | null {
+  const trimmed = input.trim().replace(/^["']+|["']+$/g, "");
+  if (!trimmed) return null;
+
+  const chunks = trimmed
+    .split(/\s+/)
+    .flatMap((chunk) => [chunk, chunk.replace(/^[("'<[]+|[)"'>\].,]+$/g, "")])
+    .filter(Boolean);
+
+  for (const chunk of chunks) {
+    const joinMatch = chunk.match(/#\/?join\/([^/?#\s]+)/i)?.[1];
+    const codeCandidate = joinMatch ?? chunk;
+    if (codeCandidate.startsWith(CREW_INVITE_PREFIX)) {
+      try {
+        const parsed = JSON.parse(
+          base64UrlDecode(codeCandidate.slice(CREW_INVITE_PREFIX.length)),
+        ) as unknown;
+        const payload = payloadFromObject(parsed);
+        if (payload) return payload;
+      } catch {
+        // Fall through to other formats.
+      }
+    }
+    if (chunk.startsWith("{")) {
+      try {
+        const payload = payloadFromObject(JSON.parse(chunk) as unknown);
+        if (payload) return payload;
+      } catch {
+        // Not JSON after all.
+      }
+    }
+    const fromUrl = payloadFromVdoUrl(chunk);
+    if (fromUrl) return fromUrl;
+  }
+  return null;
+}
+
+/** Build a local Crew from a decoded invite (fresh local id, deduped by caller). */
+export function crewFromInvite(
+  payload: CrewInvitePayload,
+  existingIds: Iterable<string> = [],
+): Crew {
+  return {
+    id: uniqueCrewId(existingIds),
+    name: payload.name,
+    room: payload.room,
+    password: payload.password,
+    channels: payload.channels ?? defaultChannels(),
+    customChannels: [],
+  };
+}
+
+/** Extract a crew invite code from `#/join/<code>` in the current URL. */
+export function crewJoinCodeFromLocation(
+  location: Location = window.location,
+): string | null {
+  const match = location.hash.match(/#\/?join\/([^/?#]+)/i)?.[1];
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match);
+  } catch {
+    return match;
+  }
+}
+
+/** Append/prepend a crew, deduping on room+password. Returns the crew to enter. */
+export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Crew } {
+  const existing = findCrewByRoomPassword(crews, crew.room, crew.password);
+  if (existing) return { crews, crew: existing };
+  return { crews: [...crews, crew], crew };
+}

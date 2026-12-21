@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { config } from "../config";
+import {
+  CREWS_KEY,
+  createCrew,
+  crewFromInvite,
+  decodeCrewInvite,
+  encodeCrewInvite,
+  findCrewByRoomPassword,
+  loadCrews,
+  removeCrew,
+  resolveActiveCrew,
+  saveActiveCrewId,
+  saveCrews,
+  upsertCrew,
+  type Crew,
+  type CrewStorage,
+} from "./crews";
+import { CHAT_HISTORY_KEY } from "./chatHistory";
+
+function fakeStorage(initial: Record<string, string> = {}): CrewStorage {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+    removeItem: (k) => void map.delete(k),
+  };
+}
+
+describe("createCrew", () => {
+  it("generates an unguessable room/password with default channels", () => {
+    const crew = createCrew("Game Night", []);
+    expect(crew.name).toBe("Game Night");
+    expect(crew.room).toMatch(/^crew-game-night-[a-z0-9]{6}$/);
+    expect(crew.password.length).toBeGreaterThanOrEqual(16);
+    expect(crew.channels.map((c) => c.id)).toEqual([
+      "general",
+      "hangout",
+      "voice",
+      "afk",
+    ]);
+    const other = createCrew("Game Night", [crew.id]);
+    expect(other.id).not.toBe(crew.id);
+    expect(other.room).not.toBe(crew.room);
+    expect(other.password).not.toBe(crew.password);
+  });
+
+  it("falls back to a default name", () => {
+    expect(createCrew("   ").name).toBe("My Crew");
+  });
+});
+
+describe("crew invite codes", () => {
+  const crew: Crew = {
+    id: "crew-local1",
+    name: "Game Night",
+    room: "crew-game-night-abc123",
+    password: "s3cret-password-value",
+    channels: [
+      { id: "general", name: "General", mode: "video" },
+      { id: "voice", name: "Voice", mode: "voice" },
+    ],
+    customChannels: [{ id: "movies", name: "Movies", mode: "video" }],
+  };
+
+  it("round-trips through encode/decode", () => {
+    const code = encodeCrewInvite(crew);
+    expect(code.startsWith("crew1.")).toBe(true);
+    const payload = decodeCrewInvite(code);
+    expect(payload).toMatchObject({
+      name: "Game Night",
+      room: "crew-game-night-abc123",
+      password: "s3cret-password-value",
+    });
+    expect(payload?.channels?.map((c) => c.id)).toEqual([
+      "general",
+      "voice",
+      "movies",
+    ]);
+  });
+
+  it("decodes an app #/join/ link", () => {
+    const code = encodeCrewInvite(crew);
+    const payload = decodeCrewInvite(`http://localhost:5173/#/join/${code}`);
+    expect(payload?.room).toBe(crew.room);
+    expect(payload?.password).toBe(crew.password);
+  });
+
+  it("decodes a direct vdo.ninja link", () => {
+    const link = `https://vdo.ninja/?room=${crew.room}&password=${crew.password}&group=general`;
+    const payload = decodeCrewInvite(link);
+    expect(payload?.room).toBe(crew.room);
+    expect(payload?.password).toBe(crew.password);
+  });
+
+  it("rejects junk", () => {
+    expect(decodeCrewInvite("")).toBeNull();
+    expect(decodeCrewInvite("hello there")).toBeNull();
+    expect(decodeCrewInvite("crew1.not-base64!!")).toBeNull();
+  });
+
+  it("builds a crew from an invite with a fresh local id", () => {
+    const payload = decodeCrewInvite(encodeCrewInvite(crew))!;
+    const joined = crewFromInvite(payload, [crew.id]);
+    expect(joined.id).not.toBe(crew.id);
+    expect(joined.room).toBe(crew.room);
+    expect(joined.customChannels).toEqual([]);
+  });
+});
+
+describe("crew list storage", () => {
+  it("saves and loads crews", () => {
+    const storage = fakeStorage();
+    const crew = createCrew("Alpha", []);
+    saveCrews([crew], storage);
+    expect(loadCrews(storage)).toEqual([crew]);
+  });
+
+  it("migrates the legacy single-server setup into a builtin crew", () => {
+    const storage = fakeStorage({
+      "crew.customChannels.v1": JSON.stringify([
+        { id: "movies", name: "Movies", mode: "video" },
+      ]),
+      [CHAT_HISTORY_KEY]: JSON.stringify({
+        general: [{ id: 1, text: "hi", from: "Sam", self: false, time: 1 }],
+      }),
+    });
+    const crews = loadCrews(storage);
+    if (!config.vdoRoom || !config.vdoPassword) {
+      // Generic/unconfigured build: no builtin to migrate.
+      expect(crews).toEqual([]);
+      return;
+    }
+    expect(crews).toHaveLength(1);
+    expect(crews[0]?.builtin).toBe(true);
+    expect(crews[0]?.room).toBe(config.vdoRoom);
+    expect(crews[0]?.customChannels.map((c) => c.id)).toEqual(["movies"]);
+    const history = JSON.parse(storage.getItem(CHAT_HISTORY_KEY) ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(history)).toEqual(["builtin:general"]);
+    // Migration is persisted: second load reads the crews key.
+    expect(loadCrews(storage)).toEqual(crews);
+    expect(storage.getItem(CREWS_KEY)).toContain("builtin");
+  });
+
+  it("resolves the active crew by stored id, then builtin, then first", () => {
+    const storage = fakeStorage();
+    const a = createCrew("A", []);
+    const b = createCrew("B", [a.id]);
+    const crews = [a, b];
+    expect(resolveActiveCrew(crews, storage)?.id).toBe(a.id);
+    saveActiveCrewId(b.id, storage);
+    expect(resolveActiveCrew(crews, storage)?.id).toBe(b.id);
+    expect(resolveActiveCrew([], storage)).toBeNull();
+  });
+
+  it("dedupes joins by room+password", () => {
+    const first = createCrew("One", []);
+    const dupe: Crew = { ...createCrew("One again", []), room: first.room, password: first.password };
+    const { crews, crew } = upsertCrew([first], dupe);
+    expect(crew.id).toBe(first.id);
+    expect(crews).toHaveLength(1);
+    expect(findCrewByRoomPassword(crews, first.room, first.password)?.id).toBe(first.id);
+  });
+
+  it("removes crews", () => {
+    const a = createCrew("A", []);
+    const b = createCrew("B", [a.id]);
+    expect(removeCrew([a, b], a.id)).toEqual([b]);
+  });
+});

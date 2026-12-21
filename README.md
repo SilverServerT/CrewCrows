@@ -32,6 +32,27 @@ https://your-app.example/#/i/<token>
 
 A valid invite creates a local session (default 14 days). Revoke by removing the hash from `VITE_INVITE_HASHES` and redeploying; existing sessions re-check the allowlist on load.
 
+## Crews (multi-server)
+
+A **Crew** is one private server: its own VDO.Ninja room + password and
+channel list, stored only on the device (localStorage). Builds can
+either bake in one legacy server (the env vars above, shown as the
+built-in crew) or ship generic with nothing baked in:
+
+- **Generic build** (room/password/invite hashes left empty): first run
+  opens the start screen — pick a display name, **create your own
+  crew** (generates a fresh private room + password), or **join a
+  crew** by pasting an invite code/link. Your crews list lives in the
+  sidebar; switch between them like Discord servers, and leave any
+  crew with its × button.
+- **Sharing a crew:** *Copy crew invite* in the sidebar copies a
+  `crew1.…` code carrying the crew name, room, and password. Friends
+  paste it under *Join a crew* (a direct vdo.ninja link with
+  `room`+`password` params, or an app `#/join/…` link, also works).
+  Treat invite codes like passwords — DM only.
+- **Legacy invite-gated builds** still work exactly as before; the
+  baked-in server appears as the first crew and invites gate entry.
+
 ## Generate invites
 
 ```bash
