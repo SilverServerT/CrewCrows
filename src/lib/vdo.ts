@@ -125,8 +125,6 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   if (opts.groupJoin !== false) url.searchParams.set("group", opts.channel.id);
   // Boolean flags: empty value is enough for VDO.Ninja
   url.searchParams.set("groupmode", "");
-  // Mixer layout: one tile per row, stacked vertically (1,2,3,4...).
-  url.searchParams.set("rows", "1,2,3,4");
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");
   url.searchParams.set("hidechat", "");

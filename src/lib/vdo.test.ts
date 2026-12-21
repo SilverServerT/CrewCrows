@@ -24,7 +24,6 @@ describe("buildVdoUrl", () => {
     expect(url.searchParams.get("label")).toBe("Sam");
     expect(url.searchParams.get("group")).toBe("general");
     expect(url.searchParams.has("groupmode")).toBe(true);
-    expect(url.searchParams.get("rows")).toBe("1,2,3,4");
     expect(url.searchParams.has("cleanoutput")).toBe(true);
     expect(url.searchParams.has("autostart")).toBe(true);
     expect(url.searchParams.has("webcam")).toBe(true);
