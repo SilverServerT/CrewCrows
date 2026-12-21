@@ -43,7 +43,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/assets/fonts/` | Self-hosted woff2: Nunito 400/600/700/800, Fraunces 600/700, Fredoka 600 (tile labels only) |
 | `src/fonts.css` | Generated `@font-face` for UI fonts |
 | `scripts/extract_brand_assets.py` | Reproducible asset extraction (Pillow; asserts source sizes) |
-| `electron/main.cjs` | Windows, pin, tray, pop-out stage IPC, downloads, media permissions, theme store + preload registration |
+| `electron/main.cjs` | Windows, pin, tray, pop-out stage IPC, downloads, media permissions, external-link handler |
 | `electron/preload.cjs` | `window.crewDesktop` bridge |
 | `electron/vdoThemePreload.cjs` | Injected into **every frame**; fetches theme CSS via sync IPC and appends `<style id="crew-theme">` (see §8) |
 | `electron/stage.html`, `stage-preload.cjs`, `stage.js` | Pop-out stage window hosting the VDO iframe |
@@ -111,9 +111,9 @@ Fonts are self-hosted (no runtime Google Fonts): Nunito (UI) + Fraunces (heading
 
 History: theme used to travel as `&base64css=` URL param. Embedding the cam-off banner data-URI there blew past nginx's URI limit (**414 Request-URI Too Large** — reproduced live). A protocol-rewrite (`protocol.handle('https')` + `net.fetch`) approach then **broke document loads** in rigs (black stage, stuck Connecting) and was removed.
 
-Current design (desktop): **no `base64css` param from the Electron app.** The renderer builds the full theme via `buildVdoThemeCss(accent, light)` (base theme + Fredoka label `@font-face` + cam-off banner holder layer) and sends it once via IPC `setVdoTheme`; main stores it and the **session preload** (`electron/vdoThemePreload.cjs`, registered via `session.defaultSession.setPreloads`) fetches it with `sendSync("vdo:getThemeCss")` in every frame and appends `<style id="crew-theme">`, retrying every 300 ms up to ~30 s if the theme hasn’t arrived yet (boot race). Browser fallback (`themeParam` default in `buildVdoUrl`, and standalone copy-links always) still sends `&base64css=` with the small base theme only.
+Current design: **theme travels via `&base64css=` again** (all clients — desktop, browser dev, standalone links). `buildVdoUrl` always sends `base64css=base64(buildVdoThemeCss(accent, light))`, where the cam-off banner is a 128px WebP (~2.6k base64 chars) embedded as the `.holder` background layer. Total stage URL measured at ~7.1k chars in the rig (under nginx's ~8k header limit; a length assertion test in `vdo.test.ts` guards it). In-app injection alternatives were tried and removed after rig probes proved session preloads and `insertCSS` do not reach the cross-origin (OOPIF) VDO iframe, and the protocol rewrite intermittently broke document loads. Do not reintroduce URL-embedded font files (Fredoka data-URI alone is ~22k chars) — tile labels use `Fredoka, system-ui…` and fall back gracefully.
 
-**Unverified at time of writing:** preload injection reaching the cross-origin VDO iframe (main-frame injection confirmed working; iframe `crew-theme` style presence was false in the last probe before the retry fix). The parent-side banner overlay (Stage, below) guarantees the banner visually regardless. **First verification step when resuming:** single rig, join a channel, cam on, probe the stage iframe target for `#crew-theme`, holder `backgroundImage` containing `data:image`, and label `fontFamily` containing `CrewLabel`. If preloads don’t run in the OOPIF, fallbacks in order: (1) small banner (128px, `cam-off-banner-sm.webp`, ~2.6k base64 chars) inside the base64css theme with total URL kept < ~7.5k chars (add a length assertion test), (2) accept CSS-silhouette placeholder only.
+The parent-side banner overlay (Stage, below) guarantees the banner visually regardless of tile state.
 
 **Cam-off banner surfaces:**
 - Tile placeholder: `.holder` background layer (banner medallion, `center/46% auto`) — visible when a peer publishes audio-only (cam off after having cam on, or self) because their video track is absent/transparent. Peers publishing *nothing* (mic+cam off) get **no tile at all** in VDO — inherent, cannot be fixed in-app.
@@ -154,7 +154,7 @@ Current: `quality=0` (1080p capture, 4000 kbps target) — likely already thrott
 
 ## 13. Pending / next steps (in order)
 
-1. **Verify preload theme injection in the VDO iframe** (§8): single lean rig, join solo, cam on → probe `#crew-theme`, holder bg data-image, label font. If preloads don’t run in the OOPIF: fall back to tiny banner embed in base64css (keep total URL < ~7.5k chars, add length test) and keep parent overlay as the always-visible guarantee.
+1. **Visual check of the banner tile with a real peer** (§8): URL-theme delivery is proven (pills/tints work via base64css; solo overlay verified), but a cam-off *peer* tile showing the banner medallion has not been screenshot-verified since the embed landed — two-peer rig, peer cam on → mic on → cam off, screenshot from the other side. Machine load permitting (rigs OOM under load).
 2. **Cook installers** when owner says so (§9): Windows generic + Linux baked, secrets-scan both `dist/` and packed `app.asar`.
 3. **Passkey implementation** per plan: spikes S5 (forward/password-match) + S6 done; remaining design choice is challenge–response crypto (pubkey recommended) before any app code. Owner decisions Q1–Q12.
 4. **Video-quality spike** (§12): presence-director `trb` pin check first, then 720p ladder + stats measurement.
