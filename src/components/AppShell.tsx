@@ -159,6 +159,25 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   });
   const [pinned, setPinned] = useState(false);
   const [stagePopped, setStagePopped] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("crew.sidebarCollapsed.v1") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("crew.sidebarCollapsed.v1", next ? "1" : "0");
+      } catch {
+        // Persistence is best-effort.
+      }
+      return next;
+    });
+  }, []);
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
@@ -586,9 +605,11 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   ];
 
   return (
-    <div className="shell">
+    <div className={`shell${sidebarCollapsed ? " shell--collapsed" : ""}`}>
       <PresenceObserver url={buildPresenceUrl()} onCounts={setRoomCounts} />
       <Sidebar
+        collapsed={sidebarCollapsed}
+        onToggleSidebar={toggleSidebar}
         roomCounts={roomCounts}
         channels={channels}
         customChannelIds={customChannels.map((c) => c.id)}

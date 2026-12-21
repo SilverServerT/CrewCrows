@@ -48,14 +48,50 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const atBottomRef = useRef(true);
+  const prevChannelRef = useRef<string | null>(null);
+  const [showJump, setShowJump] = useState(false);
+
+  // Follow new messages only while pinned to the bottom; when the user
+  // has scrolled up, show a jump-to-latest pill instead of yanking them.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+    if (!el) return;
+    if (prevChannelRef.current !== channelName) {
+      prevChannelRef.current = channelName;
+      atBottomRef.current = true;
+      setShowJump(false);
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    if (atBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      setShowJump(true);
+    }
+  }, [messages, channelName]);
+
+  function onListScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    atBottomRef.current = atBottom;
+    if (atBottom) setShowJump(false);
+  }
+
+  function jumpToLatest() {
+    const el = scrollRef.current;
+    if (!el) return;
+    atBottomRef.current = true;
+    setShowJump(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }
 
   function sendDraft() {
     const text = draft.trim();
     if (!text || !channelName) return;
+    atBottomRef.current = true;
+    setShowJump(false);
     onSend(text);
     setDraft("");
   }
@@ -71,6 +107,8 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
     setError(null);
     try {
       const dataUrl = await fileToChatImage(file);
+      atBottomRef.current = true;
+      setShowJump(false);
       onSendImage(dataUrl, file.name);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send that image.");
@@ -123,7 +161,16 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
       <h2 className="sidebar__label chat__title">
         Chat{channelName ? ` · ${channelName}` : ""}
       </h2>
-      <div className="chat__messages" ref={scrollRef}>
+      <div className="chat__messages" ref={scrollRef} onScroll={onListScroll}>
+        {showJump ? (
+          <button
+            type="button"
+            className="chat__jump"
+            onClick={jumpToLatest}
+          >
+            ↓ New messages
+          </button>
+        ) : null}
         {messages.length === 0 ? (
           <p className="chat__empty">
             {channelName ? "Say hello…" : "Join a channel to chat."}

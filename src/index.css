@@ -231,6 +231,63 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
+.sidebar__header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.shell--collapsed {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+
+.shell--collapsed .stage-row {
+  grid-template-columns: minmax(300px, 38%) minmax(0, 1fr);
+}
+
+.sidebar--rail {
+  align-items: center;
+  padding: 0.9rem 0.35rem;
+}
+
+.rail-btn {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+
+.rail-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.rail-btn--active {
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
+  color: var(--accent);
+}
+
+.rail-btn--small {
+  width: 32px;
+  height: 32px;
+  font-size: 1rem;
+}
+
+.rail-channels {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: center;
+  margin-top: 0.4rem;
+}
+
 .sidebar__brand {
   margin: 0;
   font-family: var(--font-display);
@@ -696,6 +753,7 @@ button {
 }
 
 .chat {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
@@ -846,6 +904,25 @@ button {
   font-size: 0.82rem;
 }
 
+.chat__jump {
+  position: absolute;
+  right: 0.7rem;
+  bottom: 6.5rem;
+  z-index: 5;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.chat__jump:hover {
+  background: var(--bg-hover);
+}
+
 .chat__imgpick {
   /* Override .btn--ghost width:100% — it must size to content in the form row. */
   width: auto;
@@ -979,6 +1056,20 @@ button {
     border-right: 0;
     border-bottom: 1px solid var(--line);
     max-height: 210px;
+  }
+
+  .shell--collapsed .stage-row {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar--rail {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .rail-channels {
+    display: flex;
+    margin-top: 0;
   }
 }
 

@@ -3,6 +3,8 @@ import { config, type Channel, type ChannelMode } from "../config";
 import type { AudioFilters, VdoDevice, VdoPeer } from "../lib/vdo";
 
 type Props = {
+  collapsed: boolean;
+  onToggleSidebar: () => void;
   channels: Channel[];
   activeChannelId: string | null;
   peers: VdoPeer[];
@@ -47,6 +49,8 @@ function LevelMeter({ level }: { level: number | null }) {
 }
 
 export function Sidebar({
+  collapsed,
+  onToggleSidebar,
   channels,
   activeChannelId,
   peers,
@@ -124,10 +128,51 @@ export function Sidebar({
     setEditingName(false);
   }
 
+  if (collapsed) {
+    return (
+      <aside className="sidebar sidebar--rail">
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={onToggleSidebar}
+          title="Expand sidebar"
+          aria-label="Expand sidebar"
+        >
+          »
+        </button>
+        <div className="rail-channels">
+          {channels.map((channel) => (
+            <button
+              key={channel.id}
+              type="button"
+              className={`rail-btn${channel.id === activeChannelId ? " rail-btn--active" : ""}`}
+              title={`${channel.name} (${roomCounts ? (roomCounts[channel.id] ?? 0) : "…"} people)`}
+              aria-label={channel.name}
+              onClick={() => onSelectChannel(channel)}
+            >
+              {channel.mode === "voice" ? "◎" : channel.mode === "idle" ? "○" : "◉"}
+            </button>
+          ))}
+        </div>
+      </aside>
+    );
+  }
+
   return (
     <aside className="sidebar">
       <header className="sidebar__header">
-        <h1 className="sidebar__brand">{config.serverName}</h1>
+        <div className="sidebar__header-row">
+          <h1 className="sidebar__brand">{config.serverName}</h1>
+          <button
+            type="button"
+            className="rail-btn rail-btn--small"
+            onClick={onToggleSidebar}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+          >
+            «
+          </button>
+        </div>
         {editingName ? (
           <form className="name-edit" onSubmit={saveName}>
             <input
