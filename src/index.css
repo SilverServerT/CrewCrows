@@ -685,6 +685,61 @@ button {
   padding: 0.6rem 0.9rem;
 }
 
+.channel-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.channel-list .channel {
+  flex: 1;
+  min-width: 0;
+}
+
+.channel__del {
+  flex: 0 0 auto;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.3rem 0.5rem;
+  cursor: pointer;
+}
+
+.channel__del:hover {
+  color: var(--danger);
+  background: var(--bg-hover);
+}
+
+.room-new-btn {
+  width: 100%;
+  margin-top: 0.4rem;
+  font-size: 0.88rem;
+}
+
+.room-create {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.room-create__row {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.room-create__select {
+  width: auto;
+  flex: 1;
+}
+
+.room-create__btn {
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+}
+
 @media (max-width: 860px) {
   .stage-row {
     grid-template-columns: 1fr;

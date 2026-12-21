@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { config, type Channel } from "../config";
+import {
+  config,
+  uniqueRoomId,
+  type Channel,
+  type ChannelMode,
+} from "../config";
 import { getDesktop } from "../lib/desktop";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -81,6 +86,27 @@ function persistMicSelection(sel: MicSelection | null): void {
 
 const AUDIO_FILTERS_KEY = "crew.audioFilters.v1";
 
+const CUSTOM_CHANNELS_KEY = "crew.customChannels.v1";
+
+function loadCustomChannels(): Channel[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_CHANNELS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Channel[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (c) =>
+        c &&
+        typeof c.id === "string" &&
+        c.id &&
+        typeof c.name === "string" &&
+        (c.mode === "video" || c.mode === "voice"),
+    );
+  } catch {
+    return [];
+  }
+}
+
 function loadAudioFilters(): AudioFilters {
   try {
     const raw = localStorage.getItem(AUDIO_FILTERS_KEY);
@@ -104,6 +130,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const [peers, setPeers] = useState<VdoPeer[]>([]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
+  const [customChannels, setCustomChannels] = useState<Channel[]>(loadCustomChannels);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
@@ -218,6 +245,46 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       setChannel(next);
     },
     [desktop, stagePopped, teardownBridge],
+  );
+
+  const persistCustomChannels = useCallback((next: Channel[]) => {
+    setCustomChannels(next);
+    try {
+      localStorage.setItem(CUSTOM_CHANNELS_KEY, JSON.stringify(next));
+    } catch {
+      // Persistence is best-effort.
+    }
+  }, []);
+
+  const createRoom = useCallback(
+    (name: string, mode: ChannelMode) => {
+      const trimmed = name.trim().slice(0, 40);
+      if (!trimmed) return;
+      const all = [
+        ...config.channels,
+        ...customChannels.filter(
+          (c) => !config.channels.some((cfg) => cfg.id === c.id),
+        ),
+      ];
+      const channel: Channel = {
+        id: uniqueRoomId(trimmed, all.map((c) => c.id)),
+        name: trimmed,
+        mode,
+      };
+      persistCustomChannels([...customChannels, channel]);
+      joinChannel(channel);
+    },
+    [customChannels, joinChannel, persistCustomChannels],
+  );
+
+  const deleteRoom = useCallback(
+    (id: string) => {
+      if (channel?.id === id) {
+        leaveChannel();
+      }
+      persistCustomChannels(customChannels.filter((c) => c.id !== id));
+    },
+    [channel, customChannels, leaveChannel, persistCustomChannels],
   );
 
   const toggleStage = useCallback(() => {
@@ -418,10 +485,20 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       ? (levels[unmatchedLevels[0] ?? ""] ?? null)
       : null;
 
+  const channels = [
+    ...config.channels,
+    ...customChannels.filter(
+      (c) => !config.channels.some((cfg) => cfg.id === c.id),
+    ),
+  ];
+
   return (
     <div className="shell">
       <Sidebar
-        channels={config.channels}
+        channels={channels}
+        customChannelIds={customChannels.map((c) => c.id)}
+        onCreateRoom={createRoom}
+        onDeleteRoom={deleteRoom}
         activeChannelId={channel?.id ?? null}
         peers={peers}
         levels={levels}

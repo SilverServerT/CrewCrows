@@ -35,6 +35,28 @@ export function parseChannels(raw: string | undefined): Channel[] {
   return parsed.length > 0 ? parsed : fallback;
 }
 
+/** Deterministic slug for a user-created room name (same name -> same id everywhere). */
+export function slugifyRoomId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/-+$/, "");
+  return slug || "room";
+}
+
+export function uniqueRoomId(name: string, existingIds: Iterable<string>): string {
+  const base = slugifyRoomId(name);
+  const taken = new Set(existingIds);
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 function parseHashes(raw: string | undefined): string[] {
   if (!raw?.trim()) return [];
   return raw

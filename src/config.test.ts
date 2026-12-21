@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { parseChannels } from "./config";
+import { parseChannels, slugifyRoomId, uniqueRoomId } from "./config";
+
+describe("room id slugs", () => {
+  it("slugifies names deterministically", () => {
+    expect(slugifyRoomId("My Cool Room!")).toBe("my-cool-room");
+    expect(slugifyRoomId("  Gaming  Nights ")).toBe("gaming-nights");
+    expect(slugifyRoomId("!!!")).toBe("room");
+    expect(slugifyRoomId("")).toBe("room");
+  });
+
+  it("suffixes collisions", () => {
+    expect(uniqueRoomId("General", ["general"])).toBe("general-2");
+    expect(uniqueRoomId("General", ["general", "general-2"])).toBe("general-3");
+    expect(uniqueRoomId("New Room", ["general"])).toBe("new-room");
+  });
+});
 
 describe("parseChannels", () => {
   it("parses id:Label:mode entries", () => {

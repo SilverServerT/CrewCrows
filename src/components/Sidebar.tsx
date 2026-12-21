@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { config, type Channel } from "../config";
+import { config, type Channel, type ChannelMode } from "../config";
 import type { AudioFilters, VdoDevice, VdoPeer } from "../lib/vdo";
 
 type Props = {
@@ -16,6 +16,9 @@ type Props = {
   onRenameName: (name: string) => void;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
+  customChannelIds: string[];
+  onCreateRoom: (name: string, mode: ChannelMode) => void;
+  onDeleteRoom: (id: string) => void;
   selfName: string;
   onSelectChannel: (channel: Channel) => void;
   onSignOut: () => void;
@@ -47,12 +50,27 @@ export function Sidebar({
   onRenameName,
   audioFilters,
   onToggleAudioFilter,
+  customChannelIds,
+  onCreateRoom,
+  onDeleteRoom,
   selfName,
   onSelectChannel,
   onSignOut,
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
+  const [creatingRoom, setCreatingRoom] = useState(false);
+  const [roomName, setRoomName] = useState("");
+  const [roomMode, setRoomMode] = useState<ChannelMode>("video");
+
+  function submitRoom(e: FormEvent) {
+    e.preventDefault();
+    const name = roomName.trim();
+    if (!name) return;
+    onCreateRoom(name, roomMode);
+    setCreatingRoom(false);
+    setRoomName("");
+  }
 
   function startEditName() {
     setNameDraft(selfName);
@@ -129,10 +147,71 @@ export function Sidebar({
                     {channel.mode === "voice" ? "voice" : "cam"}
                   </span>
                 </button>
+                {customChannelIds.includes(channel.id) ? (
+                  <button
+                    type="button"
+                    className="channel__del"
+                    title={`Delete room ${channel.name}`}
+                    aria-label={`Delete room ${channel.name}`}
+                    onClick={() => onDeleteRoom(channel.id)}
+                  >
+                    ×
+                  </button>
+                ) : null}
               </li>
             );
           })}
         </ul>
+        {creatingRoom ? (
+          <form className="room-create" onSubmit={submitRoom}>
+            <input
+              className="mic-select"
+              value={roomName}
+              onChange={(e) => setRoomName(e.target.value)}
+              placeholder="Room name"
+              maxLength={40}
+              autoFocus
+              aria-label="Room name"
+            />
+            <div className="room-create__row">
+              <select
+                className="mic-select room-create__select"
+                value={roomMode}
+                onChange={(e) => setRoomMode(e.target.value as ChannelMode)}
+                aria-label="Room type"
+              >
+                <option value="video">Video</option>
+                <option value="voice">Voice</option>
+              </select>
+              <button
+                type="submit"
+                className="btn btn--primary room-create__btn"
+                disabled={!roomName.trim()}
+              >
+                Create
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost room-create__btn"
+                onClick={() => setCreatingRoom(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="btn btn--ghost room-new-btn"
+            onClick={() => {
+              setRoomName("");
+              setRoomMode("video");
+              setCreatingRoom(true);
+            }}
+          >
+            + New room
+          </button>
+        )}
       </div>
 
       <div className="sidebar__section">
