@@ -346,8 +346,9 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     appliedMicRef.current = null;
     const handlers = {
       onPeers: (next: VdoPeer[]) => {
-        setPeers(next);
         if (next.length > 0) setConnected(true);
+        // Hide our own presence-director observer from the member list.
+        setPeers(next.filter((p) => p.label !== "CrewPresence"));
       },
       onLevels: (next: Record<string, number>) => {
         // Loudness only flows after room join — also a join signal if
