@@ -1,3 +1,4 @@
+import activeCrow from "../assets/brand/status-active.webp";
 import afkCrow from "../assets/brand/status-afk.webp";
 import camOffCrow from "../assets/brand/status-cam-off.webp";
 import camOnCrow from "../assets/brand/status-cam-on.webp";
@@ -20,6 +21,7 @@ const IMAGES = {
   camOff: camOffCrow,
   unmuted: unmutedCrow,
   silent: silentCrow,
+  active: activeCrow,
 } as const;
 
 export type CrowBadgeKind = keyof typeof IMAGES;

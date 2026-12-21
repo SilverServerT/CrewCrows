@@ -23,6 +23,7 @@ SIMPLIFIED_MARK = ROOT / "Gemini_Generated_Image_c81fcf57a2cddb80.jpeg"
 BRAND_SHEET = ROOT / "watermarked_img_12429627150632511673.jpg"
 INVERSE_SHEET = ROOT / "Gemini_Generated_Image_cfadd1373d1b2f45.jpeg"
 PROFILE_SHEET = ROOT / "Gemini_Generated_Image_8061e882ca5b4975.jpeg"
+CAM_OFF_BANNER = ROOT / "Gemini_Generated_Image_7f0e8dcc8fcd4747.jpeg"
 
 # Profile pictures: 5x4 grid, row-major avatar keys.
 PROFILE_NAMES = [
@@ -178,6 +179,9 @@ def main():
     with Image.open(PROFILE_SHEET) as im:
         assert im.size == (2304, 1728), f"profile sheet size {im.size} != (2304, 1728)"
         profiles = im.convert("RGB")
+    with Image.open(CAM_OFF_BANNER) as im:
+        assert im.size == (2688, 1512), f"cam-off banner size {im.size} != (2688, 1512)"
+        cam_off = im.convert("RGB")
 
     # 1. Full logo.
     crow_logo = BRAND_DIR / "crow-logo.webp"
@@ -265,6 +269,20 @@ def main():
         )
         verify(out, "WEBP", (128, 128))
 
+    # 3d. Cam-off banner medallion (embedded in the VDO tile theme).
+    bw, bh = cam_off.size
+    banner_box = (
+        round(bw * 0.295),
+        round(bh * 0.115),
+        round(bw * 0.705),
+        round(bh * 0.885),
+    )
+    banner_crop = cam_off.crop(banner_box)
+    banner_crop.resize(
+        (round(256 * banner_crop.size[0] / banner_crop.size[1]), 256), LANCZOS
+    ).save(BRAND_DIR / "cam-off-banner.webp", "WebP", quality=80, method=6)
+    verify(BRAND_DIR / "cam-off-banner.webp", "WEBP")
+
     # 4. App icon PNG from full master.
     icon_png = BUILD_DIR / "icon.png"
     full.resize((512, 512), LANCZOS).save(icon_png, "PNG")
@@ -302,6 +320,7 @@ def main():
     brand_files += [BRAND_DIR / name for name, _ in SHEET_CROPS]
     brand_files += [BRAND_DIR / name for name, _ in INVERSE_CROPS]
     brand_files += [BRAND_DIR / f"avatar-{name}.webp" for name in PROFILE_NAMES]
+    brand_files.append(BRAND_DIR / "cam-off-banner.webp")
     total = sum(p.stat().st_size for p in brand_files)
     print("-" * 90)
     print(f"src/assets/brand total: {total} bytes ({len(brand_files)} files)")

@@ -92,6 +92,9 @@ button {
 .gate__panel {
   position: relative;
   width: min(440px, 100%);
+  max-height: calc(100dvh - 4rem);
+  overflow-y: auto;
+  scrollbar-width: none;
   padding: 2.25rem 2rem;
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) + 4px);
@@ -696,6 +699,69 @@ button {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
+/* Custom tooltips for icon-only buttons (faster + prettier than title). */
+.ctrl.ctrl--icon {
+  position: relative;
+}
+
+.ctrl.ctrl--icon::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translate(-50%, 4px);
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+  z-index: 30;
+}
+
+.ctrl.ctrl--icon:hover::after,
+.ctrl.ctrl--icon:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Live mic: gentle pulse ring; speaking adds a brighter glow. */
+.ctrl--live {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.ctrl--live .crow-badge {
+  transition:
+    transform 0.18s ease,
+    filter 0.18s ease;
+}
+
+/* Speaking swaps in the Active crow (see ControlBar) + a cheap
+   transform pop — no shadow repainting per frame. */
+.ctrl--speaking .crow-badge {
+  transform: scale(1.14);
+  filter: brightness(1.3) saturate(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctrl--live .crow-badge {
+    transition: none;
+  }
+
+  .ctrl.ctrl--icon::after {
+    transition: none;
+  }
+}
+
 .crow-avatar {
   border-radius: 50%;
   flex: 0 0 auto;
@@ -783,6 +849,7 @@ button {
 .crew-list::-webkit-scrollbar,
 .member-list::-webkit-scrollbar,
 .start-panel::-webkit-scrollbar,
+.gate__panel::-webkit-scrollbar,
 .settings-scroll::-webkit-scrollbar {
   display: none;
 }

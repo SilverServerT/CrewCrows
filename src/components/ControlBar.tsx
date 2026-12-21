@@ -84,11 +84,11 @@ export function ControlBar({
       <div className="controls__actions">
         <button
           type="button"
-          className={`ctrl ctrl--icon ${!micEnabled || micMuted ? "ctrl--off" : ""}`}
+          className={`ctrl ctrl--icon ${!micEnabled || micMuted ? "ctrl--off" : ""}${micEnabled && !micMuted ? " ctrl--live" : ""}${volSpeaking ? " ctrl--speaking" : ""}`}
           onClick={onToggleMic}
           disabled={!channel || channel.mode === "idle"}
           aria-label={!micEnabled || micMuted ? "Mic off" : "Mic on"}
-          title={
+          data-tooltip={
             channel?.mode === "idle"
               ? "Idle channel — no microphone"
               : !micEnabled
@@ -102,6 +102,8 @@ export function ControlBar({
             <CrowBadge kind="muted" size={32} />
           ) : micMuted ? (
             <CrowBadge kind="silent" size={32} />
+          ) : volSpeaking ? (
+            <CrowBadge kind="active" size={32} />
           ) : (
             <CrowBadge kind="unmuted" size={32} />
           )}
@@ -118,7 +120,7 @@ export function ControlBar({
                 ? "Cam on"
                 : "Cam off"
           }
-          title={
+          data-tooltip={
             channel?.mode === "idle"
               ? "Idle channel — no camera"
               : camEnabled
