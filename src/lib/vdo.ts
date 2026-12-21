@@ -40,6 +40,10 @@ export type BuildVdoUrlOptions = {
   /** Selected microphone deviceId (inside VDO.Ninja). Omit for system default. */
   audioDevice?: string;
   audioFilters?: AudioFilters;
+  /** Publisher aspect ratio crop, e.g. "16:9" presets or a decimal string. */
+  aspectRatio?: string;
+  /** Crop/pan to keep the detected face framed (&autofacecrop). */
+  faceCrop?: boolean;
 };
 
 export type VdoDevice = {
@@ -83,6 +87,9 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("quality", "0");
   url.searchParams.set("showlabels", "");
   url.searchParams.set("base64css", base64Encode(VDO_THEME_CSS));
+  // Publisher-side video crop: aspect ratio crop and/or auto face crop.
+  if (opts.aspectRatio) url.searchParams.set("aspectratio", opts.aspectRatio);
+  if (opts.faceCrop) url.searchParams.set("autofacecrop", "");
   // Enable loudness (volume-level) event push for meter feedback.
   url.searchParams.set("getloudness", "");
   if (opts.audioDevice && opts.audioDevice !== "default") {
@@ -150,12 +157,16 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
 export function buildStandaloneVdoLink(opts: {
   channel: Channel;
   audioFilters?: AudioFilters;
+  aspectRatio?: string;
+  faceCrop?: boolean;
 }): string {
   const url = new URL(
     buildVdoUrl({
       displayName: "Guest",
       channel: opts.channel,
       audioFilters: opts.audioFilters,
+      aspectRatio: opts.aspectRatio,
+      faceCrop: opts.faceCrop,
     }),
   );
   url.searchParams.delete("audiodevice");

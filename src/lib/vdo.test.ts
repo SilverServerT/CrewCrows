@@ -151,6 +151,25 @@ describe("buildVdoUrl", () => {
   });
 });
 
+describe("publisher video crop", () => {
+  it("sets aspectratio and autofacecrop when requested", () => {
+    const url = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: video,
+        aspectRatio: "square",
+        faceCrop: true,
+      }),
+    );
+    expect(url.searchParams.get("aspectratio")).toBe("square");
+    expect(url.searchParams.has("autofacecrop")).toBe(true);
+
+    const plain = new URL(buildVdoUrl({ displayName: "Sam", channel: video }));
+    expect(plain.searchParams.has("aspectratio")).toBe(false);
+    expect(plain.searchParams.has("autofacecrop")).toBe(false);
+  });
+});
+
 describe("idle channels", () => {
   it("disables both devices but keeps autostart flags", () => {
     const url = new URL(

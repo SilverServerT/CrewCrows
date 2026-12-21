@@ -18,6 +18,10 @@ type Props = {
   copyLink: string;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
+  videoAspect: string | null;
+  onSelectVideoAspect: (value: string | null) => void;
+  faceCrop: boolean;
+  onToggleFaceCrop: (enabled: boolean) => void;
   customChannelIds: string[];
   /** Occupant counts per room id from presence observer; null until first poll. */
   roomCounts: Record<string, number> | null;
@@ -55,6 +59,10 @@ export function Sidebar({
   copyLink,
   audioFilters,
   onToggleAudioFilter,
+  videoAspect,
+  onSelectVideoAspect,
+  faceCrop,
+  onToggleFaceCrop,
   customChannelIds,
   roomCounts,
   onCreateRoom,
@@ -251,6 +259,34 @@ export function Sidebar({
             + New room
           </button>
         )}
+      </div>
+
+      <div className="sidebar__section">
+        <h2 className="sidebar__label">Video</h2>
+        <select
+          className="mic-select"
+          aria-label="Video aspect ratio"
+          value={videoAspect ?? "auto"}
+          onChange={(e) =>
+            onSelectVideoAspect(e.target.value === "auto" ? null : e.target.value)
+          }
+        >
+          <option value="auto">Auto aspect</option>
+          <option value="landscape">16:9 Landscape</option>
+          <option value="1.33333">4:3</option>
+          <option value="square">Square 1:1</option>
+          <option value="portrait">Portrait 9:16</option>
+        </select>
+        <div className="audio-filters">
+          <label className="audio-filter">
+            <input
+              type="checkbox"
+              checked={faceCrop}
+              onChange={(e) => onToggleFaceCrop(e.target.checked)}
+            />
+            <span>Auto face crop</span>
+          </label>
+        </div>
       </div>
 
       <div className="sidebar__section">

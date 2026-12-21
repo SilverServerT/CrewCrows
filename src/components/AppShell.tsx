@@ -143,6 +143,20 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
+  const [videoAspect, setVideoAspect] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem("crew.videoAspect.v1") || null;
+    } catch {
+      return null;
+    }
+  });
+  const [faceCrop, setFaceCrop] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("crew.faceCrop.v1") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [pinned, setPinned] = useState(false);
   const [stagePopped, setStagePopped] = useState(false);
 
@@ -233,6 +247,25 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     if (deviceId && deviceId !== "default") {
       bridgeRef.current?.send({ changeAudioDevice: deviceId });
       appliedMicRef.current = deviceId;
+    }
+  }, []);
+
+  const selectVideoAspect = useCallback((value: string | null) => {
+    setVideoAspect(value);
+    try {
+      if (value) localStorage.setItem("crew.videoAspect.v1", value);
+      else localStorage.removeItem("crew.videoAspect.v1");
+    } catch {
+      // Persistence is best-effort.
+    }
+  }, []);
+
+  const toggleFaceCrop = useCallback((enabled: boolean) => {
+    setFaceCrop(enabled);
+    try {
+      localStorage.setItem("crew.faceCrop.v1", enabled ? "1" : "0");
+    } catch {
+      // Persistence is best-effort.
     }
   }, []);
 
@@ -345,6 +378,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       channel,
       audioDevice: micSelection?.deviceId ?? undefined,
       audioFilters,
+      aspectRatio: videoAspect ?? undefined,
+      faceCrop,
     });
     void desktop.openStage({ url, title: channel.name }).then((opened) => {
       if (opened) {
@@ -354,7 +389,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         setStagePopped(true);
       }
     });
-  }, [audioFilters, channel, desktop, micSelection, session.displayName, stagePopped]);
+  }, [audioFilters, channel, desktop, faceCrop, micSelection, session.displayName, stagePopped, videoAspect]);
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
   useEffect(() => {
@@ -529,6 +564,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
           channel,
           audioDevice: micSelection?.deviceId ?? undefined,
           audioFilters,
+          aspectRatio: videoAspect ?? undefined,
+          faceCrop,
         })
       : null;
 
@@ -568,7 +605,13 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         copyLink={buildStandaloneVdoLink({
           channel: channel ?? config.channels[0],
           audioFilters,
+          aspectRatio: videoAspect ?? undefined,
+          faceCrop,
         })}
+        videoAspect={videoAspect}
+        onSelectVideoAspect={selectVideoAspect}
+        faceCrop={faceCrop}
+        onToggleFaceCrop={toggleFaceCrop}
         audioFilters={audioFilters}
         onToggleAudioFilter={toggleAudioFilter}
         selfName={session.displayName}
