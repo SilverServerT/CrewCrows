@@ -3,8 +3,10 @@ import type { Channel } from "../config";
 import {
   VDO_THEME_CSS,
   VdoPeerTracker,
+  buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
+  parsePresenceCounts,
   createVdoBridgeForTransport,
   type VdoPeer,
 } from "./vdo";
@@ -159,6 +161,30 @@ describe("buildStandaloneVdoLink", () => {
     expect(url.searchParams.has("base64css")).toBe(true);
     expect(url.searchParams.has("audiodevice")).toBe(false);
     expect(url.searchParams.has("iframetarget")).toBe(false);
+  });
+});
+
+describe("presence", () => {
+  it("builds a director observer URL", () => {
+    const url = new URL(buildPresenceUrl());
+    expect(url.origin).toBe("https://vdo.ninja");
+    expect(url.searchParams.has("director")).toBe(true);
+    expect(url.searchParams.has("cleanoutput")).toBe(true);
+    expect(url.searchParams.has("pauseinvisible")).toBe(true);
+    expect(url.searchParams.has("group")).toBe(false);
+  });
+
+  it("counts streams per group from getDetails", () => {
+    expect(
+      parsePresenceCounts({
+        cib: "crew-presence",
+        s1: { group: ["general"], label: "A" },
+        s2: { group: ["general"], label: "B" },
+        s3: { group: ["afk"], label: "C" },
+        s4: { label: "no group" },
+        s5: "junk",
+      }),
+    ).toEqual({ general: 2, afk: 1 });
   });
 });
 

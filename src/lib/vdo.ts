@@ -153,6 +153,39 @@ export function buildStandaloneVdoLink(opts: {
   return url.toString();
 }
 
+/**
+ * Hidden director-observer URL for room presence counts. A director
+ * receives getDetails with per-stream `group` fields for every guest in
+ * the room (all Crew channels), which a normal group member cannot see.
+ * `pauseinvisible` keeps the hidden director page from decoding media.
+ */
+export function buildPresenceUrl(): string {
+  const url = new URL(config.vdoOrigin + "/");
+  url.searchParams.set("director", config.vdoRoom);
+  url.searchParams.set("password", config.vdoPassword);
+  url.searchParams.set("label", "CrewPresence");
+  url.searchParams.set("cleanoutput", "");
+  url.searchParams.set("autostart", "");
+  url.searchParams.set("pauseinvisible", "");
+  return url.toString();
+}
+
+/** Count streams per group from a getDetails reply object. */
+export function parsePresenceCounts(
+  details: Record<string, unknown>,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    const groups = (detail as { group?: unknown }).group;
+    if (!Array.isArray(groups)) continue;
+    for (const g of groups) {
+      if (typeof g === "string" && g) counts[g] = (counts[g] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
 export type VdoPeer = {
   uuid: string;
   streamID?: string;

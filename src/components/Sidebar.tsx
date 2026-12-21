@@ -19,6 +19,8 @@ type Props = {
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
   customChannelIds: string[];
+  /** Occupant counts per room id from presence observer; null until first poll. */
+  roomCounts: Record<string, number> | null;
   onCreateRoom: (name: string, mode: ChannelMode) => void;
   onDeleteRoom: (id: string) => void;
   selfName: string;
@@ -54,6 +56,7 @@ export function Sidebar({
   audioFilters,
   onToggleAudioFilter,
   customChannelIds,
+  roomCounts,
   onCreateRoom,
   onDeleteRoom,
   selfName,
@@ -160,6 +163,7 @@ export function Sidebar({
         <ul className="channel-list">
           {channels.map((channel) => {
             const active = channel.id === activeChannelId;
+            const count = roomCounts ? (roomCounts[channel.id] ?? 0) : null;
             return (
               <li key={channel.id}>
                 <button
@@ -171,6 +175,12 @@ export function Sidebar({
                     {channel.mode === "voice" ? "◎" : "◉"}
                   </span>
                   <span className="channel__name">{channel.name}</span>
+                  <span
+                    className={`channel__count${count !== null && count > 0 ? " channel__count--on" : ""}`}
+                    title="People in this room"
+                  >
+                    {count ?? "…"}
+                  </span>
                   <span className="channel__mode">
                     {channel.mode === "voice" ? "voice" : "cam"}
                   </span>

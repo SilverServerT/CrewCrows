@@ -10,6 +10,7 @@ import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
+  buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
   createVdoBridge,
@@ -23,6 +24,7 @@ import {
 import { ChatPanel, type ChatEntry } from "./ChatPanel";
 import { ControlBar } from "./ControlBar";
 import { Sidebar } from "./Sidebar";
+import { PresenceObserver } from "./PresenceObserver";
 import { Stage } from "./Stage";
 
 type Props = {
@@ -131,6 +133,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const [peers, setPeers] = useState<VdoPeer[]>([]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
+  const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [customChannels, setCustomChannels] = useState<Channel[]>(loadCustomChannels);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
@@ -342,8 +345,14 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
 
     appliedMicRef.current = null;
     const handlers = {
-      onPeers: setPeers,
+      onPeers: (next: VdoPeer[]) => {
+        setPeers(next);
+        if (next.length > 0) setConnected(true);
+      },
       onLevels: (next: Record<string, number>) => {
+        // Loudness only flows after room join — also a join signal if
+        // joined-room-complete was missed (fast cache load race).
+        setConnected(true);
         setLevels((prev) => ({ ...prev, ...next }));
       },
       onChat: (msg: VdoChatMessage) => {
@@ -495,7 +504,9 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
 
   return (
     <div className="shell">
+      <PresenceObserver url={buildPresenceUrl()} onCounts={setRoomCounts} />
       <Sidebar
+        roomCounts={roomCounts}
         channels={channels}
         customChannelIds={customChannels.map((c) => c.id)}
         onCreateRoom={createRoom}

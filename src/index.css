@@ -286,7 +286,7 @@ button {
 .channel {
   width: 100%;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr auto auto;
   align-items: center;
   gap: 0.55rem;
   padding: 0.55rem 0.65rem;
@@ -698,6 +698,35 @@ button {
 .channel-list .channel {
   flex: 1;
   min-width: 0;
+}
+
+.channel__count {
+  min-width: 1.7rem;
+  text-align: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--text-dim);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.channel__count--on {
+  background: var(--accent);
+  border-color: transparent;
+  color: #042218;
+}
+
+.presence-frame {
+  position: fixed;
+  left: -10px;
+  top: -10px;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
 }
 
 .channel__del {
