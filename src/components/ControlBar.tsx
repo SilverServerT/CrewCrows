@@ -97,7 +97,7 @@ export function ControlBar({
             "Mic on"
           ) : (
             <>
-              <CrowBadge kind="muted" size={18} /> Mic off
+              <CrowBadge kind="muted" size={22} /> Mic off
             </>
           )}
         </button>
@@ -120,13 +120,23 @@ export function ControlBar({
             ? camEnabled
               ? (
                 <>
-                  <CrowBadge kind="camOn" size={18} /> Cam on
+                  <CrowBadge kind="camOn" size={22} /> Cam on
                 </>
               )
               : "Cam off"
             : channel?.mode === "idle"
-              ? "Idle"
-              : "Voice only"}
+              ? (
+                <>
+                  <CrowBadge kind="afk" size={22} /> Idle
+                </>
+              )
+              : channel?.mode === "voice"
+                ? (
+                  <>
+                    <CrowBadge kind="voice" size={22} /> Voice only
+                  </>
+                )
+                : "Voice only"}
         </button>
         {onToggleStage ? (
           <button

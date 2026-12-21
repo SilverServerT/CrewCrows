@@ -280,9 +280,9 @@ export function Sidebar({
               onClick={() => onSelectChannel(channel)}
             >
               {channel.mode === "voice" ? (
-                <CrowBadge kind="voice" size={20} />
+                <CrowBadge kind="voice" size={22} />
               ) : channel.mode === "idle" ? (
-                <CrowBadge kind="afk" size={20} />
+                <CrowBadge kind="afk" size={22} />
               ) : (
                 "◉"
               )}
@@ -497,9 +497,9 @@ export function Sidebar({
                 >
                   <span className="channel__glyph" aria-hidden>
                     {channel.mode === "voice" ? (
-                      <CrowBadge kind="voice" size={18} />
+                      <CrowBadge kind="voice" size={22} />
                     ) : channel.mode === "idle" ? (
-                      <CrowBadge kind="afk" size={18} />
+                      <CrowBadge kind="afk" size={22} />
                     ) : (
                       "◉"
                     )}
