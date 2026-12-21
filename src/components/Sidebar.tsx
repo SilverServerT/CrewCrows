@@ -15,6 +15,8 @@ type Props = {
   onSelectMic: (deviceId: string | null, label: string | null) => void;
   onRenameName: (name: string) => void;
   inviteLink: string;
+  /** Direct vdo.ninja link for the active channel, null when not in one. */
+  vdoLink: string | null;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
   customChannelIds: string[];
@@ -50,6 +52,7 @@ export function Sidebar({
   onSelectMic,
   onRenameName,
   inviteLink,
+  vdoLink,
   audioFilters,
   onToggleAudioFilter,
   customChannelIds,
@@ -61,7 +64,7 @@ export function Sidebar({
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
-  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [copiedKind, setCopiedKind] = useState<"invite" | "vdo" | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
@@ -80,15 +83,15 @@ export function Sidebar({
     setEditingName(true);
   }
 
-  async function copyInviteLink() {
+  async function copyText(text: string, kind: "invite" | "vdo") {
     let ok = false;
     try {
-      await navigator.clipboard.writeText(inviteLink);
+      await navigator.clipboard.writeText(text);
       ok = true;
     } catch {
       try {
         const ta = document.createElement("textarea");
-        ta.value = inviteLink;
+        ta.value = text;
         ta.style.position = "fixed";
         ta.style.opacity = "0";
         document.body.appendChild(ta);
@@ -100,8 +103,8 @@ export function Sidebar({
       }
     }
     if (!ok) return;
-    setCopiedInvite(true);
-    window.setTimeout(() => setCopiedInvite(false), 2000);
+    setCopiedKind(kind);
+    window.setTimeout(() => setCopiedKind(null), 2000);
   }
 
   function saveName(e: FormEvent) {
@@ -323,11 +326,20 @@ export function Sidebar({
         <button
           type="button"
           className="btn btn--ghost invite-copy"
-          onClick={copyInviteLink}
-          disabled={copiedInvite}
-          title="Copy your invite link — treat it like a password"
+          onClick={() => void copyText(inviteLink, "invite")}
+          disabled={copiedKind === "invite"}
+          title="Copy your Crew invite link — treat it like a password"
         >
-          {copiedInvite ? "Copied!" : "Copy invite link"}
+          {copiedKind === "invite" ? "Copied!" : "Copy invite link"}
+        </button>
+        <button
+          type="button"
+          className="btn btn--ghost invite-copy"
+          onClick={() => vdoLink && void copyText(vdoLink, "vdo")}
+          disabled={!vdoLink || copiedKind === "vdo"}
+          title="Direct vdo.ninja link for this channel (no app needed) — contains the room password, DM only"
+        >
+          {copiedKind === "vdo" ? "Copied!" : "Copy VDO link"}
         </button>
         <button type="button" className="btn btn--ghost" onClick={onSignOut}>
           Sign out

@@ -49,6 +49,12 @@ deployed URL so links copied from the desktop app work for invitees).
 The copied token is the one you signed in with, so it stays valid until
 its hash is removed from `VITE_INVITE_HASHES` and the app is rebuilt.
 
+The sidebar also has **Copy VDO link** (active while in a channel): a
+direct `vdo.ninja` URL for that channel with the Crew theme encoded —
+for invitees with no Crew app/web deployment. It bypasses the invite
+gate and contains the room password, so DM it privately only. The
+recipient appears as “Guest” and uses their own default mic/camera.
+
 ## Channels
 
 Configure with `VITE_CHANNELS`:

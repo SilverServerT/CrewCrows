@@ -131,6 +131,28 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   return url.toString();
 }
 
+/**
+ * Standalone vdo.ninja link for someone without the app: same room/group
+ * and theme, but no iframe-only params (iframetarget) and no audiodevice
+ * (deviceIds are per-machine — the recipient's default mic is used).
+ * Carries the room password: treat like a password, DM only.
+ */
+export function buildStandaloneVdoLink(opts: {
+  channel: Channel;
+  audioFilters?: AudioFilters;
+}): string {
+  const url = new URL(
+    buildVdoUrl({
+      displayName: "Guest",
+      channel: opts.channel,
+      audioFilters: opts.audioFilters,
+    }),
+  );
+  url.searchParams.delete("audiodevice");
+  url.searchParams.delete("iframetarget");
+  return url.toString();
+}
+
 export type VdoPeer = {
   uuid: string;
   streamID?: string;

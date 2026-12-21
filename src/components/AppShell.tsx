@@ -14,6 +14,7 @@ import {
 } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
+  buildStandaloneVdoLink,
   buildVdoUrl,
   createVdoBridge,
   createVdoBridgeForTransport,
@@ -512,6 +513,11 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         onSelectMic={selectMic}
         onRenameName={renameName}
         inviteLink={inviteLinkForToken(session.inviteToken)}
+        vdoLink={
+          channel
+            ? buildStandaloneVdoLink({ channel, audioFilters })
+            : null
+        }
         audioFilters={audioFilters}
         onToggleAudioFilter={toggleAudioFilter}
         selfName={session.displayName}

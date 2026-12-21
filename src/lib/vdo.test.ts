@@ -3,6 +3,7 @@ import type { Channel } from "../config";
 import {
   VDO_THEME_CSS,
   VdoPeerTracker,
+  buildStandaloneVdoLink,
   buildVdoUrl,
   createVdoBridgeForTransport,
   type VdoPeer,
@@ -144,6 +145,20 @@ describe("buildVdoUrl", () => {
     // on its pre-join screen; videodevice=0 keeps the camera off.
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.has("push")).toBe(true);
+  });
+});
+
+describe("buildStandaloneVdoLink", () => {
+  it("is a direct vdo.ninja link without device/iframe params", () => {
+    const url = new URL(buildStandaloneVdoLink({ channel: voice }));
+    expect(url.origin).toBe("https://vdo.ninja");
+    expect(url.searchParams.get("group")).toBe("afk");
+    expect(url.searchParams.get("label")).toBe("Guest");
+    expect(url.searchParams.get("videodevice")).toBe("0");
+    expect(url.searchParams.has("push")).toBe(true);
+    expect(url.searchParams.has("base64css")).toBe(true);
+    expect(url.searchParams.has("audiodevice")).toBe(false);
+    expect(url.searchParams.has("iframetarget")).toBe(false);
   });
 });
 
