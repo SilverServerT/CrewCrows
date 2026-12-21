@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   isDesktop: true,
   platform: process.platform,
   focusWindow: () => ipcRenderer.invoke("window:focus"),
+  setVdoTheme: (css) => ipcRenderer.invoke("vdo:setTheme", String(css || "")),
   notify: (title, body) => ipcRenderer.invoke("notify", { title, body }),
   setPinned: (pinned) => ipcRenderer.invoke("window:setPinned", Boolean(pinned)),
   isPinned: () => ipcRenderer.invoke("window:isPinned"),

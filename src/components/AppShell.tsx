@@ -13,6 +13,7 @@ import { clearSession, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
+  buildVdoThemeCss,
   buildStandaloneVdoLink,
   buildVdoUrl,
   createVdoBridge,
@@ -163,6 +164,11 @@ function loadAudioFilters(): AudioFilters {
 
 export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onRotateCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
+  // Hand the full VDO theme (incl. banner) to Electron for in-app
+  // injection; the iframe URL itself stays short (no base64css).
+  useEffect(() => {
+    if (desktop) void desktop.setVdoTheme(buildVdoThemeCss());
+  }, [desktop]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
 

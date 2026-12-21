@@ -18,6 +18,8 @@ export type CrewDesktop = {
   closeStage: () => Promise<void>;
   isStageOpen: () => Promise<boolean>;
   onStageClosed: (handler: () => void) => () => void;
+  /** Hand the VDO theme CSS to the main process for in-app injection. */
+  setVdoTheme: (css: string) => Promise<void>;
   /** Send a VDO.Ninja iframe-API command to the popped-out stage. */
   sendStageCommand: (message: Record<string, unknown>) => void;
   /** Subscribe to VDO.Ninja event payloads forwarded from the stage window. */

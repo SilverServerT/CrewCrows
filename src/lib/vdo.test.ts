@@ -51,6 +51,31 @@ describe("buildVdoUrl", () => {
     expect(decoded).toContain("--tile-base1");
   });
 
+  it("omits base64css in the desktop app (theme injected in-app)", () => {
+    const g = globalThis as { window?: unknown };
+    const prev = g.window;
+    g.window = {
+      crewDesktop: { isDesktop: true },
+      location: { origin: "file://" },
+    };
+    try {
+      const url = new URL(buildVdoUrl({ displayName: "Sam", channel: video }));
+      expect(url.searchParams.has("base64css")).toBe(false);
+      // Explicit themeParam still wins (standalone browser links).
+      const forced = new URL(
+        buildVdoUrl({
+          displayName: "Sam",
+          channel: video,
+          themeParam: true,
+        }),
+      );
+      expect(forced.searchParams.has("base64css")).toBe(true);
+    } finally {
+      if (prev === undefined) delete g.window;
+      else g.window = prev;
+    }
+  });
+
   it("sets audiodevice only for a specific microphone", () => {
     const picked = new URL(
       buildVdoUrl({ displayName: "Sam", channel: video, audioDevice: "dev-123" }),

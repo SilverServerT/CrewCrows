@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, Tray, session, shell } = require("electron");
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
@@ -88,6 +88,58 @@ if (process.platform === "linux" && process.env.CREW_OZONE) {
 function resolveIcon() {
   if (app.isPackaged) return path.join(process.resourcesPath, "icon.png");
   return path.join(__dirname, "..", "build-resources", "icon.png");
+}
+
+// ---------------------------------------------------------------------------
+// VDO theme injection: the renderer hands us its theme CSS once (IPC
+// "vdo:setTheme"). We inject it into vdo.ninja documents in-app instead
+// of sending it through the &base64css= URL parameter, which keeps
+// URLs short (nginx rejects ~12KB URIs with 414) and lets the theme
+// include artwork. Two paths, same CSS: rewriting the HTML document,
+// and insertCSS on every frame load as a fallback.
+// ---------------------------------------------------------------------------
+let injectedThemeCss = "";
+
+function installVdoThemeHandler() {
+  protocol.handle("https", async (request) => {
+    const url = request.url;
+    if (
+      !injectedThemeCss ||
+      (url !== VDO_ORIGIN && !url.startsWith(VDO_ORIGIN + "/"))
+    ) {
+      return net.fetch(request);
+    }
+    let response;
+    try {
+      response = await net.fetch(request);
+    } catch {
+      return net.fetch(request);
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("text/html")) return response;
+    try {
+      const html = await response.text();
+      if (!html.includes("</head>")) return new Response(html, response);
+      const styled = html.replace(
+        "</head>",
+        `<style>${injectedThemeCss}</style></head>`,
+      );
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      headers.delete("content-encoding");
+      return new Response(styled, { status: response.status, headers });
+    } catch {
+      return response;
+    }
+  });
+}
+
+function applyThemeToWindow(win) {
+  win.webContents.on("did-frame-finish-load", () => {
+    if (injectedThemeCss) {
+      void win.webContents.insertCSS(injectedThemeCss).catch(() => {});
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -223,6 +275,7 @@ function createMainWindow(pinned) {
 
   applyAlwaysOnTop(mainWindow, mainPinned);
   installExternalLinkHandler(mainWindow);
+  applyThemeToWindow(mainWindow);
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
@@ -269,6 +322,7 @@ function createStageWindow(url, title) {
 
   applyAlwaysOnTop(stageWindow, stagePinned);
   installExternalLinkHandler(stageWindow);
+  applyThemeToWindow(stageWindow);
 
   stageWindow.on("closed", () => {
     stageWindow = null;
@@ -295,6 +349,14 @@ function closeStageWindow() {
 // IPC
 // ---------------------------------------------------------------------------
 function registerIpc() {
+  ipcMain.handle("vdo:setTheme", (_event, css) => {
+    if (typeof css === "string" && css.length > 0 && css.length < 300000) {
+      injectedThemeCss = css;
+      for (const win of BrowserWindow.getAllWindows()) {
+        void win.webContents.insertCSS(css).catch(() => {});
+      }
+    }
+  });
   ipcMain.handle("window:focus", () => {
     focusMainWindow();
   });
@@ -417,6 +479,7 @@ if (!hasLock) {
   void app.whenReady().then(() => {
     installPermissionHandlers();
     installDownloadHandler();
+    installVdoThemeHandler();
     registerIpc();
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);

@@ -1,4 +1,5 @@
 import { config, type Channel } from "../config";
+import camOffBanner from "../assets/brand/cam-off-banner.webp?inline";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -56,6 +57,12 @@ export type BuildVdoUrlOptions = {
   aspectRatio?: string;
   /** Crop/pan to keep the detected face framed (&autofacecrop). */
   faceCrop?: boolean;
+  /**
+   * Send the theme via &base64css=. Default: sent in a plain browser,
+   * omitted in the desktop app (Electron injects the theme in-app,
+   * which also keeps URLs short enough for the banner artwork).
+   */
+  themeParam?: boolean;
 };
 
 export type VdoDevice = {
@@ -89,6 +96,19 @@ video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!impo
 .video-label>span:nth-child(2){color:#9bb5aa!important}
 `.trim();
 
+/**
+ * Theme CSS for in-app injection (desktop only): the base theme plus
+ * the cam-off banner medallion as the tile background. Sent to the
+ * Electron main process via setVdoTheme — never through the URL, which
+ * keeps VDO URLs short (nginx rejects ~12KB request URIs with 414).
+ */
+export function buildVdoThemeCss(): string {
+  return (
+    VDO_THEME_CSS +
+    `\n.holder{background:url("${camOffBanner}") center/46% auto no-repeat #101d17!important}`
+  );
+}
+
 function base64Encode(ascii: string): string {
   // Theme CSS is pure ASCII; btoa exists in browsers, Electron, and Node >= 16.
   return btoa(ascii);
@@ -107,7 +127,11 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("hidechat", "");
   url.searchParams.set("quality", "0");
   url.searchParams.set("showlabels", "");
-  url.searchParams.set("base64css", base64Encode(VDO_THEME_CSS));
+  const inDesktopApp =
+    typeof window !== "undefined" && "crewDesktop" in window;
+  if (opts.themeParam === true || (opts.themeParam !== false && !inDesktopApp)) {
+    url.searchParams.set("base64css", base64Encode(VDO_THEME_CSS));
+  }
   // Publisher-side video crop: aspect ratio crop and/or auto face crop.
   if (opts.aspectRatio) url.searchParams.set("aspectratio", opts.aspectRatio);
   if (opts.faceCrop) url.searchParams.set("autofacecrop", "");
@@ -197,6 +221,7 @@ export function buildStandaloneVdoLink(opts: {
   const url = new URL(
     buildVdoUrl({
       displayName: "Guest",
+      themeParam: true,
       channel: opts.channel,
       room: opts.room,
       password: opts.password,
