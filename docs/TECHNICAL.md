@@ -159,7 +159,7 @@ Current: `quality=0` (1080p capture, 4000 kbps target) — likely already thrott
 
 ## 13. Pending / next steps (in order)
 
-1. **Visual check of cam-off peer tiles** (§8): slot assignment is probe-verified (holders 1–3 carried slots 1–3; live self tile carried slot 1 under black disabled-track frames, now hidden by the `#videosource` rule; empty-room stack background is parent-side DOM). A two-peer screenshot of a *peer's* cam-off tile showing its crow has still not been captured — two-peer rig, peer cam on → mic on → cam off, screenshot from the other side. Machine load permitting (rigs OOM under load).
+1. **Visual check of cam-off peer tiles** (§8): slot assignment is probe-verified (holders 1–3 carried slots 1–3; live self tile carried slot 1 under black disabled-track frames, now hidden by the `#videosource` rule), and the empty-room stack background is rig-verified (present solo/cam-off, absent cam-on, present again cam-off). A two-peer screenshot of a *peer's* cam-off tile showing its crow has still not been captured — two-peer rig, peer cam on → mic on → cam off, screenshot from the other side. Machine load permitting (rigs OOM under load).
 2. **Cook installers** when owner says so (§9): Windows generic + Linux baked, secrets-scan both `dist/` and packed `app.asar`.
 3. **Passkey implementation** per plan: spikes S5 (forward/password-match) + S6 done; remaining design choice is challenge–response crypto (pubkey recommended) before any app code. Owner decisions Q1–Q12.
 4. **Video-quality spike** (§12): presence-director `trb` pin check first, then 720p ladder + stats measurement.
