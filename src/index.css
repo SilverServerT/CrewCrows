@@ -19,30 +19,89 @@
 }
 
 /* Accent presets (Settings popup). Green is the default in :root above. */
+:root[data-accent="mint-light"] {
+  --accent: #86d7b9;
+  --accent-strong: #58c89f;
+  --glow: rgba(134,215,185, 0.22);
+}
+
+:root[data-accent="mint-deep"] {
+  --accent: #297d5e;
+  --accent-strong: #1c5641;
+  --glow: rgba(41,125,94, 0.22);
+}
+
+:root[data-accent="ocean-light"] {
+  --accent: #a7d2f4;
+  --accent-strong: #71b6ed;
+  --glow: rgba(167,210,244, 0.22);
+}
+
 :root[data-accent="ocean"] {
   --accent: #4da3e8;
   --accent-strong: #2f7fc4;
-  --glow: rgba(77, 163, 232, 0.22);
+  --glow: rgba(77,163,232, 0.22);
+}
+
+:root[data-accent="ocean-deep"] {
+  --accent: #1a7bc9;
+  --accent-strong: #14609c;
+  --glow: rgba(26,123,201, 0.22);
+}
+
+:root[data-accent="violet-light"] {
+  --accent: #ded3f8;
+  --accent-strong: #b69ef0;
+  --glow: rgba(222,211,248, 0.22);
 }
 
 :root[data-accent="violet"] {
   --accent: #9b7bea;
   --accent-strong: #7a5ad6;
-  --glow: rgba(155, 123, 234, 0.22);
+  --glow: rgba(155,123,234, 0.22);
+}
+
+:root[data-accent="violet-deep"] {
+  --accent: #6635df;
+  --accent-strong: #4e1fc2;
+  --glow: rgba(102,53,223, 0.22);
+}
+
+:root[data-accent="amber-light"] {
+  --accent: #f3ce98;
+  --accent-strong: #ecb461;
+  --glow: rgba(243,206,152, 0.22);
 }
 
 :root[data-accent="amber"] {
   --accent: #e8a33d;
   --accent-strong: #c67f24;
-  --glow: rgba(232, 163, 61, 0.22);
+  --glow: rgba(232,163,61, 0.22);
+}
+
+:root[data-accent="amber-deep"] {
+  --accent: #bd7a16;
+  --accent-strong: #8f5c11;
+  --glow: rgba(189,122,22, 0.22);
+}
+
+:root[data-accent="rose-light"] {
+  --accent: #f6c2cf;
+  --accent-strong: #ed8da6;
+  --glow: rgba(246,194,207, 0.22);
 }
 
 :root[data-accent="rose"] {
   --accent: #e86a8a;
   --accent-strong: #c74a68;
-  --glow: rgba(232, 106, 138, 0.22);
+  --glow: rgba(232,106,138, 0.22);
 }
 
+:root[data-accent="rose-deep"] {
+  --accent: #dd2352;
+  --accent-strong: #b21b42;
+  --glow: rgba(221,35,82, 0.22);
+}
 /* Light theme (Auto follows the OS; tokens mirror the dark ramp). */
 :root[data-theme="light"] {
   color-scheme: light;
@@ -851,6 +910,7 @@ button {
 
 .accent-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
