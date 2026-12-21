@@ -165,6 +165,9 @@ export function Sidebar({
               ["echoCancellation", "Echo cancellation"],
               ["noiseSuppression", "Noise suppression"],
               ["autoGain", "Auto gain"],
+              ["noiseGate", "Noise gate"],
+              ["compressor", "Compressor"],
+              ["limiter", "Limiter"],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="audio-filter">

@@ -4,6 +4,12 @@ export type AudioFilters = {
   echoCancellation: boolean;
   noiseSuppression: boolean;
   autoGain: boolean;
+  /** Aggressive ducking gate between speech (&noisegate). Off by default. */
+  noiseGate: boolean;
+  /** VDO WebAudio dynamics compressor (&compressor). Off by default. */
+  compressor: boolean;
+  /** VDO WebAudio limiter (&limiter). Off by default. */
+  limiter: boolean;
   /** Disables the three above, stereo + 256 kbps (VDO `&proaudio`). */
   proAudio: boolean;
 };
@@ -12,7 +18,17 @@ export const DEFAULT_AUDIO_FILTERS: AudioFilters = {
   echoCancellation: true,
   noiseSuppression: true,
   autoGain: true,
+  noiseGate: false,
+  compressor: false,
+  limiter: false,
   proAudio: false,
+};
+
+export type VdoChatMessage = {
+  text: string;
+  /** Sender display name when known (may be ""). */
+  from: string;
+  time: number;
 };
 
 export type BuildVdoUrlOptions = {
@@ -71,13 +87,26 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   }
   // Audio filters: VDO defaults are EC/NS/AGC on; =0 turns each off.
   // &proaudio overrides all three (and forces stereo/256 kbps).
+  // Otherwise raise outbound audio bitrate from VDO's 32 kbps default
+  // (&oab) so Opus compression artifacts don't compound source limits.
   const filters = opts.audioFilters;
   if (filters?.proAudio) {
     url.searchParams.set("proaudio", "");
-  } else if (filters) {
-    if (!filters.echoCancellation) url.searchParams.set("echocancellation", "0");
-    if (!filters.noiseSuppression) url.searchParams.set("denoise", "0");
-    if (!filters.autoGain) url.searchParams.set("autogain", "0");
+  } else {
+    url.searchParams.set("oab", "128");
+    if (filters) {
+      if (!filters.echoCancellation) url.searchParams.set("echocancellation", "0");
+      if (!filters.noiseSuppression) url.searchParams.set("denoise", "0");
+      if (!filters.autoGain) url.searchParams.set("autogain", "0");
+    }
+  }
+  if (filters) {
+    if (filters.noiseGate) {
+      url.searchParams.set("noisegate", "1");
+      url.searchParams.set("noisegatesettings", "10,25,3000");
+    }
+    if (filters.compressor) url.searchParams.set("compressor", "");
+    if (filters.limiter) url.searchParams.set("limiter", "");
   }
   // Restrict which origin receives VDO events. Skipped for opaque origins
   // (e.g. file:// in Electron), where VDO falls back to posting to the parent.
@@ -89,6 +118,11 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   }
 
   if (opts.channel.mode === "voice") {
+    // Voice-only publish still needs the autostart flags, otherwise VDO
+    // waits on its "Join Room with Microphone" pre-join screen forever;
+    // videodevice=0 is what actually keeps the camera off.
+    url.searchParams.set("webcam", "");
+    url.searchParams.set("push", "");
     url.searchParams.set("videodevice", "0");
   } else {
     url.searchParams.set("webcam", "");
@@ -127,7 +161,18 @@ export type VdoBridgeHandlers = {
   onLevels?: (levels: Record<string, number>) => void;
   /** Media device list (from `getDeviceList` replies), unfiltered. */
   onDevices?: (devices: VdoDevice[]) => void;
+  /** Incoming chat message (native VDO chat or crew sendData pipe). */
+  onChat?: (message: VdoChatMessage) => void;
 };
+
+function parseChatLabel(label: unknown): string | undefined {
+  if (typeof label !== "string") return undefined;
+  const named = label.match(/chat_name[^>]*>([^<]+)</)?.[1];
+  const plain = (named ?? label.replace(/<[^>]*>/g, ""))
+    .replace(/:\s*$/, "")
+    .trim();
+  return plain || undefined;
+}
 
 /**
  * Turns raw VDO.Ninja iframe event payloads into peer/joined state.
@@ -157,6 +202,32 @@ export class VdoPeerTracker {
         });
       }
       if (devices.length > 0) this.handlers.onDevices?.(devices);
+      return;
+    }
+
+    // Native VDO chat: { chat: { msg, label: "<b><span class='chat_name'>N</span>:</b> ", time }, gotChat: {...} }
+    const chatRaw = (payload.chat ?? payload.gotChat) as
+      | { msg?: unknown; label?: unknown; time?: unknown }
+      | undefined;
+    if (chatRaw && typeof chatRaw === "object" && typeof chatRaw.msg === "string" && chatRaw.msg) {
+      this.handlers.onChat?.({
+        text: chatRaw.msg,
+        from: parseChatLabel(chatRaw.label) ?? "",
+        time: typeof chatRaw.time === "number" ? chatRaw.time : Date.now(),
+      });
+      return;
+    }
+
+    // Crew chat over the sendData pipe: { dataReceived: { crewChat: { text, from } } }
+    const received = payload.dataReceived as
+      | { crewChat?: { text?: unknown; from?: unknown } }
+      | undefined;
+    if (received?.crewChat && typeof received.crewChat.text === "string" && received.crewChat.text) {
+      this.handlers.onChat?.({
+        text: received.crewChat.text,
+        from: typeof received.crewChat.from === "string" ? received.crewChat.from : "",
+        time: Date.now(),
+      });
       return;
     }
 

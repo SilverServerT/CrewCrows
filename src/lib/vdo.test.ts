@@ -61,6 +61,9 @@ describe("buildVdoUrl", () => {
           echoCancellation: true,
           noiseSuppression: true,
           autoGain: true,
+          noiseGate: false,
+          compressor: false,
+          limiter: false,
           proAudio: false,
         },
       }),
@@ -69,6 +72,7 @@ describe("buildVdoUrl", () => {
     expect(defaults.searchParams.has("denoise")).toBe(false);
     expect(defaults.searchParams.has("autogain")).toBe(false);
     expect(defaults.searchParams.has("proaudio")).toBe(false);
+    expect(defaults.searchParams.get("oab")).toBe("128");
 
     const off = new URL(
       buildVdoUrl({
@@ -77,6 +81,9 @@ describe("buildVdoUrl", () => {
           echoCancellation: false,
           noiseSuppression: false,
           autoGain: false,
+          noiseGate: false,
+          compressor: false,
+          limiter: false,
           proAudio: false,
         },
       }),
@@ -92,12 +99,39 @@ describe("buildVdoUrl", () => {
           echoCancellation: false,
           noiseSuppression: true,
           autoGain: true,
+          noiseGate: false,
+          compressor: false,
+          limiter: false,
           proAudio: true,
         },
       }),
     );
     expect(pro.searchParams.has("proaudio")).toBe(true);
     expect(pro.searchParams.has("echocancellation")).toBe(false);
+    expect(pro.searchParams.has("oab")).toBe(false);
+  });
+
+  it("enables noise gate/compressor/limiter when asked", () => {
+    const url = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: video,
+        audioFilters: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGain: true,
+          noiseGate: true,
+          compressor: true,
+          limiter: true,
+          proAudio: false,
+        },
+      }),
+    );
+    expect(url.searchParams.get("noisegate")).toBe("1");
+    expect(url.searchParams.get("noisegatesettings")).toBe("10,25,3000");
+    expect(url.searchParams.has("compressor")).toBe(true);
+    expect(url.searchParams.has("limiter")).toBe(true);
+    expect(url.searchParams.get("oab")).toBe("128");
   });
 
   it("forces camera off for voice channels", () => {
@@ -106,7 +140,10 @@ describe("buildVdoUrl", () => {
     );
     expect(url.searchParams.get("group")).toBe("afk");
     expect(url.searchParams.get("videodevice")).toBe("0");
-    expect(url.searchParams.has("webcam")).toBe(false);
+    // Autostart flags are required for mic-only publish, else VDO waits
+    // on its pre-join screen; videodevice=0 keeps the camera off.
+    expect(url.searchParams.has("webcam")).toBe(true);
+    expect(url.searchParams.has("push")).toBe(true);
   });
 });
 
@@ -183,6 +220,38 @@ describe("VdoPeerTracker", () => {
         { deviceId: "mic-1", kind: "audioinput", label: "Mic One" },
         { deviceId: "cam-1", kind: "videoinput", label: "Cam" },
       ],
+    ]);
+  });
+
+  it("parses native VDO chat payloads (chat + gotChat copy)", () => {
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
+    tracker.handle({
+      gotChat: {
+        time: 1234,
+        msg: "hello there",
+        label: "<b><span class='chat_name'>Peer2</span>:</b> ",
+        type: "recv",
+      },
+      chat: {
+        time: 1234,
+        msg: "hello there",
+        label: "<b><span class='chat_name'>Peer2</span>:</b> ",
+        type: "recv",
+      },
+    });
+    expect(seen).toEqual([{ text: "hello there", from: "Peer2", time: 1234 }]);
+  });
+
+  it("parses crew chat over the sendData pipe", () => {
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
+    tracker.handle({
+      dataReceived: { crewChat: { text: "via pipe", from: "Peer2" } },
+      UUID: "u-1",
+    });
+    expect(seen).toEqual([
+      { text: "via pipe", from: "Peer2", time: expect.any(Number) },
     ]);
   });
 

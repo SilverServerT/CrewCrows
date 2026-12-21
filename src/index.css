@@ -601,6 +601,103 @@ button {
   opacity: 0.45;
 }
 
+/* —— Chat + stage row —— */
+.stage-row {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 0;
+  padding: 1rem 0.85rem;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+}
+
+.chat__title {
+  padding: 0;
+}
+
+.chat__messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-right: 0.15rem;
+}
+
+.chat__empty {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.9rem;
+}
+
+.chat__msg {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.chat__from {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.chat__msg--self .chat__from {
+  color: var(--text);
+}
+
+.chat__form {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.chat__form input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text);
+  outline: none;
+}
+
+.chat__form input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+}
+
+.chat__form input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.chat__send {
+  padding: 0.6rem 0.9rem;
+}
+
+@media (max-width: 860px) {
+  .stage-row {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .chat {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    max-height: 210px;
+  }
+}
+
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;

@@ -10,9 +10,11 @@ import {
   createVdoBridgeForTransport,
   type AudioFilters,
   type VdoBridge,
+  type VdoChatMessage,
   type VdoDevice,
   type VdoPeer,
 } from "../lib/vdo";
+import { ChatPanel, type ChatEntry } from "./ChatPanel";
 import { ControlBar } from "./ControlBar";
 import { Sidebar } from "./Sidebar";
 import { Stage } from "./Stage";
@@ -95,11 +97,13 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const bridgeRef = useRef<VdoBridge | null>(null);
 
   const [channel, setChannel] = useState<Channel | null>(null);
-  const [micMuted, setMicMuted] = useState(false);
+  // Mic starts muted on every fresh join; the user unmutes explicitly.
+  const [micMuted, setMicMuted] = useState(true);
   const [camEnabled, setCamEnabled] = useState(true);
   const [connected, setConnected] = useState(false);
   const [peers, setPeers] = useState<VdoPeer[]>([]);
   const [levels, setLevels] = useState<Record<string, number>>({});
+  const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
@@ -108,7 +112,41 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
-  const prefsRef = useRef({ micMuted: false, camEnabled: true });
+  const prefsRef = useRef({ micMuted: true, camEnabled: true });
+  const sessionRef = useRef(session);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+  const chatIdRef = useRef(0);
+  const lastSentChatRef = useRef<{ text: string; ts: number } | null>(null);
+
+  const appendChat = useCallback(
+    (entry: Omit<ChatEntry, "id">) => {
+      chatIdRef.current += 1;
+      const id = chatIdRef.current;
+      setChatMessages((prev) => [...prev.slice(-199), { ...entry, id }]);
+    },
+    [],
+  );
+
+  const sendChat = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || !channel) return;
+      appendChat({
+        text: trimmed,
+        from: sessionRef.current.displayName,
+        self: true,
+        time: Date.now(),
+      });
+      lastSentChatRef.current = { text: trimmed, ts: Date.now() };
+      // Legacy action format: the modern {sendChat} form is suppressed
+      // by VDO when the receiving page uses &hidechat (verified live);
+      // {action:"sendChat", value} delivers to hidechat guests.
+      bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+    },
+    [appendChat, channel],
+  );
   const selectedMicRef = useRef<MicSelection | null>(micSelection);
   const appliedMicRef = useRef<string | null>(null);
 
@@ -159,8 +197,10 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     setConnected(false);
     setPeers([]);
     setLevels({});
-    setMicMuted(false);
-    prefsRef.current.micMuted = false;
+    setChatMessages([]);
+    lastSentChatRef.current = null;
+    setMicMuted(true);
+    prefsRef.current.micMuted = true;
   }, [desktop, stagePopped, teardownBridge]);
 
   const joinChannel = useCallback(
@@ -173,6 +213,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       setConnected(false);
       setPeers([]);
       setLevels({});
+      setChatMessages([]);
+      lastSentChatRef.current = null;
       setChannel(next);
     },
     [desktop, stagePopped, teardownBridge],
@@ -235,6 +277,25 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       onPeers: setPeers,
       onLevels: (next: Record<string, number>) => {
         setLevels((prev) => ({ ...prev, ...next }));
+      },
+      onChat: (msg: VdoChatMessage) => {
+        const selfName = sessionRef.current.displayName;
+        const last = lastSentChatRef.current;
+        // Swallow a possible self-echo of just-sent text.
+        if (
+          msg.from === selfName &&
+          last &&
+          msg.text === last.text &&
+          Date.now() - last.ts < 3000
+        ) {
+          return;
+        }
+        appendChat({
+          text: msg.text,
+          from: msg.from || "Peer",
+          self: msg.from === selfName,
+          time: msg.time,
+        });
       },
       onDevices: (all: VdoDevice[]) => {
         const mics = all.filter((d) => d.kind === "audioinput");
@@ -310,7 +371,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         bridgeRef.current = null;
       }
     };
-  }, [channel, stagePopped, desktop]);
+  }, [appendChat, channel, stagePopped, desktop]);
 
   const toggleMic = () => {
     const next = !micMuted;
@@ -376,12 +437,19 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         onSignOut={handleSignOut}
       />
       <div className="shell__main">
-        <Stage
-          ref={iframeRef}
-          channel={channel}
-          iframeSrc={iframeSrc}
-          popped={stagePopped}
-        />
+        <div className="stage-row">
+          <ChatPanel
+            channelName={channel?.name ?? null}
+            messages={chatMessages}
+            onSend={sendChat}
+          />
+          <Stage
+            ref={iframeRef}
+            channel={channel}
+            iframeSrc={iframeSrc}
+            popped={stagePopped}
+          />
+        </div>
         <ControlBar
           channel={channel}
           micMuted={micMuted}
