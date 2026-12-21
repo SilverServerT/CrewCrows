@@ -51,6 +51,55 @@ describe("buildVdoUrl", () => {
     expect(plain.searchParams.has("audiodevice")).toBe(false);
   });
 
+  it("maps audio filter toggles to VDO params", () => {
+    const base = { displayName: "Sam", channel: video };
+
+    const defaults = new URL(
+      buildVdoUrl({
+        ...base,
+        audioFilters: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGain: true,
+          proAudio: false,
+        },
+      }),
+    );
+    expect(defaults.searchParams.has("echocancellation")).toBe(false);
+    expect(defaults.searchParams.has("denoise")).toBe(false);
+    expect(defaults.searchParams.has("autogain")).toBe(false);
+    expect(defaults.searchParams.has("proaudio")).toBe(false);
+
+    const off = new URL(
+      buildVdoUrl({
+        ...base,
+        audioFilters: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGain: false,
+          proAudio: false,
+        },
+      }),
+    );
+    expect(off.searchParams.get("echocancellation")).toBe("0");
+    expect(off.searchParams.get("denoise")).toBe("0");
+    expect(off.searchParams.get("autogain")).toBe("0");
+
+    const pro = new URL(
+      buildVdoUrl({
+        ...base,
+        audioFilters: {
+          echoCancellation: false,
+          noiseSuppression: true,
+          autoGain: true,
+          proAudio: true,
+        },
+      }),
+    );
+    expect(pro.searchParams.has("proaudio")).toBe(true);
+    expect(pro.searchParams.has("echocancellation")).toBe(false);
+  });
+
   it("forces camera off for voice channels", () => {
     const url = new URL(
       buildVdoUrl({ displayName: "Sam", channel: voice }),

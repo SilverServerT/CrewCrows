@@ -1,5 +1,5 @@
 import { config, type Channel } from "../config";
-import type { VdoDevice, VdoPeer } from "../lib/vdo";
+import type { AudioFilters, VdoDevice, VdoPeer } from "../lib/vdo";
 
 type Props = {
   channels: Channel[];
@@ -11,7 +11,9 @@ type Props = {
   selfLevel: number | null;
   micDevices: VdoDevice[];
   selectedMicId: string | null;
-  onSelectMic: (deviceId: string | null) => void;
+  onSelectMic: (deviceId: string | null, label: string | null) => void;
+  audioFilters: AudioFilters;
+  onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
   selfName: string;
   onSelectChannel: (channel: Channel) => void;
   onSignOut: () => void;
@@ -40,6 +42,8 @@ export function Sidebar({
   micDevices,
   selectedMicId,
   onSelectMic,
+  audioFilters,
+  onToggleAudioFilter,
   selfName,
   onSelectChannel,
   onSignOut,
@@ -83,20 +87,51 @@ export function Sidebar({
           className="mic-select"
           aria-label="Microphone"
           value={selectedMicId ?? "default"}
-          onChange={(e) =>
-            onSelectMic(e.target.value === "default" ? null : e.target.value)
-          }
+          onChange={(e) => {
+            const opt = e.target.options[e.target.selectedIndex];
+            onSelectMic(
+              e.target.value === "default" ? null : e.target.value,
+              e.target.value === "default" ? null : (opt?.text ?? null),
+            );
+          }}
           disabled={micDevices.length === 0}
         >
           <option value="default">System default</option>
           {micDevices
             .filter((d) => d.deviceId !== "default")
             .map((device, index) => (
-            <option key={`${device.deviceId}-${index}`} value={device.deviceId}>
-              {device.label || `Microphone ${index + 1}`}
-            </option>
-          ))}
+              <option key={`${device.deviceId}-${index}`} value={device.deviceId}>
+                {device.label || `Microphone ${index + 1}`}
+              </option>
+            ))}
         </select>
+        <div className="audio-filters">
+          {(
+            [
+              ["echoCancellation", "Echo cancellation"],
+              ["noiseSuppression", "Noise suppression"],
+              ["autoGain", "Auto gain"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="audio-filter">
+              <input
+                type="checkbox"
+                checked={audioFilters[key]}
+                disabled={audioFilters.proAudio}
+                onChange={(e) => onToggleAudioFilter(key, e.target.checked)}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+          <label className="audio-filter">
+            <input
+              type="checkbox"
+              checked={audioFilters.proAudio}
+              onChange={(e) => onToggleAudioFilter("proAudio", e.target.checked)}
+            />
+            <span>Pro audio</span>
+          </label>
+        </div>
       </div>
 
       <div className="sidebar__section sidebar__section--grow">

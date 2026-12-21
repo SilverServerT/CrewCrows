@@ -1,10 +1,26 @@
 import { config, type Channel } from "../config";
 
+export type AudioFilters = {
+  echoCancellation: boolean;
+  noiseSuppression: boolean;
+  autoGain: boolean;
+  /** Disables the three above, stereo + 256 kbps (VDO `&proaudio`). */
+  proAudio: boolean;
+};
+
+export const DEFAULT_AUDIO_FILTERS: AudioFilters = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGain: true,
+  proAudio: false,
+};
+
 export type BuildVdoUrlOptions = {
   displayName: string;
   channel: Channel;
   /** Selected microphone deviceId (inside VDO.Ninja). Omit for system default. */
   audioDevice?: string;
+  audioFilters?: AudioFilters;
 };
 
 export type VdoDevice = {
@@ -52,6 +68,16 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("getloudness", "");
   if (opts.audioDevice && opts.audioDevice !== "default") {
     url.searchParams.set("audiodevice", opts.audioDevice);
+  }
+  // Audio filters: VDO defaults are EC/NS/AGC on; =0 turns each off.
+  // &proaudio overrides all three (and forces stereo/256 kbps).
+  const filters = opts.audioFilters;
+  if (filters?.proAudio) {
+    url.searchParams.set("proaudio", "");
+  } else if (filters) {
+    if (!filters.echoCancellation) url.searchParams.set("echocancellation", "0");
+    if (!filters.noiseSuppression) url.searchParams.set("denoise", "0");
+    if (!filters.autoGain) url.searchParams.set("autogain", "0");
   }
   // Restrict which origin receives VDO events. Skipped for opaque origins
   // (e.g. file:// in Electron), where VDO falls back to posting to the parent.

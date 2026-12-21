@@ -4,9 +4,11 @@ import { getDesktop } from "../lib/desktop";
 import type { Session } from "../lib/invite";
 import { clearSession } from "../lib/invite";
 import {
+  DEFAULT_AUDIO_FILTERS,
   buildVdoUrl,
   createVdoBridge,
   createVdoBridgeForTransport,
+  type AudioFilters,
   type VdoBridge,
   type VdoDevice,
   type VdoPeer,
@@ -37,11 +39,52 @@ function loadCachedMicDevices(): VdoDevice[] {
   }
 }
 
-function loadMicSelection(): string | null {
+type MicSelection = { deviceId: string; label: string };
+
+const MIC_SELECTION_V2_KEY = "crew.micSelection.v1";
+
+function loadMicSelection(): MicSelection | null {
   try {
-    return localStorage.getItem(MIC_SELECTION_KEY) || null;
+    const raw = localStorage.getItem(MIC_SELECTION_V2_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as MicSelection;
+      if (parsed && typeof parsed.deviceId === "string") {
+        return {
+          deviceId: parsed.deviceId,
+          label: typeof parsed.label === "string" ? parsed.label : "",
+        };
+      }
+    }
+    const legacy = localStorage.getItem(MIC_SELECTION_KEY);
+    return legacy ? { deviceId: legacy, label: "" } : null;
   } catch {
     return null;
+  }
+}
+
+function persistMicSelection(sel: MicSelection | null): void {
+  try {
+    if (sel) {
+      localStorage.setItem(MIC_SELECTION_V2_KEY, JSON.stringify(sel));
+      localStorage.setItem(MIC_SELECTION_KEY, sel.deviceId);
+    } else {
+      localStorage.removeItem(MIC_SELECTION_V2_KEY);
+      localStorage.removeItem(MIC_SELECTION_KEY);
+    }
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+const AUDIO_FILTERS_KEY = "crew.audioFilters.v1";
+
+function loadAudioFilters(): AudioFilters {
+  try {
+    const raw = localStorage.getItem(AUDIO_FILTERS_KEY);
+    if (!raw) return DEFAULT_AUDIO_FILTERS;
+    return { ...DEFAULT_AUDIO_FILTERS, ...(JSON.parse(raw) as Partial<AudioFilters>) };
+  } catch {
+    return DEFAULT_AUDIO_FILTERS;
   }
 }
 
@@ -57,33 +100,47 @@ export function AppShell({ session, onSignOut }: Props) {
   const [peers, setPeers] = useState<VdoPeer[]>([]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
-  const [selectedMicId, setSelectedMicId] = useState<string | null>(loadMicSelection);
+  const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
+  const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
   const [pinned, setPinned] = useState(false);
   const [stagePopped, setStagePopped] = useState(false);
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
   const prefsRef = useRef({ micMuted: false, camEnabled: true });
-  const selectedMicRef = useRef<string | null>(selectedMicId);
+  const selectedMicRef = useRef<MicSelection | null>(micSelection);
   const appliedMicRef = useRef<string | null>(null);
 
-  const selectMic = useCallback((id: string | null) => {
-    setSelectedMicId(id);
-    selectedMicRef.current = id;
+  const selectMic = useCallback((deviceId: string | null, label: string | null) => {
+    const sel: MicSelection | null = deviceId
+      ? { deviceId, label: label ?? "" }
+      : null;
+    setMicSelection(sel);
+    selectedMicRef.current = sel;
     appliedMicRef.current = null;
-    try {
-      if (id) localStorage.setItem(MIC_SELECTION_KEY, id);
-      else localStorage.removeItem(MIC_SELECTION_KEY);
-    } catch {
-      // Persistence is best-effort.
-    }
+    persistMicSelection(sel);
     // Live-switch attempt; the iframe URL also carries audiodevice= on
     // (re)join, so the choice sticks either way.
-    if (id && id !== "default") {
-      bridgeRef.current?.send({ changeAudioDevice: id });
-      appliedMicRef.current = id;
+    if (deviceId && deviceId !== "default") {
+      bridgeRef.current?.send({ changeAudioDevice: deviceId });
+      appliedMicRef.current = deviceId;
     }
   }, []);
+
+  const toggleAudioFilter = useCallback(
+    (key: keyof AudioFilters, enabled: boolean) => {
+      setAudioFilters((prev) => {
+        const next = { ...prev, [key]: enabled };
+        try {
+          localStorage.setItem(AUDIO_FILTERS_KEY, JSON.stringify(next));
+        } catch {
+          // Persistence is best-effort.
+        }
+        return next;
+      });
+    },
+    [],
+  );
 
   const teardownBridge = useCallback(() => {
     bridgeRef.current?.destroy();
@@ -132,7 +189,8 @@ export function AppShell({ session, onSignOut }: Props) {
     const url = buildVdoUrl({
       displayName: session.displayName,
       channel,
-      audioDevice: selectedMicRef.current ?? undefined,
+      audioDevice: micSelection?.deviceId ?? undefined,
+      audioFilters,
     });
     void desktop.openStage({ url, title: channel.name }).then((opened) => {
       if (opened) {
@@ -142,7 +200,7 @@ export function AppShell({ session, onSignOut }: Props) {
         setStagePopped(true);
       }
     });
-  }, [channel, desktop, session.displayName, stagePopped]);
+  }, [audioFilters, channel, desktop, micSelection, session.displayName, stagePopped]);
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
   useEffect(() => {
@@ -186,15 +244,34 @@ export function AppShell({ session, onSignOut }: Props) {
         } catch {
           // Cache is best-effort.
         }
-        const selected = selectedMicRef.current;
-        if (
-          selected &&
-          selected !== "default" &&
-          appliedMicRef.current !== selected &&
-          mics.some((d) => d.deviceId === selected)
-        ) {
-          bridgeRef.current?.send({ changeAudioDevice: selected });
-          appliedMicRef.current = selected;
+        const sel = selectedMicRef.current;
+        if (!sel || sel.deviceId === "default") return;
+        const exact = mics.find((d) => d.deviceId === sel.deviceId);
+        const byLabel = sel.label
+          ? mics.find((d) => d.label === sel.label)
+          : undefined;
+        const effective = exact ?? byLabel;
+        if (!effective) {
+          // Stored device isn't in this session's list (other profile /
+          // unplugged): fall back to system default honestly.
+          selectedMicRef.current = null;
+          setMicSelection(null);
+          persistMicSelection(null);
+          return;
+        }
+        if (!exact) {
+          // Same device, rotated deviceId: adopt the new id by label.
+          const adopted: MicSelection = {
+            deviceId: effective.deviceId,
+            label: effective.label,
+          };
+          selectedMicRef.current = adopted;
+          setMicSelection(adopted);
+          persistMicSelection(adopted);
+        }
+        if (appliedMicRef.current !== effective.deviceId) {
+          bridgeRef.current?.send({ changeAudioDevice: effective.deviceId });
+          appliedMicRef.current = effective.deviceId;
         }
       },
       onJoinedRoom: () => {
@@ -260,7 +337,8 @@ export function AppShell({ session, onSignOut }: Props) {
       ? buildVdoUrl({
           displayName: session.displayName,
           channel,
-          audioDevice: selectedMicId ?? undefined,
+          audioDevice: micSelection?.deviceId ?? undefined,
+          audioFilters,
         })
       : null;
 
@@ -282,8 +360,10 @@ export function AppShell({ session, onSignOut }: Props) {
         levels={levels}
         selfLevel={selfLevel}
         micDevices={micDevices}
-        selectedMicId={selectedMicId}
+        selectedMicId={micSelection?.deviceId ?? null}
         onSelectMic={selectMic}
+        audioFilters={audioFilters}
+        onToggleAudioFilter={toggleAudioFilter}
         selfName={session.displayName}
         onSelectChannel={joinChannel}
         onSignOut={handleSignOut}
