@@ -1,5 +1,7 @@
 import { config, type Channel } from "../config";
 import camOffBanner from "../assets/brand/cam-off-banner.webp?inline";
+import fredoka600 from "../assets/fonts/fredoka-600.woff2?inline";
+import { accentPreset } from "./accent";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -102,10 +104,21 @@ video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!impo
  * Electron main process via setVdoTheme — never through the URL, which
  * keeps VDO URLs short (nginx rejects ~12KB request URIs with 414).
  */
-export function buildVdoThemeCss(): string {
+export function buildVdoThemeCss(accentId = "green", light = false): string {
+  const p = accentPreset(accentId);
+  let themed = VDO_THEME_CSS.replaceAll("rgba(61,186,140", `rgba(${p.rgb}`)
+    .replaceAll("#4fd39f", p.light)
+    .replaceAll("#2f9a74", p.strong)
+    .replaceAll("#3dba8c", p.accent);
+  if (light) themed = themed.replaceAll("#14211c", "#dfe9e1");
+  const bannerBg = light ? "#cfdfd4" : "#101d17";
+  const fontFace = `@font-face{font-family:"CrewLabel";src:url("${fredoka600}") format("woff2");font-weight:600}`;
+  const labelFont = `.video-label{font-family:"CrewLabel",system-ui,sans-serif!important}`;
   return (
-    VDO_THEME_CSS +
-    `\n.holder{background:url("${camOffBanner}") center/46% auto no-repeat #101d17!important}`
+    themed +
+    fontFace +
+    labelFont +
+    `\n.holder{background:url("${camOffBanner}") center/46% auto no-repeat ${bannerBg}!important}`
   );
 }
 

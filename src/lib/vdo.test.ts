@@ -5,6 +5,7 @@ import {
   VdoPeerTracker,
   buildPresenceUrl,
   buildStandaloneVdoLink,
+  buildVdoThemeCss,
   buildVdoUrl,
   parsePresenceCounts,
   createVdoBridgeForTransport,
@@ -74,6 +75,15 @@ describe("buildVdoUrl", () => {
       if (prev === undefined) delete g.window;
       else g.window = prev;
     }
+  });
+
+  it("buildVdoThemeCss embeds the Fredoka label font for in-app injection", () => {
+    const css = buildVdoThemeCss("ocean", true);
+    expect(css).toContain("@font-face");
+    expect(css).toContain("CrewLabel");
+    expect(css).toContain("data:font/woff2");
+    expect(css).toContain("#4da3e8");
+    expect(css).toContain("#dfe9e1");
   });
 
   it("sets audiodevice only for a specific microphone", () => {

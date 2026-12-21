@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap');
+@import "./fonts.css";
 
 :root {
   --bg-deep: #14211c;
@@ -13,9 +13,61 @@
   --danger: #e07a6a;
   --glow: rgba(61, 186, 140, 0.22);
   --radius: 14px;
-  --font-ui: 'Outfit', sans-serif;
-  --font-display: 'Source Serif 4', Georgia, serif;
+  --font-ui: 'Nunito', sans-serif;
+  --font-display: 'Fraunces', Georgia, serif;
   color-scheme: dark;
+}
+
+/* Accent presets (Settings popup). Green is the default in :root above. */
+:root[data-accent="ocean"] {
+  --accent: #4da3e8;
+  --accent-strong: #2f7fc4;
+  --glow: rgba(77, 163, 232, 0.22);
+}
+
+:root[data-accent="violet"] {
+  --accent: #9b7bea;
+  --accent-strong: #7a5ad6;
+  --glow: rgba(155, 123, 234, 0.22);
+}
+
+:root[data-accent="amber"] {
+  --accent: #e8a33d;
+  --accent-strong: #c67f24;
+  --glow: rgba(232, 163, 61, 0.22);
+}
+
+:root[data-accent="rose"] {
+  --accent: #e86a8a;
+  --accent-strong: #c74a68;
+  --glow: rgba(232, 106, 138, 0.22);
+}
+
+/* Light theme (Auto follows the OS; tokens mirror the dark ramp). */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-deep: #e3ede4;
+  --bg-panel: #eef4ee;
+  --bg-elevated: #f7faf7;
+  --bg-hover: #dde9dd;
+  --line: rgba(18, 48, 38, 0.16);
+  --text: #16241f;
+  --text-dim: #4d6a5f;
+}
+
+:root[data-theme="light"] body {
+  background:
+    radial-gradient(
+      1200px 700px at 10% -10%,
+      rgba(61, 186, 140, 0.14),
+      transparent 55%
+    ),
+    radial-gradient(
+      900px 600px at 100% 0%,
+      rgba(70, 120, 160, 0.12),
+      transparent 50%
+    ),
+    linear-gradient(160deg, #eaf2ea 0%, #e2ede3 45%, #e6f0e7 100%);
 }
 
 *,
@@ -760,6 +812,10 @@ button {
   .ctrl.ctrl--icon::after {
     transition: none;
   }
+
+  .accent-swatch {
+    transition: none;
+  }
 }
 
 .crow-avatar {
@@ -791,6 +847,58 @@ button {
   vertical-align: -8px;
   margin-right: 0.4rem;
   border: 1px solid var(--line);
+}
+
+.accent-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.accent-swatch {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--sw) 45%, transparent);
+  background: linear-gradient(
+    135deg,
+    var(--sw),
+    color-mix(in srgb, var(--sw) 62%, #000)
+  );
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.accent-swatch:hover {
+  transform: scale(1.1);
+}
+
+.accent-swatch--active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sw) 55%, transparent);
+}
+
+.theme-mode-row {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.theme-mode-btn {
+  flex: 1;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.theme-mode-btn--active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
 }
 
 /* Settings popup (video crop / microphone / crew settings live here) */

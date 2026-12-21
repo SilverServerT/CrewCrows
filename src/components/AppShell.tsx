@@ -7,6 +7,15 @@ import {
   type CSSProperties,
 } from "react";
 import { uniqueRoomId, type Channel, type ChannelMode } from "../config";
+import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
+import {
+  applyThemeMode,
+  loadThemeMode,
+  resolveTheme,
+  saveThemeMode,
+  type ResolvedTheme,
+  type ThemeMode,
+} from "../lib/theme";
 import { getDesktop } from "../lib/desktop";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -164,11 +173,33 @@ function loadAudioFilters(): AudioFilters {
 
 export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onRotateCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
-  // Hand the full VDO theme (incl. banner) to Electron for in-app
-  // injection; the iframe URL itself stays short (no base64css).
+  // Accent color + light/dark mode (auto follows the OS preference).
+  const [accent, setAccent] = useState<string>(loadAccent);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveTheme(loadThemeMode()),
+  );
   useEffect(() => {
-    if (desktop) void desktop.setVdoTheme(buildVdoThemeCss());
-  }, [desktop]);
+    applyAccent(accent);
+    saveAccent(accent);
+  }, [accent]);
+  useEffect(() => {
+    const apply = () => setResolvedTheme(applyThemeMode(themeMode));
+    apply();
+    saveThemeMode(themeMode);
+    if (themeMode !== "auto") return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = () => apply();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [themeMode]);
+  useEffect(() => {
+    if (desktop) {
+      void desktop.setVdoTheme(
+        buildVdoThemeCss(accent, resolvedTheme === "light"),
+      );
+    }
+  }, [accent, resolvedTheme, desktop]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
 
@@ -914,6 +945,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           return result.ok ? null : result.error;
         }}
         onLeaveCrew={onLeaveCrew}
+        accent={accent}
+        onSelectAccent={setAccent}
+        themeMode={themeMode}
+        onSelectThemeMode={setThemeMode}
         onRotateCrew={() => {
           // Old room stops existing for us: hang up (closes pop-out too)
           // before App swaps in the rotated credentials.

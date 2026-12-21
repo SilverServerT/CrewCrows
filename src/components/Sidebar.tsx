@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import type { Channel, ChannelMode } from "../config";
 import {
   canRotateCrewCredentials,
@@ -6,6 +6,8 @@ import {
   type Crew,
 } from "../lib/crews";
 import { APP_NAME } from "../branding";
+import { ACCENTS } from "../lib/accent";
+import { THEME_MODES, type ThemeMode } from "../lib/theme";
 import crowMark from "../assets/brand/crow-mark.webp";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
@@ -58,6 +60,10 @@ type Props = {
   onLeaveCrew: (crewId: string) => void;
   /** Cycle the active crew's room id + password (owned crews only). */
   onRotateCrew: () => void;
+  accent: string;
+  onSelectAccent: (id: string) => void;
+  themeMode: ThemeMode;
+  onSelectThemeMode: (mode: ThemeMode) => void;
 };
 
 function LevelMeter({ level }: { level: number | null }) {
@@ -111,6 +117,10 @@ export function Sidebar({
   onJoinCrew,
   onLeaveCrew,
   onRotateCrew,
+  accent,
+  onSelectAccent,
+  themeMode,
+  onSelectThemeMode,
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
@@ -614,6 +624,39 @@ export function Sidebar({
             />
             <div className="settings-popup" role="dialog" aria-label="Settings">
               <div className="settings-scroll">
+      <div className="settings-group">
+        <h2 className="sidebar__label">Accent color</h2>
+        <div className="theme-mode-row" role="radiogroup" aria-label="Theme mode">
+          {THEME_MODES.map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={themeMode === m}
+              className={`theme-mode-btn${themeMode === m ? " theme-mode-btn--active" : ""}`}
+              onClick={() => onSelectThemeMode(m)}
+            >
+              {m === "auto" ? "Auto" : m === "dark" ? "Dark" : "Light"}
+            </button>
+          ))}
+        </div>
+        <div className="accent-row" role="radiogroup" aria-label="Accent color">
+          {ACCENTS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="radio"
+              aria-checked={a.id === accent}
+              aria-label={a.label}
+              title={a.label}
+              className={`accent-swatch${a.id === accent ? " accent-swatch--active" : ""}`}
+              style={{ "--sw": a.accent } as CSSProperties}
+              onClick={() => onSelectAccent(a.id)}
+            />
+          ))}
+        </div>
+      </div>
+
       <div className="settings-group">
         <h2 className="sidebar__label">Video crop</h2>
         <div>

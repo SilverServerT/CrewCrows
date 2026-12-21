@@ -5,6 +5,11 @@ declare module "*.webp?inline" {
   export default src;
 }
 
+declare module "*.woff2?inline" {
+  const src: string;
+  export default src;
+}
+
 interface ImportMetaEnv {
   readonly VITE_SERVER_NAME?: string;
   readonly VITE_VDO_ROOM?: string;

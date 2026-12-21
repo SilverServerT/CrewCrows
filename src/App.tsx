@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { APP_NAME } from "./branding";
+import { applyAccent, loadAccent } from "./lib/accent";
+import { applyThemeMode, loadThemeMode } from "./lib/theme";
 import { config } from "./config";
 import { AppShell } from "./components/AppShell";
 import { InviteGate } from "./components/InviteGate";
@@ -40,6 +42,11 @@ export default function App() {
   const [inviteFromLink, setInviteFromLink] = useState<string | null>(null);
   const [crews, setCrews] = useState<Crew[]>([]);
   const [activeCrewId, setActiveCrewId] = useState<string | null>(null);
+
+  useEffect(() => {
+    applyAccent(loadAccent());
+    applyThemeMode(loadThemeMode());
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
