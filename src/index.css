@@ -428,6 +428,10 @@ button {
   font-size: 0.82rem;
 }
 
+.invite-copy {
+  margin-bottom: 0.45rem;
+}
+
 .name-edit-btn {
   background: none;
   border: 0;

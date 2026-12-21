@@ -14,6 +14,7 @@ type Props = {
   selectedMicId: string | null;
   onSelectMic: (deviceId: string | null, label: string | null) => void;
   onRenameName: (name: string) => void;
+  inviteLink: string;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
   customChannelIds: string[];
@@ -48,6 +49,7 @@ export function Sidebar({
   selectedMicId,
   onSelectMic,
   onRenameName,
+  inviteLink,
   audioFilters,
   onToggleAudioFilter,
   customChannelIds,
@@ -59,6 +61,7 @@ export function Sidebar({
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
@@ -75,6 +78,30 @@ export function Sidebar({
   function startEditName() {
     setNameDraft(selfName);
     setEditingName(true);
+  }
+
+  async function copyInviteLink() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      ok = true;
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = inviteLink;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        ta.remove();
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) return;
+    setCopiedInvite(true);
+    window.setTimeout(() => setCopiedInvite(false), 2000);
   }
 
   function saveName(e: FormEvent) {
@@ -293,6 +320,15 @@ export function Sidebar({
       </div>
 
       <footer className="sidebar__footer">
+        <button
+          type="button"
+          className="btn btn--ghost invite-copy"
+          onClick={copyInviteLink}
+          disabled={copiedInvite}
+          title="Copy your invite link — treat it like a password"
+        >
+          {copiedInvite ? "Copied!" : "Copy invite link"}
+        </button>
         <button type="button" className="btn btn--ghost" onClick={onSignOut}>
           Sign out
         </button>

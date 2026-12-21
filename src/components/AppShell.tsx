@@ -7,7 +7,11 @@ import {
 } from "../config";
 import { getDesktop } from "../lib/desktop";
 import type { Session } from "../lib/invite";
-import { clearSession, updateDisplayName } from "../lib/invite";
+import {
+  clearSession,
+  inviteLinkForToken,
+  updateDisplayName,
+} from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildVdoUrl,
@@ -507,6 +511,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         selectedMicId={micSelection?.deviceId ?? null}
         onSelectMic={selectMic}
         onRenameName={renameName}
+        inviteLink={inviteLinkForToken(session.inviteToken)}
         audioFilters={audioFilters}
         onToggleAudioFilter={toggleAudioFilter}
         selfName={session.displayName}

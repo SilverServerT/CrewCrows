@@ -42,6 +42,13 @@ npm run invite -- --count 5 --origin https://crew.example.com
 
 Treat invite URLs like passwords. DM them; do not post publicly.
 
+When signed in, the sidebar's **Copy invite link** button copies the
+current session's invite URL (built from `VITE_APP_ORIGIN`, or the page's
+own http(s) origin on the web — set `VITE_APP_ORIGIN` to your public
+deployed URL so links copied from the desktop app work for invitees).
+The copied token is the one you signed in with, so it stays valid until
+its hash is removed from `VITE_INVITE_HASHES` and the app is rebuilt.
+
 ## Channels
 
 Configure with `VITE_CHANNELS`:

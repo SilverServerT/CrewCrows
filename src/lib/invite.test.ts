@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   extractInviteToken,
+  inviteLinkForToken,
   isValidInviteToken,
   sha256Hex,
   tokenFromLocation,
@@ -68,6 +69,15 @@ describe("tokenFromLocation", () => {
 
   it("returns null when absent", () => {
     expect(tokenFromLocation(loc(""))).toBeNull();
+  });
+});
+
+describe("inviteLinkForToken", () => {
+  it("builds a hash-route invite URL carrying the token", () => {
+    const link = inviteLinkForToken(TOKEN);
+    expect(link.endsWith(`/#/i/${TOKEN}`)).toBe(true);
+    // Round-trips back to the token.
+    expect(extractInviteToken(link)).toBe(TOKEN);
   });
 });
 

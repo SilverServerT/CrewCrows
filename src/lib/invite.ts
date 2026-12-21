@@ -107,6 +107,17 @@ export function updateDisplayName(displayName: string): Session | null {
   return next;
 }
 
+/** Full shareable invite URL for a token, using the configured public origin when set. */
+export function inviteLinkForToken(token: string): string {
+  const fromConfig = config.appOrigin.replace(/\/$/, "");
+  const fromLocation =
+    typeof window !== "undefined" && window.location.origin.startsWith("http")
+      ? window.location.origin
+      : "";
+  const base = fromConfig || fromLocation;
+  return `${base}/#/i/${token}`;
+}
+
 export async function createSession(
   inviteToken: string,
   displayName: string,
