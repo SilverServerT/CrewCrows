@@ -47,6 +47,7 @@ type Props = {
   onCreateCrew: (crewName: string, displayName: string) => StartResult;
   onJoinCrew: (code: string, displayName: string) => StartResult;
   onLeaveCrew: (crewId: string) => void;
+  onRotateCrew: (crewId: string) => void;
   onUpdateCrew: (crew: Crew) => void;
 };
 
@@ -160,7 +161,7 @@ function loadAudioFilters(): AudioFilters {
 }
 
 
-export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onUpdateCrew }: Props) {
+export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onRotateCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
@@ -903,6 +904,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           return result.ok ? null : result.error;
         }}
         onLeaveCrew={onLeaveCrew}
+        onRotateCrew={() => {
+          // Old room stops existing for us: hang up (closes pop-out too)
+          // before App swaps in the rotated credentials.
+          leaveChannel();
+          onRotateCrew(crew.id);
+        }}
         customChannelIds={customChannels.map((c) => c.id)}
         onCreateRoom={createRoom}
         onDeleteRoom={deleteRoom}

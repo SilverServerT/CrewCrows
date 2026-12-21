@@ -50,6 +50,12 @@ built-in crew) or ship generic with nothing baked in:
   paste it under *Join a crew* (a direct vdo.ninja link with
   `room`+`password` params, or an app `#/join/…` link, also works).
   Treat invite codes like passwords — DM only.
+- **Compromised room/password?** The crew owner (whoever created it on
+  that device) can *Rotate room key & pass* in the sidebar. It needs an
+  explicit confirmation warning that everyone in the crew will need new
+  invites, generates a fresh room + password, and disconnects you;
+  share the new invite afterwards. Joined (non-owned) crews can't be
+  rotated from a member's device.
 - **Legacy invite-gated builds** still work exactly as before; the
   baked-in server appears as the first crew and invites gate entry.
 

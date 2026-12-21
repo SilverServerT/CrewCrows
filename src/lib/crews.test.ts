@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { config } from "../config";
 import {
   CREWS_KEY,
+  canRotateCrewCredentials,
   createCrew,
   crewFromInvite,
   decodeCrewInvite,
@@ -10,6 +11,7 @@ import {
   loadCrews,
   removeCrew,
   resolveActiveCrew,
+  rotateCrewCredentials,
   saveActiveCrewId,
   saveCrews,
   upsertCrew,
@@ -39,6 +41,8 @@ describe("createCrew", () => {
       "voice",
       "afk",
     ]);
+    expect(crew.owned).toBe(true);
+    expect(canRotateCrewCredentials(crew)).toBe(true);
     const other = createCrew("Game Night", [crew.id]);
     expect(other.id).not.toBe(crew.id);
     expect(other.room).not.toBe(crew.room);
@@ -105,6 +109,8 @@ describe("crew invite codes", () => {
     expect(joined.id).not.toBe(crew.id);
     expect(joined.room).toBe(crew.room);
     expect(joined.customChannels).toEqual([]);
+    expect(joined.owned).toBe(false);
+    expect(canRotateCrewCredentials(joined)).toBe(false);
   });
 });
 
@@ -163,6 +169,39 @@ describe("crew list storage", () => {
     expect(crew.id).toBe(first.id);
     expect(crews).toHaveLength(1);
     expect(findCrewByRoomPassword(crews, first.room, first.password)?.id).toBe(first.id);
+  });
+
+  it("cycles room+password on rotation, preserving the crew", () => {
+    const crew: Crew = {
+      ...createCrew("Game Night", []),
+      customChannels: [{ id: "movies", name: "Movies", mode: "video" }],
+    };
+    const rotated = rotateCrewCredentials(crew);
+    expect(rotated.id).toBe(crew.id);
+    expect(rotated.name).toBe(crew.name);
+    expect(rotated.channels).toEqual(crew.channels);
+    expect(rotated.customChannels).toEqual(crew.customChannels);
+    expect(rotated.room).not.toBe(crew.room);
+    expect(rotated.room).toMatch(/^crew-game-night-[a-z0-9]{6}$/);
+    expect(rotated.password).not.toBe(crew.password);
+    expect(rotated.password.length).toBeGreaterThanOrEqual(16);
+    expect(rotated.owned).toBe(true);
+
+    const again = rotateCrewCredentials(rotated);
+    expect(again.room).not.toBe(rotated.room);
+    expect(again.password).not.toBe(rotated.password);
+  });
+
+  it("records joined crews as not owned across storage round-trips", () => {
+    const storage = fakeStorage();
+    const joined: Crew = {
+      ...createCrew("Elsewhere", []),
+      owned: false,
+    };
+    saveCrews([joined], storage);
+    const [loaded] = loadCrews(storage);
+    expect(loaded?.owned).toBe(false);
+    expect(loaded && canRotateCrewCredentials(loaded)).toBe(false);
   });
 
   it("removes crews", () => {

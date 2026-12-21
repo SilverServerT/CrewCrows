@@ -521,6 +521,65 @@ button {
   flex: 1;
 }
 
+.btn--danger {
+  background: color-mix(in srgb, var(--danger) 22%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  color: var(--danger);
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 34%, var(--bg-elevated));
+}
+
+.crew-rotate-btn {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  padding: 0.5rem 0.8rem;
+}
+
+.crew-rotate-btn:hover {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.rotate-confirm {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-deep));
+}
+
+.rotate-confirm__title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.rotate-confirm__body {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.rotate-confirm__body strong {
+  color: var(--text);
+}
+
+.rotate-confirm__ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.rotate-confirm__ack input {
+  margin-top: 0.15rem;
+  accent-color: var(--danger);
+}
+
 .crew-join-input {
   width: 100%;
   resize: vertical;

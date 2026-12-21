@@ -21,7 +21,9 @@ import {
   decodeCrewInvite,
   loadActiveCrewId,
   loadCrews,
+  canRotateCrewCredentials,
   removeCrew,
+  rotateCrewCredentials,
   resolveActiveCrew,
   saveActiveCrewId,
   saveCrews,
@@ -171,6 +173,19 @@ export default function App() {
     [crews, persistCrews],
   );
 
+  const handleRotateCrew = useCallback(
+    (crewId: string) => {
+      const target = crews.find((c) => c.id === crewId);
+      if (!target || !canRotateCrewCredentials(target)) return;
+      persistCrews(
+        crews.map((c) =>
+          c.id === crewId ? rotateCrewCredentials(c) : c,
+        ),
+      );
+    },
+    [crews, persistCrews],
+  );
+
   const handleLeaveCrew = useCallback(
     (crewId: string) => {
       const next = removeCrew(crews, crewId);
@@ -242,6 +257,7 @@ export default function App() {
       onCreateCrew={handleCreateCrew}
       onJoinCrew={handleJoinCrew}
       onLeaveCrew={handleLeaveCrew}
+      onRotateCrew={handleRotateCrew}
       onUpdateCrew={handleUpdateCrew}
     />
   );

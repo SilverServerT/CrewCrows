@@ -17,6 +17,12 @@ export type Crew = {
   password: string;
   /** The crew migrated from build-time config (legacy single-server builds). */
   builtin?: boolean;
+  /**
+   * True when this device created/migrated the crew (its owner can cycle
+   * the room/password); false for crews joined via someone else's invite.
+   * Undefined on pre-ownership records: treated as owned.
+   */
+  owned?: boolean;
   channels: Channel[];
   /** User-created rooms inside this crew. */
   customChannels: Channel[];
@@ -95,6 +101,7 @@ function parseCrew(value: unknown): Crew | null {
     room: c.room,
     password: c.password,
     builtin: c.builtin === true || undefined,
+    owned: c.owned !== false,
     channels: validChannels(c.channels) ?? defaultChannels(),
     customChannels: validChannels(c.customChannels) ?? [],
   };
@@ -145,6 +152,7 @@ function builtinCrewFromConfig(storage: CrewStorage): Crew | null {
     room: config.vdoRoom,
     password: config.vdoPassword,
     builtin: true,
+    owned: true,
     channels: config.channels,
     customChannels: loadLegacyCustomChannels(storage),
   };
@@ -278,6 +286,7 @@ export function createCrew(
     name: trimmed,
     room: `crew-${slug}-${randomToken(6)}`,
     password: randomToken(24),
+    owned: true,
     channels: defaultChannels(),
     customChannels: [],
   };
@@ -294,6 +303,30 @@ export function findCrewByRoomPassword(
 
 export function removeCrew(crews: Crew[], id: string): Crew[] {
   return crews.filter((c) => c.id !== id);
+}
+
+/** Only the crew's owner (this device created/migrated it) may cycle its credentials. */
+export function canRotateCrewCredentials(crew: Crew): boolean {
+  return crew.builtin === true || crew.owned !== false;
+}
+
+/**
+ * Cycle a crew's room id + password (use when either may be compromised).
+ * Identity, name, channels, custom rooms, and ownership are preserved;
+ * every old invite code/link stops working immediately, so the crew
+ * needs fresh invites after rotation.
+ */
+export function rotateCrewCredentials(crew: Crew): Crew {
+  const slug = slugifyRoomId(crew.name).slice(0, 20);
+  let room = `crew-${slug}-${randomToken(6)}`;
+  while (room === crew.room) {
+    room = `crew-${slug}-${randomToken(6)}`;
+  }
+  let password = randomToken(24);
+  while (password === crew.password) {
+    password = randomToken(24);
+  }
+  return { ...crew, owned: true, room, password };
 }
 
 // ---------------------------------------------------------------------------
@@ -425,6 +458,7 @@ export function crewFromInvite(
     name: payload.name,
     room: payload.room,
     password: payload.password,
+    owned: false,
     channels: payload.channels ?? defaultChannels(),
     customChannels: [],
   };

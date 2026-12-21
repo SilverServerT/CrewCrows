@@ -1,6 +1,10 @@
 import { useState, type FormEvent } from "react";
 import type { Channel, ChannelMode } from "../config";
-import { encodeCrewInvite, type Crew } from "../lib/crews";
+import {
+  canRotateCrewCredentials,
+  encodeCrewInvite,
+  type Crew,
+} from "../lib/crews";
 import type {
   AudioFilters,
   VdoDevice,
@@ -48,6 +52,8 @@ type Props = {
   onCreateCrew: (name: string) => { ok: true } | { ok: false; error: string };
   onJoinCrew: (code: string) => string | null;
   onLeaveCrew: (crewId: string) => void;
+  /** Cycle the active crew's room id + password (owned crews only). */
+  onRotateCrew: () => void;
 };
 
 function LevelMeter({ level }: { level: number | null }) {
@@ -100,6 +106,7 @@ export function Sidebar({
   onCreateCrew,
   onJoinCrew,
   onLeaveCrew,
+  onRotateCrew,
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
@@ -111,7 +118,10 @@ export function Sidebar({
   const [joinCodeText, setJoinCodeText] = useState("");
   const [crewFormError, setCrewFormError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [confirmingRotate, setConfirmingRotate] = useState(false);
+  const [rotateAck, setRotateAck] = useState(false);
   const activeCrew = crews.find((c) => c.id === activeCrewId) ?? null;
+  const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
 
@@ -412,6 +422,7 @@ export function Sidebar({
             </div>
           </form>
         ) : (
+          <>
           <div className="crew-actions">
             <button
               type="button"
@@ -436,6 +447,73 @@ export function Sidebar({
               Join crew
             </button>
           </div>
+          {canRotate && activeCrew ? (
+            confirmingRotate ? (
+              <div
+                className="rotate-confirm"
+                role="alertdialog"
+                aria-label={`Rotate room key and password for ${activeCrew.name}`}
+              >
+                <p className="rotate-confirm__title">
+                  Rotate room key &amp; password?
+                </p>
+                <p className="rotate-confirm__body">
+                  This gives <strong>{activeCrew.name}</strong> a brand-new
+                  room and password. Old invite codes and links stop
+                  working immediately —{" "}
+                  <strong>
+                    everyone in the crew will need a new invite
+                  </strong>{" "}
+                  from you. You&apos;ll be disconnected from any channel.
+                </p>
+                <label className="rotate-confirm__ack">
+                  <input
+                    type="checkbox"
+                    checked={rotateAck}
+                    onChange={(e) => setRotateAck(e.target.checked)}
+                  />
+                  <span>Yes — my crew will need new invites</span>
+                </label>
+                <div className="room-create__row">
+                  <button
+                    type="button"
+                    className="btn btn--danger room-create__btn"
+                    disabled={!rotateAck}
+                    onClick={() => {
+                      setConfirmingRotate(false);
+                      setRotateAck(false);
+                      onRotateCrew();
+                    }}
+                  >
+                    Rotate now
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost room-create__btn"
+                    onClick={() => {
+                      setConfirmingRotate(false);
+                      setRotateAck(false);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--ghost crew-rotate-btn"
+                title="Generate a new room id and password for this crew (use if the old ones may be compromised)"
+                onClick={() => {
+                  setConfirmingRotate(true);
+                  setRotateAck(false);
+                }}
+              >
+                Rotate room key &amp; pass
+              </button>
+            )
+          ) : null}
+          </>
         )}
         {crewFormError ? (
           <p className="gate__hint" role="alert">
