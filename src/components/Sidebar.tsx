@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { Channel, ChannelMode } from "../config";
 import {
   canRotateCrewCredentials,
@@ -137,10 +137,16 @@ export function Sidebar({
   const activeCrew = crews.find((c) => c.id === activeCrewId) ?? null;
   const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsBtnRef = useRef<HTMLButtonElement>(null);
+  const settingsPopupRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!settingsOpen) return;
+    settingsPopupRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSettingsOpen(false);
+      if (e.key === "Escape") {
+        setSettingsOpen(false);
+        settingsBtnRef.current?.focus({ preventScroll: true });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -607,6 +613,7 @@ export function Sidebar({
 
       <div className="sidebar__section settings-zone">
         <button
+          ref={settingsBtnRef}
           type="button"
           className="btn btn--ghost settings-btn"
           onClick={() => setSettingsOpen((v) => !v)}
@@ -619,10 +626,19 @@ export function Sidebar({
           <>
             <div
               className="settings-backdrop"
-              onClick={() => setSettingsOpen(false)}
+              onClick={() => {
+                setSettingsOpen(false);
+                settingsBtnRef.current?.focus({ preventScroll: true });
+              }}
               aria-hidden
             />
-            <div className="settings-popup" role="dialog" aria-label="Settings">
+            <div
+              ref={settingsPopupRef}
+              tabIndex={-1}
+              className="settings-popup"
+              role="dialog"
+              aria-label="Settings"
+            >
               <div className="settings-scroll">
       <div className="settings-group">
         <h2 className="sidebar__label">Accent color</h2>

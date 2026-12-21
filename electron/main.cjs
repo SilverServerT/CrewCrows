@@ -92,11 +92,10 @@ function resolveIcon() {
 
 // ---------------------------------------------------------------------------
 // VDO theme injection: the renderer hands us its theme CSS once (IPC
-// "vdo:setTheme"). We inject it into vdo.ninja documents in-app instead
-// of sending it through the &base64css= URL parameter, which keeps
-// URLs short (nginx rejects ~12KB URIs with 414) and lets the theme
-// include artwork. Two paths, same CSS: rewriting the HTML document,
-// and insertCSS on every frame load as a fallback.
+// "vdo:setTheme"); a session preload (vdoThemePreload.cjs) fetches it
+// via sync IPC in every frame and appends it as a <style> in
+// vdo.ninja documents only. Keeps the theme (incl. banner artwork)
+// out of the URL — nginx rejects ~12KB request URIs with 414.
 // ---------------------------------------------------------------------------
 let injectedThemeCss = "";
 
@@ -122,6 +121,16 @@ function isTrustedRequest(details) {
 
 function installDownloadHandler() {
   session.defaultSession.on("will-download", (event, item) => {
+    const itemUrl = item.getURL();
+    if (
+      !itemUrl.startsWith(VDO_ORIGIN) &&
+      !itemUrl.startsWith("blob:") &&
+      !itemUrl.startsWith("data:") &&
+      !itemUrl.startsWith("file://")
+    ) {
+      event.preventDefault();
+      return;
+    }
     const filename = item.getFilename();
     console.log(`[crew] download requested: ${filename}`);
     const result = dialog.showSaveDialogSync({
@@ -234,11 +243,19 @@ function createMainWindow(pinned) {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
   applyAlwaysOnTop(mainWindow, mainPinned);
   installExternalLinkHandler(mainWindow);
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    const allowed =
+      url.startsWith("file://") ||
+      (DEV_URL !== "" && url.startsWith(DEV_URL));
+    if (!allowed) event.preventDefault();
+  });
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
@@ -280,6 +297,7 @@ function createStageWindow(url, title) {
       preload: path.join(__dirname, "stage-preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -314,6 +332,9 @@ function registerIpc() {
   ipcMain.handle("vdo:setTheme", (_event, css) => {
     if (typeof css === "string" && css.length > 0 && css.length < 300000) {
       injectedThemeCss = css;
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send("vdo:theme-changed", css);
+      }
     }
   });
   ipcMain.on("vdo:getThemeCss", (event) => {

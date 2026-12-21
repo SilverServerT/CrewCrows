@@ -87,7 +87,14 @@ export function ControlBar({
           className={`ctrl ctrl--icon ${!micEnabled || micMuted ? "ctrl--off" : ""}${micEnabled && !micMuted ? " ctrl--live" : ""}${volSpeaking ? " ctrl--speaking" : ""}`}
           onClick={onToggleMic}
           disabled={!channel || channel.mode === "idle"}
-          aria-label={!micEnabled || micMuted ? "Mic off" : "Mic on"}
+          aria-label={
+            !micEnabled
+              ? "Turn microphone on"
+              : micMuted
+                ? "Unmute microphone"
+                : "Mute microphone"
+          }
+          aria-pressed={micEnabled && !micMuted}
           data-tooltip={
             channel?.mode === "idle"
               ? "Idle channel — no microphone"
@@ -115,11 +122,12 @@ export function ControlBar({
           disabled={!channel || !camAllowed}
           aria-label={
             channel?.mode === "idle"
-              ? "Idle"
+              ? "Idle channel — no camera"
               : camEnabled
-                ? "Cam on"
-                : "Cam off"
+                ? "Camera off"
+                : "Camera on"
           }
+          aria-pressed={camEnabled}
           data-tooltip={
             channel?.mode === "idle"
               ? "Idle channel — no camera"

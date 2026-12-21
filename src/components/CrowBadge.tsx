@@ -1,3 +1,4 @@
+import { memo } from "react";
 import activeCrow from "../assets/brand/status-active.webp";
 import afkCrow from "../assets/brand/status-afk.webp";
 import camOffCrow from "../assets/brand/status-cam-off.webp";
@@ -30,7 +31,7 @@ export type CrowBadgeKind = keyof typeof IMAGES;
  * Small decorative crow status badge. Always paired with real text in
  * the UI — never the sole indicator of state.
  */
-export function CrowBadge({
+export const CrowBadge = memo(function CrowBadge({
   kind,
   size = 18,
 }: {
@@ -48,4 +49,4 @@ export function CrowBadge({
       draggable={false}
     />
   );
-}
+});

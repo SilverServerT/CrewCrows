@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { avatarIndexForName } from "../lib/avatar";
 import gamer from "../assets/brand/avatar-gamer.webp";
 import cozy from "../assets/brand/avatar-cozy.webp";
@@ -45,7 +46,7 @@ const AVATARS = [
 ] as const;
 
 /** Random-but-stable crow profile picture for a display name. */
-export function CrowAvatar({
+export const CrowAvatar = memo(function CrowAvatar({
   name,
   size = 26,
 }: {
@@ -63,4 +64,4 @@ export function CrowAvatar({
       draggable={false}
     />
   );
-}
+});

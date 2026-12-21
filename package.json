@@ -19,7 +19,8 @@
     "dev:electron": "node scripts/dev-electron.mjs",
     "dist": "npm run build && electron-builder",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb",
-    "dist:win": "npm run build && electron-builder --win nsis portable"
+    "dist:win": "npm run build && electron-builder --win nsis portable",
+    "dist:generic": "node scripts/build-generic.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

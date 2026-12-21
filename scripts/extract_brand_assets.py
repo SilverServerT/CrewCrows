@@ -42,7 +42,6 @@ LANCZOS = Image.Resampling.LANCZOS
 # Brand-sheet crops: (left, top, right, bottom), right/bottom exclusive.
 SHEET_CROPS = [
     ("hero-main.webp", (52, 64, 1292, 272)),
-    ("server-banner.webp", (312, 325, 1292, 535)),
     ("welcome-card.webp", (940, 588, 1292, 722)),
     ("status-online.webp", (52, 584, 172, 704)),
     ("status-muted.webp", (192, 584, 312, 704)),
@@ -60,7 +59,6 @@ INVERSE_CROPS = [
     ("status-cam-off.webp", 0.436),
     ("status-active.webp", 0.596),
     ("status-silent.webp", 0.756),
-    ("status-idle.webp", 0.916),
 ]
 INVERSE_CENTRE_Y = 0.485
 INVERSE_SIDE_FRACTION = 0.175
@@ -282,11 +280,6 @@ def main():
         (round(256 * banner_crop.size[0] / banner_crop.size[1]), 256), LANCZOS
     ).save(BRAND_DIR / "cam-off-banner.webp", "WebP", quality=80, method=6)
     verify(BRAND_DIR / "cam-off-banner.webp", "WEBP")
-    # Tiny variant embedded in the VDO theme URL (base64css budget).
-    banner_crop.resize(
-        (128, round(128 * banner_crop.size[1] / banner_crop.size[0])), LANCZOS
-    ).save(BRAND_DIR / "cam-off-banner-sm.webp", "WebP", quality=55, method=6)
-    verify(BRAND_DIR / "cam-off-banner-sm.webp", "WEBP")
 
     # 4. App icon PNG from full master.
     icon_png = BUILD_DIR / "icon.png"
@@ -326,7 +319,6 @@ def main():
     brand_files += [BRAND_DIR / name for name, _ in INVERSE_CROPS]
     brand_files += [BRAND_DIR / f"avatar-{name}.webp" for name in PROFILE_NAMES]
     brand_files.append(BRAND_DIR / "cam-off-banner.webp")
-    brand_files.append(BRAND_DIR / "cam-off-banner-sm.webp")
     total = sum(p.stat().st_size for p in brand_files)
     print("-" * 90)
     print(f"src/assets/brand total: {total} bytes ({len(brand_files)} files)")

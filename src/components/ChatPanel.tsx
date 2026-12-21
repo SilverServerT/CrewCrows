@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -9,7 +10,7 @@ import {
 } from "react";
 import { fileToChatImage } from "../lib/image";
 import { insertAtCursor } from "../lib/insertText";
-import { tokenizeMessageLinks } from "../lib/links";
+import { tokenizeMessageLinks, type MessageChunk } from "../lib/links";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 
@@ -198,6 +199,15 @@ export function ChatPanel({
     void handleImageFile(e.dataTransfer.files?.[0]);
   }
 
+  // Tokenize once per message text; loudness re-renders must not redo this.
+  const chunksById = useMemo(() => {
+    const map = new Map<number, MessageChunk[]>();
+    for (const m of messages) {
+      if (m.text) map.set(m.id, tokenizeMessageLinks(m.text));
+    }
+    return map;
+  }, [messages]);
+
   return (
     <section
       ref={panelRef}
@@ -259,7 +269,7 @@ export function ChatPanel({
               ) : null}
               {message.text ? (
                 <span>
-                  {tokenizeMessageLinks(message.text).map((chunk, i) =>
+                  {(chunksById.get(message.id) ?? []).map((chunk, i) =>
                     chunk.type === "link" ? (
                       <a
                         key={i}

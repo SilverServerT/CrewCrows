@@ -582,6 +582,51 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     });
   }, [audioFilters, camEnabled, camSelection, channel, desktop, faceCrop, micEnabled, micSelection, session.displayName, stagePopped, videoAspect, crew.room, crew.password]);
 
+  // Rebuild the popped-out stage with a fresh URL (mic first-enable /
+  // camera toggle change publish params the popped page can't apply live).
+  const repopStage = useCallback(
+    async (overrides: { micEnabled?: boolean; camEnabled?: boolean }) => {
+      if (!desktop || !channel || !stagePopped) return;
+      bridgeRef.current?.hangup();
+      const url = buildVdoUrl({
+        displayName: session.displayName,
+        channel,
+        room: crew.room,
+        password: crew.password,
+        audioDevice: micSelection?.deviceId ?? undefined,
+        videoDevice: camSelection?.deviceId ?? undefined,
+        micEnabled: overrides.micEnabled ?? micEnabled,
+        camEnabled: overrides.camEnabled ?? camEnabled,
+        audioFilters,
+        aspectRatio: videoAspect ?? undefined,
+        faceCrop,
+      });
+      await desktop.closeStage();
+      const opened = await desktop.openStage({ url, title: channel.name });
+      if (opened) {
+        setConnected(false);
+        setPeers([]);
+        setLevels({});
+        setStagePopped(true);
+      }
+    },
+    [
+      audioFilters,
+      camEnabled,
+      camSelection,
+      channel,
+      crew.password,
+      crew.room,
+      desktop,
+      faceCrop,
+      micEnabled,
+      micSelection,
+      session.displayName,
+      stagePopped,
+      videoAspect,
+    ],
+  );
+
   // Desktop-only wiring: initial pin state, stage-close re-dock.
   useEffect(() => {
     if (!desktop) return;
@@ -852,10 +897,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const toggleMic = () => {
     if (!micEnabled) {
-      // First enable publishes the mic (iframe reloads via derived src).
+      // First enable publishes the mic (iframe reloads via derived src,
+      // or the popped stage is rebuilt with the new URL).
       setMicEnabled(true);
       setMicMuted(false);
       prefsRef.current.micMuted = false;
+      if (stagePopped) void repopStage({ micEnabled: true });
       return;
     }
     const next = !micMuted;
@@ -870,7 +917,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const next = !camEnabled;
     setCamEnabled(next);
     prefsRef.current.camEnabled = next;
-    // Reload via derived iframeSrc applies videodevice on/off.
+    // Inline reload via derived iframeSrc applies videodevice on/off;
+    // the popped stage is rebuilt with the new URL instead.
+    if (stagePopped) void repopStage({ camEnabled: next });
   };
 
   const renameName = (name: string) => {

@@ -30,9 +30,10 @@ export const AVATAR_KEYS = [
 ] as const;
 
 export function avatarIndexForName(name: string): number {
+  const normalized = name.trim().toLowerCase();
   let hash = 5381;
-  for (let i = 0; i < name.length; i += 1) {
-    hash = ((hash * 33) ^ name.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = ((hash * 33) ^ normalized.charCodeAt(i)) >>> 0;
   }
   return hash % AVATAR_KEYS.length;
 }
