@@ -5,6 +5,9 @@ import {
   encodeCrewInvite,
   type Crew,
 } from "../lib/crews";
+import { APP_NAME } from "../branding";
+import crowMark from "../assets/brand/crow-mark.webp";
+import { CrowBadge } from "./CrowBadge";
 import type {
   AudioFilters,
   VdoDevice,
@@ -235,6 +238,13 @@ export function Sidebar({
   if (collapsed) {
     return (
       <aside className="sidebar sidebar--rail">
+        <img
+          className="rail-logo"
+          src={crowMark}
+          alt=""
+          width={28}
+          height={28}
+        />
         <button
           type="button"
           className="rail-btn"
@@ -269,7 +279,13 @@ export function Sidebar({
               aria-label={channel.name}
               onClick={() => onSelectChannel(channel)}
             >
-              {channel.mode === "voice" ? "◎" : channel.mode === "idle" ? "○" : "◉"}
+              {channel.mode === "voice" ? (
+                <CrowBadge kind="voice" size={20} />
+              ) : channel.mode === "idle" ? (
+                <CrowBadge kind="afk" size={20} />
+              ) : (
+                "◉"
+              )}
             </button>
           ))}
         </div>
@@ -281,7 +297,19 @@ export function Sidebar({
     <aside className="sidebar">
       <header className="sidebar__header">
         <div className="sidebar__header-row">
-          <h1 className="sidebar__brand">{crewName}</h1>
+          <div className="brand-lockup">
+            <img
+              className="brand-lockup__logo"
+              src={crowMark}
+              alt=""
+              width={34}
+              height={34}
+            />
+            <div className="brand-lockup__texts">
+              <span className="brand-lockup__name">{APP_NAME}</span>
+              <h1 className="sidebar__brand">{crewName}</h1>
+            </div>
+          </div>
           <button
             type="button"
             className="rail-btn rail-btn--small"
@@ -468,7 +496,13 @@ export function Sidebar({
                   onClick={() => onSelectChannel(channel)}
                 >
                   <span className="channel__glyph" aria-hidden>
-                    {channel.mode === "voice" ? "◎" : channel.mode === "idle" ? "○" : "◉"}
+                    {channel.mode === "voice" ? (
+                      <CrowBadge kind="voice" size={18} />
+                    ) : channel.mode === "idle" ? (
+                      <CrowBadge kind="afk" size={18} />
+                    ) : (
+                      "◉"
+                    )}
                   </span>
                   <span className="channel__name">{channel.name}</span>
                   <span

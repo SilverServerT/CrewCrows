@@ -39,7 +39,7 @@
   },
   "build": {
     "appId": "app.crew.desktop",
-    "productName": "Crew",
+    "productName": "Crew Crow's",
     "files": [
       "dist/**",
       "electron/**",
@@ -49,6 +49,10 @@
       {
         "from": "build-resources/icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "build-resources/tray.png",
+        "to": "tray.png"
       }
     ],
     "directories": {
@@ -74,13 +78,13 @@
       "icon": "build-resources/icon.ico"
     },
     "nsis": {
-      "artifactName": "Crew-Setup-${version}-${arch}.${ext}",
+      "artifactName": "Crew-Crows-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
     },
     "portable": {
-      "artifactName": "Crew-${version}-${arch}.${ext}"
+      "artifactName": "Crew-Crows-${version}-${arch}.${ext}"
     }
   }
 }

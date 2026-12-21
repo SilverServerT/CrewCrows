@@ -1,4 +1,5 @@
 import type { Channel } from "../config";
+import { CrowBadge } from "./CrowBadge";
 
 type Props = {
   channel: Channel | null;
@@ -91,7 +92,13 @@ export function ControlBar({
                   : "Mute mic"
           }
         >
-          {micEnabled && !micMuted ? "Mic on" : "Mic off"}
+          {micEnabled && !micMuted ? (
+            "Mic on"
+          ) : (
+            <>
+              <CrowBadge kind="muted" size={18} /> Mic off
+            </>
+          )}
         </button>
         <button
           type="button"

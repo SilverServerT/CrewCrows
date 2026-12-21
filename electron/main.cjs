@@ -203,7 +203,7 @@ function setMainPinned(pinned) {
 function createMainWindow(pinned) {
   mainPinned = pinned;
   mainWindow = new BrowserWindow({
-    title: "Crew",
+    title: "Crew Crow's",
     width: cli.width || 1180,
     height: cli.height || 760,
     ...(cli.x !== null ? { x: cli.x } : {}),
@@ -251,7 +251,7 @@ function createStageWindow(url, title) {
   }
 
   stageWindow = new BrowserWindow({
-    title: title ? `Crew · ${title}` : "Crew stage",
+    title: title ? `Crew Crow's · ${title}` : "Crew Crow's stage",
     width: 480,
     height: 300,
     minWidth: 220,
@@ -301,7 +301,7 @@ function registerIpc() {
   ipcMain.handle("notify", (_event, opts) => {
     try {
       const n = new Notification({
-        title: String(opts?.title || "Crew"),
+        title: String(opts?.title || "Crew Crow's"),
         body: opts?.body ? String(opts.body) : undefined,
       });
       n.on("click", () => focusMainWindow());
@@ -368,7 +368,7 @@ function refreshTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Show Crew", click: () => focusMainWindow() },
+      { label: "Show Crew Crow's", click: () => focusMainWindow() },
       {
         label: "Pin on top",
         type: "checkbox",
@@ -376,15 +376,22 @@ function refreshTrayMenu() {
         click: (item) => setMainPinned(item.checked),
       },
       { type: "separator" },
-      { label: "Quit Crew", click: () => app.quit() },
+      { label: "Quit Crew Crow's", click: () => app.quit() },
     ]),
   );
 }
 
+function resolveTrayIcon() {
+  const name = "tray.png";
+  return app.isPackaged
+    ? path.join(process.resourcesPath, name)
+    : path.join(__dirname, "..", "build-resources", name);
+}
+
 function createTray() {
   try {
-    tray = new Tray(nativeImage.createFromPath(resolveIcon()));
-    tray.setToolTip("Crew");
+    tray = new Tray(nativeImage.createFromPath(resolveTrayIcon()));
+    tray.setToolTip("Crew Crow's");
     tray.on("click", () => focusMainWindow());
     refreshTrayMenu();
   } catch {

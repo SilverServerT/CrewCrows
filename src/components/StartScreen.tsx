@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from "react";
+import { APP_NAME, APP_TAGLINE } from "../branding";
 import type { Crew } from "../lib/crews";
+import crowLogo from "../assets/brand/crow-logo.webp";
+import heroMain from "../assets/brand/hero-main.webp";
 
 type StartResult = { ok: true } | { ok: false; error: string };
 
@@ -44,8 +47,26 @@ export function StartScreen({
     <div className="gate">
       <div className="gate__glow" aria-hidden />
       <div className="gate__panel start-panel">
-        <p className="gate__eyebrow">Private rooms</p>
-        <h1 className="gate__brand">Crew</h1>
+        <div className="start-brand">
+          <img
+            className="start-brand__logo"
+            src={crowLogo}
+            alt=""
+            width={56}
+            height={56}
+          />
+          <div className="start-brand__texts">
+            <h1 className="gate__brand start-brand__name">{APP_NAME}</h1>
+            <p className="start-brand__tagline">{APP_TAGLINE}</p>
+          </div>
+        </div>
+        <img
+          className="start-hero"
+          src={heroMain}
+          alt=""
+          width={1240}
+          height={208}
+        />
         <p className="gate__lede">
           Create your own Crew, or join one with an invite code a friend
           sends you. Your crews stay on this device — switch between

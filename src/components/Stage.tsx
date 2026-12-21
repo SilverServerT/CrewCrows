@@ -1,5 +1,6 @@
 import { forwardRef } from "react";
 import type { Channel } from "../config";
+import welcomeCard from "../assets/brand/welcome-card.webp";
 
 type Props = {
   channel: Channel | null;
@@ -25,6 +26,13 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             </>
           ) : (
             <>
+              <img
+                className="stage__welcome-img"
+                src={welcomeCard}
+                alt=""
+                width={352}
+                height={134}
+              />
               <h2>Welcome in</h2>
               <p>
                 Choose a channel from the sidebar to join with voice or

@@ -7,6 +7,10 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Supplied source artwork (derivatives live in src/assets/brand/)
+Gemini_Generated_Image_*.jpeg
+watermarked_img_*.jpg
+
 node_modules
 dist
 dist-ssr

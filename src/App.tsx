@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { APP_NAME } from "./branding";
 import { config } from "./config";
 import { AppShell } from "./components/AppShell";
 import { InviteGate } from "./components/InviteGate";
@@ -207,7 +208,7 @@ export default function App() {
   if (bootstrapping) {
     return (
       <div className="boot">
-        <p>Loading {import.meta.env.VITE_SERVER_NAME || "Crew"}…</p>
+        <p>Loading {APP_NAME}…</p>
       </div>
     );
   }

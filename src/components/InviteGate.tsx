@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { APP_NAME, APP_TAGLINE } from "../branding";
 import { config, configReady } from "../config";
+import crowLogo from "../assets/brand/crow-logo.webp";
 import {
   createPasswordSession,
   createSession,
@@ -42,8 +44,19 @@ export function InviteGate({ initialToken, onAuthenticated }: Props) {
     <div className="gate">
       <div className="gate__glow" aria-hidden />
       <div className="gate__panel">
-        <p className="gate__eyebrow">Private rooms</p>
-        <h1 className="gate__brand">{config.serverName}</h1>
+        <div className="start-brand start-brand--small">
+          <img
+            className="start-brand__logo start-brand__logo--small"
+            src={crowLogo}
+            alt=""
+            width={44}
+            height={44}
+          />
+          <div className="start-brand__texts">
+            <h1 className="gate__brand start-brand__name">{APP_NAME}</h1>
+            <p className="start-brand__tagline">{APP_TAGLINE}</p>
+          </div>
+        </div>
         <p className="gate__lede">
           Voice and camera channels for a small crew. Enter with your invite —
           no account needed.

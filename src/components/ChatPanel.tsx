@@ -10,6 +10,7 @@ import {
 import { fileToChatImage } from "../lib/image";
 import { insertAtCursor } from "../lib/insertText";
 import { tokenizeMessageLinks } from "../lib/links";
+import { CrowBadge } from "./CrowBadge";
 
 import type { ChatEntry } from "../lib/chatHistory";
 
@@ -282,7 +283,12 @@ export function ChatPanel({
           {error}
         </p>
       ) : null}
-      {typingLabel ? <p className="chat__typing">{typingLabel}</p> : null}
+      {typingLabel ? (
+        <p className="chat__typing">
+          <CrowBadge kind="typing" size={18} />
+          <span>{typingLabel}</span>
+        </p>
+      ) : null}
       <form className="chat__form" onSubmit={onSubmit} onPaste={onPaste}>
         {showEmoji ? (
           <div className="emoji-picker" role="dialog" aria-label="Emoji picker">

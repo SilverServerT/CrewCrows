@@ -1,4 +1,6 @@
-# Crew
+# Crew Crow's
+
+Happy to communicate!
 
 Private Discord-like voice and camera rooms for a small group, powered by [VDO.Ninja](https://vdo.ninja) under a custom UI.
 
