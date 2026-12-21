@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { APP_NAME } from "./branding";
 import { applyAccent, loadAccent } from "./lib/accent";
-import { applyThemeMode, loadThemeMode } from "./lib/theme";
+import { applyThemeMode, loadThemeMode, resolveTheme } from "./lib/theme";
 import { config } from "./config";
 import { AppShell } from "./components/AppShell";
 import { InviteGate } from "./components/InviteGate";
@@ -44,8 +44,9 @@ export default function App() {
   const [activeCrewId, setActiveCrewId] = useState<string | null>(null);
 
   useEffect(() => {
-    applyAccent(loadAccent());
-    applyThemeMode(loadThemeMode());
+    const mode = loadThemeMode();
+    applyAccent(loadAccent(), resolveTheme(mode));
+    applyThemeMode(mode);
   }, []);
 
   useEffect(() => {

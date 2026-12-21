@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   ACCENTS,
   accentPreset,
+  backgroundVarsFor,
+  hexToHsl,
   loadAccent,
   saveAccent,
   type AccentStorage,
@@ -29,6 +31,22 @@ describe("accent presets", () => {
     expect(loadAccent(fakeStorage({ "crew.accent.v1": "bogus" }))).toBe("green");
     saveAccent("bogus", storage);
     expect(loadAccent(storage)).toBe("green");
+  });
+
+  it("tints the background ramp from the preset hue", () => {
+    const green = backgroundVarsFor(accentPreset("green"), "dark");
+    const ocean = backgroundVarsFor(accentPreset("ocean"), "dark");
+    expect(green["--bg-deep"]).not.toBe(ocean["--bg-deep"]);
+    const Ls = ["--bg-deep", "--bg-panel", "--bg-elevated", "--bg-hover"].map(
+      (k) => hexToHsl(green[k]!).l,
+    );
+    expect(Ls[0]).toBeLessThan(Ls[1]!);
+    expect(Ls[1]).toBeLessThan(Ls[2]!);
+    expect(Ls[2]).toBeLessThan(Ls[3]!);
+
+    const light = backgroundVarsFor(accentPreset("green"), "light");
+    expect(hexToHsl(light["--bg-deep"]!).l).toBeGreaterThan(80);
+    expect(hexToHsl(green["--bg-deep"]!).l).toBeLessThan(20);
   });
 
   it("every preset carries the full token set", () => {

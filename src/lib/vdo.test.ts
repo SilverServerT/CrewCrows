@@ -83,7 +83,8 @@ describe("buildVdoUrl", () => {
     expect(css).toContain("CrewLabel");
     expect(css).toContain("data:font/woff2");
     expect(css).toContain("#4da3e8");
-    expect(css).toContain("#dfe9e1");
+    // Light stage background is derived from the accent ramp.
+    expect(css).not.toContain("#14211c");
   });
 
   it("sets audiodevice only for a specific microphone", () => {

@@ -13,6 +13,9 @@
   --danger: #e07a6a;
   --glow: rgba(61, 186, 140, 0.22);
   --radius: 14px;
+  --bg-grad-1: #122019;
+  --bg-grad-2: #1a2f28;
+  --bg-grad-3: #16241f;
   --font-ui: 'Nunito', sans-serif;
   --font-display: 'Fraunces', Georgia, serif;
   color-scheme: dark;
@@ -112,13 +115,16 @@
   --line: rgba(18, 48, 38, 0.16);
   --text: #16241f;
   --text-dim: #4d6a5f;
+  --bg-grad-1: #eef3ec;
+  --bg-grad-2: #e2ede3;
+  --bg-grad-3: #e6f0e7;
 }
 
 :root[data-theme="light"] body {
   background:
     radial-gradient(
       1200px 700px at 10% -10%,
-      rgba(61, 186, 140, 0.14),
+      color-mix(in srgb, var(--accent) 14%, transparent),
       transparent 55%
     ),
     radial-gradient(
@@ -126,7 +132,12 @@
       rgba(70, 120, 160, 0.12),
       transparent 50%
     ),
-    linear-gradient(160deg, #eaf2ea 0%, #e2ede3 45%, #e6f0e7 100%);
+    linear-gradient(
+      160deg,
+      var(--bg-grad-1) 0%,
+      var(--bg-grad-2) 45%,
+      var(--bg-grad-3) 100%
+    );
 }
 
 *,
@@ -146,9 +157,13 @@ body {
   font-family: var(--font-ui);
   color: var(--text);
   background:
-    radial-gradient(1200px 700px at 10% -10%, rgba(61, 186, 140, 0.22), transparent 55%),
+    radial-gradient(
+      1200px 700px at 10% -10%,
+      color-mix(in srgb, var(--accent) 20%, transparent),
+      transparent 55%
+    ),
     radial-gradient(900px 600px at 100% 0%, rgba(70, 120, 160, 0.2), transparent 50%),
-    linear-gradient(160deg, #122019 0%, #1a2f28 45%, #16241f 100%);
+    linear-gradient(160deg, var(--bg-grad-1) 0%, var(--bg-grad-2) 45%, var(--bg-grad-3) 100%);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }

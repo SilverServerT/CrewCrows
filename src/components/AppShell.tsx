@@ -180,9 +180,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     resolveTheme(loadThemeMode()),
   );
   useEffect(() => {
-    applyAccent(accent);
+    applyAccent(accent, resolvedTheme);
     saveAccent(accent);
-  }, [accent]);
+  }, [accent, resolvedTheme]);
   useEffect(() => {
     const apply = () => setResolvedTheme(applyThemeMode(themeMode));
     apply();

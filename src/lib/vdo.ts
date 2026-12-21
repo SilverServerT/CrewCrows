@@ -1,7 +1,7 @@
 import { config, type Channel } from "../config";
 import camOffBanner from "../assets/brand/cam-off-banner.webp?inline";
 import fredoka600 from "../assets/fonts/fredoka-600.woff2?inline";
-import { accentPreset } from "./accent";
+import { accentPreset, backgroundVarsFor } from "./accent";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -110,7 +110,8 @@ export function buildVdoThemeCss(accentId = "green", light = false): string {
     .replaceAll("#4fd39f", p.light)
     .replaceAll("#2f9a74", p.strong)
     .replaceAll("#3dba8c", p.accent);
-  if (light) themed = themed.replaceAll("#14211c", "#dfe9e1");
+  const pageBg = backgroundVarsFor(p, light ? "light" : "dark")["--bg-deep"];
+  if (pageBg) themed = themed.replaceAll("#14211c", pageBg);
   const bannerBg = light ? "#cfdfd4" : "#101d17";
   const fontFace = `@font-face{font-family:"CrewLabel";src:url("${fredoka600}") format("woff2");font-weight:600}`;
   const labelFont = `.video-label{font-family:"CrewLabel",system-ui,sans-serif!important}`;
