@@ -1,5 +1,10 @@
 /// <reference types="vite/client" />
 
+declare module "*.webp?inline" {
+  const src: string;
+  export default src;
+}
+
 interface ImportMetaEnv {
   readonly VITE_SERVER_NAME?: string;
   readonly VITE_VDO_ROOM?: string;
