@@ -46,6 +46,9 @@ describe("buildVdoUrl", () => {
     expect(decoded).toContain("counter(crew-tile)");
     expect(decoded).toContain("linear-gradient");
     expect(decoded).toContain("nth-child(4n+2)");
+    // Cam-off replacement avatar shows through the frameless video.
+    expect(decoded).toContain("radial-gradient");
+    expect(decoded).toContain("--tile-base1");
   });
 
   it("sets audiodevice only for a specific microphone", () => {
