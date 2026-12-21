@@ -39,12 +39,16 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
+  function sendDraft() {
     const text = draft.trim();
     if (!text || !channelName) return;
     onSend(text);
     setDraft("");
+  }
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    sendDraft();
   }
 
   async function handleImageFile(file: File | undefined) {
@@ -136,6 +140,12 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              sendDraft();
+            }
+          }}
           placeholder={channelName ? "Message…" : "Join a channel first"}
           disabled={!channelName}
           aria-label="Chat message"

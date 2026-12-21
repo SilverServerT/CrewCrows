@@ -664,7 +664,13 @@ button {
 
 .chat__form {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.45rem;
+}
+
+.chat__form input[type="text"],
+.chat__form input:not([type="file"]) {
+  flex: 1 1 100%;
 }
 
 .chat__form input {
@@ -723,7 +729,14 @@ button {
 }
 
 .chat__imgpick {
+  /* Override .btn--ghost width:100% — it must size to content in the form row. */
+  width: auto;
+  flex: 1;
   padding: 0.6rem 0.8rem;
+}
+
+.chat__send {
+  flex: 1;
 }
 
 .chat__lightbox {
