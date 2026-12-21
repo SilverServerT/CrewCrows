@@ -111,6 +111,9 @@ export async function createPasswordSession(
   };
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    // Remember the entered code visibly for this device (same trust
+    // level as the stored invite token).
+    localStorage.setItem("crew.roomCode.plain.v1", password);
   } catch {
     return { ok: false, error: "Storage unavailable in this browser." };
   }

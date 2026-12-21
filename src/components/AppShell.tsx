@@ -197,17 +197,28 @@ function loadAudioFilters(): AudioFilters {
 function WaitingGate({
   channelName,
   onUnlock,
+  notice,
 }: {
   channelName: string;
   onUnlock: (code: string) => Promise<boolean>;
+  notice: string | null;
 }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (notice) {
+      setError(notice);
+      setPending(false);
+      setCode("");
+    }
+  }, [notice]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!code || busy) return;
+    if (!code || busy || pending) return;
     setBusy(true);
     setError(null);
     const ok = await onUnlock(code);
@@ -215,6 +226,10 @@ function WaitingGate({
     if (!ok) {
       setError("Incorrect room code.");
       setCode("");
+    } else {
+      // Local unlock unmounts via admitted; host-checked attempts stay
+      // pending until the director reply arrives (admitted or denied).
+      setPending(true);
     }
   }
 
@@ -235,6 +250,7 @@ function WaitingGate({
           placeholder="Room code"
           autoComplete="off"
           autoFocus
+          disabled={pending}
           aria-label="Room code"
         />
         {error ? (
@@ -245,9 +261,9 @@ function WaitingGate({
         <button
           type="submit"
           className="btn btn--primary"
-          disabled={busy || !code}
+          disabled={busy || pending || !code}
         >
-          {busy ? "Checking…" : "Enter room"}
+          {pending ? "Checking with host…" : busy ? "Checking…" : "Enter room"}
         </button>
       </form>
     </div>
@@ -297,8 +313,20 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   // peer already inside admits you — or immediately if you're first in.
   const [admitted, setAdmitted] = useState(false);
   const [lobbyMode, setLobbyMode] = useState(false);
+  const [waitingNotice, setWaitingNotice] = useState<string | null>(null);
   const [roomCodeHash, setRoomCodeHash] = useState<string>(loadRoomCodeHash);
+  const [roomCodePlain, setRoomCodePlain] = useState<string>(() => {
+    try {
+      return localStorage.getItem("crew.roomCode.plain.v1") || "";
+    } catch {
+      return "";
+    }
+  });
   const [presenceGuests, setPresenceGuests] = useState<PresenceGuest[]>([]);
+  const presenceGuestsRef = useRef<PresenceGuest[]>([]);
+  useEffect(() => {
+    presenceGuestsRef.current = presenceGuests;
+  }, [presenceGuests]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("crew.sidebarCollapsed.v1") === "1";
@@ -398,6 +426,9 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const appliedCamRef = useRef<string | null>(null);
   const admittedRef = useRef(false);
   const lastTypingSentRef = useRef(0);
+  const lastCodeJoinRef = useRef<{ label: string; ts: number } | null>(null);
+  const pendingNonceRef = useRef<string | null>(null);
+  const presenceControlRef = useRef<((msg: Record<string, unknown>) => void) | null>(null);
 
   const selectMic = useCallback((deviceId: string | null, label: string | null) => {
     const sel: MicSelection | null = deviceId
@@ -518,6 +549,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     admittedRef.current = false;
     setAdmitted(false);
     setLobbyMode(false);
+    setWaitingNotice(null);
+    pendingNonceRef.current = null;
   }, [desktop, stagePopped, teardownBridge]);
 
   const joinChannel = useCallback(
@@ -540,19 +573,25 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       setMicMuted(true);
       prefsRef.current.micMuted = true;
       prefsRef.current.camEnabled = false;
-      // Waiting room: with a room code set, guests wait in the lobby
-      // (no group, no chat/media) until they enter the code. First in
-      // (or presence unknown / idle room) skips the lobby.
-      const codeRequired = Boolean(roomCodeHash) && next.mode !== "idle";
+      // Waiting room: joining a room with people in it lands in the
+      // lobby (no group/no chat/no media) until the code checks out —
+      // locally against a set hash, or via the host over the director
+      // connection. First in (or presence unknown / idle room) skips it.
       const soloOrUnknown =
         roomCounts === null || (roomCounts[next.id] ?? 0) === 0;
-      const autoAdmit = !codeRequired || soloOrUnknown;
+      const passwordSessionOk =
+        Boolean(session.passwordHash) &&
+        session.passwordHash === roomCodeHash;
+      const autoAdmit =
+        next.mode === "idle" || soloOrUnknown || passwordSessionOk;
       admittedRef.current = autoAdmit;
       setAdmitted(autoAdmit);
-      setLobbyMode(codeRequired && !soloOrUnknown);
+      setWaitingNotice(null);
+      pendingNonceRef.current = null;
+      setLobbyMode(!autoAdmit);
       setChannel(next);
     },
-    [desktop, roomCodeHash, roomCounts, stagePopped, teardownBridge],
+    [desktop, roomCodeHash, roomCounts, session, stagePopped, teardownBridge],
   );
 
   const persistCustomChannels = useCallback((next: Channel[]) => {
@@ -595,16 +634,21 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     [channel, customChannels, leaveChannel, persistCustomChannels],
   );
 
-  const unlockWithCode = useCallback(
-    async (code: string): Promise<boolean> => {
-      if (!channel || !roomCodeHash) return false;
-      const hash = await sha256Hex(code);
-      if (hash !== roomCodeHash) {
-        await new Promise((r) => setTimeout(r, 800));
-        return false;
-      }
+  const doUnlock = useCallback(
+    (plainForStore?: string) => {
+      if (!channel || admittedRef.current) return;
       admittedRef.current = true;
       setAdmitted(true);
+      setWaitingNotice(null);
+      pendingNonceRef.current = null;
+      if (plainForStore) {
+        setRoomCodePlain(plainForStore);
+        try {
+          localStorage.setItem("crew.roomCode.plain.v1", plainForStore);
+        } catch {
+          // Persistence is best-effort.
+        }
+      }
       // Release from the lobby into the group (self joinGroup command);
       // lobbyMode stays as-is until a media toggle reloads with group=.
       bridgeRef.current?.send({ action: "joinGroup", value: channel.id });
@@ -617,14 +661,77 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         },
         channel.id,
       );
-      return true;
+    },
+    [appendChat, channel],
+  );
+
+  const unlockWithCode = useCallback(
+    async (code: string): Promise<boolean> => {
+      if (!channel) return false;
+      if (roomCodeHash && (await sha256Hex(code)) === roomCodeHash) {
+        doUnlock(code);
+        return true;
+      }
+      // No local match: ask the room over the existing connection. Any
+      // admitted member whose app has the code set validates it via
+      // their director observer and replies targeted.
+      const nonce = Math.random().toString(36).slice(2, 10);
+      pendingNonceRef.current = nonce;
+      setWaitingNotice(null);
+      bridgeRef.current?.send({ sendChat: `crew-code:${nonce}:${code}` });
+      return true; // dispatched; resolution arrives via director reply
+    },
+    [channel, doUnlock, roomCodeHash],
+  );
+
+  // Host side: lobby guests' code attempts arrive via our director.
+  const handleDirectorChat = useCallback(
+    async (msg: { text: string; from: string }) => {
+      if (!msg.text.startsWith("crew-code:")) return;
+      if (!channel || channel.mode === "idle") return;
+      const rest = msg.text.slice("crew-code:".length);
+      const sep = rest.indexOf(":");
+      if (sep < 0) return;
+      const nonce = rest.slice(0, sep);
+      const attempt = rest.slice(sep + 1);
+      const guest =
+        presenceGuestsRef.current.find(
+          (g) => g.label === msg.from && g.groups.length === 0,
+        ) ?? presenceGuestsRef.current.find((g) => g.label === msg.from);
+      if (!guest) return;
+      const valid =
+        !roomCodeHash || (await sha256Hex(attempt)) === roomCodeHash;
+      presenceControlRef.current?.({
+        action: "sendChat",
+        target: guest.streamID,
+        value: `${valid ? "crew-admitted" : "crew-denied"}:${nonce}`,
+      });
+      if (valid) lastCodeJoinRef.current = { label: msg.from, ts: Date.now() };
+      appendChat(
+        {
+          text: valid
+            ? `${msg.from} entered the room`
+            : `${msg.from} tried to enter — wrong code`,
+          from: "Crew",
+          self: false,
+          time: Date.now(),
+        },
+        channel.id,
+      );
     },
     [appendChat, channel, roomCodeHash],
   );
 
-  const setRoomCode = useCallback((hash: string) => {
+  const setRoomCode = useCallback(async (plain: string) => {
+    const hash = await sha256Hex(plain);
     setRoomCodeHash(hash);
     persistRoomCodeHash(hash);
+    setRoomCodePlain(plain);
+    try {
+      localStorage.setItem("crew.roomCode.plain.v1", plain);
+    } catch {
+      // Persistence is best-effort.
+    }
   }, []);
 
   const toggleStage = useCallback(() => {
@@ -682,24 +789,46 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   }, [desktop, pinned]);
 
   // Notify when a new peer joins the active channel (unfocused only).
-  const prevPeerIdsRef = useRef<Set<string>>(new Set());
+  const announcedPeerIdsRef = useRef<Set<string>>(new Set());
   const peerBaselineRef = useRef(false);
   useEffect(() => {
-    const ids = new Set(peers.map((p) => p.uuid));
-    if (!peerBaselineRef.current) {
-      peerBaselineRef.current = true;
-      prevPeerIdsRef.current = ids;
+    if (!channel) {
+      peerBaselineRef.current = false;
+      announcedPeerIdsRef.current.clear();
       return;
     }
-    const joined = peers.filter((p) => !prevPeerIdsRef.current.has(p.uuid));
-    prevPeerIdsRef.current = ids;
-    if (joined.length === 0 || document.hasFocus()) return;
-    const label = joined[0]?.label || "Someone";
-    notify(
-      `${label} joined ${channel?.name ?? "the room"}`,
-      joined.length > 1 ? `+${joined.length - 1} more` : undefined,
+    if (!peerBaselineRef.current) {
+      peers.forEach((p) => announcedPeerIdsRef.current.add(p.uuid));
+      peerBaselineRef.current = true;
+      return;
+    }
+    const fresh = peers.filter(
+      (p) => p.connected && p.label && !announcedPeerIdsRef.current.has(p.uuid),
     );
-  }, [peers, channel, notify]);
+    if (fresh.length === 0) return;
+    fresh.forEach((p) => announcedPeerIdsRef.current.add(p.uuid));
+    const last = lastCodeJoinRef.current;
+    const announced = fresh.filter(
+      (p) =>
+        !(last && p.label === last.label && Date.now() - last.ts < 15000),
+    );
+    if (announced.length > 0) {
+      appendChat(
+        {
+          text: `${announced.map((p) => p.label).join(", ")} joined ${channel.name}`,
+          from: "Crew",
+          self: false,
+          time: Date.now(),
+        },
+        channel.id,
+      );
+    }
+    if (document.hasFocus()) return;
+    notify(
+      `${fresh[0]?.label} joined ${channel.name}`,
+      fresh.length > 1 ? `+${fresh.length - 1} more` : undefined,
+    );
+  }, [appendChat, peers, channel, notify]);
 
   // Notify when occupancy grows in a room we're not sitting in.
   const prevCountsRef = useRef<Record<string, number> | null>(null);
@@ -771,6 +900,24 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       },
       onChat: (msg: VdoChatMessage) => {
         const selfName = sessionRef.current.displayName;
+        const marker = msg.text.trim();
+        if (marker.startsWith("crew-admitted:")) {
+          const nonce = marker.slice("crew-admitted:".length);
+          if (pendingNonceRef.current && nonce === pendingNonceRef.current) {
+            doUnlock();
+          }
+          return;
+        }
+        if (marker.startsWith("crew-denied:")) {
+          const nonce = marker.slice("crew-denied:".length);
+          if (pendingNonceRef.current && nonce === pendingNonceRef.current) {
+            pendingNonceRef.current = null;
+            setWaitingNotice("Incorrect room code.");
+          }
+          return;
+        }
+        // Code attempts are transport, not chat — never render/persist them.
+        if (msg.text.startsWith("crew-code:")) return;
         const last = lastSentChatRef.current;
         // Swallow a possible self-echo of just-sent text.
         if (
@@ -924,7 +1071,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         bridgeRef.current = null;
       }
     };
-  }, [appendChat, channel, notify, stagePopped, desktop]);
+  }, [appendChat, channel, doUnlock, notify, stagePopped, desktop]);
 
   const toggleMic = () => {
     if (channel && channel.mode !== "idle" && !admittedRef.current) return;
@@ -1018,6 +1165,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         url={buildPresenceUrl()}
         onCounts={setRoomCounts}
         onGuests={setPresenceGuests}
+        onDirectorChat={handleDirectorChat}
+        controlRef={presenceControlRef}
       />
       <Sidebar
         collapsed={sidebarCollapsed}
@@ -1039,8 +1188,8 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         onSelectCam={selectCam}
         onRenameName={renameName}
         waitingGuests={waitingGuests}
-        roomCodeHash={roomCodeHash}
-        onSetRoomCodeHash={setRoomCode}
+        roomCodePlain={roomCodePlain}
+        onSetRoomCode={setRoomCode}
         copyLink={buildStandaloneVdoLink({
           channel: channel ?? config.channels[0],
           audioFilters,
@@ -1076,7 +1225,11 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
               popped={stagePopped}
             />
             {channel && !admitted && channel.mode !== "idle" ? (
-              <WaitingGate channelName={channel.name} onUnlock={unlockWithCode} />
+              <WaitingGate
+                channelName={channel.name}
+                onUnlock={unlockWithCode}
+                notice={waitingNotice}
+              />
             ) : null}
           </div>
         </div>

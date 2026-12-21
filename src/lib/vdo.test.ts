@@ -6,6 +6,7 @@ import {
   buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
+  parseChatLabel,
   parsePresenceCounts,
   parsePresenceGuests,
   createVdoBridgeForTransport,
@@ -269,6 +270,14 @@ describe("lobby joins", () => {
 });
 
 describe("presence", () => {
+  it("parses chat sender labels out of VDO HTML", () => {
+    expect(
+      parseChatLabel("<b><span class='chat_name'>Peer2</span>:</b> "),
+    ).toBe("Peer2");
+    expect(parseChatLabel("Plain Name: ")).toBe("Plain Name");
+    expect(parseChatLabel(undefined)).toBeUndefined();
+  });
+
   it("builds a director observer URL", () => {
     const url = new URL(buildPresenceUrl());
     expect(url.origin).toBe("https://vdo.ninja");
@@ -312,7 +321,7 @@ describe("VdoPeerTracker", () => {
     tracker.handle({ action: "push-connection", value: true, UUID: "u1" });
 
     expect(seen.at(-1)).toEqual([
-      { uuid: "u1", streamID: "s1", label: "Alex" },
+      { uuid: "u1", streamID: "s1", label: "Alex", connected: true },
     ]);
 
     // Still present while one direction remains up.

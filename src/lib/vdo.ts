@@ -254,6 +254,8 @@ export type VdoPeer = {
   uuid: string;
   streamID?: string;
   label?: string;
+  /** True once a view/push connection exists (vs. signaling placeholder). */
+  connected: boolean;
 };
 
 type PeerState = {
@@ -290,7 +292,7 @@ export type VdoBridgeHandlers = {
   onAdmitted?: (from: string, uuid?: string) => void;
 };
 
-function parseChatLabel(label: unknown): string | undefined {
+export function parseChatLabel(label: unknown): string | undefined {
   if (typeof label !== "string") return undefined;
   const named = label.match(/chat_name[^>]*>([^<]+)</)?.[1];
   const plain = (named ?? label.replace(/<[^>]*>/g, ""))
@@ -462,6 +464,7 @@ export class VdoPeerTracker {
         uuid: p.uuid,
         streamID: p.streamID,
         label: p.label,
+        connected: p.view || p.push,
       })),
     );
   }

@@ -1,6 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { config, type Channel, type ChannelMode } from "../config";
-import { sha256Hex } from "../lib/invite";
 import type {
   AudioFilters,
   PresenceGuest,
@@ -23,8 +22,8 @@ type Props = {
   onSelectMic: (deviceId: string | null, label: string | null) => void;
   onRenameName: (name: string) => void;
   waitingGuests: PresenceGuest[];
-  roomCodeHash: string;
-  onSetRoomCodeHash: (hash: string) => void;
+  roomCodePlain: string;
+  onSetRoomCode: (code: string) => Promise<void>;
   /** Direct vdo.ninja link (current channel, or first channel when idle). */
   copyLink: string;
   audioFilters: AudioFilters;
@@ -73,8 +72,8 @@ export function Sidebar({
   onSelectMic,
   onRenameName,
   waitingGuests,
-  roomCodeHash,
-  onSetRoomCodeHash,
+  roomCodePlain,
+  onSetRoomCode,
   copyLink,
   audioFilters,
   onToggleAudioFilter,
@@ -96,9 +95,11 @@ export function Sidebar({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
   const [copied, setCopied] = useState(false);
-  const [roomCodeCurrent, setRoomCodeCurrent] = useState("");
-  const [roomCodeNew, setRoomCodeNew] = useState("");
+  const [roomCodeDraft, setRoomCodeDraft] = useState(roomCodePlain);
   const [roomCodeMsg, setRoomCodeMsg] = useState<string | null>(null);
+  useEffect(() => {
+    setRoomCodeDraft(roomCodePlain);
+  }, [roomCodePlain]);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
@@ -143,18 +144,10 @@ export function Sidebar({
 
   async function submitRoomCode(e: FormEvent) {
     e.preventDefault();
-    if (!roomCodeNew) return;
-    if (roomCodeHash) {
-      const currentHash = await sha256Hex(roomCodeCurrent);
-      if (currentHash !== roomCodeHash) {
-        setRoomCodeMsg("Current code is incorrect.");
-        return;
-      }
-    }
-    onSetRoomCodeHash(await sha256Hex(roomCodeNew));
-    setRoomCodeCurrent("");
-    setRoomCodeNew("");
-    setRoomCodeMsg("Room code updated.");
+    const code = roomCodeDraft.trim();
+    if (!code) return;
+    await onSetRoomCode(code);
+    setRoomCodeMsg("Room code saved.");
   }
 
   function saveName(e: FormEvent) {
@@ -462,32 +455,24 @@ export function Sidebar({
           </p>
         ) : (
           <form className="room-code-form" onSubmit={submitRoomCode}>
-            {roomCodeHash ? (
-              <input
-                type="password"
-                className="mic-select"
-                value={roomCodeCurrent}
-                onChange={(e) => setRoomCodeCurrent(e.target.value)}
-                placeholder="Current code"
-                autoComplete="off"
-                aria-label="Current room code"
-              />
-            ) : null}
             <input
-              type="password"
+              type="text"
               className="mic-select"
-              value={roomCodeNew}
-              onChange={(e) => setRoomCodeNew(e.target.value)}
-              placeholder={roomCodeHash ? "New code" : "Set a room code"}
+              value={roomCodeDraft}
+              onChange={(e) => setRoomCodeDraft(e.target.value)}
+              placeholder="Set a room code"
               autoComplete="off"
-              aria-label="New room code"
+              spellCheck={false}
+              aria-label="Room code"
             />
             <button
               type="submit"
               className="btn btn--primary name-edit__btn"
-              disabled={!roomCodeNew || (Boolean(roomCodeHash) && !roomCodeCurrent)}
+              disabled={
+                !roomCodeDraft.trim() || roomCodeDraft.trim() === roomCodePlain
+              }
             >
-              Save code
+              {roomCodePlain ? "Update code" : "Save code"}
             </button>
             {roomCodeMsg ? <p className="gate__hint">{roomCodeMsg}</p> : null}
           </form>
