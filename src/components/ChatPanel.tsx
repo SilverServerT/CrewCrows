@@ -8,15 +8,9 @@ import {
 } from "react";
 import { fileToChatImage } from "../lib/image";
 
-export type ChatEntry = {
-  id: number;
-  text: string;
-  from: string;
-  self: boolean;
-  time: number;
-  image?: string;
-  imageName?: string;
-};
+import type { ChatEntry } from "../lib/chatHistory";
+
+export type { ChatEntry } from "../lib/chatHistory";
 
 type Props = {
   channelName: string | null;

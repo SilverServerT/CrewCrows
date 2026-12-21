@@ -26,6 +26,13 @@ describe("parseChannels", () => {
     ]);
   });
 
+  it("parses idle mode for presence-only rooms", () => {
+    expect(parseChannels("afk:AFK:idle,voice:Voice:voice")).toEqual([
+      { id: "afk", name: "AFK", mode: "idle" },
+      { id: "voice", name: "Voice", mode: "voice" },
+    ]);
+  });
+
   it("defaults unknown modes to video and missing names to the id", () => {
     expect(parseChannels("lounge")).toEqual([
       { id: "lounge", name: "lounge", mode: "video" },

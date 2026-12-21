@@ -173,7 +173,7 @@ export function Sidebar({
                   onClick={() => onSelectChannel(channel)}
                 >
                   <span className="channel__glyph" aria-hidden>
-                    {channel.mode === "voice" ? "◎" : "◉"}
+                    {channel.mode === "voice" ? "◎" : channel.mode === "idle" ? "○" : "◉"}
                   </span>
                   <span className="channel__name">{channel.name}</span>
                   <span
@@ -183,7 +183,7 @@ export function Sidebar({
                     {count ?? "…"}
                   </span>
                   <span className="channel__mode">
-                    {channel.mode === "voice" ? "voice" : "cam"}
+                    {channel.mode === "voice" ? "voice" : channel.mode === "idle" ? "idle" : "cam"}
                   </span>
                 </button>
                 {customChannelIds.includes(channel.id) ? (

@@ -77,8 +77,14 @@ export function ControlBar({
           type="button"
           className={`ctrl ${micMuted ? "ctrl--off" : ""}`}
           onClick={onToggleMic}
-          disabled={!channel}
-          title={micMuted ? "Unmute mic" : "Mute mic"}
+          disabled={!channel || channel.mode === "idle"}
+          title={
+            channel?.mode === "idle"
+              ? "Idle channel — no microphone"
+              : micMuted
+                ? "Unmute mic"
+                : "Mute mic"
+          }
         >
           {micMuted ? "Mic off" : "Mic on"}
         </button>
@@ -92,10 +98,18 @@ export function ControlBar({
               ? camEnabled
                 ? "Camera off"
                 : "Camera on"
-              : "Voice-only channel"
+              : channel?.mode === "idle"
+                ? "Idle channel — no camera"
+                : "Voice-only channel"
           }
         >
-          {camAllowed ? (camEnabled ? "Cam on" : "Cam off") : "Voice only"}
+          {camAllowed
+            ? camEnabled
+              ? "Cam on"
+              : "Cam off"
+            : channel?.mode === "idle"
+              ? "Idle"
+              : "Voice only"}
         </button>
         {onToggleStage ? (
           <button

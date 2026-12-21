@@ -1,4 +1,4 @@
-export type ChannelMode = "video" | "voice";
+export type ChannelMode = "video" | "voice" | "idle";
 
 export type Channel = {
   id: string;
@@ -10,7 +10,8 @@ export function parseChannels(raw: string | undefined): Channel[] {
   const fallback: Channel[] = [
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
-    { id: "afk", name: "AFK", mode: "voice" },
+    { id: "voice", name: "Voice", mode: "voice" },
+    { id: "afk", name: "AFK", mode: "idle" },
   ];
 
   if (!raw?.trim()) return fallback;
@@ -27,7 +28,7 @@ export function parseChannels(raw: string | undefined): Channel[] {
       return {
         id,
         name: name || id,
-        mode: mode === "voice" ? "voice" : "video",
+        mode: mode === "voice" || mode === "idle" ? mode : "video",
       } satisfies Channel;
     })
     .filter((c): c is Channel => c !== null);

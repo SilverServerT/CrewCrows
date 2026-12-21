@@ -13,6 +13,7 @@ import {
 
 const video: Channel = { id: "general", name: "General", mode: "video" };
 const voice: Channel = { id: "afk", name: "AFK", mode: "voice" };
+const idle: Channel = { id: "afk", name: "AFK", mode: "idle" };
 
 describe("buildVdoUrl", () => {
   it("puts video channels on webcam with the channel as group", () => {
@@ -147,6 +148,19 @@ describe("buildVdoUrl", () => {
     // on its pre-join screen; videodevice=0 keeps the camera off.
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.has("push")).toBe(true);
+  });
+});
+
+describe("idle channels", () => {
+  it("disables both devices but keeps autostart flags", () => {
+    const url = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: idle, audioDevice: "some-mic" }),
+    );
+    expect(url.searchParams.get("videodevice")).toBe("0");
+    expect(url.searchParams.get("audiodevice")).toBe("0");
+    expect(url.searchParams.has("push")).toBe(true);
+    expect(url.searchParams.has("webcam")).toBe(true);
+    expect(url.searchParams.get("group")).toBe("afk");
   });
 });
 

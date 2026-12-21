@@ -1,0 +1,90 @@
+/** Persistent per-channel chat history in localStorage. */
+
+export type ChatEntry = {
+  id: number;
+  text: string;
+  from: string;
+  self: boolean;
+  time: number;
+  image?: string;
+  imageName?: string;
+};
+
+export const CHAT_HISTORY_KEY = "crew.chatHistory.v1";
+export const MAX_STORED_PER_CHANNEL = 100;
+/** Images larger than this (data URL chars) stay session-only. */
+export const MAX_STORED_IMAGE_CHARS = 60_000;
+
+export type ChatStorage = {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+};
+
+function defaultStorage(): ChatStorage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidEntry(value: unknown): value is ChatEntry {
+  if (!value || typeof value !== "object") return false;
+  const e = value as Record<string, unknown>;
+  return (
+    typeof e.id === "number" &&
+    typeof e.text === "string" &&
+    typeof e.from === "string" &&
+    typeof e.self === "boolean" &&
+    typeof e.time === "number" &&
+    (e.image === undefined || typeof e.image === "string") &&
+    (e.imageName === undefined || typeof e.imageName === "string")
+  );
+}
+
+export function loadAllChatHistory(
+  storage: ChatStorage | null = defaultStorage(),
+): Record<string, ChatEntry[]> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(CHAT_HISTORY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, ChatEntry[]> = {};
+    for (const [channelId, entries] of Object.entries(parsed)) {
+      if (!Array.isArray(entries)) continue;
+      out[channelId] = entries.filter(isValidEntry);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function loadChatHistory(
+  channelId: string,
+  storage: ChatStorage | null = defaultStorage(),
+): ChatEntry[] {
+  return loadAllChatHistory(storage)[channelId] ?? [];
+}
+
+export function saveChatHistory(
+  channelId: string,
+  entries: ChatEntry[],
+  storage: ChatStorage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    const all = loadAllChatHistory(storage);
+    const storable = entries
+      .filter((e) => !e.image || e.image.length <= MAX_STORED_IMAGE_CHARS)
+      .slice(-MAX_STORED_PER_CHANNEL);
+    if (storable.length === 0) delete all[channelId];
+    else all[channelId] = storable;
+    storage.setItem(CHAT_HISTORY_KEY, JSON.stringify(all));
+  } catch {
+    // Quota or parse failures are non-fatal: history is best-effort.
+  }
+}

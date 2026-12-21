@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import {
+  loadChatHistory,
+  saveChatHistory,
+  type ChatEntry,
+  type ChatStorage,
+} from "./chatHistory";
+
+function fakeStorage(): ChatStorage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+    removeItem: (k) => void map.delete(k),
+  };
+}
+
+const entry = (id: number, text = "hi", extra: Partial<ChatEntry> = {}): ChatEntry => ({
+  id,
+  text,
+  from: "Tester",
+  self: true,
+  time: 1000 + id,
+  ...extra,
+});
+
+describe("chat history storage", () => {
+  it("round-trips per channel", () => {
+    const s = fakeStorage();
+    saveChatHistory("general", [entry(1, "one"), entry(2, "two")], s);
+    saveChatHistory("afk", [entry(1, "afk one")], s);
+    expect(loadChatHistory("general", s).map((e) => e.text)).toEqual(["one", "two"]);
+    expect(loadChatHistory("afk", s).map((e) => e.text)).toEqual(["afk one"]);
+    expect(loadChatHistory("hangout", s)).toEqual([]);
+  });
+
+  it("caps at the last 100 entries per channel", () => {
+    const s = fakeStorage();
+    const many = Array.from({ length: 150 }, (_, i) => entry(i + 1, `m${i + 1}`));
+    saveChatHistory("general", many, s);
+    const loaded = loadChatHistory("general", s);
+    expect(loaded).toHaveLength(100);
+    expect(loaded[0]?.text).toBe("m51");
+    expect(loaded.at(-1)?.text).toBe("m150");
+  });
+
+  it("does not persist oversize images but keeps small ones", () => {
+    const s = fakeStorage();
+    saveChatHistory(
+      "general",
+      [
+        entry(1, "", { image: "data:image/jpeg;base64," + "A".repeat(70_000), imageName: "big.jpg" }),
+        entry(2, "", { image: "data:image/jpeg;base64,AAAA", imageName: "small.jpg" }),
+        entry(3, "text still saved"),
+      ],
+      s,
+    );
+    const loaded = loadChatHistory("general", s);
+    expect(loaded.map((e) => e.id)).toEqual([2, 3]);
+  });
+
+  it("survives corrupt storage", () => {
+    const s = fakeStorage();
+    s.setItem("crew.chatHistory.v1", "{not json");
+    expect(loadChatHistory("general", s)).toEqual([]);
+    s.setItem("crew.chatHistory.v1", JSON.stringify({ general: [{ nope: 1 }, entry(5)] }));
+    expect(loadChatHistory("general", s)).toEqual([entry(5)]);
+  });
+});

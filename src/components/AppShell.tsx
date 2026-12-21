@@ -21,7 +21,12 @@ import {
   type VdoDevice,
   type VdoPeer,
 } from "../lib/vdo";
-import { ChatPanel, type ChatEntry } from "./ChatPanel";
+import { ChatPanel } from "./ChatPanel";
+import {
+  loadChatHistory,
+  saveChatHistory,
+  type ChatEntry,
+} from "../lib/chatHistory";
 import { ControlBar } from "./ControlBar";
 import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
@@ -152,10 +157,14 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const lastSentChatRef = useRef<{ text: string; ts: number } | null>(null);
 
   const appendChat = useCallback(
-    (entry: Omit<ChatEntry, "id">) => {
+    (entry: Omit<ChatEntry, "id">, channelId: string) => {
       chatIdRef.current += 1;
-      const id = chatIdRef.current;
-      setChatMessages((prev) => [...prev.slice(-199), { ...entry, id }]);
+      const full: ChatEntry = { ...entry, id: chatIdRef.current };
+      setChatMessages((prev) => {
+        const next = [...prev.slice(-199), full];
+        saveChatHistory(channelId, next);
+        return next;
+      });
     },
     [],
   );
@@ -164,12 +173,15 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || !channel) return;
-      appendChat({
-        text: trimmed,
-        from: sessionRef.current.displayName,
-        self: true,
-        time: Date.now(),
-      });
+      appendChat(
+        {
+          text: trimmed,
+          from: sessionRef.current.displayName,
+          self: true,
+          time: Date.now(),
+        },
+        channel.id,
+      );
       lastSentChatRef.current = { text: trimmed, ts: Date.now() };
       // Legacy action format: the modern {sendChat} form is suppressed
       // by VDO when the receiving page uses &hidechat (verified live);
@@ -182,14 +194,17 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const sendChatImage = useCallback(
     (dataUrl: string, name: string) => {
       if (!channel) return;
-      appendChat({
-        text: "",
-        from: sessionRef.current.displayName,
-        self: true,
-        time: Date.now(),
-        image: dataUrl,
-        imageName: name,
-      });
+      appendChat(
+        {
+          text: "",
+          from: sessionRef.current.displayName,
+          self: true,
+          time: Date.now(),
+          image: dataUrl,
+          imageName: name,
+        },
+        channel.id,
+      );
       bridgeRef.current?.send({
         sendData: {
           crewChatImage: {
@@ -252,7 +267,6 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     setConnected(false);
     setPeers([]);
     setLevels({});
-    setChatMessages([]);
     lastSentChatRef.current = null;
     setMicMuted(true);
     prefsRef.current.micMuted = true;
@@ -268,7 +282,9 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       setConnected(false);
       setPeers([]);
       setLevels({});
-      setChatMessages([]);
+      const history = loadChatHistory(next.id);
+      chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
+      setChatMessages(history);
       lastSentChatRef.current = null;
       setChannel(next);
     },
@@ -392,14 +408,17 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         ) {
           return;
         }
-        appendChat({
-          text: msg.text,
-          from: msg.from || "Peer",
-          self: msg.from === selfName,
-          time: msg.time,
-          image: msg.image,
-          imageName: msg.imageName,
-        });
+        appendChat(
+          {
+            text: msg.text,
+            from: msg.from || "Peer",
+            self: msg.from === selfName,
+            time: msg.time,
+            image: msg.image,
+            imageName: msg.imageName,
+          },
+          channel.id,
+        );
       },
       onDevices: (all: VdoDevice[]) => {
         const mics = all.filter((d) => d.kind === "audioinput");

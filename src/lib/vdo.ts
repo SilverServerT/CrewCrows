@@ -120,7 +120,14 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
     url.searchParams.set("iframetarget", window.location.origin);
   }
 
-  if (opts.channel.mode === "voice") {
+  if (opts.channel.mode === "idle") {
+    // Idle room: presence + chat only — publish autostart flags with both
+    // devices disabled (audiodevice=0 overrides any mic selection above).
+    url.searchParams.set("webcam", "");
+    url.searchParams.set("push", "");
+    url.searchParams.set("videodevice", "0");
+    url.searchParams.set("audiodevice", "0");
+  } else if (opts.channel.mode === "voice") {
     // Voice-only publish still needs the autostart flags, otherwise VDO
     // waits on its "Join Room with Microphone" pre-join screen forever;
     // videodevice=0 is what actually keeps the camera off.
