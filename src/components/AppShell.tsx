@@ -825,7 +825,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   };
 
   const toggleCam = () => {
-    if (!channel || channel.mode !== "video") return;
+    // Camera can be toggled in video and voice channels; idle stays off.
+    if (!channel || channel.mode === "idle") return;
     const next = !camEnabled;
     setCamEnabled(next);
     prefsRef.current.camEnabled = next;

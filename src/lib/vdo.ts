@@ -71,13 +71,13 @@ export type VdoDevice = {
  * `video[data-speaking]`. Palette matches src/index.css.
  */
 export const VDO_THEME_CSS = `
-body{background:#0c1412!important}
-#main,.main,#videos,.videoContainer{background:#0c1412!important}
+body{background:#14211c!important}
+#main,.main,#videos,.videoContainer{background:#14211c!important}
 #videos,#gridlayout{counter-reset:crew-tile}
-.holder{position:relative;counter-increment:crew-tile;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.35);background:radial-gradient(ellipse 15% 20% at 50% 34%,rgba(255,255,255,.50) 0%,rgba(255,255,255,.34) 55%,rgba(255,255,255,0) 72%),radial-gradient(ellipse 34% 30% at 50% 92%,rgba(255,255,255,.30) 0%,rgba(255,255,255,.16) 55%,rgba(255,255,255,0) 75%),radial-gradient(ellipse 75% 65% at 50% 42%,rgba(255,255,255,.10),rgba(255,255,255,0) 60%),radial-gradient(ellipse 95% 95% at 50% 45%,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%),linear-gradient(160deg,color-mix(in srgb,var(--tile-base1,#1d4636) 82%,#fff) 0%,var(--tile-base1,#1d4636) 38%,var(--tile-base2,#0a1512) 100%)!important}
-.container_holder_video:nth-child(4n+2) .holder{--tile-base1:#274b7a;--tile-base2:#0a1424}
-.container_holder_video:nth-child(4n+3) .holder{--tile-base1:#3d2a6e;--tile-base2:#140b26}
-.container_holder_video:nth-child(4n+4) .holder{--tile-base1:#5f3d16;--tile-base2:#1c1206}
+.holder{position:relative;counter-increment:crew-tile;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.35);background:radial-gradient(ellipse 15% 20% at 50% 34%,rgba(255,255,255,.50) 0%,rgba(255,255,255,.34) 55%,rgba(255,255,255,0) 72%),radial-gradient(ellipse 34% 30% at 50% 92%,rgba(255,255,255,.30) 0%,rgba(255,255,255,.16) 55%,rgba(255,255,255,0) 75%),radial-gradient(ellipse 75% 65% at 50% 42%,rgba(255,255,255,.10),rgba(255,255,255,0) 60%),radial-gradient(ellipse 95% 95% at 50% 45%,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%),linear-gradient(160deg,color-mix(in srgb,var(--tile-base1,#1d4636) 82%,#fff) 0%,var(--tile-base1,#1d4636) 38%,var(--tile-base2,#0f1e18) 100%)!important}
+.container_holder_video:nth-child(4n+2) .holder{--tile-base1:#274b7a;--tile-base2:#0e1a2e}
+.container_holder_video:nth-child(4n+3) .holder{--tile-base1:#3d2a6e;--tile-base2:#1a1130}
+.container_holder_video:nth-child(4n+4) .holder{--tile-base1:#5f3d16;--tile-base2:#241708}
 .holder>video{border:2px solid rgba(61,186,140,.45)!important;border-radius:14px;background:transparent!important}
 .holder::after{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:2;background:linear-gradient(180deg,transparent 55%,rgba(3,9,7,.48))}
 .holder::before{content:counter(crew-tile);position:absolute;top:8px;left:8px;z-index:6;min-width:22px;height:22px;padding:0 6px;display:grid;place-items:center;border-radius:999px;background:linear-gradient(135deg,#4fd39f,#2f9a74);color:#04120c;font-size:12px;font-weight:800;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.45)}
@@ -85,7 +85,7 @@ body{background:#0c1412!important}
 .container_holder_video:nth-child(4n+3) .holder::before{background:linear-gradient(135deg,#c39aff,#8b5ce8);color:#170b2e}
 .container_holder_video:nth-child(4n+4) .holder::before{background:linear-gradient(135deg,#ffc46b,#e08a2e);color:#2b1602}
 video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!important;outline-offset:-3px;box-shadow:0 0 0 2px rgba(61,186,140,.35),0 0 20px rgba(61,186,140,.5)!important}
-.video-label{z-index:5;background:linear-gradient(180deg,rgba(17,32,26,.94),rgba(8,16,13,.94))!important;color:#e8f2ed!important;border:1px solid rgba(180,210,198,.16)!important;border-radius:8px!important;padding:5px 10px!important;font-family:system-ui,-apple-system,'Segoe UI',sans-serif!important;font-weight:600}
+.video-label{z-index:5;background:linear-gradient(180deg,rgba(24,44,36,.94),rgba(14,26,21,.94))!important;color:#e8f2ed!important;border:1px solid rgba(180,210,198,.16)!important;border-radius:8px!important;padding:5px 10px!important;font-family:system-ui,-apple-system,'Segoe UI',sans-serif!important;font-weight:600}
 .video-label>span:nth-child(2){color:#9bb5aa!important}
 `.trim();
 
@@ -156,17 +156,18 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
     url.searchParams.set("push", "");
     url.searchParams.set("videodevice", "0");
     url.searchParams.set("audiodevice", "0");
-  } else if (opts.channel.mode === "voice") {
-    // Voice-only publish still needs the autostart flags, otherwise VDO
-    // waits on its "Join Room with Microphone" pre-join screen forever;
-    // videodevice=0 is what actually keeps the camera off.
-    url.searchParams.set("webcam", "");
-    url.searchParams.set("push", "");
-    url.searchParams.set("videodevice", "0");
-    if (!micOn) url.searchParams.set("audiodevice", "0");
   } else {
     url.searchParams.set("webcam", "");
-    if (opts.camEnabled === false) {
+    // Voice channels publish camera only when explicitly enabled
+    // (Crew passes camEnabled=false on voice joins). The autostart
+    // flags (webcam+push) are required either way, otherwise VDO waits
+    // on its "Join Room with Microphone" pre-join screen forever;
+    // videodevice=0 is what actually keeps the camera off.
+    const camOff =
+      opts.channel.mode === "voice"
+        ? opts.camEnabled !== true
+        : opts.camEnabled === false;
+    if (camOff) {
       // Chat-first join: camera off until the user enables it.
       url.searchParams.set("push", "");
       url.searchParams.set("videodevice", "0");

@@ -211,7 +211,7 @@ function createMainWindow(pinned) {
     minWidth: 760,
     minHeight: 520,
     icon: resolveIcon(),
-    backgroundColor: "#0c1412",
+    backgroundColor: "#14211c",
     autoHideMenuBar: true,
     show: false,
     webPreferences: {

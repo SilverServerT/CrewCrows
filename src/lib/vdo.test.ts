@@ -156,6 +156,26 @@ describe("buildVdoUrl", () => {
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.has("push")).toBe(true);
   });
+
+  it("publishes camera in a voice channel only when explicitly enabled", () => {
+    const on = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: voice,
+        camEnabled: true,
+        videoDevice: "cam-9",
+      }),
+    );
+    expect(on.searchParams.get("videodevice")).toBe("cam-9");
+    expect(on.searchParams.has("webcam")).toBe(true);
+    expect(on.searchParams.has("push")).toBe(false);
+
+    const off = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: voice, camEnabled: false }),
+    );
+    expect(off.searchParams.get("videodevice")).toBe("0");
+    expect(off.searchParams.has("push")).toBe(true);
+  });
 });
 
 describe("publisher video crop", () => {

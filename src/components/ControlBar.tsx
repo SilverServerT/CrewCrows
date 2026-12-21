@@ -36,7 +36,7 @@ export function ControlBar({
   stagePopped,
   onToggleStage,
 }: Props) {
-  const camAllowed = channel?.mode === "video";
+  const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
   const volPct =
     selfLevel === null
       ? 0
@@ -52,7 +52,11 @@ export function ControlBar({
               className="controls__live"
               data-on={connected ? "true" : "false"}
             />
-            {connected ? <CrowBadge kind="online" size={18} /> : null}
+            {connected ? (
+              <CrowBadge kind="online" size={18} />
+            ) : (
+              <CrowBadge kind="offline" size={18} />
+            )}
             <span>
               {connected ? "Connected" : "Connecting…"} · {channel.name}
             </span>
@@ -80,9 +84,10 @@ export function ControlBar({
       <div className="controls__actions">
         <button
           type="button"
-          className={`ctrl ${!micEnabled || micMuted ? "ctrl--off" : ""}`}
+          className={`ctrl ctrl--icon ${!micEnabled || micMuted ? "ctrl--off" : ""}`}
           onClick={onToggleMic}
           disabled={!channel || channel.mode === "idle"}
+          aria-label={!micEnabled || micMuted ? "Mic off" : "Mic on"}
           title={
             channel?.mode === "idle"
               ? "Idle channel — no microphone"
@@ -93,50 +98,41 @@ export function ControlBar({
                   : "Mute mic"
           }
         >
-          {micEnabled && !micMuted ? (
-            "Mic on"
+          {!micEnabled ? (
+            <CrowBadge kind="muted" size={32} />
+          ) : micMuted ? (
+            <CrowBadge kind="silent" size={32} />
           ) : (
-            <>
-              <CrowBadge kind="muted" size={22} /> Mic off
-            </>
+            <CrowBadge kind="unmuted" size={32} />
           )}
         </button>
         <button
           type="button"
-          className={`ctrl ${!camEnabled ? "ctrl--off" : ""}`}
+          className={`ctrl ctrl--icon ${!camEnabled ? "ctrl--off" : ""}`}
           onClick={onToggleCam}
           disabled={!channel || !camAllowed}
+          aria-label={
+            channel?.mode === "idle"
+              ? "Idle"
+              : camEnabled
+                ? "Cam on"
+                : "Cam off"
+          }
           title={
-            camAllowed
-                ? camEnabled
-                  ? "Camera off"
-                  : "Camera on"
-                : channel?.mode === "idle"
-                  ? "Idle channel — no camera"
-                  : "Voice-only channel"
+            channel?.mode === "idle"
+              ? "Idle channel — no camera"
+              : camEnabled
+                ? "Camera off"
+                : "Camera on"
           }
         >
-          {camAllowed
-            ? camEnabled
-              ? (
-                <>
-                  <CrowBadge kind="camOn" size={22} /> Cam on
-                </>
-              )
-              : "Cam off"
-            : channel?.mode === "idle"
-              ? (
-                <>
-                  <CrowBadge kind="afk" size={22} /> Idle
-                </>
-              )
-              : channel?.mode === "voice"
-                ? (
-                  <>
-                    <CrowBadge kind="voice" size={22} /> Voice only
-                  </>
-                )
-                : "Voice only"}
+          {channel?.mode === "idle" ? (
+            <CrowBadge kind="afk" size={32} />
+          ) : camEnabled ? (
+            <CrowBadge kind="camOn" size={32} />
+          ) : (
+            <CrowBadge kind="camOff" size={32} />
+          )}
         </button>
         {onToggleStage ? (
           <button

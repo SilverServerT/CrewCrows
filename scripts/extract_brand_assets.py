@@ -5,6 +5,7 @@ Sources (read-only, in repo root):
   Gemini_Generated_Image_45e304b0c0c32ccd.jpeg  full logo master, 2048x2048
   Gemini_Generated_Image_c81fcf57a2cddb80.jpeg  simplified mark, 2048x2048
   watermarked_img_12429627150632511673.jpg      brand sheet, 1344x756
+  Gemini_Generated_Image_cfadd1373d1b2f45.jpeg  inverse-status sheet, 2688x1512
 
 Outputs only:
   src/assets/brand/*.webp, public/favicon.png, public/apple-touch-icon.png,
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FULL_MASTER = ROOT / "Gemini_Generated_Image_45e304b0c0c32ccd.jpeg"
 SIMPLIFIED_MARK = ROOT / "Gemini_Generated_Image_c81fcf57a2cddb80.jpeg"
 BRAND_SHEET = ROOT / "watermarked_img_12429627150632511673.jpg"
+INVERSE_SHEET = ROOT / "Gemini_Generated_Image_cfadd1373d1b2f45.jpeg"
 
 BRAND_DIR = ROOT / "src" / "assets" / "brand"
 PUBLIC_DIR = ROOT / "public"
@@ -38,6 +40,19 @@ SHEET_CROPS = [
     ("status-voice.webp", (632, 584, 752, 704)),
     ("status-typing.webp", (774, 584, 894, 704)),
 ]
+
+# Inverse-status sheet: (filename, centre x fraction). Row centre y ≈ 0.485,
+# circle diameter ≈ 0.168 of width; crops are squares resized to 240px.
+INVERSE_CROPS = [
+    ("status-offline.webp", 0.104),
+    ("status-unmuted.webp", 0.268),
+    ("status-cam-off.webp", 0.436),
+    ("status-active.webp", 0.596),
+    ("status-silent.webp", 0.756),
+    ("status-idle.webp", 0.916),
+]
+INVERSE_CENTRE_Y = 0.485
+INVERSE_SIDE_FRACTION = 0.175
 
 ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 
@@ -147,6 +162,9 @@ def main():
     with Image.open(BRAND_SHEET) as im:
         assert im.size == (1344, 756), f"brand sheet size {im.size} != (1344, 756)"
         sheet = im.convert("RGB")
+    with Image.open(INVERSE_SHEET) as im:
+        assert im.size == (2688, 1512), f"inverse sheet size {im.size} != (2688, 1512)"
+        inverse = im.convert("RGB")
 
     # 1. Full logo.
     crow_logo = BRAND_DIR / "crow-logo.webp"
@@ -176,6 +194,24 @@ def main():
         out = BRAND_DIR / name
         sheet.crop(box).save(out, "WebP", lossless=True, method=6)
         verify(out, "WEBP", (right - left, lower - upper))
+
+    # 3b. Inverse-status crops from the second sheet.
+    iw, ih = inverse.size
+    side = round(INVERSE_SIDE_FRACTION * iw)
+    cy = round(INVERSE_CENTRE_Y * ih)
+    for name, cx_fraction in INVERSE_CROPS:
+        cx = round(cx_fraction * iw)
+        x0 = max(0, min(cx - side // 2, iw - side))
+        y0 = max(0, min(cy - side // 2, ih - side))
+        box = (x0, y0, x0 + side, y0 + side)
+        assert 0 <= box[0] and box[2] <= iw and 0 <= box[1] and box[3] <= ih, (
+            f"inverse crop {name} {box} out of bounds for {iw}x{ih}"
+        )
+        out = BRAND_DIR / name
+        inverse.crop(box).resize((240, 240), LANCZOS).save(
+            out, "WebP", lossless=True, method=6
+        )
+        verify(out, "WEBP", (240, 240))
 
     # 4. App icon PNG from full master.
     icon_png = BUILD_DIR / "icon.png"
@@ -212,6 +248,7 @@ def main():
 
     brand_files = [BRAND_DIR / "crow-logo.webp", BRAND_DIR / "crow-mark.webp"]
     brand_files += [BRAND_DIR / name for name, _ in SHEET_CROPS]
+    brand_files += [BRAND_DIR / name for name, _ in INVERSE_CROPS]
     total = sum(p.stat().st_size for p in brand_files)
     print("-" * 90)
     print(f"src/assets/brand total: {total} bytes ({len(brand_files)} files)")
