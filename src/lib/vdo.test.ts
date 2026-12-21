@@ -95,6 +95,19 @@ describe("buildVdoUrl", () => {
     }
   });
 
+  it("buildVdoThemeCss lays out tiles per preset", () => {
+    expect(buildVdoThemeCss("green", false, "stack")).toContain(
+      "grid-template-columns:minmax(0,1fr)",
+    );
+    expect(buildVdoThemeCss("green", false, "grid")).toContain(
+      "repeat(2,minmax(0,1fr))",
+    );
+    expect(buildVdoThemeCss("green", false, "row")).toContain(
+      "repeat(4,minmax(0,1fr))",
+    );
+    expect(buildVdoThemeCss("green", false)).not.toContain("#gridlayout{display:grid");
+  });
+
   it("buildVdoThemeCss applies accent and light stage backgrounds", () => {
     const css = buildVdoThemeCss("ocean", true);
     expect(css).toContain("#4da3e8");

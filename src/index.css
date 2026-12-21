@@ -838,18 +838,6 @@ button {
   pointer-events: none;
 }
 
-.stage__banner-overlay {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  height: min(78%, 430px);
-  width: auto;
-  max-width: 92%;
-  object-fit: contain;
-  pointer-events: none;
-  filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.45));
-}
-
 .ctrl.ctrl--icon {
   width: 44px;
   height: 44px;

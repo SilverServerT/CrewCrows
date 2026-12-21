@@ -62,6 +62,8 @@ export type BuildVdoUrlOptions = {
   accent?: string;
   /** Light stage background when true (default dark). */
   light?: boolean;
+  /** Mixer layout preset id (see LAYOUT_PRESETS); app-side CSS grid. */
+  layout?: string;
 };
 
 export type VdoDevice = {
@@ -100,12 +102,87 @@ video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!impo
 `.trim();
 
 /**
+ * Mixer layout presets, applied as CSS grid overrides on #gridlayout
+ * in the injected theme (the app owns layout; VDO's &rows= is unused).
+ */
+export const LAYOUT_PRESETS = [
+  { id: "stack", label: "Stack" },
+  { id: "grid", label: "Grid 2\u00d72" },
+  { id: "row", label: "Single row" },
+] as const;
+
+export type LayoutPresetId = (typeof LAYOUT_PRESETS)[number]["id"];
+export const DEFAULT_LAYOUT_PRESET: LayoutPresetId = "stack";
+export const LAYOUT_PRESET_STORAGE_KEY = "crew.layoutPreset.v1";
+
+export type LayoutStorage = {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+};
+
+function layoutDefaultStorage(): LayoutStorage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLayoutPreset(
+  storage: LayoutStorage | null = layoutDefaultStorage(),
+): LayoutPresetId {
+  try {
+    const raw = storage?.getItem(LAYOUT_PRESET_STORAGE_KEY);
+    if (raw && LAYOUT_PRESETS.some((p) => p.id === raw)) {
+      return raw as LayoutPresetId;
+    }
+  } catch {
+    // Fall through to default.
+  }
+  return DEFAULT_LAYOUT_PRESET;
+}
+
+export function saveLayoutPreset(
+  id: string,
+  storage: LayoutStorage | null = layoutDefaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    const valid = LAYOUT_PRESETS.some((p) => p.id === id)
+      ? id
+      : DEFAULT_LAYOUT_PRESET;
+    storage.setItem(LAYOUT_PRESET_STORAGE_KEY, valid);
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+function layoutThemeCss(layoutId: string | undefined): string {
+  const cols =
+    layoutId === "grid"
+      ? "repeat(2,minmax(0,1fr))"
+      : layoutId === "row"
+        ? "repeat(4,minmax(0,1fr))"
+        : "minmax(0,1fr)";
+  return (
+    `#gridlayout{display:grid!important;grid-template-columns:${cols}!important;` +
+    `gap:10px!important;padding:10px;align-content:start;height:100%;overflow-y:auto}` +
+    `.container_holder_video{position:relative!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important}` +
+    `.holder{position:relative!important;left:auto!important;top:auto!important;width:100%!important;height:auto!important;aspect-ratio:16/9}`
+  );
+}
+
+/**
  * Full stage theme for a given accent/light combination. Shipped via
  * &base64css= (the only reliable way into the cross-origin iframe);
  * the embedded cam-off banner is a 128px WebP so the whole URL stays
  * well under nginx's ~8KB header limit (414 otherwise).
  */
-export function buildVdoThemeCss(accentId = "green", light = false): string {
+export function buildVdoThemeCss(
+  accentId = "green",
+  light = false,
+  layoutId?: string,
+): string {
   const p = accentPreset(accentId);
   let themed = VDO_THEME_CSS.replaceAll("rgba(61,186,140", `rgba(${p.rgb}`)
     .replaceAll("#4fd39f", p.light)
@@ -113,7 +190,7 @@ export function buildVdoThemeCss(accentId = "green", light = false): string {
     .replaceAll("#3dba8c", p.accent);
   const pageBg = backgroundVarsFor(p, light ? "light" : "dark")["--bg-deep"];
   if (pageBg) themed = themed.replaceAll("#14211c", pageBg);
-  return themed;
+  return themed + (layoutId ? layoutThemeCss(layoutId) : "");
 }
 
 function base64Encode(ascii: string): string {
@@ -148,7 +225,7 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   // Kept minimal on purpose: small theme + 128px banner, length-tested.
   url.searchParams.set(
     "base64css",
-    base64Encode(buildVdoThemeCss(opts.accent, opts.light)),
+    base64Encode(buildVdoThemeCss(opts.accent, opts.light, opts.layout)),
   );
   // Publisher-side video crop: aspect ratio crop and/or auto face crop.
   if (opts.aspectRatio) url.searchParams.set("aspectratio", opts.aspectRatio);
@@ -234,6 +311,7 @@ export function buildStandaloneVdoLink(opts: {
   password?: string;
   accent?: string;
   light?: boolean;
+  layout?: string;
   audioFilters?: AudioFilters;
   aspectRatio?: string;
   faceCrop?: boolean;
@@ -243,6 +321,7 @@ export function buildStandaloneVdoLink(opts: {
       displayName: "Guest",
       accent: opts.accent,
       light: opts.light,
+      layout: opts.layout,
       channel: opts.channel,
       room: opts.room,
       password: opts.password,

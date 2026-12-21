@@ -7,12 +7,10 @@ type Props = {
   channel: Channel | null;
   iframeSrc: string | null;
   popped?: boolean;
-  /** Solo in a channel with camera off: show the cam-off banner image. */
-  showBanner?: boolean;
 };
 
 export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
-  { channel, iframeSrc, popped = false, showBanner = false },
+  { channel, iframeSrc, popped = false },
   ref,
 ) {
   return (
@@ -51,24 +49,14 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           )}
         </div>
       ) : (
-        <>
-          <iframe
-            ref={ref}
-            className="stage__frame"
-            title={`VDO.Ninja · ${channel.name}`}
-            src={iframeSrc}
-            allow="camera;microphone;fullscreen;display-capture;autoplay"
-            allowFullScreen
-          />
-          {showBanner && !popped ? (
-            <img
-              className="stage__banner-overlay"
-              src={camOffBanner}
-              alt=""
-              aria-hidden
-            />
-          ) : null}
-        </>
+        <iframe
+          ref={ref}
+          className="stage__frame"
+          title={`VDO.Ninja · ${channel.name}`}
+          src={iframeSrc}
+          allow="camera;microphone;fullscreen;display-capture;autoplay"
+          allowFullScreen
+        />
       )}
     </section>
   );

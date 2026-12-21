@@ -24,6 +24,8 @@ import {
   buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
+  loadLayoutPreset,
+  saveLayoutPreset,
   createVdoBridge,
   createVdoBridgeForTransport,
   type AudioFilters,
@@ -174,6 +176,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const desktop = useMemo(() => getDesktop(), []);
   // Accent color + light/dark mode (auto follows the OS preference).
   const [accent, setAccent] = useState<string>(loadAccent);
+  const [layoutPreset, setLayoutPreset] = useState<string>(loadLayoutPreset);
+  useEffect(() => {
+    saveLayoutPreset(layoutPreset);
+  }, [layoutPreset]);
   const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme(loadThemeMode()),
@@ -558,6 +564,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       password: crew.password,
       accent,
       light: resolvedTheme === "light",
+      layout: layoutPreset,
       audioDevice: micSelection?.deviceId ?? undefined,
       videoDevice: camSelection?.deviceId ?? undefined,
       micEnabled,
@@ -574,7 +581,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setStagePopped(true);
       }
     });
-  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, micEnabled, micSelection, resolvedTheme, session.displayName, stagePopped, videoAspect]);
+  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, stagePopped, videoAspect]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -589,6 +596,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         password: crew.password,
         accent,
         light: resolvedTheme === "light",
+        layout: layoutPreset,
         audioDevice: micSelection?.deviceId ?? undefined,
         videoDevice: camSelection?.deviceId ?? undefined,
         micEnabled: overrides.micEnabled ?? micEnabled,
@@ -607,6 +615,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
     },
     [accent,
+      layoutPreset,
       resolvedTheme,
       audioFilters,
       camEnabled,
@@ -938,6 +947,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           password: crew.password,
           accent,
           light: resolvedTheme === "light",
+          layout: layoutPreset,
           audioDevice: micSelection?.deviceId ?? undefined,
           videoDevice: camSelection?.deviceId ?? undefined,
           micEnabled,
@@ -994,6 +1004,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onLeaveCrew={onLeaveCrew}
         accent={accent}
         onSelectAccent={setAccent}
+        layoutPreset={layoutPreset}
+        onSelectLayoutPreset={setLayoutPreset}
         themeMode={themeMode}
         onSelectThemeMode={setThemeMode}
         onRotateCrew={() => {
@@ -1022,6 +1034,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           password: crew.password,
           accent,
           light: resolvedTheme === "light",
+          layout: layoutPreset,
           audioFilters,
           aspectRatio: videoAspect ?? undefined,
           faceCrop,
@@ -1057,9 +1070,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               channel={channel}
               iframeSrc={iframeSrc}
               popped={stagePopped}
-              showBanner={Boolean(
-                channel && !camEnabled && !micEnabled && peers.length === 0,
-              )}
             />
           </div>
         </div>

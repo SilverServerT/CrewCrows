@@ -8,6 +8,7 @@ import {
 import { APP_NAME } from "../branding";
 import { ACCENTS } from "../lib/accent";
 import { THEME_MODES, type ThemeMode } from "../lib/theme";
+import { LAYOUT_PRESETS } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
@@ -64,6 +65,8 @@ type Props = {
   onSelectAccent: (id: string) => void;
   themeMode: ThemeMode;
   onSelectThemeMode: (mode: ThemeMode) => void;
+  layoutPreset: string;
+  onSelectLayoutPreset: (id: string) => void;
 };
 
 function LevelMeter({ level }: { level: number | null }) {
@@ -121,6 +124,8 @@ export function Sidebar({
   onSelectAccent,
   themeMode,
   onSelectThemeMode,
+  layoutPreset,
+  onSelectLayoutPreset,
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
@@ -718,6 +723,20 @@ export function Sidebar({
             <option value="square">Square 1:1</option>
             <option value="portrait">Portrait 9:16</option>
           </select>
+          <div className="theme-mode-row" role="radiogroup" aria-label="Mixer layout">
+            {LAYOUT_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={layoutPreset === p.id}
+                className={`theme-mode-btn${layoutPreset === p.id ? " theme-mode-btn--active" : ""}`}
+                onClick={() => onSelectLayoutPreset(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
           <div className="audio-filters">
             <label className="audio-filter">
               <input
