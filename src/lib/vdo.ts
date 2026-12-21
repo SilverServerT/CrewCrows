@@ -128,7 +128,16 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");
   url.searchParams.set("hidechat", "");
-  url.searchParams.set("quality", "0");
+  // Right-size publish/receive for small tiles (docs: bitrate params):
+  // capture 720p30, per-feed outbound target/caps, total receive budget
+  // split across visible feeds, inbound scaled to 60% of source.
+  url.searchParams.set("quality", "1");
+  url.searchParams.set("maxframerate", "30");
+  url.searchParams.set("ovb", "1000");
+  url.searchParams.set("mvb", "1200");
+  url.searchParams.set("rbr", "1000");
+  url.searchParams.set("trb", "3000");
+  url.searchParams.set("scale", "60");
   url.searchParams.set("showlabels", "");
   url.searchParams.set(
     "base64css",
@@ -254,6 +263,9 @@ export function buildPresenceUrl(opts?: { room?: string; password?: string }): s
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");
   url.searchParams.set("pauseinvisible", "");
+  // Pin the room budget to the same value guest links use, so a
+  // connected director can't drag everyone to the 500 kbps default.
+  url.searchParams.set("trb", "3000");
   return url.toString();
 }
 

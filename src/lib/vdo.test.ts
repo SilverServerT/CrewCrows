@@ -25,6 +25,14 @@ describe("buildVdoUrl", () => {
     expect(url.searchParams.get("group")).toBe("general");
     expect(url.searchParams.has("groupmode")).toBe(true);
     expect(url.searchParams.has("cleanoutput")).toBe(true);
+    // Right-sized publish/receive caps for small tiles.
+    expect(url.searchParams.get("quality")).toBe("1");
+    expect(url.searchParams.get("maxframerate")).toBe("30");
+    expect(url.searchParams.get("ovb")).toBe("1000");
+    expect(url.searchParams.get("mvb")).toBe("1200");
+    expect(url.searchParams.get("rbr")).toBe("1000");
+    expect(url.searchParams.get("trb")).toBe("3000");
+    expect(url.searchParams.get("scale")).toBe("60");
     expect(url.searchParams.has("autostart")).toBe(true);
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.has("videodevice")).toBe(false);
@@ -313,6 +321,7 @@ describe("lobby joins", () => {
     expect(url.searchParams.has("director")).toBe(true);
     expect(url.searchParams.has("cleanoutput")).toBe(true);
     expect(url.searchParams.has("pauseinvisible")).toBe(true);
+    expect(url.searchParams.get("trb")).toBe("3000");
     expect(url.searchParams.has("group")).toBe(false);
   });
 
