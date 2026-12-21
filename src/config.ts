@@ -1,0 +1,73 @@
+export type ChannelMode = "video" | "voice";
+
+export type Channel = {
+  id: string;
+  name: string;
+  mode: ChannelMode;
+};
+
+export function parseChannels(raw: string | undefined): Channel[] {
+  const fallback: Channel[] = [
+    { id: "general", name: "General", mode: "video" },
+    { id: "hangout", name: "Hangout", mode: "video" },
+    { id: "afk", name: "AFK", mode: "voice" },
+  ];
+
+  if (!raw?.trim()) return fallback;
+
+  const seen = new Set<string>();
+  const parsed = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const [id, name, mode] = part.split(":").map((s) => s.trim());
+      if (!id || seen.has(id)) return null;
+      seen.add(id);
+      return {
+        id,
+        name: name || id,
+        mode: mode === "voice" ? "voice" : "video",
+      } satisfies Channel;
+    })
+    .filter((c): c is Channel => c !== null);
+
+  return parsed.length > 0 ? parsed : fallback;
+}
+
+function parseHashes(raw: string | undefined): string[] {
+  if (!raw?.trim()) return [];
+  return raw
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => /^[a-f0-9]{64}$/.test(h));
+}
+
+export const config = {
+  serverName: import.meta.env.VITE_SERVER_NAME?.trim() || "Crew",
+  vdoRoom: import.meta.env.VITE_VDO_ROOM?.trim() || "",
+  vdoPassword: import.meta.env.VITE_VDO_PASSWORD?.trim() || "",
+  inviteHashes: parseHashes(import.meta.env.VITE_INVITE_HASHES),
+  channels: parseChannels(import.meta.env.VITE_CHANNELS),
+  sessionDays: Number(import.meta.env.VITE_SESSION_DAYS) || 14,
+  appOrigin: import.meta.env.VITE_APP_ORIGIN?.trim() || "",
+  vdoOrigin: "https://vdo.ninja",
+};
+
+export function configReady(): { ok: true } | { ok: false; reason: string } {
+  if (!config.vdoRoom || !config.vdoPassword) {
+    return {
+      ok: false,
+      reason:
+        "Missing VITE_VDO_ROOM or VITE_VDO_PASSWORD. Copy .env.example to .env.local and fill them in.",
+    };
+  }
+  if (config.inviteHashes.length === 0) {
+    return {
+      ok: false,
+      reason:
+        "No invite hashes configured. Run npm run invite and add the hash to VITE_INVITE_HASHES.",
+    };
+  }
+  return { ok: true };
+}

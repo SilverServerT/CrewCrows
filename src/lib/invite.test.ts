@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import {
+  extractInviteToken,
+  isValidInviteToken,
+  sha256Hex,
+  tokenFromLocation,
+} from "./invite";
+
+// Fictional 43-char base64url token (same shape as generated invites).
+const TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+describe("sha256Hex", () => {
+  it("matches known vectors", async () => {
+    expect(await sha256Hex("")).toBe(
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    );
+    expect(await sha256Hex("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+});
+
+describe("extractInviteToken", () => {
+  it("returns a bare token unchanged", () => {
+    expect(extractInviteToken(TOKEN)).toBe(TOKEN);
+    expect(extractInviteToken(`  ${TOKEN}\n`)).toBe(TOKEN);
+  });
+
+  it("extracts from a hash-route invite URL", () => {
+    expect(
+      extractInviteToken(`http://localhost:5173/#/i/${TOKEN}`),
+    ).toBe(TOKEN);
+    expect(extractInviteToken(`https://crew.example.com/#/i/${TOKEN}`)).toBe(
+      TOKEN,
+    );
+  });
+
+  it("extracts from a query invite URL", () => {
+    expect(extractInviteToken(`http://localhost:5173/?i=${TOKEN}`)).toBe(
+      TOKEN,
+    );
+  });
+
+  it("extracts a link pasted inside prose", () => {
+    expect(
+      extractInviteToken(`here is your invite: http://localhost:5173/#/i/${TOKEN} enjoy`),
+    ).toBe(TOKEN);
+  });
+
+  it("returns empty for blank input", () => {
+    expect(extractInviteToken("   ")).toBe("");
+  });
+});
+
+describe("tokenFromLocation", () => {
+  const loc = (hash: string, search = "") =>
+    ({ hash, search }) as unknown as Location;
+
+  it("reads the hash route", () => {
+    expect(tokenFromLocation(loc(`#/i/${TOKEN}`))).toBe(TOKEN);
+    expect(tokenFromLocation(loc(`#i/${TOKEN}`))).toBe(TOKEN);
+  });
+
+  it("reads the query param", () => {
+    expect(tokenFromLocation(loc("", `?i=${TOKEN}`))).toBe(TOKEN);
+  });
+
+  it("returns null when absent", () => {
+    expect(tokenFromLocation(loc(""))).toBeNull();
+  });
+});
+
+describe("isValidInviteToken", () => {
+  it("rejects short tokens without hashing", async () => {
+    expect(await isValidInviteToken("short")).toBe(false);
+  });
+});

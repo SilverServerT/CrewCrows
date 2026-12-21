@@ -1,0 +1,21 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+function on(channel, handler) {
+  const listener = (_event, value) => handler(value);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+contextBridge.exposeInMainWorld("crewDesktop", {
+  isDesktop: true,
+  platform: process.platform,
+  setPinned: (pinned) => ipcRenderer.invoke("window:setPinned", Boolean(pinned)),
+  isPinned: () => ipcRenderer.invoke("window:isPinned"),
+  onPinnedChanged: (handler) => on("window:pinned-changed", handler),
+  openStage: (opts) => ipcRenderer.invoke("stage:open", opts),
+  closeStage: () => ipcRenderer.invoke("stage:close"),
+  isStageOpen: () => ipcRenderer.invoke("stage:isOpen"),
+  onStageClosed: (handler) => on("stage:closed", handler),
+  sendStageCommand: (message) => ipcRenderer.send("stage:command", message),
+  onStageEvent: (handler) => on("stage:event", handler),
+});

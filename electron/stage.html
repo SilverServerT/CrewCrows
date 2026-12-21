@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-src https://vdo.ninja; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>Crew stage</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        -webkit-app-region: drag;
+      }
+      #stage {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        display: block;
+        -webkit-app-region: no-drag;
+      }
+      .bar {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        display: flex;
+        gap: 6px;
+        opacity: 0;
+        transition: opacity 0.15s ease;
+        -webkit-app-region: no-drag;
+        z-index: 10;
+      }
+      html:hover .bar { opacity: 1; }
+      .bar button {
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 999px;
+        padding: 5px 10px;
+        background: rgba(10, 18, 16, 0.85);
+        color: #e8f2ed;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .bar button[aria-pressed="true"] {
+        background: #3dba8c;
+        color: #042218;
+        border-color: transparent;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe
+      id="stage"
+      title="Crew stage"
+      allow="camera;microphone;fullscreen;display-capture;autoplay"
+      allowfullscreen
+    ></iframe>
+    <div class="bar">
+      <button id="pin" type="button" aria-pressed="true" title="Toggle always-on-top">Pinned</button>
+      <button id="close" type="button" title="Dock back into the main window">Dock</button>
+    </div>
+    <script src="./stage.js"></script>
+  </body>
+</html>

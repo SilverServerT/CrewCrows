@@ -1,0 +1,48 @@
+import { forwardRef } from "react";
+import type { Channel } from "../config";
+
+type Props = {
+  channel: Channel | null;
+  iframeSrc: string | null;
+  popped?: boolean;
+};
+
+export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
+  { channel, iframeSrc, popped = false },
+  ref,
+) {
+  return (
+    <section className="stage">
+      {!channel || !iframeSrc ? (
+        <div className="stage__idle">
+          {popped && channel ? (
+            <>
+              <h2>Stage popped out</h2>
+              <p>
+                Video and audio are in the floating window. Use “Dock stage”
+                below to bring it back.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>Welcome in</h2>
+              <p>
+                Choose a channel from the sidebar to join with voice or
+                camera.
+              </p>
+            </>
+          )}
+        </div>
+      ) : (
+        <iframe
+          ref={ref}
+          className="stage__frame"
+          title={`VDO.Ninja · ${channel.name}`}
+          src={iframeSrc}
+          allow="camera;microphone;fullscreen;display-capture;autoplay"
+          allowFullScreen
+        />
+      )}
+    </section>
+  );
+});
