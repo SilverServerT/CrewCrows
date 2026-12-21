@@ -10,6 +10,7 @@ lerna-debug.log*
 # Supplied source artwork (derivatives live in src/assets/brand/)
 Gemini_Generated_Image_*.jpeg
 watermarked_img_*.jpg
+4callers.png
 
 node_modules
 dist

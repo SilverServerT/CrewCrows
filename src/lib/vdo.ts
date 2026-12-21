@@ -1,5 +1,8 @@
 import { config, type Channel } from "../config";
-import camOffBannerSm from "../assets/brand/cam-off-banner-sm.webp?inline";
+import slot1 from "../assets/brand/slot-1.webp?inline";
+import slot2 from "../assets/brand/slot-2.webp?inline";
+import slot3 from "../assets/brand/slot-3.webp?inline";
+import slot4 from "../assets/brand/slot-4.webp?inline";
 import { accentPreset, backgroundVarsFor } from "./accent";
 
 export type AudioFilters = {
@@ -82,10 +85,10 @@ export const VDO_THEME_CSS = `
 body{background:#14211c!important}
 #main,.main,#videos,.videoContainer{background:#14211c!important}
 #videos,#gridlayout{counter-reset:crew-tile}
-.holder{position:relative;counter-increment:crew-tile;border-radius:14px;box-shadow:0 8px 24px #00000059;background:url("${camOffBannerSm}") center/46% auto no-repeat,radial-gradient(ellipse 75% 65% at 50% 42%,#ffffff1a,rgba(255,255,255,0) 60%),radial-gradient(ellipse 95% 95% at 50% 45%,rgba(0,0,0,0) 55%,#00000061 100%),linear-gradient(160deg,color-mix(in srgb,var(--tile-base1,#1d4636) 82%,#fff) 0%,var(--tile-base1,#1d4636) 38%,var(--tile-base2,#0f1e18) 100%)!important}
-.container_holder_video:nth-child(4n+2) .holder{--tile-base1:#274b7a;--tile-base2:#0e1a2e}
-.container_holder_video:nth-child(4n+3) .holder{--tile-base1:#3d2a6e;--tile-base2:#1a1130}
-.container_holder_video:nth-child(4n+4) .holder{--tile-base1:#5f3d16;--tile-base2:#241708}
+.holder{position:relative;counter-increment:crew-tile;border-radius:14px;box-shadow:0 8px 24px #00000059;background:#0f1e18 url("${slot1}") center/cover no-repeat!important}
+.container_holder_video:nth-child(4n+2) .holder{background-image:url("${slot2}")!important}
+.container_holder_video:nth-child(4n+3) .holder{background-image:url("${slot3}")!important}
+.container_holder_video:nth-child(4n+4) .holder{background-image:url("${slot4}")!important}
 .holder>video{border:2px solid #3dba8c73!important;border-radius:14px;background:transparent!important}
 .holder::after{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:2;background:linear-gradient(180deg,transparent 55%,#0309077a)}
 .holder::before{content:counter(crew-tile);position:absolute;top:8px;left:8px;z-index:6;min-width:22px;height:22px;padding:0 6px;display:grid;place-items:center;border-radius:999px;background:linear-gradient(135deg,#4fd39f,#2f9a74);color:#04120c;font-size:12px;font-weight:800;line-height:1;box-shadow:0 2px 8px #00000073}
@@ -175,8 +178,8 @@ function layoutThemeCss(layoutId: string | undefined): string {
 /**
  * Full stage theme for a given accent/light combination. Shipped via
  * &base64css= (the only reliable way into the cross-origin iframe);
- * the embedded cam-off banner is a 128px WebP so the whole URL stays
- * well under nginx's ~8KB header limit (414 otherwise).
+ * the four per-slot placeholder crows are 96px WebPs so the whole URL
+ * stays well under nginx's ~8KB header limit (414 otherwise).
  */
 export function buildVdoThemeCss(
   accentId = "green",

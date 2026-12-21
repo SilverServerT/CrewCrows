@@ -24,7 +24,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/components/StartScreen.tsx` | First-run: display name, your crews, create crew, join crew |
 | `src/components/InviteGate.tsx` | Legacy baked-build entry (invite token / guest password). Desktop-only product now, but baked builds still use it |
 | `src/components/Sidebar.tsx` | Crews list, channels, members, Settings popup (video crop / mic / audio filters / crew settings incl. rotate) |
-| `src/components/Stage.tsx` | Video stage idle state (welcome card + banner backdrop), iframe, solo cam-off banner overlay |
+| `src/components/Stage.tsx` | Video stage idle state (welcome card + banner backdrop), iframe |
 | `src/components/ControlBar.tsx` | Mic/Cam icon-only crow-badge buttons with tooltips, Pop out/Pin/Leave |
 | `src/components/ChatPanel.tsx` | Chat (left of stage), linkification, images, emoji picker, typing crow, resizable via drag handle |
 | `src/components/PresenceObserver.tsx` | Hidden `&director` iframe polling `getDetails` for per-channel counts |
@@ -93,7 +93,7 @@ Dedupe on join is by room+password (`upsertCrew`).
 ## 6. Branding assets
 
 Sources (untracked, gitignored, repo root — never modify):
-`watermarked_img_12429627150632511673.jpg` (brand sheet 1344×756), `watermarked_img_8482567215524069512.jpg` (UI mockup — reference only, never ship), `Gemini_Generated_Image_45e304b0c0c32ccd.jpeg` (full logo master 2048²), `Gemini_Generated_Image_c81fcf57a2cddb80.jpeg` (simplified mark 2048²), `Gemini_Generated_Image_cfadd1373d1b2f45.jpeg` (inverse statuses 2688×1512), `Gemini_Generated_Image_8061e882ca5b4975.jpeg` (20 profile crows 2304×1728), `Gemini_Generated_Image_7f0e8dcc8fcd4747.jpeg` (cam-off banner 2688×1512).
+`watermarked_img_12429627150632511673.jpg` (brand sheet 1344×756), `watermarked_img_8482567215524069512.jpg` (UI mockup — reference only, never ship), `Gemini_Generated_Image_45e304b0c0c32ccd.jpeg` (full logo master 2048²), `Gemini_Generated_Image_c81fcf57a2cddb80.jpeg` (simplified mark 2048²), `Gemini_Generated_Image_cfadd1373d1b2f45.jpeg` (inverse statuses 2688×1512), `Gemini_Generated_Image_8061e882ca5b4975.jpeg` (20 profile crows 2304×1728), `Gemini_Generated_Image_7f0e8dcc8fcd4747.jpeg` (cam-off banner 2688×1512), `4callers.png` (four stacked cam-slot crows 287×618 — per-slot tile placeholders).
 
 Rebuild all derivatives with `python3 scripts/extract_brand_assets.py` (asserts source sizes; idempotent). Outputs: `src/assets/brand/*.webp`, `public/favicon.png`, `public/apple-touch-icon.png`, `build-resources/icon.png` (512, full logo), `build-resources/icon.ico` (16–256, simplified mark), `build-resources/tray.png` (64px, background keyed transparent; dark outline ink is partially keyed — acceptable at tray size).
 
@@ -111,9 +111,7 @@ Fonts are self-hosted (no runtime Google Fonts): Nunito (UI) + Fraunces (heading
 
 History: theme used to travel as `&base64css=` URL param. Embedding the cam-off banner data-URI there blew past nginx's URI limit (**414 Request-URI Too Large** — reproduced live). A protocol-rewrite (`protocol.handle('https')` + `net.fetch`) approach then **broke document loads** in rigs (black stage, stuck Connecting) and was removed.
 
-Current design: **theme travels via `&base64css=` again** (all clients — desktop, browser dev, standalone links). `buildVdoUrl` always sends `base64css=base64(buildVdoThemeCss(accent, light))`, where the cam-off banner is a 128px WebP (~2.6k base64 chars) embedded as the `.holder` background layer. Total stage URL measured at ~7.1k chars in the rig (under nginx's ~8k header limit; a length assertion test in `vdo.test.ts` guards it). In-app injection alternatives were tried and removed after rig probes proved session preloads and `insertCSS` do not reach the cross-origin (OOPIF) VDO iframe, and the protocol rewrite intermittently broke document loads. Do not reintroduce URL-embedded font files (Fredoka data-URI alone is ~22k chars) — tile labels use `Fredoka, system-ui…` and fall back gracefully.
-
-The parent-side banner overlay (Stage, below) guarantees the banner visually regardless of tile state.
+Current design: **theme travels via `&base64css=` again** (all clients — desktop, browser dev, standalone links). `buildVdoUrl` always sends `base64css=base64(buildVdoThemeCss(accent, light))`, where the four per-slot placeholder crows (96px WebPs sliced from `4callers.png`, ~2.3k base64 chars total) are embedded as the `.holder` background layers (slot 1 base, slots 2–4 via the `4n+2/3/4` variant rules) so cam-off tiles show their crow under the video. Total stage URL measured at ~6.9k chars (under nginx's ~8k header limit; a length assertion test in `vdo.test.ts` guards it). In-app injection alternatives were tried and removed after rig probes proved session preloads and `insertCSS` do not reach the cross-origin (OOPIF) VDO iframe, and the protocol rewrite intermittently broke document loads. Do not reintroduce URL-embedded font files (Fredoka data-URI alone is ~22k chars) — tile labels use `Fredoka, system-ui…` and fall back gracefully.
 
 **Cam-off banner surfaces:**
 - Tile placeholder: `.holder` background layer (banner medallion, `center/46% auto`) — visible when a peer publishes audio-only (cam off after having cam on, or self) because their video track is absent/transparent. Peers publishing *nothing* (mic+cam off) get **no tile at all** in VDO — inherent, cannot be fixed in-app.
@@ -154,7 +152,7 @@ Current: `quality=0` (1080p capture, 4000 kbps target) — likely already thrott
 
 ## 13. Pending / next steps (in order)
 
-1. **Visual check of the banner tile with a real peer** (§8): URL-theme delivery is proven (pills/tints work via base64css; solo overlay verified), but a cam-off *peer* tile showing the banner medallion has not been screenshot-verified since the embed landed — two-peer rig, peer cam on → mic on → cam off, screenshot from the other side. Machine load permitting (rigs OOM under load).
+1. **Visual check of the slot placeholder tiles with a real peer** (§8): URL-theme delivery is proven (pills/tints work via base64css), but cam-off *peer* tiles showing their per-slot crow placeholders have not been screenshot-verified since the embed landed — two-peer rig, peer cam on → mic on → cam off, screenshot from the other side. Machine load permitting (rigs OOM under load).
 2. **Cook installers** when owner says so (§9): Windows generic + Linux baked, secrets-scan both `dist/` and packed `app.asar`.
 3. **Passkey implementation** per plan: spikes S5 (forward/password-match) + S6 done; remaining design choice is challenge–response crypto (pubkey recommended) before any app code. Owner decisions Q1–Q12.
 4. **Video-quality spike** (§12): presence-director `trb` pin check first, then 720p ladder + stats measurement.

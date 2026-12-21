@@ -24,6 +24,7 @@ BRAND_SHEET = ROOT / "watermarked_img_12429627150632511673.jpg"
 INVERSE_SHEET = ROOT / "Gemini_Generated_Image_cfadd1373d1b2f45.jpeg"
 PROFILE_SHEET = ROOT / "Gemini_Generated_Image_8061e882ca5b4975.jpeg"
 CAM_OFF_BANNER = ROOT / "Gemini_Generated_Image_7f0e8dcc8fcd4747.jpeg"
+CAM_SLOTS = ROOT / "4callers.png"
 
 # Profile pictures: 5x4 grid, row-major avatar keys.
 PROFILE_NAMES = [
@@ -180,6 +181,9 @@ def main():
     with Image.open(CAM_OFF_BANNER) as im:
         assert im.size == (2688, 1512), f"cam-off banner size {im.size} != (2688, 1512)"
         cam_off = im.convert("RGB")
+    with Image.open(CAM_SLOTS) as im:
+        assert im.size == (287, 618), f"cam slots size {im.size} != (287, 618)"
+        cam_slots = im.convert("RGB")
 
     # 1. Full logo.
     crow_logo = BRAND_DIR / "crow-logo.webp"
@@ -280,11 +284,17 @@ def main():
         (round(256 * banner_crop.size[0] / banner_crop.size[1]), 256), LANCZOS
     ).save(BRAND_DIR / "cam-off-banner.webp", "WebP", quality=80, method=6)
     verify(BRAND_DIR / "cam-off-banner.webp", "WEBP")
-    # Tiny variant embedded in the VDO theme URL (base64css budget).
-    banner_crop.resize(
-        (112, round(112 * banner_crop.size[1] / banner_crop.size[0])), LANCZOS
-    ).save(BRAND_DIR / "cam-off-banner-sm.webp", "WebP", quality=50, method=6)
-    verify(BRAND_DIR / "cam-off-banner-sm.webp", "WEBP")
+
+    # 3e. Four stacked cam slots (4callers.png): 96px per-slot placeholders
+    # embedded under video tiles in the VDO theme URL (budget).
+    cw, ch = cam_slots.size
+    for i in range(4):
+        box = (0, round(i * ch / 4), cw, round((i + 1) * ch / 4))
+        out = BRAND_DIR / f"slot-{i + 1}.webp"
+        cam_slots.crop(box).resize((96, round(96 * (box[3] - box[1]) / cw)), LANCZOS).save(
+            out, "WebP", quality=48, method=6
+        )
+        verify(out, "WEBP")
 
     # 4. App icon PNG from full master.
     icon_png = BUILD_DIR / "icon.png"
@@ -324,7 +334,7 @@ def main():
     brand_files += [BRAND_DIR / name for name, _ in INVERSE_CROPS]
     brand_files += [BRAND_DIR / f"avatar-{name}.webp" for name in PROFILE_NAMES]
     brand_files.append(BRAND_DIR / "cam-off-banner.webp")
-    brand_files.append(BRAND_DIR / "cam-off-banner-sm.webp")
+    brand_files += [BRAND_DIR / f"slot-{i}.webp" for i in range(1, 5)]
     total = sum(p.stat().st_size for p in brand_files)
     print("-" * 90)
     print(f"src/assets/brand total: {total} bytes ({len(brand_files)} files)")

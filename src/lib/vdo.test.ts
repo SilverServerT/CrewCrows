@@ -53,9 +53,10 @@ describe("buildVdoUrl", () => {
     expect(decoded).toContain("counter(crew-tile)");
     expect(decoded).toContain("linear-gradient");
     expect(decoded).toContain("nth-child(4n+2)");
-    // Cam-off banner medallion embedded for frameless (cam-off) tiles.
-    expect(decoded).toContain("data:image/webp");
-    expect(decoded).toContain("--tile-base1");
+    // Per-slot placeholder crows under the video tiles (cam-off shows them).
+    expect(decoded.match(/data:image\/webp/g)).toHaveLength(4);
+    expect(decoded).toContain("background-image:url(");
+    expect(decoded).toContain("center/cover");
   });
 
   it("keeps the full stage URL under the nginx header limit", () => {
