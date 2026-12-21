@@ -52,6 +52,7 @@ export function ControlBar({
               className="controls__live"
               data-on={connected ? "true" : "false"}
             />
+            {connected ? <CrowBadge kind="online" size={18} /> : null}
             <span>
               {connected ? "Connected" : "Connecting…"} · {channel.name}
             </span>
@@ -117,7 +118,11 @@ export function ControlBar({
         >
           {camAllowed
             ? camEnabled
-              ? "Cam on"
+              ? (
+                <>
+                  <CrowBadge kind="camOn" size={18} /> Cam on
+                </>
+              )
               : "Cam off"
             : channel?.mode === "idle"
               ? "Idle"
