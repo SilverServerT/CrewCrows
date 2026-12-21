@@ -185,6 +185,7 @@ export function buildVdoThemeCss(
   accentId = "green",
   light = false,
   layoutId?: string,
+  hideSelfPreview = false,
 ): string {
   const p = accentPreset(accentId);
   let themed = VDO_THEME_CSS.replaceAll("rgba(61,186,140", `rgba(${p.rgb}`)
@@ -193,7 +194,12 @@ export function buildVdoThemeCss(
     .replaceAll("#3dba8c", p.accent);
   const pageBg = backgroundVarsFor(p, light ? "light" : "dark")["--bg-deep"];
   if (pageBg) themed = themed.replaceAll("#14211c", pageBg);
-  return themed + (layoutId ? layoutThemeCss(layoutId) : "");
+  // With the camera off, VDO still paints a black disabled self-preview
+  // track over the tile; hide it so the slot placeholder crow shows.
+  const selfPreviewCss = hideSelfPreview
+    ? "#videosource{display:none!important}"
+    : "";
+  return themed + (layoutId ? layoutThemeCss(layoutId) : "") + selfPreviewCss;
 }
 
 function base64Encode(ascii: string): string {
@@ -223,12 +229,21 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("trb", "3000");
   url.searchParams.set("scale", "60");
   url.searchParams.set("showlabels", "");
+  // Whether this join publishes camera (mirrors the camOff logic below,
+  // computed early so the theme can hide the black self-preview track).
+  const camOff =
+    opts.channel.mode === "idle" ||
+    (opts.channel.mode === "voice"
+      ? opts.camEnabled !== true
+      : opts.camEnabled === false);
   // Theme travels via &base64css= — the only proven delivery into the
   // cross-origin iframe (preload/insertCSS/CDP do not reach OOPIFs).
-  // Kept minimal on purpose: small theme + 128px banner, length-tested.
+  // Kept minimal on purpose: small theme + 96px slots, length-tested.
   url.searchParams.set(
     "base64css",
-    base64Encode(buildVdoThemeCss(opts.accent, opts.light, opts.layout)),
+    base64Encode(
+      buildVdoThemeCss(opts.accent, opts.light, opts.layout, camOff),
+    ),
   );
   // Publisher-side video crop: aspect ratio crop and/or auto face crop.
   if (opts.aspectRatio) url.searchParams.set("aspectratio", opts.aspectRatio);
@@ -285,10 +300,6 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
     // flags (webcam+push) are required either way, otherwise VDO waits
     // on its "Join Room with Microphone" pre-join screen forever;
     // videodevice=0 is what actually keeps the camera off.
-    const camOff =
-      opts.channel.mode === "voice"
-        ? opts.camEnabled !== true
-        : opts.camEnabled === false;
     if (camOff) {
       // Chat-first join: camera off until the user enables it.
       url.searchParams.set("push", "");

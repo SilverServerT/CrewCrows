@@ -286,7 +286,8 @@ def main():
     verify(BRAND_DIR / "cam-off-banner.webp", "WEBP")
 
     # 3e. Four stacked cam slots (4callers.png): 96px per-slot placeholders
-    # embedded under video tiles in the VDO theme URL (budget).
+    # embedded under video tiles in the VDO theme URL (budget), plus the
+    # full stack as the in-room background when no cameras are connected.
     cw, ch = cam_slots.size
     for i in range(4):
         box = (0, round(i * ch / 4), cw, round((i + 1) * ch / 4))
@@ -295,6 +296,9 @@ def main():
             out, "WebP", quality=48, method=6
         )
         verify(out, "WEBP")
+    slots_backdrop = BRAND_DIR / "cam-slots.webp"
+    cam_slots.save(slots_backdrop, "WebP", quality=85, method=6)
+    verify(slots_backdrop, "WEBP", cam_slots.size)
 
     # 4. App icon PNG from full master.
     icon_png = BUILD_DIR / "icon.png"
@@ -335,6 +339,7 @@ def main():
     brand_files += [BRAND_DIR / f"avatar-{name}.webp" for name in PROFILE_NAMES]
     brand_files.append(BRAND_DIR / "cam-off-banner.webp")
     brand_files += [BRAND_DIR / f"slot-{i}.webp" for i in range(1, 5)]
+    brand_files.append(BRAND_DIR / "cam-slots.webp")
     total = sum(p.stat().st_size for p in brand_files)
     print("-" * 90)
     print(f"src/assets/brand total: {total} bytes ({len(brand_files)} files)")

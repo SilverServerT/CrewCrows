@@ -109,6 +109,19 @@ describe("buildVdoUrl", () => {
     expect(buildVdoThemeCss("green", false)).not.toContain("#gridlayout{display:grid");
   });
 
+  it("hides the black self-preview track when the camera is off", () => {
+    expect(buildVdoThemeCss("green", false, undefined, true)).toContain(
+      "#videosource{display:none",
+    );
+    expect(buildVdoThemeCss("green", false)).not.toContain("#videosource");
+    const url = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: video, camEnabled: false }),
+    );
+    expect(atob(url.searchParams.get("base64css") ?? "")).toContain(
+      "#videosource",
+    );
+  });
+
   it("buildVdoThemeCss applies accent and light stage backgrounds", () => {
     const css = buildVdoThemeCss("ocean", true);
     expect(css).toContain("#4da3e8");

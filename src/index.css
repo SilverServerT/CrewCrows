@@ -1371,6 +1371,16 @@ button {
   background: #000;
 }
 
+.stage__slots-bg {
+  position: absolute;
+  inset: 1rem;
+  width: calc(100% - 2rem);
+  height: calc(100% - 2rem);
+  object-fit: cover;
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+
 .controls {
   display: flex;
   flex-wrap: wrap;

@@ -1070,6 +1070,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               channel={channel}
               iframeSrc={iframeSrc}
               popped={stagePopped}
+              showSlotsBg={Boolean(
+                channel &&
+                  !camEnabled &&
+                  (roomCounts?.[channel.id] ?? 1) <= 1,
+              )}
             />
           </div>
         </div>
