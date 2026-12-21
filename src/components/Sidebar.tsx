@@ -261,33 +261,35 @@ export function Sidebar({
         )}
       </div>
 
-      <div className="sidebar__section">
-        <h2 className="sidebar__label">Video</h2>
-        <select
-          className="mic-select"
-          aria-label="Video aspect ratio"
-          value={videoAspect ?? "auto"}
-          onChange={(e) =>
-            onSelectVideoAspect(e.target.value === "auto" ? null : e.target.value)
-          }
-        >
-          <option value="auto">Auto aspect</option>
-          <option value="landscape">16:9 Landscape</option>
-          <option value="1.33333">4:3</option>
-          <option value="square">Square 1:1</option>
-          <option value="portrait">Portrait 9:16</option>
-        </select>
-        <div className="audio-filters">
-          <label className="audio-filter">
-            <input
-              type="checkbox"
-              checked={faceCrop}
-              onChange={(e) => onToggleFaceCrop(e.target.checked)}
-            />
-            <span>Auto face crop</span>
-          </label>
+      <details className="sidebar__section side-details side-details--pop">
+        <summary className="sidebar__label">Video crop</summary>
+        <div className="side-pop">
+          <select
+            className="mic-select"
+            aria-label="Video aspect ratio"
+            value={videoAspect ?? "auto"}
+            onChange={(e) =>
+              onSelectVideoAspect(e.target.value === "auto" ? null : e.target.value)
+            }
+          >
+            <option value="auto">Auto aspect</option>
+            <option value="landscape">16:9 Landscape</option>
+            <option value="1.33333">4:3</option>
+            <option value="square">Square 1:1</option>
+            <option value="portrait">Portrait 9:16</option>
+          </select>
+          <div className="audio-filters">
+            <label className="audio-filter">
+              <input
+                type="checkbox"
+                checked={faceCrop}
+                onChange={(e) => onToggleFaceCrop(e.target.checked)}
+              />
+              <span>Auto face crop</span>
+            </label>
+          </div>
         </div>
-      </div>
+      </details>
 
       <div className="sidebar__section">
         <h2 className="sidebar__label">Microphone</h2>
@@ -313,36 +315,39 @@ export function Sidebar({
               </option>
             ))}
         </select>
-        <div className="audio-filters">
-          {(
-            [
-              ["echoCancellation", "Echo cancellation"],
-              ["noiseSuppression", "Noise suppression"],
-              ["autoGain", "Auto gain"],
-              ["noiseGate", "Noise gate"],
-              ["compressor", "Compressor"],
-              ["limiter", "Limiter"],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className="audio-filter">
+        <details className="side-details side-details--pop">
+          <summary className="sidebar__label">Audio filters</summary>
+          <div className="audio-filters">
+            {(
+              [
+                ["echoCancellation", "Echo cancellation"],
+                ["noiseSuppression", "Noise suppression"],
+                ["autoGain", "Auto gain"],
+                ["noiseGate", "Noise gate"],
+                ["compressor", "Compressor"],
+                ["limiter", "Limiter"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="audio-filter">
+                <input
+                  type="checkbox"
+                  checked={audioFilters[key]}
+                  disabled={audioFilters.proAudio}
+                  onChange={(e) => onToggleAudioFilter(key, e.target.checked)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+            <label className="audio-filter">
               <input
                 type="checkbox"
-                checked={audioFilters[key]}
-                disabled={audioFilters.proAudio}
-                onChange={(e) => onToggleAudioFilter(key, e.target.checked)}
+                checked={audioFilters.proAudio}
+                onChange={(e) => onToggleAudioFilter("proAudio", e.target.checked)}
               />
-              <span>{label}</span>
+              <span>Pro audio</span>
             </label>
-          ))}
-          <label className="audio-filter">
-            <input
-              type="checkbox"
-              checked={audioFilters.proAudio}
-              onChange={(e) => onToggleAudioFilter("proAudio", e.target.checked)}
-            />
-            <span>Pro audio</span>
-          </label>
-        </div>
+          </div>
+        </details>
       </div>
 
       <div className="sidebar__section sidebar__section--grow">

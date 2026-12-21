@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from "react";
 import { fileToChatImage } from "../lib/image";
+import { insertAtCursor } from "../lib/insertText";
 
 import type { ChatEntry } from "../lib/chatHistory";
 
@@ -19,14 +20,33 @@ type Props = {
   onSendImage: (dataUrl: string, name: string) => void;
 };
 
+const EMOJIS = [
+  "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎",
+  "🤔", "🤨", "😐", "😴", "😷", "🤯", "🥳", "😭",
+  "😤", "😡", "👍", "👎", "👏", "🙌", "🙏", "💪",
+  "🔥", "✨", "⭐", "💯", "🎉", "❤️", "💔", "💡",
+  "🚀", "👀", "👋", "🫡", "🤝", "✅", "❌", "⚠️",
+  "❓", "❗", "💬", "🎮", "🎵", "☕", "🍕", "🍺",
+  "👌", "🤘", "🙂", "😉", "🙃", "😇", "🤠", "🥺",
+];
+
+function formatChatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
+  const [showEmoji, setShowEmoji] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -57,6 +77,22 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
     } finally {
       setBusy(false);
     }
+  }
+
+  function insertEmoji(emoji: string) {
+    const input = inputRef.current;
+    if (!input) {
+      setDraft((d) => d + emoji);
+      return;
+    }
+    const start = input.selectionStart ?? draft.length;
+    const end = input.selectionEnd ?? draft.length;
+    setDraft((d) => insertAtCursor(d, start, end, emoji));
+    requestAnimationFrame(() => {
+      input.focus();
+      const pos = start + emoji.length;
+      input.setSelectionRange(pos, pos);
+    });
   }
 
   function onPaste(e: ClipboardEvent) {
@@ -98,6 +134,7 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
               key={message.id}
               className={`chat__msg${message.self ? " chat__msg--self" : ""}`}
             >
+              <span className="chat__time">{formatChatTime(message.time)}</span>
               <span className="chat__from">{message.from}: </span>
               {message.image ? (
                 <button
@@ -131,8 +168,24 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
         </p>
       ) : null}
       <form className="chat__form" onSubmit={onSubmit} onPaste={onPaste}>
+        {showEmoji ? (
+          <div className="emoji-picker" role="dialog" aria-label="Emoji picker">
+            {EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="emoji-btn"
+                onClick={() => insertEmoji(emoji)}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <input
+          ref={inputRef}
           value={draft}
+          onFocus={() => setShowEmoji(false)}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -164,6 +217,15 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
             e.target.value = "";
           }}
         />
+        <button
+          type="button"
+          className="btn btn--ghost chat__imgpick"
+          disabled={!channelName}
+          onClick={() => setShowEmoji((v) => !v)}
+          title="Insert emoji"
+        >
+          Emoji
+        </button>
         <button
           type="submit"
           className="btn btn--primary chat__send"

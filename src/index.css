@@ -218,8 +218,9 @@ button {
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-  padding: 1.25rem 1rem;
+  gap: 0.65rem;
+  min-height: 0;
+  padding: 0.9rem 0.9rem;
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   backdrop-filter: blur(12px);
@@ -615,6 +616,85 @@ button {
   min-height: 0;
 }
 
+.side-details > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.side-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.side-details > summary::after {
+  content: "▸";
+  float: right;
+  color: var(--text-dim);
+}
+
+.side-details[open] > summary::after {
+  content: "▾";
+}
+
+/* Collapsible sections that open as overlays instead of pushing layout. */
+.side-details--pop {
+  position: relative;
+}
+
+.side-details--pop > .audio-filters,
+.side-details--pop .side-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  margin-top: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.side-details--pop > .audio-filters {
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 1100px) {
+  .stage-row {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 720px) {
+  .sidebar {
+    gap: 0.55rem;
+    padding: 0.85rem 0.8rem;
+  }
+
+  .channel {
+    padding: 0.4rem 0.55rem;
+  }
+
+  .stage {
+    padding: 0.6rem;
+  }
+
+  .controls {
+    padding: 0.65rem 0.8rem 0.75rem;
+  }
+
+  .chat {
+    padding: 0.7rem;
+    gap: 0.45rem;
+  }
+
+  .gate__panel {
+    padding: 1.5rem 1.4rem;
+  }
+}
+
 .chat {
   display: flex;
   flex-direction: column;
@@ -663,9 +743,47 @@ button {
 }
 
 .chat__form {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
+}
+
+.chat__time {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  margin-right: 0.35rem;
+  white-space: nowrap;
+}
+
+.emoji-picker {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  max-width: 260px;
+}
+
+.emoji-btn {
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.emoji-btn:hover {
+  background: var(--bg-hover);
 }
 
 .chat__form input[type="text"],
@@ -851,7 +969,7 @@ button {
   font-size: 0.85rem;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 700px) {
   .stage-row {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
@@ -864,7 +982,7 @@ button {
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 700px) {
   .shell {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;

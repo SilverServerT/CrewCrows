@@ -186,12 +186,12 @@ function createMainWindow(pinned) {
   mainPinned = pinned;
   mainWindow = new BrowserWindow({
     title: "Crew",
-    width: cli.width || 1280,
-    height: cli.height || 800,
+    width: cli.width || 1180,
+    height: cli.height || 760,
     ...(cli.x !== null ? { x: cli.x } : {}),
     ...(cli.y !== null ? { y: cli.y } : {}),
-    minWidth: 880,
-    minHeight: 560,
+    minWidth: 760,
+    minHeight: 520,
     icon: resolveIcon(),
     backgroundColor: "#0c1412",
     autoHideMenuBar: true,
