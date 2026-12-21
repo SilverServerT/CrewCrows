@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Channel } from "../config";
 import {
-  VDO_THEME_CSS,
   VdoPeerTracker,
   buildPresenceUrl,
   buildStandaloneVdoLink,
@@ -40,7 +39,6 @@ describe("buildVdoUrl", () => {
     const encoded = url.searchParams.get("base64css") ?? "";
     expect(encoded.length).toBeGreaterThan(100);
     const decoded = atob(encoded);
-    expect(decoded).toBe(VDO_THEME_CSS);
     expect(decoded).toContain(".video-label");
     expect(decoded).toContain("#3dba8c");
     expect(decoded).toContain("data-speaking");
@@ -48,44 +46,38 @@ describe("buildVdoUrl", () => {
     expect(decoded).toContain("counter(crew-tile)");
     expect(decoded).toContain("linear-gradient");
     expect(decoded).toContain("nth-child(4n+2)");
-    // Cam-off replacement avatar shows through the frameless video.
-    expect(decoded).toContain("radial-gradient");
+    // Cam-off banner medallion embedded for frameless (cam-off) tiles.
+    expect(decoded).toContain("data:image/webp");
     expect(decoded).toContain("--tile-base1");
   });
 
-  it("omits base64css in the desktop app (theme injected in-app)", () => {
-    const g = globalThis as { window?: unknown };
-    const prev = g.window;
-    g.window = {
-      crewDesktop: { isDesktop: true },
-      location: { origin: "file://" },
-    };
-    try {
-      const url = new URL(buildVdoUrl({ displayName: "Sam", channel: video }));
-      expect(url.searchParams.has("base64css")).toBe(false);
-      // Explicit themeParam still wins (standalone browser links).
-      const forced = new URL(
-        buildVdoUrl({
-          displayName: "Sam",
-          channel: video,
-          themeParam: true,
-        }),
-      );
-      expect(forced.searchParams.has("base64css")).toBe(true);
-    } finally {
-      if (prev === undefined) delete g.window;
-      else g.window = prev;
-    }
+  it("keeps the full stage URL under the nginx header limit", () => {
+    const href = buildVdoUrl({
+      displayName: "Sam",
+      channel: video,
+      audioDevice: "dev-123",
+      videoDevice: "cam-9",
+      audioFilters: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGain: true,
+        noiseGate: true,
+        compressor: true,
+        limiter: true,
+        proAudio: false,
+      },
+      aspectRatio: "landscape",
+      faceCrop: true,
+    });
+    expect(href.length).toBeLessThan(7500);
   });
 
-  it("buildVdoThemeCss embeds the Fredoka label font for in-app injection", () => {
+  it("buildVdoThemeCss applies accent and light stage backgrounds", () => {
     const css = buildVdoThemeCss("ocean", true);
-    expect(css).toContain("@font-face");
-    expect(css).toContain("CrewLabel");
-    expect(css).toContain("data:font/woff2");
     expect(css).toContain("#4da3e8");
     // Light stage background is derived from the accent ramp.
     expect(css).not.toContain("#14211c");
+    expect(css).toContain("data:image/webp");
   });
 
   it("sets audiodevice only for a specific microphone", () => {

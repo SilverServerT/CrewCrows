@@ -91,21 +91,6 @@ function resolveIcon() {
 }
 
 // ---------------------------------------------------------------------------
-// VDO theme injection: the renderer hands us its theme CSS once (IPC
-// "vdo:setTheme"); a session preload (vdoThemePreload.cjs) fetches it
-// via sync IPC in every frame and appends it as a <style> in
-// vdo.ninja documents only. Keeps the theme (incl. banner artwork)
-// out of the URL — nginx rejects ~12KB request URIs with 414.
-// ---------------------------------------------------------------------------
-let injectedThemeCss = "";
-
-function installVdoThemePreload() {
-  session.defaultSession.setPreloads([
-    path.join(__dirname, "vdoThemePreload.cjs"),
-  ]);
-}
-
-// ---------------------------------------------------------------------------
 // Media permissions: allow mic/camera/screenshare only for VDO.Ninja and
 // our own app origin.
 // ---------------------------------------------------------------------------
@@ -329,17 +314,6 @@ function closeStageWindow() {
 // IPC
 // ---------------------------------------------------------------------------
 function registerIpc() {
-  ipcMain.handle("vdo:setTheme", (_event, css) => {
-    if (typeof css === "string" && css.length > 0 && css.length < 300000) {
-      injectedThemeCss = css;
-      for (const win of BrowserWindow.getAllWindows()) {
-        win.webContents.send("vdo:theme-changed", css);
-      }
-    }
-  });
-  ipcMain.on("vdo:getThemeCss", (event) => {
-    event.returnValue = injectedThemeCss;
-  });
   ipcMain.handle("window:focus", () => {
     focusMainWindow();
   });
@@ -462,7 +436,6 @@ if (!hasLock) {
   void app.whenReady().then(() => {
     installPermissionHandlers();
     installDownloadHandler();
-    installVdoThemePreload();
     registerIpc();
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);

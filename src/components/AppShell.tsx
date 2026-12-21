@@ -22,7 +22,6 @@ import { clearSession, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
-  buildVdoThemeCss,
   buildStandaloneVdoLink,
   buildVdoUrl,
   createVdoBridge,
@@ -193,13 +192,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, [themeMode]);
-  useEffect(() => {
-    if (desktop) {
-      void desktop.setVdoTheme(
-        buildVdoThemeCss(accent, resolvedTheme === "light"),
-      );
-    }
-  }, [accent, resolvedTheme, desktop]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
 
@@ -564,6 +556,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       channel,
       room: crew.room,
       password: crew.password,
+      accent,
+      light: resolvedTheme === "light",
       audioDevice: micSelection?.deviceId ?? undefined,
       videoDevice: camSelection?.deviceId ?? undefined,
       micEnabled,
@@ -580,7 +574,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setStagePopped(true);
       }
     });
-  }, [audioFilters, camEnabled, camSelection, channel, desktop, faceCrop, micEnabled, micSelection, session.displayName, stagePopped, videoAspect, crew.room, crew.password]);
+  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, micEnabled, micSelection, resolvedTheme, session.displayName, stagePopped, videoAspect]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -593,6 +587,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         channel,
         room: crew.room,
         password: crew.password,
+        accent,
+        light: resolvedTheme === "light",
         audioDevice: micSelection?.deviceId ?? undefined,
         videoDevice: camSelection?.deviceId ?? undefined,
         micEnabled: overrides.micEnabled ?? micEnabled,
@@ -610,7 +606,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setStagePopped(true);
       }
     },
-    [
+    [accent,
+      resolvedTheme,
       audioFilters,
       camEnabled,
       camSelection,
@@ -623,8 +620,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       micSelection,
       session.displayName,
       stagePopped,
-      videoAspect,
-    ],
+      videoAspect],
   );
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
@@ -940,6 +936,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           channel,
           room: crew.room,
           password: crew.password,
+          accent,
+          light: resolvedTheme === "light",
           audioDevice: micSelection?.deviceId ?? undefined,
           videoDevice: camSelection?.deviceId ?? undefined,
           micEnabled,
@@ -1022,6 +1020,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           channel: channel ?? crew.channels[0],
           room: crew.room,
           password: crew.password,
+          accent,
+          light: resolvedTheme === "light",
           audioFilters,
           aspectRatio: videoAspect ?? undefined,
           faceCrop,
