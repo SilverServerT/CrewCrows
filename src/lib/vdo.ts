@@ -3,6 +3,14 @@ import { config, type Channel } from "../config";
 export type BuildVdoUrlOptions = {
   displayName: string;
   channel: Channel;
+  /** Selected microphone deviceId (inside VDO.Ninja). Omit for system default. */
+  audioDevice?: string;
+};
+
+export type VdoDevice = {
+  deviceId: string;
+  kind: string;
+  label: string;
 };
 
 /**
@@ -40,6 +48,11 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("quality", "0");
   url.searchParams.set("showlabels", "");
   url.searchParams.set("base64css", base64Encode(VDO_THEME_CSS));
+  // Enable loudness (volume-level) event push for meter feedback.
+  url.searchParams.set("getloudness", "");
+  if (opts.audioDevice && opts.audioDevice !== "default") {
+    url.searchParams.set("audiodevice", opts.audioDevice);
+  }
   // Restrict which origin receives VDO events. Skipped for opaque origins
   // (e.g. file:// in Electron), where VDO falls back to posting to the parent.
   if (
@@ -84,6 +97,10 @@ export type VdoBridge = {
 export type VdoBridgeHandlers = {
   onPeers?: (peers: VdoPeer[]) => void;
   onJoinedRoom?: () => void;
+  /** Per-stream loudness levels (streamID -> 0..1), from `getLoudness` push. */
+  onLevels?: (levels: Record<string, number>) => void;
+  /** Media device list (from `getDeviceList` replies), unfiltered. */
+  onDevices?: (devices: VdoDevice[]) => void;
 };
 
 /**
@@ -100,11 +117,42 @@ export class VdoPeerTracker {
   }
 
   handle(payload: Record<string, unknown>): void {
+    // getDeviceList replies have no `action`: { deviceList: [...], cib }
+    if (Array.isArray(payload.deviceList)) {
+      const devices: VdoDevice[] = [];
+      for (const entry of payload.deviceList) {
+        if (!entry || typeof entry !== "object") continue;
+        const e = entry as { deviceId?: unknown; kind?: unknown; label?: unknown };
+        if (typeof e.deviceId !== "string") continue;
+        devices.push({
+          deviceId: e.deviceId,
+          kind: typeof e.kind === "string" ? e.kind : "",
+          label: typeof e.label === "string" ? e.label : "",
+        });
+      }
+      if (devices.length > 0) this.handlers.onDevices?.(devices);
+      return;
+    }
+
     const action = String(payload.action ?? "");
     if (!action) return;
 
     if (action === "joined-room-complete") {
       this.handlers.onJoinedRoom?.();
+      return;
+    }
+
+    if (action === "loudness") {
+      const raw = payload.loudness;
+      if (!raw || typeof raw !== "object") return;
+      const levels: Record<string, number> = {};
+      for (const [streamID, value] of Object.entries(raw)) {
+        const level = Number(value);
+        if (Number.isFinite(level)) levels[streamID] = level;
+      }
+      if (Object.keys(levels).length > 0) {
+        this.handlers.onLevels?.(levels);
+      }
       return;
     }
 
@@ -169,6 +217,10 @@ export function createVdoBridgeForTransport(
   const tracker = new VdoPeerTracker(handlers);
   const unsubscribe = transport.subscribe((payload) => tracker.handle(payload));
   const send = transport.send;
+  // Subscribe to loudness push (re-sent on joined-room in AppShell, since
+  // this first attempt may land before the VDO page finishes loading).
+  send({ getLoudness: true });
+  send({ getDeviceList: true, cib: "crew-devices" });
 
   return {
     send,

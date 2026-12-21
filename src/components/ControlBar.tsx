@@ -5,6 +5,8 @@ type Props = {
   micMuted: boolean;
   camEnabled: boolean;
   connected: boolean;
+  /** Own microphone loudness 0..1 for the input meter, null when unknown. */
+  selfLevel: number | null;
   onToggleMic: () => void;
   onToggleCam: () => void;
   onLeaveChannel: () => void;
@@ -21,6 +23,7 @@ export function ControlBar({
   micMuted,
   camEnabled,
   connected,
+  selfLevel,
   onToggleMic,
   onToggleCam,
   onLeaveChannel,
@@ -30,6 +33,11 @@ export function ControlBar({
   onToggleStage,
 }: Props) {
   const camAllowed = channel?.mode === "video";
+  const volPct =
+    selfLevel === null
+      ? 0
+      : Math.max(0, Math.min(100, Math.round(selfLevel * 100)));
+  const volSpeaking = selfLevel !== null && selfLevel > 0.08;
 
   return (
     <footer className="controls">
@@ -42,6 +50,21 @@ export function ControlBar({
             />
             <span>
               {connected ? "Connected" : "Connecting…"} · {channel.name}
+            </span>
+            <span
+              className={`volmeter${volSpeaking ? " volmeter--speaking" : ""}${micMuted ? " volmeter--muted" : ""}`}
+              role="meter"
+              aria-label="Microphone volume"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={volPct}
+              title={
+                micMuted
+                  ? "Microphone muted"
+                  : `Mic volume ${volPct}%`
+              }
+            >
+              <i style={{ width: `${volPct}%` }} />
             </span>
           </>
         ) : (

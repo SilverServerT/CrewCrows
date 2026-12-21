@@ -1,19 +1,45 @@
 import { config, type Channel } from "../config";
-import type { VdoPeer } from "../lib/vdo";
+import type { VdoDevice, VdoPeer } from "../lib/vdo";
 
 type Props = {
   channels: Channel[];
   activeChannelId: string | null;
   peers: VdoPeer[];
+  /** Per-stream loudness levels (streamID -> 0..1). */
+  levels: Record<string, number>;
+  /** Own mic level when unambiguous, else null. */
+  selfLevel: number | null;
+  micDevices: VdoDevice[];
+  selectedMicId: string | null;
+  onSelectMic: (deviceId: string | null) => void;
   selfName: string;
   onSelectChannel: (channel: Channel) => void;
   onSignOut: () => void;
 };
 
+function LevelMeter({ level }: { level: number | null }) {
+  const pct = level === null ? 0 : Math.max(0, Math.min(100, level * 100));
+  const speaking = level !== null && level > 0.08;
+  return (
+    <span
+      className={`member__meter${speaking ? " member__meter--speaking" : ""}`}
+      aria-hidden
+      title={level === null ? undefined : `Volume ${Math.round(pct)}%`}
+    >
+      <i style={{ width: `${pct}%` }} />
+    </span>
+  );
+}
+
 export function Sidebar({
   channels,
   activeChannelId,
   peers,
+  levels,
+  selfLevel,
+  micDevices,
+  selectedMicId,
+  onSelectMic,
   selfName,
   onSelectChannel,
   onSignOut,
@@ -51,14 +77,42 @@ export function Sidebar({
         </ul>
       </div>
 
+      <div className="sidebar__section">
+        <h2 className="sidebar__label">Microphone</h2>
+        <select
+          className="mic-select"
+          aria-label="Microphone"
+          value={selectedMicId ?? "default"}
+          onChange={(e) =>
+            onSelectMic(e.target.value === "default" ? null : e.target.value)
+          }
+          disabled={micDevices.length === 0}
+        >
+          <option value="default">System default</option>
+          {micDevices
+            .filter((d) => d.deviceId !== "default")
+            .map((device, index) => (
+            <option key={`${device.deviceId}-${index}`} value={device.deviceId}>
+              {device.label || `Microphone ${index + 1}`}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <div className="sidebar__section sidebar__section--grow">
         <h2 className="sidebar__label">In channel</h2>
         {activeChannelId ? (
           <ul className="member-list">
-            <li className="member member--self">{selfName} (you)</li>
+            <li className="member member--self">
+              <span>{selfName} (you)</span>
+              <LevelMeter level={selfLevel} />
+            </li>
             {peers.map((peer) => (
               <li key={peer.uuid} className="member">
-                {peer.label || peer.streamID || "Peer"}
+                <span>{peer.label || peer.streamID || "Peer"}</span>
+                <LevelMeter
+                  level={peer.streamID ? (levels[peer.streamID] ?? 0) : null}
+                />
               </li>
             ))}
           </ul>

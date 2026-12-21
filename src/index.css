@@ -321,10 +321,56 @@ button {
   padding: 0.35rem 0.65rem;
   color: var(--text-dim);
   font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .member--self {
   color: var(--text);
+}
+
+.member__meter {
+  flex: 0 0 56px;
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.member__meter > i {
+  display: block;
+  height: 100%;
+  background: #6b7f76;
+  transition: width 0.12s linear;
+}
+
+.member__meter--speaking > i {
+  background: var(--accent);
+}
+
+.mic-select {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  outline: none;
+}
+
+.mic-select:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+}
+
+.mic-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .shell__main {
@@ -459,6 +505,35 @@ button {
 .ctrl--pinned:hover:not(:disabled) {
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
   filter: brightness(1.05);
+}
+
+.volmeter {
+  flex: 0 0 96px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.volmeter > i {
+  display: block;
+  height: 100%;
+  background: #6b7f76;
+  transition: width 0.12s linear;
+}
+
+.volmeter--speaking {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+}
+
+.volmeter--speaking > i {
+  background: var(--accent);
+}
+
+.volmeter--muted {
+  opacity: 0.45;
 }
 
 @media (max-width: 860px) {

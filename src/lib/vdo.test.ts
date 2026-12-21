@@ -40,6 +40,17 @@ describe("buildVdoUrl", () => {
     expect(decoded).toContain("data-speaking");
   });
 
+  it("sets audiodevice only for a specific microphone", () => {
+    const picked = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: video, audioDevice: "dev-123" }),
+    );
+    expect(picked.searchParams.get("audiodevice")).toBe("dev-123");
+    expect(picked.searchParams.has("getloudness")).toBe(true);
+
+    const plain = new URL(buildVdoUrl({ displayName: "Sam", channel: video }));
+    expect(plain.searchParams.has("audiodevice")).toBe(false);
+  });
+
   it("forces camera off for voice channels", () => {
     const url = new URL(
       buildVdoUrl({ displayName: "Sam", channel: voice }),
@@ -93,6 +104,39 @@ describe("VdoPeerTracker", () => {
     expect(joined).toBe(true);
   });
 
+  it("parses loudness levels by streamID", () => {
+    const seen: Record<string, number>[] = [];
+    const tracker = new VdoPeerTracker({ onLevels: (l) => seen.push(l) });
+    tracker.handle({
+      action: "loudness",
+      mode: "update",
+      loudness: { streamA: 0.42, streamB: "0.1", bad: "nope" },
+    });
+    expect(seen).toEqual([{ streamA: 0.42, streamB: 0.1 }]);
+  });
+
+  it("parses getDeviceList replies (no action field)", () => {
+    const seen: unknown[][] = [];
+    const tracker = new VdoPeerTracker({
+      onDevices: (d) => seen.push(d),
+    });
+    tracker.handle({
+      cib: "crew-devices",
+      deviceList: [
+        { deviceId: "mic-1", kind: "audioinput", label: "Mic One" },
+        { deviceId: "cam-1", kind: "videoinput", label: "Cam" },
+        { kind: "audioinput", label: "missing id" },
+        "nonsense",
+      ],
+    });
+    expect(seen).toEqual([
+      [
+        { deviceId: "mic-1", kind: "audioinput", label: "Mic One" },
+        { deviceId: "cam-1", kind: "videoinput", label: "Cam" },
+      ],
+    ]);
+  });
+
   it("ignores payloads without an action or UUID", () => {
     const seen: VdoPeer[][] = [];
     const tracker = new VdoPeerTracker({ onPeers: (p) => seen.push(p) });
@@ -117,6 +161,8 @@ describe("createVdoBridgeForTransport (pop-out stage path)", () => {
     bridge.hangup();
 
     expect(sent).toEqual([
+      { getLoudness: true },
+      { getDeviceList: true, cib: "crew-devices" },
       { mic: false },
       { mic: true },
       { mic: "toggle" },
