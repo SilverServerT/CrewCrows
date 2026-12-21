@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, ipcMain, session } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, session } = require("electron");
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
@@ -67,10 +67,22 @@ function savePinnedPref(pinned) {
 // Let WebRTC audio autoplay without a prior user gesture in the embedded
 // VDO.Ninja iframe (mirrors the iframe `allow="autoplay"` in web builds).
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-// Always-on-top (_NET_WM_STATE_ABOVE) is only honored for X11/XWayland
-// windows; force X11 on Linux/Wayland unless the user opted out.
-if (process.platform === "linux" && !process.env.CREW_OZONE) {
-  app.commandLine.appendSwitch("ozone-platform", "x11");
+// Native platform by default (Wayland on Wayland sessions, X11 on X11
+// sessions). Forcing X11 makes the window fail to map at all under some
+// XWayland/KWin setups and can segfault-loop the GPU process (observed:
+// "MESA-LOADER: failed to open dri ... Permission denied" + exit_code=139).
+// Always-on-top via _NET_WM_STATE_ABOVE needs X11 under GNOME/mutter
+// (native Wayland windows can't pin there), so CREW_OZONE=x11 opts back
+// into X11 — with GPU accel disabled by default, per the crash above.
+// Set CREW_ENABLE_GPU=1 to re-enable HW accel under forced X11.
+if (process.platform === "linux" && process.env.CREW_OZONE) {
+  app.commandLine.appendSwitch("ozone-platform", process.env.CREW_OZONE);
+  if (
+    process.env.CREW_OZONE === "x11" &&
+    !process.env.CREW_ENABLE_GPU
+  ) {
+    app.commandLine.appendSwitch("disable-gpu");
+  }
 }
 
 function resolveIcon() {
@@ -110,8 +122,19 @@ function installPermissionHandlers() {
 // ---------------------------------------------------------------------------
 let mainWindow = null;
 let stageWindow = null;
+let tray = null;
 let mainPinned = false;
 let stagePinned = true;
+
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow(mainPinned);
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
 
 function applyAlwaysOnTop(win, pinned) {
   win.setAlwaysOnTop(pinned, "screen-saver");
@@ -127,6 +150,17 @@ function broadcastPinned(win, pinned, channel) {
   if (win && !win.isDestroyed()) {
     win.webContents.send(channel, pinned);
   }
+}
+
+function setMainPinned(pinned) {
+  mainPinned = Boolean(pinned);
+  savePinnedPref(mainPinned);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    applyAlwaysOnTop(mainWindow, mainPinned);
+    broadcastPinned(mainWindow, mainPinned, "window:pinned-changed");
+  }
+  refreshTrayMenu();
+  return mainPinned;
 }
 
 function createMainWindow(pinned) {
@@ -152,7 +186,10 @@ function createMainWindow(pinned) {
 
   applyAlwaysOnTop(mainWindow, mainPinned);
 
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.once("ready-to-show", () => {
+    mainWindow.show();
+    mainWindow.focus();
+  });
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
@@ -220,15 +257,7 @@ function closeStageWindow() {
 // ---------------------------------------------------------------------------
 function registerIpc() {
   ipcMain.handle("window:isPinned", () => mainPinned);
-  ipcMain.handle("window:setPinned", (_event, pinned) => {
-    mainPinned = Boolean(pinned);
-    savePinnedPref(mainPinned);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      applyAlwaysOnTop(mainWindow, mainPinned);
-      broadcastPinned(mainWindow, mainPinned, "window:pinned-changed");
-    }
-    return mainPinned;
-  });
+  ipcMain.handle("window:setPinned", (_event, pinned) => setMainPinned(pinned));
 
   ipcMain.handle("stage:isPinned", () => stagePinned);
   ipcMain.handle("stage:setPinned", (_event, pinned) => {
@@ -278,6 +307,38 @@ function registerIpc() {
 }
 
 // ---------------------------------------------------------------------------
+// Tray icon: reliable way back to the window if it gets minimized/lost
+// (GNOME/XWayland can fail to restore focus via the dock icon).
+// ---------------------------------------------------------------------------
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Show Crew", click: () => focusMainWindow() },
+      {
+        label: "Pin on top",
+        type: "checkbox",
+        checked: mainPinned,
+        click: (item) => setMainPinned(item.checked),
+      },
+      { type: "separator" },
+      { label: "Quit Crew", click: () => app.quit() },
+    ]),
+  );
+}
+
+function createTray() {
+  try {
+    tray = new Tray(nativeImage.createFromPath(resolveIcon()));
+    tray.setToolTip("Crew");
+    tray.on("click", () => focusMainWindow());
+    refreshTrayMenu();
+  } catch {
+    tray = null; // No systray available (e.g. headless) — app still works.
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 const hasLock = app.requestSingleInstanceLock();
@@ -286,16 +347,10 @@ if (!hasLock) {
 } else {
   app.on("second-instance", (_event, argv) => {
     const second = parseCli(argv);
-    if (second.pin === true && mainWindow && !mainWindow.isDestroyed()) {
-      mainPinned = true;
-      savePinnedPref(true);
-      applyAlwaysOnTop(mainWindow, true);
-      broadcastPinned(mainWindow, true, "window:pinned-changed");
+    if (second.pin === true) {
+      setMainPinned(true);
     }
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    focusMainWindow();
   });
 
   void app.whenReady().then(() => {
@@ -303,6 +358,7 @@ if (!hasLock) {
     registerIpc();
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);
+    createTray();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -313,5 +369,10 @@ if (!hasLock) {
 
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
+  });
+
+  app.on("will-quit", () => {
+    if (tray && !tray.isDestroyed()) tray.destroy();
+    tray = null;
   });
 }

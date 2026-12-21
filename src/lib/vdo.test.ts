@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Channel } from "../config";
 import {
+  VDO_THEME_CSS,
   VdoPeerTracker,
   buildVdoUrl,
   createVdoBridgeForTransport,
@@ -23,6 +24,20 @@ describe("buildVdoUrl", () => {
     expect(url.searchParams.has("autostart")).toBe(true);
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.has("videodevice")).toBe(false);
+  });
+
+  it("injects the Crew theme via base64css", () => {
+    const url = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: video }),
+    );
+    expect(url.searchParams.has("showlabels")).toBe(true);
+    const encoded = url.searchParams.get("base64css") ?? "";
+    expect(encoded.length).toBeGreaterThan(100);
+    const decoded = atob(encoded);
+    expect(decoded).toBe(VDO_THEME_CSS);
+    expect(decoded).toContain(".video-label");
+    expect(decoded).toContain("#3dba8c");
+    expect(decoded).toContain("data-speaking");
   });
 
   it("forces camera off for voice channels", () => {

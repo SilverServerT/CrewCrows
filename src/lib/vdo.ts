@@ -5,6 +5,27 @@ export type BuildVdoUrlOptions = {
   channel: Channel;
 };
 
+/**
+ * Crew theme injected into the VDO.Ninja iframe page via `&base64css=`
+ * (parent-page CSS cannot cross into the cross-origin iframe). Targets
+ * VDO's documented mixer classes: `.holder`, `.video-label`,
+ * `video[data-speaking]`. Palette matches src/index.css.
+ */
+export const VDO_THEME_CSS = `
+body{background:#0c1412!important}
+#main,.main,#videos,.videoContainer{background:#0c1412!important}
+.holder{background:transparent!important;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.holder>video{border:2px solid rgba(61,186,140,.45)!important;border-radius:14px;background:#000}
+video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!important;outline-offset:-3px}
+.video-label{background:rgba(10,18,16,.86)!important;color:#e8f2ed!important;border:1px solid rgba(180,210,198,.14)!important;border-radius:8px!important;padding:5px 10px!important;font-family:system-ui,-apple-system,'Segoe UI',sans-serif!important;font-weight:600}
+.video-label>span:nth-child(2){color:#9bb5aa!important}
+`.trim();
+
+function base64Encode(ascii: string): string {
+  // Theme CSS is pure ASCII; btoa exists in browsers, Electron, and Node >= 16.
+  return btoa(ascii);
+}
+
 export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   const url = new URL(config.vdoOrigin + "/");
   url.searchParams.set("room", config.vdoRoom);
@@ -17,6 +38,8 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("autostart", "");
   url.searchParams.set("hidechat", "");
   url.searchParams.set("quality", "0");
+  url.searchParams.set("showlabels", "");
+  url.searchParams.set("base64css", base64Encode(VDO_THEME_CSS));
   // Restrict which origin receives VDO events. Skipped for opaque origins
   // (e.g. file:// in Electron), where VDO falls back to posting to the parent.
   if (

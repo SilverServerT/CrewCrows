@@ -96,9 +96,16 @@ Notes:
   into the build exactly like the web version — set `.env.local` before
   `dist:*`. The desktop app is single-instance; launching it again
   focuses the running window (and applies `--pin` if passed).
-- On Linux/Wayland the app forces X11/XWayland, because Wayland
-  compositors ignore always-on-top requests from native Wayland clients.
-  Set `CREW_OZONE=wayland` to opt out.
+- Linux runs on the native platform by default (Wayland on Wayland
+  sessions). Forcing X11 was tried first: under some XWayland/KWin
+  setups the window fails to map at all, and the GPU process can
+  segfault-loop on Mesa ("failed to open dri … Permission denied" +
+  repeated `exit_code=139`). If always-on-top doesn't stick on your
+  Wayland compositor (e.g. GNOME/mutter ignores it for native Wayland
+  windows), opt into X11 with `CREW_OZONE=x11` — GPU acceleration is
+  then disabled by default (software rendering; set
+  `CREW_ENABLE_GPU=1` to re-enable). If the window ever gets lost, the
+  tray icon (click) restores/focuses it.
 - Camera/mic/screen-share permissions are auto-granted only to
   `vdo.ninja` (and the app itself), matching the web iframe's `allow=`.
 
