@@ -1057,7 +1057,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               channel={channel}
               iframeSrc={iframeSrc}
               popped={stagePopped}
-              showBanner={Boolean(channel && !camEnabled && peers.length === 0)}
+              showBanner={Boolean(
+                channel && !camEnabled && !micEnabled && peers.length === 0,
+              )}
             />
           </div>
         </div>

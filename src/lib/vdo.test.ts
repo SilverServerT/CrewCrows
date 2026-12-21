@@ -79,6 +79,22 @@ describe("buildVdoUrl", () => {
     expect(href.length).toBeLessThan(7500);
   });
 
+  it("always sends the small themed base64css (only reliable iframe delivery)", () => {
+    const g = globalThis as { window?: unknown };
+    const prev = g.window;
+    g.window = {
+      crewDesktop: { isDesktop: true },
+      location: { origin: "file://" },
+    };
+    try {
+      const url = buildVdoUrl({ displayName: "Sam", channel: video });
+      expect(url).toContain("base64css");
+    } finally {
+      if (prev === undefined) delete g.window;
+      else g.window = prev;
+    }
+  });
+
   it("buildVdoThemeCss applies accent and light stage backgrounds", () => {
     const css = buildVdoThemeCss("ocean", true);
     expect(css).toContain("#4da3e8");

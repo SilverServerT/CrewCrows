@@ -282,8 +282,8 @@ def main():
     verify(BRAND_DIR / "cam-off-banner.webp", "WEBP")
     # Tiny variant embedded in the VDO theme URL (base64css budget).
     banner_crop.resize(
-        (128, round(128 * banner_crop.size[1] / banner_crop.size[0])), LANCZOS
-    ).save(BRAND_DIR / "cam-off-banner-sm.webp", "WebP", quality=55, method=6)
+        (112, round(112 * banner_crop.size[1] / banner_crop.size[0])), LANCZOS
+    ).save(BRAND_DIR / "cam-off-banner-sm.webp", "WebP", quality=50, method=6)
     verify(BRAND_DIR / "cam-off-banner-sm.webp", "WEBP")
 
     # 4. App icon PNG from full master.

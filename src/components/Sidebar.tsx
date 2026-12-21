@@ -264,13 +264,15 @@ export function Sidebar({
   if (collapsed) {
     return (
       <aside className="sidebar sidebar--rail">
-        <img
-          className="rail-logo"
-          src={crowMark}
-          alt=""
-          width={28}
-          height={28}
-        />
+        {!activeChannelId ? (
+          <img
+            className="rail-logo"
+            src={crowMark}
+            alt=""
+            width={28}
+            height={28}
+          />
+        ) : null}
         <button
           type="button"
           className="rail-btn"
@@ -323,19 +325,23 @@ export function Sidebar({
     <aside className="sidebar">
       <header className="sidebar__header">
         <div className="sidebar__header-row">
-          <div className="brand-lockup">
-            <img
-              className="brand-lockup__logo"
-              src={crowMark}
-              alt=""
-              width={34}
-              height={34}
-            />
-            <div className="brand-lockup__texts">
-              <span className="brand-lockup__name">{APP_NAME}</span>
-              <h1 className="sidebar__brand">{crewName}</h1>
+          {activeChannelId ? (
+            <h1 className="sidebar__brand">{crewName}</h1>
+          ) : (
+            <div className="brand-lockup">
+              <img
+                className="brand-lockup__logo"
+                src={crowMark}
+                alt=""
+                width={34}
+                height={34}
+              />
+              <div className="brand-lockup__texts">
+                <span className="brand-lockup__name">{APP_NAME}</span>
+                <h1 className="sidebar__brand">{crewName}</h1>
+              </div>
             </div>
-          </div>
+          )}
           <button
             type="button"
             className="rail-btn rail-btn--small"
