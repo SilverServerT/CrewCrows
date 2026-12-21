@@ -3,7 +3,10 @@ import { config } from "../config";
 const SESSION_KEY = "crew.session.v1";
 
 export type Session = {
-  inviteToken: string;
+  /** Present for invite-link sessions. */
+  inviteToken?: string;
+  /** SHA-256 of the guest password, for password sessions. */
+  passwordHash?: string;
   displayName: string;
   expiresAt: number;
 };
@@ -29,7 +32,8 @@ export function readSession(): Session | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Session;
     if (
-      typeof parsed.inviteToken !== "string" ||
+      (typeof parsed.inviteToken !== "string" &&
+        typeof parsed.passwordHash !== "string") ||
       typeof parsed.displayName !== "string" ||
       typeof parsed.expiresAt !== "number"
     ) {
@@ -53,11 +57,64 @@ export async function validateSession(
     clearSession();
     return null;
   }
-  if (!(await isValidInviteToken(session.inviteToken))) {
-    clearSession();
-    return null;
+  if (session.inviteToken) {
+    if (!(await isValidInviteToken(session.inviteToken))) {
+      clearSession();
+      return null;
+    }
+    return session;
   }
-  return session;
+  if (session.passwordHash) {
+    if (
+      !config.guestPasswordHash ||
+      session.passwordHash.toLowerCase() !== config.guestPasswordHash
+    ) {
+      clearSession();
+      return null;
+    }
+    return session;
+  }
+  clearSession();
+  return null;
+}
+
+/**
+ * Create a session from the shared guest password (alternative to an
+ * invite token). Only the password's SHA-256 hash is stored locally and
+ * compared against the configured hash on every load.
+ */
+export async function createPasswordSession(
+  password: string,
+  displayName: string,
+): Promise<{ ok: true; session: Session } | { ok: false; error: string }> {
+  const name = displayName.trim().slice(0, 32);
+  if (!name) {
+    return { ok: false, error: "Pick a display name." };
+  }
+  if (!password) {
+    return { ok: false, error: "Enter the guest password." };
+  }
+  if (!config.guestPasswordHash) {
+    return {
+      ok: false,
+      error: "Password joining isn't enabled on this server.",
+    };
+  }
+  const hash = await sha256Hex(password);
+  if (hash !== config.guestPasswordHash) {
+    return { ok: false, error: "Incorrect password." };
+  }
+  const session: Session = {
+    passwordHash: hash,
+    displayName: name,
+    expiresAt: Date.now() + config.sessionDays * 24 * 60 * 60 * 1000,
+  };
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    return { ok: false, error: "Storage unavailable in this browser." };
+  }
+  return { ok: true, session };
 }
 
 /**
@@ -108,14 +165,23 @@ export function updateDisplayName(displayName: string): Session | null {
 }
 
 /** Full shareable invite URL for a token, using the configured public origin when set. */
-export function inviteLinkForToken(token: string): string {
+export function inviteLinkForToken(token: string, codeHash?: string): string {
   const fromConfig = config.appOrigin.replace(/\/$/, "");
   const fromLocation =
     typeof window !== "undefined" && window.location.origin.startsWith("http")
       ? window.location.origin
       : "";
   const base = fromConfig || fromLocation;
-  return `${base}/#/i/${token}`;
+  const codeSuffix = codeHash ? `?code=${codeHash}` : "";
+  return `${base}/#/i/${token}${codeSuffix}`;
+}
+
+/** Extract an optional room-code hash carried by an invite link (`#/i/<token>?code=<hash>`). */
+export function codeHashFromLocation(
+  location: Location = window.location,
+): string | null {
+  const match = location.hash.match(/[?&]code=([a-f0-9]{64})/i);
+  return match?.[1]?.toLowerCase() ?? null;
 }
 
 export async function createSession(

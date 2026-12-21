@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
   type FormEvent,
@@ -16,6 +17,9 @@ export type { ChatEntry } from "../lib/chatHistory";
 type Props = {
   channelName: string | null;
   messages: ChatEntry[];
+  admitted: boolean;
+  typingLabel: string | null;
+  onTyping?: () => void;
   onSend: (text: string) => void;
   onSendImage: (dataUrl: string, name: string) => void;
 };
@@ -37,7 +41,15 @@ function formatChatTime(ts: number): string {
   });
 }
 
-export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props) {
+export function ChatPanel({
+  channelName,
+  messages,
+  admitted,
+  typingLabel,
+  onTyping,
+  onSend,
+  onSendImage,
+}: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,13 +99,20 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }
 
+  const canChat = Boolean(channelName) && admitted;
+
   function sendDraft() {
     const text = draft.trim();
-    if (!text || !channelName) return;
+    if (!text || !canChat) return;
     atBottomRef.current = true;
     setShowJump(false);
     onSend(text);
     setDraft("");
+  }
+
+  function onDraftChange(e: ChangeEvent<HTMLInputElement>) {
+    setDraft(e.target.value);
+    onTyping?.();
   }
 
   function onSubmit(e: FormEvent) {
@@ -102,7 +121,7 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
   }
 
   async function handleImageFile(file: File | undefined) {
-    if (!file || !channelName) return;
+    if (!file || !canChat) return;
     setBusy(true);
     setError(null);
     try {
@@ -214,6 +233,7 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
           {error}
         </p>
       ) : null}
+      {typingLabel ? <p className="chat__typing">{typingLabel}</p> : null}
       <form className="chat__form" onSubmit={onSubmit} onPaste={onPaste}>
         {showEmoji ? (
           <div className="emoji-picker" role="dialog" aria-label="Emoji picker">
@@ -233,21 +253,27 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
           ref={inputRef}
           value={draft}
           onFocus={() => setShowEmoji(false)}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={onDraftChange}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               sendDraft();
             }
           }}
-          placeholder={channelName ? "Message…" : "Join a channel first"}
-          disabled={!channelName}
+          placeholder={
+            canChat
+              ? "Message…"
+              : channelName
+                ? "Waiting to be let in…"
+                : "Join a channel first"
+          }
+          disabled={!canChat}
           aria-label="Chat message"
         />
         <button
           type="button"
           className="btn btn--ghost chat__imgpick"
-          disabled={!channelName || busy}
+          disabled={!canChat || busy}
           onClick={() => fileRef.current?.click()}
           title="Send an image (or paste / drag one here)"
         >
@@ -267,7 +293,7 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
         <button
           type="button"
           className="btn btn--ghost chat__imgpick"
-          disabled={!channelName}
+          disabled={!canChat}
           onClick={() => setShowEmoji((v) => !v)}
           title="Insert emoji"
         >
@@ -276,7 +302,7 @@ export function ChatPanel({ channelName, messages, onSend, onSendImage }: Props)
         <button
           type="submit"
           className="btn btn--primary chat__send"
-          disabled={!channelName || !draft.trim()}
+          disabled={!canChat || !draft.trim()}
         >
           Send
         </button>

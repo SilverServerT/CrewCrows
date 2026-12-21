@@ -9,6 +9,8 @@ function on(channel, handler) {
 contextBridge.exposeInMainWorld("crewDesktop", {
   isDesktop: true,
   platform: process.platform,
+  focusWindow: () => ipcRenderer.invoke("window:focus"),
+  notify: (title, body) => ipcRenderer.invoke("notify", { title, body }),
   setPinned: (pinned) => ipcRenderer.invoke("window:setPinned", Boolean(pinned)),
   isPinned: () => ipcRenderer.invoke("window:isPinned"),
   onPinnedChanged: (handler) => on("window:pinned-changed", handler),

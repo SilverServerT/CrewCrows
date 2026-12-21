@@ -172,6 +172,54 @@ button {
   font-size: 0.9rem;
 }
 
+.gate__hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+.gate-mode {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.gate-mode__btn {
+  flex: 1;
+  padding: 0.5rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.gate-mode__btn--active {
+  background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+  border-color: transparent;
+  color: #042218;
+  font-weight: 600;
+}
+
+.member__admit {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.member__admit:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: #042218;
+  font-weight: 600;
+}
+
 .btn {
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -309,6 +357,13 @@ button {
 .sidebar__section--grow {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar__section--grow .member-list {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .sidebar__label {
@@ -874,6 +929,62 @@ button {
   padding: 0.6rem 0.9rem;
 }
 
+.stage-wrap {
+  position: relative;
+  min-height: 0;
+  display: flex;
+}
+
+.stage-wrap > .stage {
+  flex: 1;
+}
+
+.stage-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(12, 20, 18, 0.66);
+  z-index: 20;
+  padding: 1rem;
+}
+
+.stage-waiting__panel {
+  width: min(360px, 100%);
+  display: grid;
+  gap: 0.7rem;
+  padding: 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.stage-waiting__panel h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.stage-waiting__panel p {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.member__waiting-note {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+  font-style: italic;
+}
+
+.room-code-form {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
 .chat--dragover {
   outline: 2px dashed var(--accent);
   outline-offset: -6px;
@@ -902,6 +1013,13 @@ button {
   margin: 0;
   color: var(--danger);
   font-size: 0.82rem;
+}
+
+.chat__typing {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-style: italic;
 }
 
 .chat__jump {

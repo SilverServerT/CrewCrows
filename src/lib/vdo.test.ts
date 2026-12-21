@@ -7,6 +7,7 @@ import {
   buildStandaloneVdoLink,
   buildVdoUrl,
   parsePresenceCounts,
+  parsePresenceGuests,
   createVdoBridgeForTransport,
   type VdoPeer,
 } from "./vdo";
@@ -170,6 +171,49 @@ describe("publisher video crop", () => {
   });
 });
 
+describe("camera selection", () => {
+  it("sets videodevice for video channels, voice still forces 0", () => {
+    const picked = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: video, videoDevice: "cam-9" }),
+    );
+    expect(picked.searchParams.get("videodevice")).toBe("cam-9");
+    expect(picked.searchParams.has("webcam")).toBe(true);
+
+    const voiceUrl = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: voice, videoDevice: "cam-9" }),
+    );
+    expect(voiceUrl.searchParams.get("videodevice")).toBe("0");
+  });
+});
+
+describe("chat-first joins", () => {
+  it("publishes no devices when mic/cam are not enabled yet", () => {
+    const chatOnly = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: video,
+        micEnabled: false,
+        camEnabled: false,
+      }),
+    );
+    expect(chatOnly.searchParams.get("audiodevice")).toBe("0");
+    expect(chatOnly.searchParams.get("videodevice")).toBe("0");
+    expect(chatOnly.searchParams.has("push")).toBe(true);
+
+    const camOnly = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: video,
+        micEnabled: false,
+        camEnabled: true,
+      }),
+    );
+    expect(camOnly.searchParams.get("audiodevice")).toBe("0");
+    expect(camOnly.searchParams.has("videodevice")).toBe(false);
+    expect(camOnly.searchParams.has("webcam")).toBe(true);
+  });
+});
+
 describe("idle channels", () => {
   it("disables both devices but keeps autostart flags", () => {
     const url = new URL(
@@ -194,6 +238,33 @@ describe("buildStandaloneVdoLink", () => {
     expect(url.searchParams.has("base64css")).toBe(true);
     expect(url.searchParams.has("audiodevice")).toBe(false);
     expect(url.searchParams.has("iframetarget")).toBe(false);
+  });
+});
+
+describe("lobby joins", () => {
+  it("omits the group param when groupJoin is false", () => {
+    const lobby = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: video, groupJoin: false }),
+    );
+    expect(lobby.searchParams.has("group")).toBe(false);
+    expect(lobby.searchParams.has("groupmode")).toBe(true);
+
+    const grouped = new URL(buildVdoUrl({ displayName: "Sam", channel: video }));
+    expect(grouped.searchParams.get("group")).toBe("general");
+  });
+
+  it("parses presence guests with groups", () => {
+    expect(
+      parsePresenceGuests({
+        cib: "x",
+        s1: { label: "Host", group: ["general"] },
+        s2: { label: "WaitingGuest", group: [] },
+        s3: "junk",
+      }),
+    ).toEqual([
+      { streamID: "s1", label: "Host", groups: ["general"] },
+      { streamID: "s2", label: "WaitingGuest", groups: [] },
+    ]);
   });
 });
 
@@ -357,6 +428,17 @@ describe("VdoPeerTracker", () => {
       dataReceived: { crewChatImage: { dataUrl: "data:text/html;base64,AAAA" } },
     });
     expect(seen).toHaveLength(1);
+  });
+
+  it("parses crewTyping pipe messages", () => {
+    const seen: string[] = [];
+    const tracker = new VdoPeerTracker({ onTyping: (f) => seen.push(f) });
+    tracker.handle({
+      dataReceived: { crewTyping: { from: "Peer2" } },
+      UUID: "u-9",
+    });
+    tracker.handle({ dataReceived: { crewTyping: {} } });
+    expect(seen).toEqual(["Peer2"]);
   });
 
   it("ignores payloads without an action or UUID", () => {

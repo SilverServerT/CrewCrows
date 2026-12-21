@@ -39,6 +39,14 @@ export type BuildVdoUrlOptions = {
   channel: Channel;
   /** Selected microphone deviceId (inside VDO.Ninja). Omit for system default. */
   audioDevice?: string;
+  /** Selected camera deviceId for video channels. Omit for system default. */
+  videoDevice?: string;
+  /** Publish microphone at all (default true). False = chat-only join. */
+  micEnabled?: boolean;
+  /** Publish camera in video channels (default true). False = chat-only join. */
+  camEnabled?: boolean;
+  /** Join the channel group immediately (default true). False = lobby/waiting. */
+  groupJoin?: boolean;
   audioFilters?: AudioFilters;
   /** Publisher aspect ratio crop, e.g. "16:9" presets or a decimal string. */
   aspectRatio?: string;
@@ -78,7 +86,7 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("room", config.vdoRoom);
   url.searchParams.set("password", config.vdoPassword);
   url.searchParams.set("label", opts.displayName);
-  url.searchParams.set("group", opts.channel.id);
+  if (opts.groupJoin !== false) url.searchParams.set("group", opts.channel.id);
   // Boolean flags: empty value is enough for VDO.Ninja
   url.searchParams.set("groupmode", "");
   url.searchParams.set("cleanoutput", "");
@@ -127,6 +135,7 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
     url.searchParams.set("iframetarget", window.location.origin);
   }
 
+  const micOn = opts.micEnabled !== false;
   if (opts.channel.mode === "idle") {
     // Idle room: presence + chat only — publish autostart flags with both
     // devices disabled (audiodevice=0 overrides any mic selection above).
@@ -141,8 +150,17 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
     url.searchParams.set("webcam", "");
     url.searchParams.set("push", "");
     url.searchParams.set("videodevice", "0");
+    if (!micOn) url.searchParams.set("audiodevice", "0");
   } else {
     url.searchParams.set("webcam", "");
+    if (opts.camEnabled === false) {
+      // Chat-first join: camera off until the user enables it.
+      url.searchParams.set("push", "");
+      url.searchParams.set("videodevice", "0");
+    } else if (opts.videoDevice) {
+      url.searchParams.set("videodevice", opts.videoDevice);
+    }
+    if (!micOn) url.searchParams.set("audiodevice", "0");
   }
 
   return url.toString();
@@ -189,6 +207,31 @@ export function buildPresenceUrl(): string {
   url.searchParams.set("autostart", "");
   url.searchParams.set("pauseinvisible", "");
   return url.toString();
+}
+
+export type PresenceGuest = {
+  streamID: string;
+  label: string;
+  groups: string[];
+};
+
+/** Parse guest list (streamID/label/groups) from a getDetails reply object. */
+export function parsePresenceGuests(
+  details: Record<string, unknown>,
+): PresenceGuest[] {
+  const guests: PresenceGuest[] = [];
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    const d = detail as { label?: unknown; group?: unknown };
+    guests.push({
+      streamID,
+      label: typeof d.label === "string" ? d.label : "",
+      groups: Array.isArray(d.group)
+        ? d.group.filter((g): g is string => typeof g === "string" && Boolean(g))
+        : [],
+    });
+  }
+  return guests;
 }
 
 /** Count streams per group from a getDetails reply object. */
@@ -239,6 +282,12 @@ export type VdoBridgeHandlers = {
   onDevices?: (devices: VdoDevice[]) => void;
   /** Incoming chat message (native VDO chat or crew sendData pipe). */
   onChat?: (message: VdoChatMessage) => void;
+  /** A peer started typing (crewTyping pipe message, sender display name). */
+  onTyping?: (from: string) => void;
+  /** Someone admitted you from the waiting state (crewAdmit pipe message). */
+  onAdmit?: (from: string) => void;
+  /** A peer acknowledged being admitted (crewAdmitted pipe message). */
+  onAdmitted?: (from: string, uuid?: string) => void;
 };
 
 function parseChatLabel(label: unknown): string | undefined {
@@ -299,8 +348,26 @@ export class VdoPeerTracker {
       | {
           crewChat?: { text?: unknown; from?: unknown };
           crewChatImage?: { dataUrl?: unknown; from?: unknown; name?: unknown };
+          crewTyping?: { from?: unknown };
+          crewAdmit?: { from?: unknown };
+          crewAdmitted?: { from?: unknown };
         }
       | undefined;
+    if (typeof received?.crewAdmitted?.from === "string" && received.crewAdmitted.from) {
+      this.handlers.onAdmitted?.(
+        received.crewAdmitted.from,
+        typeof payload.UUID === "string" ? payload.UUID : undefined,
+      );
+      return;
+    }
+    if (typeof received?.crewAdmit?.from === "string" && received.crewAdmit.from) {
+      this.handlers.onAdmit?.(received.crewAdmit.from);
+      return;
+    }
+    if (typeof received?.crewTyping?.from === "string" && received.crewTyping.from) {
+      this.handlers.onTyping?.(received.crewTyping.from);
+      return;
+    }
     if (
       received?.crewChatImage &&
       typeof received.crewChatImage.dataUrl === "string" &&

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   config,
   uniqueRoomId,
@@ -7,7 +14,7 @@ import {
 } from "../config";
 import { getDesktop } from "../lib/desktop";
 import type { Session } from "../lib/invite";
-import { clearSession, updateDisplayName } from "../lib/invite";
+import { clearSession, sha256Hex, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
@@ -16,6 +23,7 @@ import {
   createVdoBridge,
   createVdoBridgeForTransport,
   type AudioFilters,
+  type PresenceGuest,
   type VdoBridge,
   type VdoChatMessage,
   type VdoDevice,
@@ -92,6 +100,49 @@ function persistMicSelection(sel: MicSelection | null): void {
   }
 }
 
+const VIDEO_DEVICES_KEY = "crew.videoDevices.v1";
+const CAM_SELECTION_KEY = "crew.camSelection.v1";
+
+function loadCachedVideoDevices(): VdoDevice[] {
+  try {
+    const raw = localStorage.getItem(VIDEO_DEVICES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as VdoDevice[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (d) => d && typeof d.deviceId === "string" && d.kind === "videoinput",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadCamSelection(): MicSelection | null {
+  try {
+    const raw = localStorage.getItem(CAM_SELECTION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MicSelection;
+    if (parsed && typeof parsed.deviceId === "string") {
+      return {
+        deviceId: parsed.deviceId,
+        label: typeof parsed.label === "string" ? parsed.label : "",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistCamSelection(sel: MicSelection | null): void {
+  try {
+    if (sel) localStorage.setItem(CAM_SELECTION_KEY, JSON.stringify(sel));
+    else localStorage.removeItem(CAM_SELECTION_KEY);
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
 const AUDIO_FILTERS_KEY = "crew.audioFilters.v1";
 
 const CUSTOM_CHANNELS_KEY = "crew.customChannels.v1";
@@ -115,6 +166,24 @@ function loadCustomChannels(): Channel[] {
   }
 }
 
+function loadRoomCodeHash(): string {
+  try {
+    const local = localStorage.getItem("crew.roomCodeHash.v1");
+    if (local && /^[a-f0-9]{64}$/i.test(local)) return local.toLowerCase();
+  } catch {
+    // Fall through to build-configured hash.
+  }
+  return config.guestPasswordHash;
+}
+
+function persistRoomCodeHash(hash: string): void {
+  try {
+    localStorage.setItem("crew.roomCodeHash.v1", hash);
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
 function loadAudioFilters(): AudioFilters {
   try {
     const raw = localStorage.getItem(AUDIO_FILTERS_KEY);
@@ -125,6 +194,66 @@ function loadAudioFilters(): AudioFilters {
   }
 }
 
+function WaitingGate({
+  channelName,
+  onUnlock,
+}: {
+  channelName: string;
+  onUnlock: (code: string) => Promise<boolean>;
+}) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!code || busy) return;
+    setBusy(true);
+    setError(null);
+    const ok = await onUnlock(code);
+    setBusy(false);
+    if (!ok) {
+      setError("Incorrect room code.");
+      setCode("");
+    }
+  }
+
+  return (
+    <div className="stage-waiting">
+      <form className="stage-waiting__panel" onSubmit={submit}>
+        <h3>Waiting room</h3>
+        <p>
+          You're in the lobby for {channelName}. Enter the room code to come
+          in — you can chat right away, and turn on mic/camera whenever
+          you're ready.
+        </p>
+        <input
+          type="password"
+          className="mic-select"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Room code"
+          autoComplete="off"
+          autoFocus
+          aria-label="Room code"
+        />
+        {error ? (
+          <p className="gate__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button
+          type="submit"
+          className="btn btn--primary"
+          disabled={busy || !code}
+        >
+          {busy ? "Checking…" : "Enter room"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
 export function AppShell({ session, onRename, onSignOut }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -133,7 +262,9 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const [channel, setChannel] = useState<Channel | null>(null);
   // Mic starts muted on every fresh join; the user unmutes explicitly.
   const [micMuted, setMicMuted] = useState(true);
-  const [camEnabled, setCamEnabled] = useState(true);
+  // Chat-first joins: no mic/camera is published until the user enables it.
+  const [micEnabled, setMicEnabled] = useState(false);
+  const [camEnabled, setCamEnabled] = useState(false);
   const [connected, setConnected] = useState(false);
   const [peers, setPeers] = useState<VdoPeer[]>([]);
   const [levels, setLevels] = useState<Record<string, number>>({});
@@ -142,6 +273,9 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const [customChannels, setCustomChannels] = useState<Channel[]>(loadCustomChannels);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
+  const [videoDevices, setVideoDevices] = useState<VdoDevice[]>(loadCachedVideoDevices);
+  const [camSelection, setCamSelection] = useState<MicSelection | null>(loadCamSelection);
+  const [typingUsers, setTypingUsers] = useState<Record<string, number>>({});
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
   const [videoAspect, setVideoAspect] = useState<string | null>(() => {
     try {
@@ -159,6 +293,12 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   });
   const [pinned, setPinned] = useState(false);
   const [stagePopped, setStagePopped] = useState(false);
+  // Waiting room: media channels start locked (chat disabled) until a
+  // peer already inside admits you — or immediately if you're first in.
+  const [admitted, setAdmitted] = useState(false);
+  const [lobbyMode, setLobbyMode] = useState(false);
+  const [roomCodeHash, setRoomCodeHash] = useState<string>(loadRoomCodeHash);
+  const [presenceGuests, setPresenceGuests] = useState<PresenceGuest[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("crew.sidebarCollapsed.v1") === "1";
@@ -181,7 +321,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
-  const prefsRef = useRef({ micMuted: true, camEnabled: true });
+  const prefsRef = useRef({ micMuted: true, camEnabled: false });
   const sessionRef = useRef(session);
   useEffect(() => {
     sessionRef.current = session;
@@ -206,6 +346,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || !channel) return;
+      if (channel.mode !== "idle" && !admittedRef.current) return;
       appendChat(
         {
           text: trimmed,
@@ -227,6 +368,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   const sendChatImage = useCallback(
     (dataUrl: string, name: string) => {
       if (!channel) return;
+      if (channel.mode !== "idle" && !admittedRef.current) return;
       appendChat(
         {
           text: "",
@@ -252,6 +394,10 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
   );
   const selectedMicRef = useRef<MicSelection | null>(micSelection);
   const appliedMicRef = useRef<string | null>(null);
+  const selectedCamRef = useRef<MicSelection | null>(camSelection);
+  const appliedCamRef = useRef<string | null>(null);
+  const admittedRef = useRef(false);
+  const lastTypingSentRef = useRef(0);
 
   const selectMic = useCallback((deviceId: string | null, label: string | null) => {
     const sel: MicSelection | null = deviceId
@@ -288,6 +434,50 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     }
   }, []);
 
+  const selectCam = useCallback((deviceId: string | null, label: string | null) => {
+    const sel: MicSelection | null = deviceId
+      ? { deviceId, label: label ?? "" }
+      : null;
+    setCamSelection(sel);
+    selectedCamRef.current = sel;
+    appliedCamRef.current = null;
+    persistCamSelection(sel);
+    if (deviceId && deviceId !== "default") {
+      bridgeRef.current?.send({ changeVideoDevice: deviceId });
+      appliedCamRef.current = deviceId;
+    }
+  }, []);
+
+  const onTypingActivity = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 2500) return;
+    lastTypingSentRef.current = now;
+    bridgeRef.current?.send({
+      sendData: { crewTyping: { from: sessionRef.current.displayName } },
+    });
+  }, []);
+
+  const notify = useCallback(
+    (title: string, body?: string) => {
+      try {
+        if (desktop) {
+          void desktop.notify(title, body);
+          return;
+        }
+        if (!("Notification" in window)) return;
+        if (Notification.permission === "granted") {
+          const n = new Notification(title, { body });
+          n.onclick = () => window.focus();
+        } else if (Notification.permission === "default") {
+          void Notification.requestPermission();
+        }
+      } catch {
+        // Notifications are best-effort.
+      }
+    },
+    [desktop],
+  );
+
   const toggleAudioFilter = useCallback(
     (key: keyof AudioFilters, enabled: boolean) => {
       setAudioFilters((prev) => {
@@ -322,6 +512,12 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     lastSentChatRef.current = null;
     setMicMuted(true);
     prefsRef.current.micMuted = true;
+    setMicEnabled(false);
+    setCamEnabled(false);
+    prefsRef.current.camEnabled = false;
+    admittedRef.current = false;
+    setAdmitted(false);
+    setLobbyMode(false);
   }, [desktop, stagePopped, teardownBridge]);
 
   const joinChannel = useCallback(
@@ -338,9 +534,25 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
       setChatMessages(history);
       lastSentChatRef.current = null;
+      // Every join starts media-off (chat first); enable via toggles.
+      setMicEnabled(false);
+      setCamEnabled(false);
+      setMicMuted(true);
+      prefsRef.current.micMuted = true;
+      prefsRef.current.camEnabled = false;
+      // Waiting room: with a room code set, guests wait in the lobby
+      // (no group, no chat/media) until they enter the code. First in
+      // (or presence unknown / idle room) skips the lobby.
+      const codeRequired = Boolean(roomCodeHash) && next.mode !== "idle";
+      const soloOrUnknown =
+        roomCounts === null || (roomCounts[next.id] ?? 0) === 0;
+      const autoAdmit = !codeRequired || soloOrUnknown;
+      admittedRef.current = autoAdmit;
+      setAdmitted(autoAdmit);
+      setLobbyMode(codeRequired && !soloOrUnknown);
       setChannel(next);
     },
-    [desktop, stagePopped, teardownBridge],
+    [desktop, roomCodeHash, roomCounts, stagePopped, teardownBridge],
   );
 
   const persistCustomChannels = useCallback((next: Channel[]) => {
@@ -383,6 +595,38 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     [channel, customChannels, leaveChannel, persistCustomChannels],
   );
 
+  const unlockWithCode = useCallback(
+    async (code: string): Promise<boolean> => {
+      if (!channel || !roomCodeHash) return false;
+      const hash = await sha256Hex(code);
+      if (hash !== roomCodeHash) {
+        await new Promise((r) => setTimeout(r, 800));
+        return false;
+      }
+      admittedRef.current = true;
+      setAdmitted(true);
+      // Release from the lobby into the group (self joinGroup command);
+      // lobbyMode stays as-is until a media toggle reloads with group=.
+      bridgeRef.current?.send({ action: "joinGroup", value: channel.id });
+      appendChat(
+        {
+          text: "You entered the room — say hello, enable mic/camera when ready",
+          from: "Crew",
+          self: false,
+          time: Date.now(),
+        },
+        channel.id,
+      );
+      return true;
+    },
+    [appendChat, channel, roomCodeHash],
+  );
+
+  const setRoomCode = useCallback((hash: string) => {
+    setRoomCodeHash(hash);
+    persistRoomCodeHash(hash);
+  }, []);
+
   const toggleStage = useCallback(() => {
     if (!desktop || !channel) return;
     if (stagePopped) {
@@ -396,6 +640,10 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       displayName: session.displayName,
       channel,
       audioDevice: micSelection?.deviceId ?? undefined,
+      videoDevice: camSelection?.deviceId ?? undefined,
+      micEnabled,
+      camEnabled,
+      groupJoin: !lobbyMode,
       audioFilters,
       aspectRatio: videoAspect ?? undefined,
       faceCrop,
@@ -408,7 +656,7 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         setStagePopped(true);
       }
     });
-  }, [audioFilters, channel, desktop, faceCrop, micSelection, session.displayName, stagePopped, videoAspect]);
+  }, [audioFilters, camEnabled, camSelection, channel, desktop, faceCrop, lobbyMode, micEnabled, micSelection, session.displayName, stagePopped, videoAspect]);
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
   useEffect(() => {
@@ -433,11 +681,65 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
     void desktop.setPinned(!pinned).then(setPinned);
   }, [desktop, pinned]);
 
+  // Notify when a new peer joins the active channel (unfocused only).
+  const prevPeerIdsRef = useRef<Set<string>>(new Set());
+  const peerBaselineRef = useRef(false);
+  useEffect(() => {
+    const ids = new Set(peers.map((p) => p.uuid));
+    if (!peerBaselineRef.current) {
+      peerBaselineRef.current = true;
+      prevPeerIdsRef.current = ids;
+      return;
+    }
+    const joined = peers.filter((p) => !prevPeerIdsRef.current.has(p.uuid));
+    prevPeerIdsRef.current = ids;
+    if (joined.length === 0 || document.hasFocus()) return;
+    const label = joined[0]?.label || "Someone";
+    notify(
+      `${label} joined ${channel?.name ?? "the room"}`,
+      joined.length > 1 ? `+${joined.length - 1} more` : undefined,
+    );
+  }, [peers, channel, notify]);
+
+  // Notify when occupancy grows in a room we're not sitting in.
+  const prevCountsRef = useRef<Record<string, number> | null>(null);
+  useEffect(() => {
+    if (!roomCounts) return;
+    const prev = prevCountsRef.current;
+    prevCountsRef.current = roomCounts;
+    if (!prev || document.hasFocus()) return;
+    for (const [id, count] of Object.entries(roomCounts)) {
+      if (id === channel?.id) continue;
+      if (count > (prev[id] ?? 0)) {
+        const name =
+          [...config.channels, ...customChannels].find((c) => c.id === id)?.name ??
+          id;
+        notify(`${name} — ${count} ${count === 1 ? "person" : "people"}`, "Someone joined");
+        break;
+      }
+    }
+  }, [roomCounts, channel, customChannels, notify]);
+
+  // Prune expired typing indicators.
+  useEffect(() => {
+    const iv = window.setInterval(() => {
+      setTypingUsers((prev) => {
+        const now = Date.now();
+        const entries = Object.entries(prev).filter(([, exp]) => exp > now);
+        return entries.length === Object.keys(prev).length
+          ? prev
+          : Object.fromEntries(entries);
+      });
+    }, 1000);
+    return () => window.clearInterval(iv);
+  }, []);
+
   // Attach bridge whenever the channel or stage location changes.
   useEffect(() => {
     if (!channel) return;
 
     appliedMicRef.current = null;
+    appliedCamRef.current = null;
     const handlers = {
       onPeers: (next: VdoPeer[]) => {
         if (next.length > 0) setConnected(true);
@@ -449,6 +751,23 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         // joined-room-complete was missed (fast cache load race).
         setConnected(true);
         setLevels((prev) => ({ ...prev, ...next }));
+      },
+      onAdmit: (from: string) => {
+        if (channel.mode === "idle" || admittedRef.current) return;
+        admittedRef.current = true;
+        setAdmitted(true);
+        bridgeRef.current?.send({
+          sendData: { crewAdmitted: { from: sessionRef.current.displayName } },
+        });
+        appendChat(
+          {
+            text: `${from} let you in`,
+            from: "Crew",
+            self: false,
+            time: Date.now(),
+          },
+          channel.id,
+        );
       },
       onChat: (msg: VdoChatMessage) => {
         const selfName = sessionRef.current.displayName;
@@ -473,45 +792,102 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
           },
           channel.id,
         );
+        if (
+          msg.from &&
+          msg.from !== selfName &&
+          msg.text &&
+          msg.text.toLowerCase().includes(selfName.toLowerCase()) &&
+          !document.hasFocus()
+        ) {
+          notify(`${msg.from} mentioned you`, msg.text.slice(0, 120));
+        }
       },
       onDevices: (all: VdoDevice[]) => {
+        const applySelection = (
+          sel: MicSelection | null,
+          devices: VdoDevice[],
+          applied: { current: string | null },
+          command: "changeAudioDevice" | "changeVideoDevice",
+          adopt: (s: MicSelection) => void,
+          clear: () => void,
+        ) => {
+          if (!sel || sel.deviceId === "default") return;
+          const exact = devices.find((d) => d.deviceId === sel.deviceId);
+          const byLabel = sel.label
+            ? devices.find((d) => d.label === sel.label)
+            : undefined;
+          const effective = exact ?? byLabel;
+          if (!effective) {
+            // Stored device isn't in this session's list (other profile /
+            // unplugged): fall back to system default honestly.
+            clear();
+            return;
+          }
+          if (!exact) {
+            // Same device, rotated deviceId: adopt the new id by label.
+            adopt({ deviceId: effective.deviceId, label: effective.label });
+          }
+          if (applied.current !== effective.deviceId) {
+            bridgeRef.current?.send({ [command]: effective.deviceId });
+            applied.current = effective.deviceId;
+          }
+        };
+
         const mics = all.filter((d) => d.kind === "audioinput");
-        if (mics.length === 0) return;
-        setMicDevices(mics);
-        try {
-          localStorage.setItem(MIC_DEVICES_KEY, JSON.stringify(mics));
-        } catch {
-          // Cache is best-effort.
+        if (mics.length > 0) {
+          setMicDevices(mics);
+          try {
+            localStorage.setItem(MIC_DEVICES_KEY, JSON.stringify(mics));
+          } catch {
+            // Cache is best-effort.
+          }
+          applySelection(
+            selectedMicRef.current,
+            mics,
+            appliedMicRef,
+            "changeAudioDevice",
+            (adopted) => {
+              selectedMicRef.current = adopted;
+              setMicSelection(adopted);
+              persistMicSelection(adopted);
+            },
+            () => {
+              selectedMicRef.current = null;
+              setMicSelection(null);
+              persistMicSelection(null);
+            },
+          );
         }
-        const sel = selectedMicRef.current;
-        if (!sel || sel.deviceId === "default") return;
-        const exact = mics.find((d) => d.deviceId === sel.deviceId);
-        const byLabel = sel.label
-          ? mics.find((d) => d.label === sel.label)
-          : undefined;
-        const effective = exact ?? byLabel;
-        if (!effective) {
-          // Stored device isn't in this session's list (other profile /
-          // unplugged): fall back to system default honestly.
-          selectedMicRef.current = null;
-          setMicSelection(null);
-          persistMicSelection(null);
-          return;
+
+        const cams = all.filter((d) => d.kind === "videoinput");
+        if (cams.length > 0) {
+          setVideoDevices(cams);
+          try {
+            localStorage.setItem(VIDEO_DEVICES_KEY, JSON.stringify(cams));
+          } catch {
+            // Cache is best-effort.
+          }
+          applySelection(
+            selectedCamRef.current,
+            cams,
+            appliedCamRef,
+            "changeVideoDevice",
+            (adopted) => {
+              selectedCamRef.current = adopted;
+              setCamSelection(adopted);
+              persistCamSelection(adopted);
+            },
+            () => {
+              selectedCamRef.current = null;
+              setCamSelection(null);
+              persistCamSelection(null);
+            },
+          );
         }
-        if (!exact) {
-          // Same device, rotated deviceId: adopt the new id by label.
-          const adopted: MicSelection = {
-            deviceId: effective.deviceId,
-            label: effective.label,
-          };
-          selectedMicRef.current = adopted;
-          setMicSelection(adopted);
-          persistMicSelection(adopted);
-        }
-        if (appliedMicRef.current !== effective.deviceId) {
-          bridgeRef.current?.send({ changeAudioDevice: effective.deviceId });
-          appliedMicRef.current = effective.deviceId;
-        }
+      },
+      onTyping: (from: string) => {
+        if (from === sessionRef.current.displayName) return;
+        setTypingUsers((prev) => ({ ...prev, [from]: Date.now() + 3000 }));
       },
       onJoinedRoom: () => {
         setConnected(true);
@@ -548,9 +924,18 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         bridgeRef.current = null;
       }
     };
-  }, [appendChat, channel, stagePopped, desktop]);
+  }, [appendChat, channel, notify, stagePopped, desktop]);
 
   const toggleMic = () => {
+    if (channel && channel.mode !== "idle" && !admittedRef.current) return;
+    if (!micEnabled) {
+      // First enable publishes the mic (iframe reloads via derived src).
+      setLobbyMode(false);
+      setMicEnabled(true);
+      setMicMuted(false);
+      prefsRef.current.micMuted = false;
+      return;
+    }
     const next = !micMuted;
     setMicMuted(next);
     prefsRef.current.micMuted = next;
@@ -559,10 +944,12 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
 
   const toggleCam = () => {
     if (!channel || channel.mode !== "video") return;
+    if (!admittedRef.current) return;
     const next = !camEnabled;
     setCamEnabled(next);
     prefsRef.current.camEnabled = next;
-    bridgeRef.current?.setCamera(next);
+    if (next) setLobbyMode(false);
+    // Reload via derived iframeSrc applies videodevice on/off.
   };
 
   const renameName = (name: string) => {
@@ -582,6 +969,10 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
           displayName: session.displayName,
           channel,
           audioDevice: micSelection?.deviceId ?? undefined,
+          videoDevice: camSelection?.deviceId ?? undefined,
+          micEnabled,
+          camEnabled,
+          groupJoin: !lobbyMode,
           audioFilters,
           aspectRatio: videoAspect ?? undefined,
           faceCrop,
@@ -597,6 +988,23 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
       ? (levels[unmatchedLevels[0] ?? ""] ?? null)
       : null;
 
+  const waitingGuests = presenceGuests.filter(
+    (g) =>
+      g.groups.length === 0 &&
+      g.label !== session.displayName &&
+      g.label !== "CrewPresence",
+  );
+
+  const typingNames = Object.keys(typingUsers).filter(
+    (n) => n !== session.displayName,
+  );
+  const typingLabel =
+    typingNames.length === 0
+      ? null
+      : typingNames.length === 1
+        ? `${typingNames[0]} is typing…`
+        : `${typingNames[0]} and ${typingNames.length - 1} more typing…`;
+
   const channels = [
     ...config.channels,
     ...customChannels.filter(
@@ -606,7 +1014,11 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
 
   return (
     <div className={`shell${sidebarCollapsed ? " shell--collapsed" : ""}`}>
-      <PresenceObserver url={buildPresenceUrl()} onCounts={setRoomCounts} />
+      <PresenceObserver
+        url={buildPresenceUrl()}
+        onCounts={setRoomCounts}
+        onGuests={setPresenceGuests}
+      />
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleSidebar={toggleSidebar}
@@ -622,7 +1034,13 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
         onSelectMic={selectMic}
+        videoDevices={videoDevices}
+        selectedCamId={camSelection?.deviceId ?? null}
+        onSelectCam={selectCam}
         onRenameName={renameName}
+        waitingGuests={waitingGuests}
+        roomCodeHash={roomCodeHash}
+        onSetRoomCodeHash={setRoomCode}
         copyLink={buildStandaloneVdoLink({
           channel: channel ?? config.channels[0],
           audioFilters,
@@ -644,21 +1062,31 @@ export function AppShell({ session, onRename, onSignOut }: Props) {
           <ChatPanel
             channelName={channel?.name ?? null}
             messages={chatMessages}
+            typingLabel={typingLabel}
+            onTyping={onTypingActivity}
+            admitted={admitted}
             onSend={sendChat}
             onSendImage={sendChatImage}
           />
-          <Stage
-            ref={iframeRef}
-            channel={channel}
-            iframeSrc={iframeSrc}
-            popped={stagePopped}
-          />
+          <div className="stage-wrap">
+            <Stage
+              ref={iframeRef}
+              channel={channel}
+              iframeSrc={iframeSrc}
+              popped={stagePopped}
+            />
+            {channel && !admitted && channel.mode !== "idle" ? (
+              <WaitingGate channelName={channel.name} onUnlock={unlockWithCode} />
+            ) : null}
+          </div>
         </div>
         <ControlBar
           channel={channel}
           micMuted={micMuted}
           camEnabled={camEnabled}
           connected={connected}
+          micEnabled={micEnabled}
+          admitted={admitted}
           selfLevel={selfLevel}
           onToggleMic={toggleMic}
           onToggleCam={toggleCam}

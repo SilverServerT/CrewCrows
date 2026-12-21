@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { config, type Channel, type ChannelMode } from "../config";
-import type { AudioFilters, VdoDevice, VdoPeer } from "../lib/vdo";
+import { sha256Hex } from "../lib/invite";
+import type {
+  AudioFilters,
+  PresenceGuest,
+  VdoDevice,
+  VdoPeer,
+} from "../lib/vdo";
 
 type Props = {
   collapsed: boolean;
@@ -16,10 +22,16 @@ type Props = {
   selectedMicId: string | null;
   onSelectMic: (deviceId: string | null, label: string | null) => void;
   onRenameName: (name: string) => void;
+  waitingGuests: PresenceGuest[];
+  roomCodeHash: string;
+  onSetRoomCodeHash: (hash: string) => void;
   /** Direct vdo.ninja link (current channel, or first channel when idle). */
   copyLink: string;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
+  videoDevices: VdoDevice[];
+  selectedCamId: string | null;
+  onSelectCam: (deviceId: string | null, label: string | null) => void;
   videoAspect: string | null;
   onSelectVideoAspect: (value: string | null) => void;
   faceCrop: boolean;
@@ -60,9 +72,15 @@ export function Sidebar({
   selectedMicId,
   onSelectMic,
   onRenameName,
+  waitingGuests,
+  roomCodeHash,
+  onSetRoomCodeHash,
   copyLink,
   audioFilters,
   onToggleAudioFilter,
+  videoDevices,
+  selectedCamId,
+  onSelectCam,
   videoAspect,
   onSelectVideoAspect,
   faceCrop,
@@ -78,6 +96,9 @@ export function Sidebar({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
   const [copied, setCopied] = useState(false);
+  const [roomCodeCurrent, setRoomCodeCurrent] = useState("");
+  const [roomCodeNew, setRoomCodeNew] = useState("");
+  const [roomCodeMsg, setRoomCodeMsg] = useState<string | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
@@ -118,6 +139,22 @@ export function Sidebar({
     if (!ok) return;
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function submitRoomCode(e: FormEvent) {
+    e.preventDefault();
+    if (!roomCodeNew) return;
+    if (roomCodeHash) {
+      const currentHash = await sha256Hex(roomCodeCurrent);
+      if (currentHash !== roomCodeHash) {
+        setRoomCodeMsg("Current code is incorrect.");
+        return;
+      }
+    }
+    onSetRoomCodeHash(await sha256Hex(roomCodeNew));
+    setRoomCodeCurrent("");
+    setRoomCodeNew("");
+    setRoomCodeMsg("Room code updated.");
   }
 
   function saveName(e: FormEvent) {
@@ -311,6 +348,28 @@ export function Sidebar({
         <div className="side-pop">
           <select
             className="mic-select"
+            aria-label="Camera"
+            value={selectedCamId ?? "default"}
+            onChange={(e) => {
+              const opt = e.target.options[e.target.selectedIndex];
+              onSelectCam(
+                e.target.value === "default" ? null : e.target.value,
+                e.target.value === "default" ? null : (opt?.text ?? null),
+              );
+            }}
+            disabled={videoDevices.length === 0}
+          >
+            <option value="default">System default</option>
+            {videoDevices
+              .filter((d) => d.deviceId !== "default")
+              .map((device, index) => (
+                <option key={`${device.deviceId}-${index}`} value={device.deviceId}>
+                  {device.label || `Camera ${index + 1}`}
+                </option>
+              ))}
+          </select>
+          <select
+            className="mic-select"
             aria-label="Video aspect ratio"
             value={videoAspect ?? "auto"}
             onChange={(e) =>
@@ -395,9 +454,50 @@ export function Sidebar({
         </details>
       </div>
 
+      <div className="sidebar__section">
+        <h2 className="sidebar__label">Room code</h2>
+        {config.guestPasswordHash ? (
+          <p className="gate__hint">
+            Set by this build — guests enter it in the waiting room.
+          </p>
+        ) : (
+          <form className="room-code-form" onSubmit={submitRoomCode}>
+            {roomCodeHash ? (
+              <input
+                type="password"
+                className="mic-select"
+                value={roomCodeCurrent}
+                onChange={(e) => setRoomCodeCurrent(e.target.value)}
+                placeholder="Current code"
+                autoComplete="off"
+                aria-label="Current room code"
+              />
+            ) : null}
+            <input
+              type="password"
+              className="mic-select"
+              value={roomCodeNew}
+              onChange={(e) => setRoomCodeNew(e.target.value)}
+              placeholder={roomCodeHash ? "New code" : "Set a room code"}
+              autoComplete="off"
+              aria-label="New room code"
+            />
+            <button
+              type="submit"
+              className="btn btn--primary name-edit__btn"
+              disabled={!roomCodeNew || (Boolean(roomCodeHash) && !roomCodeCurrent)}
+            >
+              Save code
+            </button>
+            {roomCodeMsg ? <p className="gate__hint">{roomCodeMsg}</p> : null}
+          </form>
+        )}
+      </div>
+
       <div className="sidebar__section sidebar__section--grow">
         <h2 className="sidebar__label">In channel</h2>
         {activeChannelId ? (
+          <>
           <ul className="member-list">
             <li className="member member--self">
               <span>{selfName} (you)</span>
@@ -412,6 +512,25 @@ export function Sidebar({
               </li>
             ))}
           </ul>
+          {waitingGuests.length > 0 ? (
+            <>
+              <h3 className="sidebar__label">Waiting</h3>
+              <ul className="member-list">
+                {waitingGuests.slice(0, 3).map((guest) => (
+                  <li key={guest.streamID} className="member">
+                    <span>{guest.label || guest.streamID}</span>
+                    <span className="member__waiting-note">in lobby</span>
+                  </li>
+                ))}
+                {waitingGuests.length > 3 ? (
+                  <li className="member">
+                    <span>+{waitingGuests.length - 3} more waiting</span>
+                  </li>
+                ) : null}
+              </ul>
+            </>
+          ) : null}
+          </>
         ) : (
           <p className="sidebar__hint">Join a channel to see who’s here.</p>
         )}

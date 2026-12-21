@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "./components/AppShell";
 import { InviteGate } from "./components/InviteGate";
 import {
+  codeHashFromLocation,
   readSession,
   stripInviteFromUrl,
   tokenFromLocation,
@@ -18,6 +19,14 @@ export default function App() {
     let cancelled = false;
 
     async function boot() {
+      const codeHash = codeHashFromLocation();
+      if (codeHash) {
+        try {
+          localStorage.setItem("crew.roomCodeHash.v1", codeHash);
+        } catch {
+          // Ignore storage failures.
+        }
+      }
       const fromLink = tokenFromLocation();
       if (fromLink) {
         setInviteFromLink(fromLink);

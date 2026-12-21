@@ -1,15 +1,23 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { config, configReady } from "../config";
-import { createSession, type Session } from "../lib/invite";
+import {
+  createPasswordSession,
+  createSession,
+  type Session,
+} from "../lib/invite";
 
 type Props = {
   initialToken?: string | null;
   onAuthenticated: (session: Session) => void;
 };
 
+type Mode = "invite" | "password";
+
 export function InviteGate({ initialToken, onAuthenticated }: Props) {
   const readiness = useMemo(() => configReady(), []);
+  const [mode, setMode] = useState<Mode>("invite");
   const [token, setToken] = useState(initialToken ?? "");
+  const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -18,7 +26,10 @@ export function InviteGate({ initialToken, onAuthenticated }: Props) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const result = await createSession(token, displayName);
+    const result =
+      mode === "password"
+        ? await createPasswordSession(password, displayName)
+        : await createSession(token, displayName);
     setBusy(false);
     if (!result.ok) {
       setError(result.error);
@@ -44,17 +55,65 @@ export function InviteGate({ initialToken, onAuthenticated }: Props) {
           </p>
         ) : (
           <form className="gate__form" onSubmit={onSubmit}>
-            <label className="field">
-              <span>Invite token</span>
-              <input
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="Paste invite or open an invite link"
-                autoComplete="off"
-                spellCheck={false}
-                required
-              />
-            </label>
+            <div className="gate-mode" role="tablist" aria-label="Join method">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "invite"}
+                className={`gate-mode__btn${mode === "invite" ? " gate-mode__btn--active" : ""}`}
+                onClick={() => {
+                  setMode("invite");
+                  setError(null);
+                }}
+              >
+                Invite link
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "password"}
+                className={`gate-mode__btn${mode === "password" ? " gate-mode__btn--active" : ""}`}
+                onClick={() => {
+                  setMode("password");
+                  setError(null);
+                }}
+              >
+                Password
+              </button>
+            </div>
+            {mode === "invite" ? (
+              <label className="field">
+                <span>Invite token</span>
+                <input
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="Paste invite or open an invite link"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </label>
+            ) : (
+              <>
+                <label className="field">
+                  <span>Guest password</span>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter the server password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+                {!config.guestPasswordHash ? (
+                  <p className="gate__hint">
+                    Password joining isn't configured on this server yet (set
+                    VITE_GUEST_PASSWORD_HASH at build time).
+                  </p>
+                ) : null}
+              </>
+            )}
             <label className="field">
               <span>Display name</span>
               <input

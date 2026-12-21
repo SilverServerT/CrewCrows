@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, Tray, nativeImage, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session } = require("electron");
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
@@ -127,9 +127,14 @@ function installPermissionHandlers() {
   const ses = session.defaultSession;
   const allowed = new Set(["media", "display-capture"]);
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (permission === "notifications") {
+      callback(true);
+      return;
+    }
     callback(allowed.has(permission) && isTrustedRequest(details || {}));
   });
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    if (permission === "notifications") return true;
     if (!allowed.has(permission)) return false;
     const url = (details && details.requestingUrl) || requestingOrigin || "";
     return isTrustedRequest({ requestingUrl: url });
@@ -275,6 +280,21 @@ function closeStageWindow() {
 // IPC
 // ---------------------------------------------------------------------------
 function registerIpc() {
+  ipcMain.handle("window:focus", () => {
+    focusMainWindow();
+  });
+  ipcMain.handle("notify", (_event, opts) => {
+    try {
+      const n = new Notification({
+        title: String(opts?.title || "Crew"),
+        body: opts?.body ? String(opts.body) : undefined,
+      });
+      n.on("click", () => focusMainWindow());
+      n.show();
+    } catch {
+      // Notifications are best-effort.
+    }
+  });
   ipcMain.handle("window:isPinned", () => mainPinned);
   ipcMain.handle("window:setPinned", (_event, pinned) => setMainPinned(pinned));
 

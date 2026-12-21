@@ -5,6 +5,10 @@
 export type CrewDesktop = {
   isDesktop: true;
   platform: string;
+  /** Bring the main window to front (notification click, etc.). */
+  focusWindow: () => Promise<void>;
+  /** Show a native desktop notification (click focuses the window). */
+  notify: (title: string, body?: string) => Promise<void>;
   /** Toggle/enforce always-on-top for the main window. Resolves to the new state. */
   setPinned: (pinned: boolean) => Promise<boolean>;
   isPinned: () => Promise<boolean>;

@@ -5,6 +5,10 @@ type Props = {
   micMuted: boolean;
   camEnabled: boolean;
   connected: boolean;
+  /** Microphone track published at all (chat-first joins start false). */
+  micEnabled: boolean;
+  /** False while waiting in the lobby for the room code. */
+  admitted: boolean;
   /** Own microphone loudness 0..1 for the input meter, null when unknown. */
   selfLevel: number | null;
   onToggleMic: () => void;
@@ -23,6 +27,8 @@ export function ControlBar({
   micMuted,
   camEnabled,
   connected,
+  micEnabled,
+  admitted,
   selfLevel,
   onToggleMic,
   onToggleCam,
@@ -75,32 +81,38 @@ export function ControlBar({
       <div className="controls__actions">
         <button
           type="button"
-          className={`ctrl ${micMuted ? "ctrl--off" : ""}`}
+          className={`ctrl ${!micEnabled || micMuted ? "ctrl--off" : ""}`}
           onClick={onToggleMic}
-          disabled={!channel || channel.mode === "idle"}
+          disabled={!channel || channel.mode === "idle" || !admitted}
           title={
             channel?.mode === "idle"
               ? "Idle channel — no microphone"
-              : micMuted
-                ? "Unmute mic"
-                : "Mute mic"
+              : !admitted
+                ? "Waiting to be let in"
+                : !micEnabled
+                  ? "Turn microphone on"
+                  : micMuted
+                    ? "Unmute mic"
+                    : "Mute mic"
           }
         >
-          {micMuted ? "Mic off" : "Mic on"}
+          {micEnabled && !micMuted ? "Mic on" : "Mic off"}
         </button>
         <button
           type="button"
           className={`ctrl ${!camEnabled ? "ctrl--off" : ""}`}
           onClick={onToggleCam}
-          disabled={!channel || !camAllowed}
+          disabled={!channel || !camAllowed || !admitted}
           title={
-            camAllowed
-              ? camEnabled
-                ? "Camera off"
-                : "Camera on"
-              : channel?.mode === "idle"
-                ? "Idle channel — no camera"
-                : "Voice-only channel"
+            channel && !admitted
+              ? "Waiting to be let in"
+              : camAllowed
+                ? camEnabled
+                  ? "Camera off"
+                  : "Camera on"
+                : channel?.mode === "idle"
+                  ? "Idle channel — no camera"
+                  : "Voice-only channel"
           }
         >
           {camAllowed

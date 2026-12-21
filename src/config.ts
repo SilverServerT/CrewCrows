@@ -71,6 +71,12 @@ export const config = {
   vdoRoom: import.meta.env.VITE_VDO_ROOM?.trim() || "",
   vdoPassword: import.meta.env.VITE_VDO_PASSWORD?.trim() || "",
   inviteHashes: parseHashes(import.meta.env.VITE_INVITE_HASHES),
+  guestPasswordHash:
+    /^[a-f0-9]{64}$/.test(
+      (import.meta.env.VITE_GUEST_PASSWORD_HASH || "").trim().toLowerCase(),
+    )
+      ? (import.meta.env.VITE_GUEST_PASSWORD_HASH || "").trim().toLowerCase()
+      : "",
   channels: parseChannels(import.meta.env.VITE_CHANNELS),
   sessionDays: Number(import.meta.env.VITE_SESSION_DAYS) || 14,
   appOrigin: import.meta.env.VITE_APP_ORIGIN?.trim() || "",

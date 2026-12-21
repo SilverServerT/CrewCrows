@@ -1,7 +1,7 @@
 {
   "name": "crew",
   "private": true,
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Private voice and camera rooms for a small crew (VDO.Ninja under a custom UI).",
   "author": "Crew <crew@localhost>",
   "homepage": "https://vdo.ninja",
@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "invite": "node scripts/generate-invite.mjs",
+    "passwordhash": "node scripts/hash-password.mjs",
     "dev:electron": "node scripts/dev-electron.mjs",
     "dist": "npm run build && electron-builder",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb",

@@ -53,15 +53,27 @@ Crew invite links (`https://your-domain/#/i/<token>`, minted with
 `npm run invite`) still work for hosted web deployments — set
 `VITE_APP_ORIGIN` to the public deployed URL at build time.
 
+**Waiting room + room code:** optionally set a shared guest password
+(`VITE_GUEST_PASSWORD_HASH`, generated with
+`CREW_GUEST_PASSWORD='…' npm run passwordhash`), or set one later in the
+app under **Room code** in the sidebar (stored as a hash on that device
+and carried in copied invite links). With a code set, guests joining a
+video/voice channel land in a lobby — no group, no chat, no media —
+until they enter the code; then chat unlocks and they enable mic/camera
+themselves. The first person in a room (and idle rooms) skip the lobby.
+Password login at the gate is the alternative to an invite token. Treat
+the code like a password; note the hash ships in the bundle, so only
+long passphrases are meaningful protection.
+
 ## Channels
 
 Configure with `VITE_CHANNELS`:
 
 ```env
-VITE_CHANNELS=general:General:video,hangout:Hangout:video,afk:AFK:voice
+VITE_CHANNELS=general:General:video,hangout:Hangout:video,voice:Voice:voice,afk:AFK:idle
 ```
 
-Format: `id:Label:video|voice` (comma-separated). Voice channels force camera off. Video channels start with the camera on; mic/camera toggles go through the VDO.Ninja iframe API without reconnecting, and the member list tracks peers from VDO connection events. On the gate screen you can paste either a bare token or a full invite link.
+Format: `id:Label:video|voice|idle` (comma-separated). Voice channels force camera off; idle channels publish no mic/camera at all (presence + chat only). Video/voice joins start chat-first: nothing is sent until you enable mic/camera with the toggles (enabling reloads the publish; muting after that is live). On the gate screen you can paste either a bare token or a full invite link, or use the password tab when configured.
 
 ## Deploy (HTTPS required)
 

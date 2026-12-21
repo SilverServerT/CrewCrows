@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createPasswordSession,
   extractInviteToken,
   inviteLinkForToken,
   isValidInviteToken,
@@ -76,8 +77,22 @@ describe("inviteLinkForToken", () => {
   it("builds a hash-route invite URL carrying the token", () => {
     const link = inviteLinkForToken(TOKEN);
     expect(link.endsWith(`/#/i/${TOKEN}`)).toBe(true);
+    const withCode = inviteLinkForToken(TOKEN, "a".repeat(64));
+    expect(withCode.endsWith(`/#/i/${TOKEN}?code=${"a".repeat(64)}`)).toBe(true);
     // Round-trips back to the token.
     expect(extractInviteToken(link)).toBe(TOKEN);
+  });
+});
+
+describe("createPasswordSession", () => {
+  it("rejects wrong or unconfigured passwords", async () => {
+    // Deterministic in tests: either password joining is unconfigured in
+    // this env, the password is wrong, or storage is unavailable.
+    const result = await createPasswordSession(
+      "definitely-wrong-password-xyz",
+      "Bob",
+    );
+    expect(result.ok).toBe(false);
   });
 });
 
