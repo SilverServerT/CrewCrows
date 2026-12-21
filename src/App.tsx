@@ -60,6 +60,9 @@ export default function App() {
   return (
     <AppShell
       session={session}
+      onRename={(next) => {
+        setSession(next);
+      }}
       onSignOut={() => {
         setSession(null);
       }}

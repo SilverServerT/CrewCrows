@@ -401,6 +401,43 @@ button {
   cursor: not-allowed;
 }
 
+.name-edit {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.name-edit input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text);
+  outline: none;
+}
+
+.name-edit input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+}
+
+.name-edit__btn {
+  padding: 0.4rem 0.7rem;
+  font-size: 0.82rem;
+}
+
+.name-edit-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font-size: 0.82rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .shell__main {
   display: grid;
   grid-template-rows: 1fr auto;

@@ -4,6 +4,7 @@ import {
   isValidInviteToken,
   sha256Hex,
   tokenFromLocation,
+  updateDisplayName,
 } from "./invite";
 
 // Fictional 43-char base64url token (same shape as generated invites).
@@ -67,6 +68,13 @@ describe("tokenFromLocation", () => {
 
   it("returns null when absent", () => {
     expect(tokenFromLocation(loc(""))).toBeNull();
+  });
+});
+
+describe("updateDisplayName", () => {
+  it("returns null when there is no stored session", () => {
+    // Node test env has no localStorage-backed session.
+    expect(updateDisplayName("Bob")).toBeNull();
   });
 });
 

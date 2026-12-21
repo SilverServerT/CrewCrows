@@ -92,6 +92,21 @@ function safeDecode(value: string): string {
   }
 }
 
+/** Update the stored session's display name. Returns the new session, or null. */
+export function updateDisplayName(displayName: string): Session | null {
+  const session = readSession();
+  if (!session) return null;
+  const name = displayName.trim().slice(0, 32);
+  if (!name) return null;
+  const next: Session = { ...session, displayName: name };
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+  } catch {
+    return null;
+  }
+  return next;
+}
+
 export async function createSession(
   inviteToken: string,
   displayName: string,

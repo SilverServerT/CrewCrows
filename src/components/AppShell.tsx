@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { config, type Channel } from "../config";
 import { getDesktop } from "../lib/desktop";
 import type { Session } from "../lib/invite";
-import { clearSession } from "../lib/invite";
+import { clearSession, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildVdoUrl,
@@ -19,6 +19,7 @@ import { Stage } from "./Stage";
 
 type Props = {
   session: Session;
+  onRename: (session: Session) => void;
   onSignOut: () => void;
 };
 
@@ -88,7 +89,7 @@ function loadAudioFilters(): AudioFilters {
   }
 }
 
-export function AppShell({ session, onSignOut }: Props) {
+export function AppShell({ session, onRename, onSignOut }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
@@ -326,6 +327,11 @@ export function AppShell({ session, onSignOut }: Props) {
     bridgeRef.current?.setCamera(next);
   };
 
+  const renameName = (name: string) => {
+    const next = updateDisplayName(name);
+    if (next) onRename(next);
+  };
+
   const handleSignOut = () => {
     leaveChannel();
     clearSession();
@@ -362,6 +368,7 @@ export function AppShell({ session, onSignOut }: Props) {
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
         onSelectMic={selectMic}
+        onRenameName={renameName}
         audioFilters={audioFilters}
         onToggleAudioFilter={toggleAudioFilter}
         selfName={session.displayName}

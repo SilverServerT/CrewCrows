@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from "react";
 import { config, type Channel } from "../config";
 import type { AudioFilters, VdoDevice, VdoPeer } from "../lib/vdo";
 
@@ -12,6 +13,7 @@ type Props = {
   micDevices: VdoDevice[];
   selectedMicId: string | null;
   onSelectMic: (deviceId: string | null, label: string | null) => void;
+  onRenameName: (name: string) => void;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
   selfName: string;
@@ -42,17 +44,69 @@ export function Sidebar({
   micDevices,
   selectedMicId,
   onSelectMic,
+  onRenameName,
   audioFilters,
   onToggleAudioFilter,
   selfName,
   onSelectChannel,
   onSignOut,
 }: Props) {
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(selfName);
+
+  function startEditName() {
+    setNameDraft(selfName);
+    setEditingName(true);
+  }
+
+  function saveName(e: FormEvent) {
+    e.preventDefault();
+    const name = nameDraft.trim();
+    if (!name) return;
+    onRenameName(name);
+    setEditingName(false);
+  }
+
   return (
     <aside className="sidebar">
       <header className="sidebar__header">
         <h1 className="sidebar__brand">{config.serverName}</h1>
-        <p className="sidebar__you">Signed in as {selfName}</p>
+        {editingName ? (
+          <form className="name-edit" onSubmit={saveName}>
+            <input
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              maxLength={32}
+              autoFocus
+              aria-label="Display name"
+            />
+            <button type="submit" className="btn btn--primary name-edit__btn">
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost name-edit__btn"
+              onClick={() => {
+                setNameDraft(selfName);
+                setEditingName(false);
+              }}
+            >
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <p className="sidebar__you">
+            Signed in as {selfName}{" "}
+            <button
+              type="button"
+              className="name-edit-btn"
+              onClick={startEditName}
+              title="Change display name"
+            >
+              Edit
+            </button>
+          </p>
+        )}
       </header>
 
       <div className="sidebar__section">
