@@ -774,6 +774,12 @@ export function probeSummary(probe: ConnectionProbe): string {
       "Reachable — nothing answered at that path (HTTP 404). Check the URL (wrong port or path?)."
     );
   }
+  if (probe.status === 405) {
+    return "Reachable — endpoint answered HTTP 405 (method not allowed for that path). Check the URL/path.";
+  }
+  if (probe.status === 400) {
+    return "Reachable — endpoint answered HTTP 400. That usually means auth was rejected (some providers, e.g. Cloudflare, report auth as 400) or the request shape is off.";
+  }
   if (probe.detail) return probe.detail;
   return `Reachable · HTTP ${probe.status} · ${probe.latencyMs}ms`;
 }
@@ -824,6 +830,16 @@ export function parseModelList(bodyText: string): string[] | null {
       } else if (typeof item === "string") {
         push(item);
       }
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
+  // Cloudflare Workers AI model search: { result: [{ name, id, ... }] }
+  // (prefer `name`, e.g. "@cf/meta/llama-3.1-8b-instruct").
+  if (Array.isArray(obj.result)) {
+    for (const item of obj.result) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      push(typeof rec.name === "string" && rec.name.trim() ? rec.name : rec.id);
     }
     return out.slice(0, FETCH_MODELS_CAP);
   }

@@ -837,6 +837,17 @@ describe("fetchModels", () => {
       "a",
       "b",
     ]);
+    expect(
+      parseModelList(
+        JSON.stringify({
+          success: true,
+          result: [
+            { name: "@cf/meta/llama-3.1-8b-instruct", id: "uuid" },
+            { id: "fallback-id" },
+          ],
+        }),
+      ),
+    ).toEqual(["@cf/meta/llama-3.1-8b-instruct", "fallback-id"]);
   });
 
   it("works through netFetchFn and rejects templates without a models path", async () => {

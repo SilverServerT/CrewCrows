@@ -105,6 +105,9 @@ describe("connection template catalog", () => {
     expect(templateById("cloudflare-ai")).toMatchObject({
       auth: { type: "bearer" },
       exec: "openai-compat",
+      execPath: "/ai/v1/chat/completions",
+      modelsPath: "/ai/models/search",
+      probe: { method: "GET", path: "/ai/models/search" },
     });
     expect(templateById("github-models")).toBeNull();
     expect(templateById("groq")?.freeNote).toBeTruthy();
