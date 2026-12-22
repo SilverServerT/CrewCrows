@@ -36,7 +36,12 @@ import {
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
-import { AgentExecError, runAgentJob } from "../lib/agentExec";
+import { AgentExecError } from "../lib/agentExec";
+import {
+  connectionAllowsEmptyModel,
+  runAgentJobForConnection,
+} from "../lib/agentRunner";
+import { getSecret } from "../lib/connectionSecrets";
 import { loadConnections } from "../lib/connections";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import type { Session } from "../lib/invite";
@@ -1060,14 +1065,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       sendAgentStatus("thinking", `shared:${conn.name}`);
       let text = "";
       let errorText: string | undefined;
-      if (!conn.model) {
+      if (!conn.model && !connectionAllowsEmptyModel(conn)) {
         errorText =
           "No model configured for this shared agent (set Model on its connection).";
       } else {
         try {
-          text = await runAgentJob({
-            baseUrl: conn.url,
-            model: conn.model,
+          text = await runAgentJobForConnection({
+            connection: conn,
+            secret: getSecret(conn.id),
             prompt: job.prompt,
           });
         } catch (err) {

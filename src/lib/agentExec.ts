@@ -8,7 +8,16 @@
  */
 
 export class AgentExecError extends Error {
-  readonly code: "timeout" | "network" | "http" | "empty" | "bad-response";
+  readonly code:
+    | "timeout"
+    | "network"
+    | "http"
+    | "empty"
+    | "bad-response"
+    | "auth"
+    | "config"
+    | "permission"
+    | "unsupported";
   readonly status?: number;
 
   constructor(

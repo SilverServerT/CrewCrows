@@ -8,6 +8,7 @@ import {
 } from "../lib/connections";
 import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
+import { isConnectionRunnable } from "../lib/agentRunner";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type { Crew } from "../lib/crews";
 
@@ -19,7 +20,7 @@ type Props = {
 };
 
 function isRunnable(conn: ConnectionEntry): boolean {
-  return conn.kind === "llm" || conn.kind === "agent";
+  return isConnectionRunnable(conn);
 }
 
 /**
@@ -106,8 +107,9 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
       </label>
       {runnable.length === 0 ? (
         <p className="connections__hint">
-          No LLM/agent connections yet — add one under Connections first
-          (kind LLM or Agent host), then pick it here.
+          No runnable LLM/agent connections yet — add one under Connections
+          first (Ollama, an OpenAI-compatible or Anthropic endpoint, or an
+          OpenCode server), then pick it here.
         </p>
       ) : null}
       {selected ? (

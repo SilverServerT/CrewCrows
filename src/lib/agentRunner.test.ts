@@ -1,0 +1,585 @@
+import { describe, expect, it } from "vitest";
+import {
+  anthropicMessagesUrl,
+  connectionAllowsEmptyModel,
+  isConnectionRunnable,
+  openAiCompatChatUrl,
+  runAgentJobForConnection,
+} from "./agentRunner";
+import { templateById } from "./connectionTemplates";
+import type { ConnectionEntry } from "./connections";
+
+type Call = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+  credentials?: RequestCredentials;
+};
+
+function jsonResponse(status: number, body: unknown): Response {
+  const text = JSON.stringify(body);
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    text: async () => text,
+  } as unknown as Response;
+}
+
+function textResponse(status: number, text: string): Response {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    text: async () => text,
+  } as unknown as Response;
+}
+
+function makeFetch(handler: (call: Call) => Response) {
+  const calls: Call[] = [];
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers: Record<string, string> = {};
+    if (init?.headers && typeof init.headers === "object") {
+      for (const [k, v] of Object.entries(
+        init.headers as Record<string, string>,
+      )) {
+        headers[k] = v;
+      }
+    }
+    const call: Call = {
+      url: String(input),
+      method: String(init?.method ?? "GET"),
+      headers,
+      ...(typeof init?.body === "string" ? { body: init.body } : {}),
+      ...(init?.credentials ? { credentials: init.credentials } : {}),
+    };
+    calls.push(call);
+    return handler(call);
+  }) as unknown as typeof fetch;
+  return { fetchFn, calls };
+}
+
+function conn(overrides: Partial<ConnectionEntry> = {}): ConnectionEntry {
+  return {
+    id: "conn-1",
+    name: "Test LLM",
+    kind: "llm",
+    url: "http://localhost:11434",
+    ...overrides,
+  };
+}
+
+describe("adapter URL builders", () => {
+  it("builds OpenAI-compatible chat URLs without doubling /v1 or /openai", () => {
+    expect(
+      openAiCompatChatUrl("https://api.openai.com/v1", templateById("openai")),
+    ).toBe("https://api.openai.com/v1/chat/completions");
+    expect(
+      openAiCompatChatUrl("http://localhost:1234/v1", templateById("lm-studio")),
+    ).toBe("http://localhost:1234/v1/chat/completions");
+    expect(
+      openAiCompatChatUrl(
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        templateById("gemini"),
+      ),
+    ).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    );
+    expect(
+      openAiCompatChatUrl("http://localhost:8080", templateById("llama-cpp")),
+    ).toBe("http://localhost:8080/v1/chat/completions");
+    expect(
+      openAiCompatChatUrl("https://example.test/api", null),
+    ).toBe("https://example.test/api/v1/chat/completions");
+  });
+
+  it("honours template.execPath (GitHub Models base has no /v1 segment)", () => {
+    expect(
+      openAiCompatChatUrl(
+        "https://models.github.ai/",
+        templateById("github-models"),
+      ),
+    ).toBe("https://models.github.ai/inference/chat/completions");
+  });
+
+  it("builds Anthropic messages URLs with or without /v1 in the base", () => {
+    expect(anthropicMessagesUrl("https://api.anthropic.com/v1")).toBe(
+      "https://api.anthropic.com/v1/messages",
+    );
+    expect(anthropicMessagesUrl("https://api.anthropic.com")).toBe(
+      "https://api.anthropic.com/v1/messages",
+    );
+  });
+});
+
+describe("runAgentJobForConnection: OpenAI-compatible", () => {
+  it("posts chat completions with Bearer auth and parses string content", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, {
+        choices: [{ message: { role: "assistant", content: "hello back" } }],
+      }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "openai",
+          url: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          templateId: "openai",
+        }),
+        secret: { secret: "sk-test-key" },
+        prompt: "say hi",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("hello back");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://api.openai.com/v1/chat/completions");
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.headers.Authorization).toBe("Bearer sk-test-key");
+    expect(calls[0]?.headers["content-type"]).toBe("application/json");
+    expect(calls[0]?.credentials).toBe("omit");
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: "say hi" }],
+      stream: false,
+    });
+  });
+
+  it("uses execPath for GitHub Models and parses array content parts", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, {
+        choices: [
+          {
+            message: {
+              content: [
+                { type: "text", text: "Hello " },
+                { type: "text", text: "GitHub" },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "gh",
+          url: "https://models.github.ai/",
+          model: "openai/gpt-4o-mini",
+          templateId: "github-models",
+        }),
+        secret: { secret: "ghp_token" },
+        prompt: "hi",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("Hello GitHub");
+    expect(calls[0]?.url).toBe(
+      "https://models.github.ai/inference/chat/completions",
+    );
+    expect(calls[0]?.headers.Authorization).toBe("Bearer ghp_token");
+  });
+
+  it("omits auth for no-auth templates like LM Studio", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, { choices: [{ message: { content: "local" } }] }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "lm",
+          url: "http://localhost:1234/v1",
+          model: "local-model",
+          templateId: "lm-studio",
+        }),
+        prompt: "hi",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("local");
+    expect(calls[0]?.headers.Authorization).toBeUndefined();
+  });
+
+  it("maps 401/403 to auth errors without echoing the upstream body", async () => {
+    const { fetchFn } = makeFetch(() =>
+      textResponse(
+        401,
+        '{"error":{"message":"Incorrect API key sk-very-secret-leak"}}',
+      ),
+    );
+    let caught: unknown;
+    try {
+      await runAgentJobForConnection(
+        {
+          connection: conn({
+            id: "openai",
+            url: "https://api.openai.com/v1",
+            model: "gpt-4o-mini",
+            templateId: "openai",
+          }),
+          secret: { secret: "sk-very-secret-leak" },
+          prompt: "hi",
+        },
+        { fetchFn },
+      );
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({ code: "auth", status: 401 });
+    const message = (caught as Error).message;
+    expect(message).toContain("401");
+    expect(message.toLowerCase()).toContain("auth rejected");
+    expect(message).not.toContain("sk-very-secret-leak");
+    expect(message).not.toContain("Incorrect API key");
+  });
+
+  it("maps other HTTP errors, empty answers, and unreadable bodies", async () => {
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.openai.com/v1",
+            model: "m",
+            templateId: "openai",
+          }),
+          prompt: "hi",
+        },
+        {
+          fetchFn: async () => jsonResponse(500, { error: "boom" }),
+        },
+      ),
+    ).rejects.toMatchObject({ code: "http", status: 500 });
+
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.openai.com/v1",
+            model: "m",
+            templateId: "openai",
+          }),
+          prompt: "hi",
+        },
+        {
+          fetchFn: async () =>
+            jsonResponse(200, { choices: [{ message: { content: "  " } }] }),
+        },
+      ),
+    ).rejects.toMatchObject({ code: "empty" });
+
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.openai.com/v1",
+            model: "m",
+            templateId: "openai",
+          }),
+          prompt: "hi",
+        },
+        { fetchFn: async () => textResponse(200, "not json") },
+      ),
+    ).rejects.toMatchObject({ code: "bad-response" });
+  });
+
+  it("uses the main-process netFetch proxy with the 120s timeout when available", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "openai",
+          url: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          templateId: "openai",
+        }),
+        secret: { secret: "sk-test" },
+        prompt: "hi via bridge",
+      },
+      {
+        fetchFn: (async () => {
+          throw new Error("renderer fetch should not be called");
+        }) as unknown as typeof fetch,
+        netFetchFn: async (args) => {
+          calls.push(args as unknown as Record<string, unknown>);
+          return {
+            status: 200,
+            bodyText: JSON.stringify({
+              choices: [{ message: { content: "via bridge" } }],
+            }),
+          };
+        },
+      },
+    );
+    expect(text).toBe("via bridge");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      url: "https://api.openai.com/v1/chat/completions",
+      method: "POST",
+      timeoutMs: 120000,
+    });
+    expect((calls[0]?.headers as Record<string, string>).Authorization).toBe(
+      "Bearer sk-test",
+    );
+  });
+
+  it("maps netFetch timeouts to AgentExecError timeout", async () => {
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.openai.com/v1",
+            model: "m",
+            templateId: "openai",
+          }),
+          prompt: "hi",
+        },
+        {
+          netFetchFn: async () => {
+            throw new Error(
+              "Error invoking remote method 'net:fetch': Error: net:timeout",
+            );
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "timeout" });
+  });
+
+  it("rejects when no model is configured", async () => {
+    const { fetchFn } = makeFetch(() =>
+      jsonResponse(200, { choices: [{ message: { content: "nope" } }] }),
+    );
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.openai.com/v1",
+            model: undefined,
+            templateId: "openai",
+          }),
+          prompt: "hi",
+        },
+        { fetchFn },
+      ),
+    ).rejects.toMatchObject({
+      code: "config",
+      message:
+        "No model configured for this shared agent (set Model on its connection).",
+    });
+  });
+});
+
+describe("runAgentJobForConnection: Anthropic", () => {
+  it("posts /v1/messages with x-api-key + anthropic-version and joins text blocks", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, {
+        content: [
+          { type: "text", text: "Hello " },
+          { type: "text", text: "Claude" },
+        ],
+      }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "anthropic",
+          url: "https://api.anthropic.com/v1",
+          model: "claude-3-5-sonnet",
+          templateId: "anthropic",
+        }),
+        secret: { secret: "sk-ant-key" },
+        prompt: "say hi",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("Hello Claude");
+    expect(calls[0]?.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(calls[0]?.headers["x-api-key"]).toBe("sk-ant-key");
+    expect(calls[0]?.headers["anthropic-version"]).toBe("2023-06-01");
+    expect(calls[0]?.headers["content-type"]).toBe("application/json");
+    expect(calls[0]?.headers.Authorization).toBeUndefined();
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({
+      model: "claude-3-5-sonnet",
+      max_tokens: 2048,
+      messages: [{ role: "user", content: "say hi" }],
+    });
+  });
+
+  it("maps 403 to auth rejected and rejects empty content", async () => {
+    const errorFetch = (async () =>
+      textResponse(403, '{"error":"forbidden"}')) as unknown as typeof fetch;
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.anthropic.com/v1",
+            model: "claude",
+            templateId: "anthropic",
+          }),
+          secret: { secret: "bad" },
+          prompt: "hi",
+        },
+        { fetchFn: errorFetch },
+      ),
+    ).rejects.toMatchObject({ code: "auth", status: 403 });
+
+    const emptyFetch = (async () =>
+      jsonResponse(200, { content: [] })) as unknown as typeof fetch;
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.anthropic.com/v1",
+            model: "claude",
+            templateId: "anthropic",
+          }),
+          secret: { secret: "ok" },
+          prompt: "hi",
+        },
+        { fetchFn: emptyFetch },
+      ),
+    ).rejects.toMatchObject({ code: "empty" });
+  });
+});
+
+describe("runAgentJobForConnection: legacy Ollama", () => {
+  it("falls back to native /api/chat for template-less llm connections", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, { message: { content: "local answer" } }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "legacy",
+          url: "http://localhost:11434/",
+          model: "qwen3:8b",
+          templateId: undefined,
+        }),
+        prompt: "hello?",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("local answer");
+    expect(calls[0]?.url).toBe("http://localhost:11434/api/chat");
+    expect(calls[0]?.headers.Authorization).toBeUndefined();
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({
+      model: "qwen3:8b",
+      stream: false,
+      think: false,
+      messages: [{ role: "user", content: "hello?" }],
+    });
+  });
+
+  it("still uses Ollama for a custom llm template and the Ollama template", async () => {
+    for (const templateId of ["ollama", "custom"]) {
+      const { fetchFn, calls } = makeFetch(() =>
+        jsonResponse(200, { message: { content: `ok-${templateId}` } }),
+      );
+      const text = await runAgentJobForConnection(
+        {
+          connection: conn({
+            id: `c-${templateId}`,
+            url: "http://localhost:11434",
+            model: "qwen3:8b",
+            templateId,
+          }),
+          prompt: "hi",
+        },
+        { fetchFn },
+      );
+      expect(text).toBe(`ok-${templateId}`);
+      expect(calls[0]?.url).toBe("http://localhost:11434/api/chat");
+    }
+  });
+
+  it("requires a model for Ollama", async () => {
+    const { fetchFn } = makeFetch(() =>
+      jsonResponse(200, { message: { content: "nope" } }),
+    );
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "http://localhost:11434",
+            model: undefined,
+          }),
+          prompt: "hi",
+        },
+        { fetchFn },
+      ),
+    ).rejects.toMatchObject({ code: "config" });
+  });
+});
+
+describe("dispatcher rejections and runnable helpers", () => {
+  it("rejects MCP servers and template-less agent connections honestly", async () => {
+    await expect(
+      runAgentJobForConnection({
+        connection: conn({
+          id: "ctx",
+          kind: "mcp",
+          url: "https://mcp.context7.com/mcp",
+          templateId: "context7",
+        }),
+        prompt: "hi",
+      }),
+    ).rejects.toMatchObject({
+      code: "unsupported",
+      message: "MCP servers don't run chat jobs — they expose tools.",
+    });
+
+    await expect(
+      runAgentJobForConnection({
+        connection: conn({
+          id: "agent",
+          kind: "agent",
+          url: "http://localhost:4096",
+          templateId: "custom",
+        }),
+        prompt: "hi",
+      }),
+    ).rejects.toMatchObject({
+      code: "unsupported",
+      message: "This agent type isn't runnable yet.",
+    });
+  });
+
+  it("allows empty model only for the OpenCode template", () => {
+    expect(connectionAllowsEmptyModel({ templateId: "opencode" })).toBe(true);
+    expect(connectionAllowsEmptyModel({ templateId: "ollama" })).toBe(false);
+    expect(connectionAllowsEmptyModel({ templateId: "openai" })).toBe(false);
+    expect(connectionAllowsEmptyModel({ templateId: undefined })).toBe(false);
+  });
+
+  it("share picker runnable set matches dispatcher support", () => {
+    expect(isConnectionRunnable({ kind: "llm", templateId: "ollama" })).toBe(
+      true,
+    );
+    expect(isConnectionRunnable({ kind: "llm", templateId: "openai" })).toBe(
+      true,
+    );
+    expect(isConnectionRunnable({ kind: "llm", templateId: "anthropic" })).toBe(
+      true,
+    );
+    expect(isConnectionRunnable({ kind: "agent", templateId: "opencode" })).toBe(
+      true,
+    );
+    expect(isConnectionRunnable({ kind: "llm", templateId: undefined })).toBe(
+      true,
+    );
+    expect(isConnectionRunnable({ kind: "llm", templateId: "custom" })).toBe(
+      true,
+    );
+    expect(isConnectionRunnable({ kind: "agent", templateId: "custom" })).toBe(
+      false,
+    );
+    expect(isConnectionRunnable({ kind: "agent", templateId: undefined })).toBe(
+      false,
+    );
+    expect(isConnectionRunnable({ kind: "mcp", templateId: "context7" })).toBe(
+      false,
+    );
+    expect(isConnectionRunnable({ kind: "api", templateId: "custom" })).toBe(
+      false,
+    );
+  });
+});
