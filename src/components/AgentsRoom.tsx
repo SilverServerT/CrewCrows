@@ -118,6 +118,27 @@ function isAgentKind(conn: ConnectionEntry): boolean {
   return conn.kind === "llm" || conn.kind === "agent";
 }
 
+/** Cached model lists to show immediately when the room opens. */
+function cachedRowModels(
+  connections: ConnectionEntry[],
+): Record<string, RowModelsState> {
+  const out: Record<string, RowModelsState> = {};
+  for (const conn of connections) {
+    if (!isAgentKind(conn)) continue;
+    const sig = modelCacheSignature(conn, Boolean(getSecret(conn.id)?.secret));
+    const cached = loadCachedModelOptions(conn.id, sig);
+    if (cached && cached.options.length > 0) {
+      out[conn.id] = {
+        pending: false,
+        options: cached.options,
+        tone: "ok",
+        text: "Cached model list — Fetch models to refresh.",
+      };
+    }
+  }
+  return out;
+}
+
 function AgentsRoomPanel({
   onClose,
   onAsk,
@@ -136,7 +157,7 @@ function AgentsRoomPanel({
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [rowTests, setRowTests] = useState<Record<string, RowTestState>>({});
   const [rowModels, setRowModels] = useState<Record<string, RowModelsState>>(
-    {},
+    () => cachedRowModels(connections),
   );
   const [freeOnly, setFreeOnlyState] = useState<boolean>(() => loadFreeOnly());
   const [modelFavorites, setModelFavorites] = useState<ModelFavorites>(() =>
@@ -163,30 +184,6 @@ function AgentsRoomPanel({
       timersRef.current = [];
     };
   }, []);
-
-  // Hydrate model lists from the 24h cache so opening the room does not
-  // refetch from providers; Fetch models refreshes and overwrites.
-  useEffect(() => {
-    setRowModels((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const conn of connections) {
-        if (!isAgentKind(conn) || next[conn.id]) continue;
-        const sig = modelCacheSignature(conn, Boolean(getSecret(conn.id)?.secret));
-        const cached = loadCachedModelOptions(conn.id, sig);
-        if (cached && cached.options.length > 0) {
-          next[conn.id] = {
-            pending: false,
-            options: cached.options,
-            tone: "ok",
-            text: "Cached model list — Fetch models to refresh.",
-          };
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [connections]);
 
   useEffect(() => {
     panelRef.current?.focus({ preventScroll: true });
@@ -227,9 +224,21 @@ function AgentsRoomPanel({
   }, [onClose]);
 
   const reload = useCallback(() => {
-    setConnections(loadConnections());
+    const next = loadConnections();
+    setConnections(next);
     setModelDrafts({});
     setRowErrors({});
+    setRowModels((prev) => {
+      const cached = cachedRowModels(next);
+      let changed = false;
+      const merged = { ...prev };
+      for (const [id, entry] of Object.entries(cached)) {
+        if (merged[id]) continue;
+        merged[id] = entry;
+        changed = true;
+      }
+      return changed ? merged : prev;
+    });
   }, []);
 
   useEffect(() => {
