@@ -437,6 +437,15 @@ button {
   gap: 0.5rem;
 }
 
+.sidebar__version {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .shell--collapsed {
   grid-template-columns: 56px minmax(0, 1fr);
 }

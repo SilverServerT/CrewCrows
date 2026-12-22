@@ -13,7 +13,7 @@ import {
   encodeCrewInvite,
   type Crew,
 } from "../lib/crews";
-import { APP_NAME } from "../branding";
+import { APP_NAME, APP_VERSION } from "../branding";
 import { ACCENTS } from "../lib/accent";
 import { THEME_MODES, type ThemeMode } from "../lib/theme";
 import { LAYOUT_PRESETS } from "../lib/vdo";
@@ -457,6 +457,7 @@ export function Sidebar({
               </div>
             </div>
           )}
+          <span className="sidebar__version">v{APP_VERSION}</span>
           <button
             type="button"
             className="rail-btn rail-btn--small"
