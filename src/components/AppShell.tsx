@@ -59,7 +59,12 @@ import {
   type SharedAgentOwnEntry,
 } from "../lib/sharedAgents";
 import { AgentsRoom } from "./AgentsRoom";
-import { DEFAULT_GEMINI_IMAGE_MODEL, generateGeminiImage } from "../lib/imageGen";
+import {
+  DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+  DEFAULT_GEMINI_IMAGE_MODEL,
+  generateCloudflareImage,
+  generateGeminiImage,
+} from "../lib/imageGen";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
 import {
@@ -2063,10 +2068,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         return {
           ok: false,
           error:
-            "Add a Gemini image connection in Settings → Connections first (owner-only — uses your key on this device).",
+            "Add an image connection in Settings → Connections first (owner-only — uses your key on this device).",
         };
       }
-      if (conn.templateId !== "gemini-image") {
+      if (
+        conn.templateId !== "gemini-image" &&
+        conn.templateId !== "cloudflare-image"
+      ) {
         return {
           ok: false,
           error: "This image connection provider isn't supported in chat yet.",
@@ -2080,12 +2088,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             "That image connection has no API key saved — edit it in Settings → Connections.",
         };
       }
-      const result = await generateGeminiImage({
-        baseUrl: conn.url,
-        model: conn.model || DEFAULT_GEMINI_IMAGE_MODEL,
-        apiKey: secret.secret,
-        prompt,
-      });
+      const isCloudflare = conn.templateId === "cloudflare-image";
+      const result = isCloudflare
+        ? await generateCloudflareImage({
+            baseUrl: conn.url,
+            model: conn.model || DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+            apiKey: secret.secret,
+            prompt,
+          })
+        : await generateGeminiImage({
+            baseUrl: conn.url,
+            model: conn.model || DEFAULT_GEMINI_IMAGE_MODEL,
+            apiKey: secret.secret,
+            prompt,
+          });
       if (!result.ok) return { ok: false, error: result.error };
       try {
         const dataUrl = await dataUrlToChatImage(result.dataUrl);
@@ -2093,7 +2109,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           .toISOString()
           .replace(/[:.]/g, "-")
           .slice(0, 19);
-        sendChatImage(dataUrl, `gemini-${stamp}.jpg`);
+        sendChatImage(
+          dataUrl,
+          `${isCloudflare ? "cloudflare" : "gemini"}-${stamp}.jpg`,
+        );
         return { ok: true };
       } catch {
         return {
