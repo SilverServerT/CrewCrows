@@ -1338,6 +1338,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Channel id for which the camera-cap audio seat was already offered
   // this join (see the roomCounts effect below); reset per join.
   const capMicOfferedForRef = useRef<string | null>(null);
+  // Armed at join; the deferred audio-seat effect disarms after its
+  // first evaluation with landed counts (never re-fires on toggles).
+  const capSeatArmedForRef = useRef<string | null>(null);
 
   // Other publishers with visible video in a channel (director
   // videoVisible counts), excluding self when our cam is on. Null
@@ -1387,6 +1390,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setChannel(next);
       saveLastChannelId(crew.id, next.id);
       capMicOfferedForRef.current = null;
+      capSeatArmedForRef.current = next.id;
       // Per-channel media caps: if this channel is already at its
       // camera cap, say so now (joins always start audio-only anyway).
       const joinDecision = decideMediaPublish({
@@ -1703,10 +1707,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   // Camera-cap audio seat (deferred path): joinChannel's synchronous
   // decision can miss when the director's count hasn't arrived yet
-  // (fail-open). Once counts land, if this channel is at its camera
-  // cap and we're still media-off, go live audio-only once per join.
+  // (fail-open). Armed only at join: evaluates exactly once, when the
+  // first post-join counts land, then disarms — later cam toggles can
+  // never re-trigger it (stale counts must not live-mic anyone).
   useEffect(() => {
-    if (!channel || camEnabled || micEnabled) return;
+    if (!channel || capSeatArmedForRef.current !== channel.id) return;
+    if (roomVideoCounts == null) return; // counts not landed yet: stay armed
+    capSeatArmedForRef.current = null;
+    if (camEnabled || micEnabled) return;
     if (capMicOfferedForRef.current === channel.id) return;
     const decision = decideMediaPublish({
       mode: channel.mode,
