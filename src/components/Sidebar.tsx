@@ -590,6 +590,7 @@ export function Sidebar({
               >
                 <option value="video">Video</option>
                 <option value="voice">Voice</option>
+                <option value="idle">Idle (chat only)</option>
               </select>
               <button
                 type="submit"
