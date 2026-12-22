@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type { Channel, ChannelMode } from "../config";
 import {
   canRotateCrewCredentials,
@@ -143,8 +144,38 @@ export function Sidebar({
   const activeCrew = crews.find((c) => c.id === activeCrewId) ?? null;
   const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState("appearance");
   const settingsBtnRef = useRef<HTMLButtonElement>(null);
   const settingsPopupRef = useRef<HTMLDivElement>(null);
+  const settingsScrollRef = useRef<HTMLDivElement>(null);
+
+  const settingsSections = [
+    { id: "appearance", label: "Appearance" },
+    { id: "video", label: "Video" },
+    { id: "audio", label: "Audio" },
+    { id: "connections", label: "Connections" },
+    ...(canRotate && activeCrew
+      ? [{ id: "crew", label: "Crew" }]
+      : []),
+  ];
+
+  function scrollToSettingsSection(id: string) {
+    setSettingsSection(id);
+    document
+      .getElementById(`settings-section-${id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function onSettingsScroll() {
+    const scroller = settingsScrollRef.current;
+    if (!scroller) return;
+    let current = settingsSections[0]?.id ?? "appearance";
+    for (const section of settingsSections) {
+      const el = document.getElementById(`settings-section-${section.id}`);
+      if (el && el.offsetTop <= scroller.scrollTop + 100) current = section.id;
+    }
+    setSettingsSection((prev) => (prev === current ? prev : current));
+  }
   useEffect(() => {
     if (!settingsOpen) return;
     settingsPopupRef.current?.focus({ preventScroll: true });
@@ -635,7 +666,8 @@ export function Sidebar({
         >
           {"\u2699\uFE0F"} Settings
         </button>
-        {settingsOpen ? (
+        {settingsOpen
+          ? createPortal(
           <>
             <div
               className="settings-backdrop"
@@ -650,10 +682,49 @@ export function Sidebar({
               tabIndex={-1}
               className="settings-popup"
               role="dialog"
+              aria-modal="true"
               aria-label="Settings"
             >
-              <div className="settings-scroll">
-      <div className="settings-group">
+              <div className="settings-head">
+                <h2 className="settings-title">Settings</h2>
+                <button
+                  type="button"
+                  className="btn btn--ghost settings-close"
+                  aria-label="Close settings"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    settingsBtnRef.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="settings-body">
+                <nav className="settings-nav" aria-label="Settings sections">
+                  {settingsSections.map((section) => (
+                    <button
+                      key={section.id}
+                      type="button"
+                      className={`settings-nav-btn${
+                        settingsSection === section.id
+                          ? " settings-nav-btn--active"
+                          : ""
+                      }`}
+                      aria-current={
+                        settingsSection === section.id ? "true" : undefined
+                      }
+                      onClick={() => scrollToSettingsSection(section.id)}
+                    >
+                      {section.label}
+                    </button>
+                  ))}
+                </nav>
+              <div
+                ref={settingsScrollRef}
+                className="settings-scroll"
+                onScroll={onSettingsScroll}
+              >
+      <div className="settings-group" id="settings-section-appearance">
         <h2 className="sidebar__label">Accent color</h2>
         <div className="theme-mode-row" role="radiogroup" aria-label="Theme mode">
           {THEME_MODES.map((m) => (
@@ -686,7 +757,7 @@ export function Sidebar({
         </div>
       </div>
 
-      <div className="settings-group">
+      <div className="settings-group" id="settings-section-video">
         <h2 className="sidebar__label">Video crop</h2>
         <div>
           <select
@@ -752,7 +823,7 @@ export function Sidebar({
         </div>
       </div>
 
-      <div className="sidebar__section">
+      <div className="sidebar__section" id="settings-section-audio">
         <h2 className="sidebar__label">Microphone</h2>
         <select
           className="mic-select"
@@ -809,13 +880,13 @@ export function Sidebar({
           </div>
       </div>
 
-      <div className="settings-group">
+      <div className="settings-group" id="settings-section-connections">
         <h2 className="sidebar__label">Connections</h2>
         <ConnectionsSettings crews={crews} />
       </div>
 
       {canRotate && activeCrew ? (
-        <div className="settings-group">
+        <div className="settings-group" id="settings-section-crew">
           <h2 className="sidebar__label">Crew settings</h2>
           {confirmingRotate ? (
             <div
@@ -882,9 +953,9 @@ export function Sidebar({
         </div>
       ) : null}
               </div>
+              </div>
             </div>
-          </>
-        ) : null}
+          </>, document.body) : null}
       </div>
 
       <div className="sidebar__section sidebar__section--grow">
