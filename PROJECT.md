@@ -309,3 +309,26 @@ Known loose ends:
   full-res GitHub placeholders need a guest-CSP check — deferred.
 - C920 is dying (§6); OBS Virtual Camera is the reliable fallback input and
   currently works as Guest 1's feed in rigs (single-reader exclusive).
+
+## 11. Next-level batch — 2026-12-22 (post-1.17.0, local-only)
+
+- **MCP tool-use loop**: enabled MCP connections become tools for shared
+  agents (OpenAI-compatible + Anthropic; capped iterations/calls/result size,
+  failures returned to model; AppShell passes `mcpConnections`). `agentTools.ts`.
+- **Cloudflare Workers AI image generation** (`cloudflare-image` template,
+  flux-1-schnell, free neuron pool; `generateCloudflareImage`; wired into chat
+  AI image selector alongside Gemini).
+- **Agent availability avatars**: dimmed avatar + dot + reason for paused /
+  not runnable / missing key / no model (OpenCode allows empty); peer shared
+  agents offline when announcement older than 5 min (still visible in roster/
+  room, excluded from Ask). `agentAvailability.ts`.
+- **Git landing loop (L0)**: backend ops + IPC (`listRemoteBranches`,
+  `fetchRef`, `pushTopic`, `diffStat`, `commitRange`, `mergeTreeCheck`,
+  `runVerify`, `landTopic` ff-only, `deleteRemoteBranch` ancestor-guarded) +
+  pure `decideLand` protocol (`gitLanding.ts`), plus `LandingPanel` in code
+  channels (trunk/topic, verify command, push/preview/conflicts/verify/land/
+  delete with two-click confirms; gate bound to remote shas).
+- **Model picker**: persisted Free-only filter, favourites (★ + quick chips),
+  24h model list cache.
+- Tests: 439 Vitest + 73 node:test checks in both repos, lint 4 baseline
+  warnings, generic build green. Still local-only (publish on owner word).
