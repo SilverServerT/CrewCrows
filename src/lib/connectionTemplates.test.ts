@@ -13,6 +13,7 @@ describe("connection template catalog", () => {
     for (const t of CONNECTION_TEMPLATES) {
       expect(t.id).toMatch(/^[a-z0-9][a-z0-9-]*$/);
       expect(t.label.trim()).not.toBe("");
+      expect(t.summary.trim()).not.toBe("");
       expect(CONNECTION_KINDS).toContain(t.kind);
       expect(["GET", "POST"]).toContain(t.probe.method);
       expect(t.probe.path === "" || t.probe.path.startsWith("/")).toBe(true);
@@ -26,8 +27,8 @@ describe("connection template catalog", () => {
     }
   });
 
-  it("covers the catalog (16 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(16);
+  it("covers the catalog (17 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(17);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -60,6 +61,9 @@ describe("connection template catalog", () => {
     );
     expect(byId.get("mcp-generic")?.defaultUrl).toBe(
       "http://localhost:8080/mcp",
+    );
+    expect(byId.get("mcp-stdio")?.urlPlaceholder).toBe(
+      "stdio://npx -y @modelcontextprotocol/server-everything",
     );
     expect(byId.get(CUSTOM_TEMPLATE_ID)?.exec).toBeNull();
   });
@@ -100,6 +104,15 @@ describe("connection template catalog", () => {
       exec: "mcp",
       probe: { method: "POST", path: "" },
     });
+    expect(templateById("mcp-stdio")).toMatchObject({
+      auth: { type: "none" },
+      kind: "mcp",
+      group: "mcp",
+      exec: "mcp",
+      probe: { method: "POST", path: "" },
+    });
+    expect(templateById("ollama")?.summary).toBeTruthy();
+    expect(templateById("github-mcp")?.summary).toContain("Issues");
   });
 
   it("templateById resolves known ids and nulls unknowns", () => {

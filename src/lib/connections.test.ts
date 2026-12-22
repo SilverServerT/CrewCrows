@@ -5,17 +5,21 @@ import {
   connectionToBridgeExport,
   connectionToBridgeJson,
   fetchModels,
+  isStdioUrl,
   joinUrlPath,
   loadConnections,
+  parseModelList,
   probeSummary,
   removeConnection,
   saveConnections,
+  stdioCommandFromUrl,
   updateConnection,
   validateConnection,
   probeConnection,
   type ConnectionEntry,
   type ConnectionInput,
   type NetFetchArgs,
+  type NetFetchResult,
 } from "./connections";
 import { templateById } from "./connectionTemplates";
 import type { CrewStorage } from "./crews";
@@ -89,7 +93,7 @@ describe("validateConnection", () => {
     ).toBe(false);
   });
 
-  it("only allows http/https/ws/wss URLs with a host", () => {
+  it("only allows http/https/ws/wss/stdio URLs with a host", () => {
     for (const url of [
       "ftp://example.com",
       "javascript:alert(1)",
@@ -102,6 +106,35 @@ describe("validateConnection", () => {
     expect(
       validateConnection({ ...baseInput, url: "wss://socket.example.com/live" }).ok,
     ).toBe(true);
+  });
+
+  it("accepts stdio:// command lines, trimming and rejecting control chars", () => {
+    const ok = validateConnection({
+      name: "  Local MCP  ",
+      kind: "mcp",
+      url: "  stdio://npx -y @modelcontextprotocol/server-everything  ",
+      templateId: "mcp-stdio",
+    });
+    expect(ok).toEqual({
+      ok: true,
+      value: {
+        name: "Local MCP",
+        kind: "mcp",
+        url: "stdio://npx -y @modelcontextprotocol/server-everything",
+        templateId: "mcp-stdio",
+      },
+    });
+    if (ok.ok) {
+      expect(isStdioUrl(ok.value.url)).toBe(true);
+      expect(stdioCommandFromUrl(ok.value.url)).toBe(
+        "npx -y @modelcontextprotocol/server-everything",
+      );
+    }
+    for (const url of ["stdio://", "stdio://   ", "stdio: npx foo", "stdio://npx\nrm -rf /"]) {
+      expect(validateConnection({ ...baseInput, url }).ok).toBe(false);
+    }
+    expect(isStdioUrl("https://example.com")).toBe(false);
+    expect(stdioCommandFromUrl("https://example.com")).toBe("");
   });
 
   it("rejects embedded credentials", () => {
@@ -238,6 +271,7 @@ describe("bridge export", () => {
   it("derives schemes from the URL", () => {
     expect(connectionScheme("http://a.example")).toBe("http");
     expect(connectionScheme("ws://a.example")).toBe("ws");
+    expect(connectionScheme("stdio://npx -y server")).toBe("stdio");
     expect(connectionScheme("not a url")).toBe("");
   });
 
@@ -466,20 +500,147 @@ describe("template-aware probeConnection", () => {
     ).toBe(`Basic ${btoa("custom:pw")}`);
   });
 
-  it("probes MCP templates with a POST initialize ping to the URL as-is", async () => {
-    const { calls, fetchFn } = captureFetch({ status: 200 });
-    await probeConnection(
+  it("probes MCP templates with a real initialize handshake to the URL as-is", async () => {
+    const { calls, fetchFn } = captureFetch({
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            protocolVersion: "2025-03-26",
+            capabilities: { tools: {} },
+            serverInfo: { name: "test", version: "1" },
+          },
+        }),
+    });
+    const result = await probeConnection(
       { url: "https://mcp.context7.com/mcp", templateId: "context7" },
       { fetchFn, now: () => 0 },
     );
+    expect(result).toEqual({ reachable: true, status: 200, latencyMs: 0 });
     expect(calls[0]?.url).toBe("https://mcp.context7.com/mcp");
     expect(calls[0]?.init?.method).toBe("POST");
+    const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>;
+    expect(headers["Content-Type"]).toBe("application/json");
+    expect(headers.Accept).toBe("application/json, text/event-stream");
     const body = JSON.parse(String(calls[0]?.init?.body)) as {
       jsonrpc: string;
       method: string;
+      params: { protocolVersion: string };
     };
     expect(body.jsonrpc).toBe("2.0");
     expect(body.method).toBe("initialize");
+    expect(body.params.protocolVersion).toBe("2025-03-26");
+    expect(calls[1]?.init?.method).toBe("POST");
+    const notif = JSON.parse(String(calls[1]?.init?.body)) as {
+      method: string;
+      id?: unknown;
+    };
+    expect(notif.method).toBe("notifications/initialized");
+    expect("id" in notif).toBe(false);
+  });
+
+  it("probes GitHub MCP with Bearer auth + session header through netFetch", async () => {
+    const seen: NetFetchArgs[] = [];
+    const result = await probeConnection(
+      { url: "https://api.githubcopilot.com/mcp/", templateId: "github-mcp" },
+      {
+        secret: "ghp_pat",
+        now: () => 0,
+        netFetchFn: async (args): Promise<NetFetchResult> => {
+          seen.push(args);
+          const req = JSON.parse(args.body ?? "{}") as {
+            id?: number;
+            method?: string;
+          };
+          if (req.method === "initialize") {
+            return {
+              status: 200,
+              bodyText: JSON.stringify({
+                jsonrpc: "2.0",
+                id: req.id,
+                result: { protocolVersion: "2025-03-26" },
+              }),
+              headers: {
+                "content-type": "application/json",
+                "mcp-session-id": "gh-sess",
+              },
+            };
+          }
+          return { status: 202, bodyText: "", headers: {} };
+        },
+      },
+    );
+    expect(result).toEqual({ reachable: true, status: 200, latencyMs: 0 });
+    expect(seen[0]?.url).toBe("https://api.githubcopilot.com/mcp/");
+    expect(seen[0]?.headers?.Authorization).toBe("Bearer ghp_pat");
+    expect(seen[1]?.headers?.["Mcp-Session-Id"]).toBe("gh-sess");
+  });
+
+  it("classifies MCP probe auth failures, handshake failures, and stdio results", async () => {
+    const denied = await probeConnection(
+      { url: "https://api.githubcopilot.com/mcp/", templateId: "github-mcp" },
+      {
+        secret: "bad",
+        now: () => 0,
+        netFetchFn: async () => ({ status: 401, bodyText: "" }),
+      },
+    );
+    expect(denied).toEqual({
+      reachable: true,
+      status: 401,
+      latencyMs: 0,
+    });
+
+    const badHandshake = await probeConnection(
+      { url: "https://mcp.context7.com/mcp", templateId: "context7" },
+      {
+        now: () => 0,
+        netFetchFn: async () => ({
+          status: 200,
+          bodyText: "<html>not mcp</html>",
+        }),
+      },
+    );
+    expect(badHandshake.reachable).toBe(false);
+    if (!badHandshake.reachable) {
+      expect(badHandshake.reason).toBe("network");
+      expect(badHandshake.detail).toContain("handshake failed");
+      expect(probeSummary(badHandshake)).toContain("handshake failed");
+    }
+
+    const stdioOk = await probeConnection(
+      {
+        url: "stdio://npx -y @modelcontextprotocol/server-everything",
+        templateId: "mcp-stdio",
+      },
+      {
+        now: () => 0,
+        stdioToolsFn: async (args) => {
+          expect(args.command).toBe(
+            "npx -y @modelcontextprotocol/server-everything",
+          );
+          return { ok: true, tools: [] };
+        },
+      },
+    );
+    expect(stdioOk).toEqual({ reachable: true, status: 200, latencyMs: 0 });
+
+    const stdioFail = await probeConnection(
+      { url: "stdio://npx -y nope", templateId: "mcp-stdio" },
+      {
+        now: () => 0,
+        stdioToolsFn: async () => ({
+          ok: false,
+          error: "couldn't start \"npx\" — command not found on this device.",
+        }),
+      },
+    );
+    expect(stdioFail.reachable).toBe(false);
+    if (!stdioFail.reachable) {
+      expect(stdioFail.detail).toContain("command not found");
+    }
   });
 
   it("preserves legacy behaviour with no template: plain GET to the URL, no headers", async () => {
@@ -552,6 +713,22 @@ describe("probeSummary", () => {
     expect(
       probeSummary({ reachable: false, reason: "network", latencyMs: 5 }),
     ).toContain("Couldn't reach");
+    expect(
+      probeSummary({
+        reachable: false,
+        reason: "network",
+        latencyMs: 5,
+        detail: "handshake failed — the server didn't return MCP JSON-RPC.",
+      }),
+    ).toBe("handshake failed — the server didn't return MCP JSON-RPC.");
+    expect(
+      probeSummary({
+        reachable: true,
+        status: 200,
+        latencyMs: 5,
+        detail: "custom detail",
+      }),
+    ).toBe("custom detail");
   });
 });
 
@@ -630,6 +807,35 @@ describe("fetchModels", () => {
     );
     expect(rBad.ok).toBe(false);
     if (!rBad.ok) expect(rBad.error).toContain("bad shape");
+  });
+
+  it("parses GitHub Models' top-level array catalog shape", async () => {
+    const { calls, fetchFn } = captureFetch({
+      status: 200,
+      text: async () =>
+        JSON.stringify([
+          { id: "openai/gpt-4o", name: "GPT-4o" },
+          { name: "meta/llama-3.1" },
+          { id: " " },
+          "bare/model",
+          { id: "openai/gpt-4o" },
+        ]),
+    });
+    const result = await fetchModels(
+      { url: "https://models.github.ai", templateId: "github-models" },
+      { fetchFn, secret: "ghp_pat", now: () => 0 },
+    );
+    expect(result).toEqual({
+      ok: true,
+      models: ["openai/gpt-4o", "meta/llama-3.1", "bare/model"],
+    });
+    expect(calls[0]?.url).toBe("https://models.github.ai/catalog/models");
+    const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer ghp_pat");
+    expect(parseModelList(JSON.stringify([{ id: "a" }, { name: "b" }]))).toEqual([
+      "a",
+      "b",
+    ]);
   });
 
   it("works through netFetchFn and rejects templates without a models path", async () => {

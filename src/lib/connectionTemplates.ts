@@ -9,8 +9,11 @@ import type { ConnectionKind } from "./connections";
  * already ends in that prefix (e.g. a base of ".../v1" + "/v1/models"
  * probes ".../v1/models", never ".../v1/v1/models").
  *
- * `exec` names the future execution adapter (P2+); in P1 every
- * template is probe/fetch-models only — no template implies runnable.
+ * `exec` names the execution adapter (P2+); probe/fetch-models never
+ * implies runnable. MCP templates (`exec: "mcp"`) use a real MCP
+ * handshake for Test and list tools; stdio templates store their
+ * command line as `stdio://<command>` and run locally in the desktop
+ * main process (no shell).
  */
 
 export type TemplateGroup = "network" | "cloud" | "agent" | "mcp" | "custom";
@@ -24,6 +27,8 @@ export type TemplateAuth = {
 export type ConnectionTemplate = {
   id: string;
   label: string;
+  /** Short one-line purpose shown on the provider chooser card. */
+  summary: string;
   group: TemplateGroup;
   kind: ConnectionKind;
   defaultUrl?: string;
@@ -45,6 +50,7 @@ export const TEMPLATE_GROUPS: Array<{ id: TemplateGroup; label: string }> = [
   { id: "cloud", label: "Cloud APIs" },
   { id: "agent", label: "Agents" },
   { id: "mcp", label: "MCP servers" },
+  { id: "custom", label: "Custom" },
 ];
 
 export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
@@ -52,6 +58,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "ollama",
     label: "Ollama",
+    summary: "Local models on this device or LAN",
     group: "network",
     kind: "llm",
     defaultUrl: "http://localhost:11434",
@@ -64,6 +71,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "lm-studio",
     label: "LM Studio",
+    summary: "Local models via LM Studio",
     group: "network",
     kind: "llm",
     defaultUrl: "http://localhost:1234/v1",
@@ -77,6 +85,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "llama-cpp",
     label: "llama.cpp",
+    summary: "Local models via llama.cpp server",
     group: "network",
     kind: "llm",
     defaultUrl: "http://localhost:8080/v1",
@@ -89,6 +98,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "vllm",
     label: "vLLM",
+    summary: "Self-hosted models via vLLM",
     group: "network",
     kind: "llm",
     defaultUrl: "http://localhost:8000/v1",
@@ -102,6 +112,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "openai",
     label: "OpenAI",
+    summary: "Hosted OpenAI models",
     group: "cloud",
     kind: "llm",
     defaultUrl: "https://api.openai.com/v1",
@@ -115,6 +126,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "groq",
     label: "Groq",
+    summary: "Fast hosted inference",
     group: "cloud",
     kind: "llm",
     defaultUrl: "https://api.groq.com/openai/v1",
@@ -128,6 +140,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "openrouter",
     label: "OpenRouter",
+    summary: "Many hosted models, one key",
     group: "cloud",
     kind: "llm",
     defaultUrl: "https://openrouter.ai/api/v1",
@@ -141,6 +154,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "together",
     label: "Together",
+    summary: "Hosted open models",
     group: "cloud",
     kind: "llm",
     defaultUrl: "https://api.together.xyz/v1",
@@ -154,6 +168,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "gemini",
     label: "Gemini (OpenAI-compatible)",
+    summary: "Google Gemini via compatible API",
     group: "cloud",
     kind: "llm",
     defaultUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -167,6 +182,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "github-models",
     label: "GitHub Models",
+    summary: "OpenAI-compatible hosted models",
     group: "cloud",
     kind: "llm",
     defaultUrl: "https://models.github.ai",
@@ -181,6 +197,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "anthropic",
     label: "Anthropic (Claude)",
+    summary: "Claude models (Anthropic API)",
     group: "cloud",
     kind: "llm",
     defaultUrl: "https://api.anthropic.com/v1",
@@ -195,6 +212,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "opencode",
     label: "OpenCode server",
+    summary: "Coding agent server",
     group: "agent",
     kind: "agent",
     defaultUrl: "http://localhost:4096",
@@ -204,10 +222,11 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     exec: "opencode",
     hint: "Basic auth: user “opencode”, password = the server password. Prefer a server you trust — shared-agent jobs run against it on this device.",
   },
-  // --- MCP servers (probe-only in P1) ------------------------------------
+  // --- MCP servers -------------------------------------------------------
   {
     id: "context7",
     label: "Context7 (MCP)",
+    summary: "Documentation lookup tools",
     group: "mcp",
     kind: "mcp",
     defaultUrl: "https://mcp.context7.com/mcp",
@@ -219,6 +238,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "mcp-generic",
     label: "MCP server (streamable HTTP)",
+    summary: "Any Streamable HTTP MCP server",
     group: "mcp",
     kind: "mcp",
     defaultUrl: "http://localhost:8080/mcp",
@@ -231,6 +251,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
   {
     id: "github-mcp",
     label: "GitHub (MCP)",
+    summary: "Issues, PRs, code search",
     group: "mcp",
     kind: "mcp",
     defaultUrl: "https://api.githubcopilot.com/mcp/",
@@ -239,10 +260,23 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     exec: "mcp",
     hint: "GitHub's hosted MCP server: issues, pull requests, code search and more. Uses a GitHub personal access token with the scopes your tools need (repo, read:org, …). Test lists the tools.",
   },
+  {
+    id: "mcp-stdio",
+    label: "MCP server (stdio, local)",
+    summary: "Local command-line MCP server",
+    group: "mcp",
+    kind: "mcp",
+    urlPlaceholder: "stdio://npx -y @modelcontextprotocol/server-everything",
+    auth: { type: "none" },
+    probe: { method: "POST", path: "" },
+    exec: "mcp",
+    hint: "Runs a local command on this device (desktop app only; no shell). Enter the command after stdio:// — Test starts it once, lists its tools, then stops it.",
+  },
   // --- Custom --------------------------------------------------------------
   {
     id: CUSTOM_TEMPLATE_ID,
     label: "Custom / other",
+    summary: "Any HTTP, WS, or custom endpoint",
     group: "custom",
     kind: "api",
     auth: { type: "none" },
@@ -256,4 +290,50 @@ const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
 export function templateById(id?: string | null): ConnectionTemplate | null {
   if (!id) return null;
   return byId.get(id) ?? null;
+}
+
+function base64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/**
+ * Auth headers for a template + secret. Anthropic's apiKey template
+ * also carries `anthropic-version` (required by GET /v1/models).
+ * No secret → no credential header (Anthropic version still sent;
+ * harmless and keeps the probe shape honest). Shared by HTTP probes,
+ * model fetches, and the MCP client.
+ */
+export function connectionAuthHeaders(
+  template: ConnectionTemplate,
+  secret?: string,
+  username?: string,
+): Record<string, string> {
+  const value = typeof secret === "string" ? secret.trim() : "";
+  const headers: Record<string, string> = {};
+  if (template.id === "anthropic") {
+    headers["anthropic-version"] = "2023-06-01";
+  }
+  if (!value) return headers;
+  switch (template.auth.type) {
+    case "bearer":
+      headers.Authorization = `Bearer ${value}`;
+      break;
+    case "apiKey":
+      headers["x-api-key"] = value;
+      break;
+    case "basic": {
+      const user =
+        (typeof username === "string" ? username.trim() : "") ||
+        template.auth.basicUser ||
+        "opencode";
+      headers.Authorization = `Basic ${base64Utf8(`${user}:${value}`)}`;
+      break;
+    }
+    default:
+      break;
+  }
+  return headers;
 }

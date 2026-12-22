@@ -1,3 +1,8 @@
+import type {
+  McpStdioCallResult,
+  McpStdioToolsResult,
+} from "./mcp";
+
 /**
  * Renderer-side handle to the Electron main process (injected by
  * electron/preload.cjs). `null` in a plain browser tab.
@@ -73,6 +78,18 @@ export type CrewDesktop = {
   getHotBuildStatus: (crewId: string, slug: string) => Promise<HotStatus>;
   /** Subscribe to settled local build changes ({crewId, slug, buildId}). */
   onHotChanged: (handler: (changed: HotChanged) => void) => () => void;
+  /** Local stdio MCP server: initialize + list tools (explicit click only). */
+  mcpStdioTools: (args: {
+    command: string;
+    timeoutMs?: number;
+  }) => Promise<McpStdioToolsResult>;
+  /** Local stdio MCP server: call one tool (explicit click only). */
+  mcpStdioCall: (args: {
+    command: string;
+    name: string;
+    arguments?: Record<string, unknown>;
+    timeoutMs?: number;
+  }) => Promise<McpStdioCallResult>;
 };
 
 export type ProjectBranch = {

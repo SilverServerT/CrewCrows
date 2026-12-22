@@ -1,9 +1,11 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   addConnection,
   CONNECTION_KINDS,
+  connectionScheme,
   connectionToBridgeJson,
   fetchModels,
+  isStdioUrl,
   loadConnections,
   probeConnection,
   probeSummary,
@@ -20,6 +22,7 @@ import {
   CUSTOM_TEMPLATE_ID,
   TEMPLATE_GROUPS,
   templateById,
+  type ConnectionTemplate,
 } from "../lib/connectionTemplates";
 import {
   deleteSecret,
@@ -28,6 +31,7 @@ import {
   setSecret,
   type ConnectionSecret,
 } from "../lib/connectionSecrets";
+import { listMcpTools, type McpTool } from "../lib/mcp";
 import type { Crew } from "../lib/crews";
 
 type Props = {
@@ -43,6 +47,25 @@ const KIND_LABELS: Record<ConnectionKind, string> = {
   agent: "Agent host",
   mcp: "MCP",
 };
+
+type BannerTone = "ok" | "warn" | "error" | "pending";
+type DoneTone = Exclude<BannerTone, "pending">;
+
+const BANNER_ICONS: Record<BannerTone, string> = {
+  ok: "✓",
+  warn: "!",
+  error: "✗",
+  pending: "…",
+};
+
+type FormTestState =
+  | { status: "pending" }
+  | { status: "done"; tone: DoneTone; title: string; detail?: string }
+  | null;
+
+type RowTestState =
+  | { status: "pending" }
+  | { status: "done"; tone: DoneTone; text: string; tools?: McpTool[] };
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -65,18 +88,67 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+function probeTone(probe: ConnectionProbe): DoneTone {
+  if (!probe.reachable) return "error";
+  if (probe.status === 401 || probe.status === 403) return "error";
+  if (probe.status >= 200 && probe.status < 400) return "ok";
+  return "warn";
+}
+
+function secretFieldLabel(template: ConnectionTemplate): string {
+  if (template.auth.type === "apiKey") return "API key";
+  if (template.auth.type === "basic") return "Password";
+  if (template.id === "github-mcp" || template.id === "github-models") {
+    return "GitHub personal access token";
+  }
+  return "API key / token";
+}
+
+function resolveFormUrl(template: ConnectionTemplate, url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  if (template.id === "mcp-stdio" && !isStdioUrl(trimmed)) {
+    return `stdio://${trimmed}`;
+  }
+  return trimmed;
+}
+
+/** Keep trailing spaces while typing a stdio command; only strip the prefix. */
+function stdioInputValue(url: string): string {
+  if (!isStdioUrl(url)) return url;
+  return url.trimStart().slice("stdio://".length);
+}
+
+function mcpFailureTitle(result: {
+  error: string;
+  kind?: string;
+  status?: number;
+}): string {
+  if (result.kind === "auth") {
+    return `Auth rejected${result.status ? ` (HTTP ${result.status})` : ""}`;
+  }
+  if (result.kind === "timeout") return "Timed out";
+  if (result.kind === "network") return "Couldn't reach the server";
+  if (result.kind === "handshake") return "MCP handshake failed";
+  if (result.kind === "stdio") return "Local MCP server failed";
+  if (result.kind === "http") {
+    return `Server answered HTTP ${result.status ?? ""}`.trim();
+  }
+  if (result.kind === "bad-response") return "Unexpected MCP response";
+  return "MCP connection failed";
+}
+
 export function ConnectionsSettings({ crews }: Props) {
   const [connections, setConnections] = useState<ConnectionEntry[]>(() =>
     loadConnections(),
   );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  // Manual probe results keyed by connection id ("pending" while in flight).
-  const [probes, setProbes] = useState<
-    Record<string, ConnectionProbe | "pending">
-  >({});
+  // Manual row test results keyed by connection id ("pending" while in flight).
+  const [rowTests, setRowTests] = useState<Record<string, RowTestState>>({});
 
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ConnectionKind>("api");
@@ -86,27 +158,43 @@ export function ConnectionsSettings({ crews }: Props) {
   const [crewId, setCrewId] = useState("");
   const [tagsText, setTagsText] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusOnEditRef = useRef(false);
 
   // Provider template + auth state. The secret is held only in this
   // form state and written to connectionSecrets on explicit Save —
   // Test/Fetch-models use it in-memory and never persist it.
   const [templateId, setTemplateId] = useState(CUSTOM_TEMPLATE_ID);
   const [secretInput, setSecretInput] = useState("");
+  const [showSecret, setShowSecret] = useState(false);
   const [basicUsername, setBasicUsername] = useState("");
   const [secretSaved, setSecretSaved] = useState(false);
   const [clearSecret, setClearSecret] = useState(false);
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
   const [modelsStatus, setModelsStatus] = useState<string | null>(null);
+  const [modelsTone, setModelsTone] = useState<DoneTone | null>(null);
   const [modelsPending, setModelsPending] = useState(false);
-  const [formProbe, setFormProbe] = useState<
-    ConnectionProbe | "pending" | null
-  >(null);
+  const [formTest, setFormTest] = useState<FormTestState>(null);
+  const [formTools, setFormTools] = useState<McpTool[]>([]);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // Last name auto-filled from a template, so switching providers
   // only renames a name the user hasn't customised.
   const prefillNameRef = useRef("");
 
   const template =
     templateById(templateId) ?? templateById(CUSTOM_TEMPLATE_ID)!;
+  const isStdioField = template.id === "mcp-stdio" || isStdioUrl(url);
+
+  useEffect(() => {
+    if (editingId && detailsOpen && focusOnEditRef.current) {
+      focusOnEditRef.current = false;
+      nameInputRef.current?.focus();
+    }
+  }, [editingId, detailsOpen]);
+
+  useEffect(() => {
+    if (editingId) formRef.current?.scrollIntoView({ block: "nearest" });
+  }, [editingId]);
 
   function persist(next: ConnectionEntry[]) {
     setConnections(next);
@@ -125,29 +213,46 @@ export function ConnectionsSettings({ crews }: Props) {
     setError(null);
     setTemplateId(CUSTOM_TEMPLATE_ID);
     setSecretInput("");
+    setShowSecret(false);
     setBasicUsername("");
     setSecretSaved(false);
     setClearSecret(false);
     setFetchedModels([]);
     setModelsStatus(null);
-    setFormProbe(null);
+    setModelsTone(null);
+    setFormProbeState();
     prefillNameRef.current = "";
+    setDetailsOpen(false);
+  }
+
+  function setFormProbeState() {
+    setFormTest(null);
+    setFormTools([]);
   }
 
   function applyTemplate(nextId: string) {
     const next = templateById(nextId);
-    setTemplateId(next ? next.id : CUSTOM_TEMPLATE_ID);
+    const resolved = next ?? templateById(CUSTOM_TEMPLATE_ID)!;
+    setTemplateId(resolved.id);
     setSecretInput("");
+    setShowSecret(false);
     setFetchedModels([]);
     setModelsStatus(null);
-    setFormProbe(null);
-    if (!next || next.id === CUSTOM_TEMPLATE_ID) return;
-    setKind(next.kind);
-    if (next.defaultUrl) setUrl(next.defaultUrl);
-    setBasicUsername(next.auth.basicUser ?? "");
+    setModelsTone(null);
+    setFormTest(null);
+    setFormTools([]);
+    setKind(resolved.kind);
+    if (resolved.defaultUrl) {
+      setUrl(resolved.defaultUrl);
+    } else if (resolved.id === "mcp-stdio") {
+      setUrl("");
+    } else if (resolved.id !== CUSTOM_TEMPLATE_ID) {
+      setUrl("");
+    }
+    setBasicUsername(resolved.auth.basicUser ?? "");
     if (!name || name === prefillNameRef.current) {
-      setName(next.label);
-      prefillNameRef.current = next.label;
+      setName(resolved.label);
+      prefillNameRef.current = resolved.label;
     }
   }
 
@@ -171,7 +276,7 @@ export function ConnectionsSettings({ crews }: Props) {
     const input: ConnectionInput = {
       name,
       kind,
-      url,
+      url: resolveFormUrl(template, url),
       note: note || undefined,
       crewId: crewId || undefined,
       model: model || undefined,
@@ -187,6 +292,7 @@ export function ConnectionsSettings({ crews }: Props) {
       : addConnection(connections, input);
     if (!result.ok) {
       setError(result.error);
+      if (/name/i.test(result.error)) setDetailsOpen(true);
       return;
     }
     persist(result.connections);
@@ -226,51 +332,205 @@ export function ConnectionsSettings({ crews }: Props) {
     setTagsText((conn.tags ?? []).join(", "));
     setError(null);
     setConfirmDeleteId(null);
+    setOpenActionsId(null);
     const found = templateById(conn.templateId ?? undefined);
     setTemplateId(found ? found.id : CUSTOM_TEMPLATE_ID);
     const saved = getSecret(conn.id);
     setSecretSaved(Boolean(saved?.secret));
     setBasicUsername(saved?.username ?? found?.auth.basicUser ?? "");
     setSecretInput("");
+    setShowSecret(false);
     setClearSecret(false);
     setFetchedModels([]);
     setModelsStatus(null);
-    setFormProbe(null);
+    setModelsTone(null);
+    setFormTest(null);
+    setFormTools([]);
     prefillNameRef.current = "";
-    // The form sits below the list; move focus into it so keyboard users
-    // land at the start of the edit instead of hunting for the form.
-    nameInputRef.current?.focus();
+    setDetailsOpen(true);
+    focusOnEditRef.current = true;
   }
 
   async function handleTest(conn: ConnectionEntry) {
-    setProbes((prev) => ({ ...prev, [conn.id]: "pending" }));
+    setRowTests((prev) => ({ ...prev, [conn.id]: { status: "pending" } }));
     const found = templateById(conn.templateId ?? undefined);
     const saved = getSecret(conn.id);
-    const result = await probeConnection(conn, {
+    const deps = {
       template: found ?? undefined,
       secret: saved?.secret,
       username: saved?.username,
-    });
-    setProbes((prev) => ({ ...prev, [conn.id]: result }));
+    };
+    const isMcp =
+      found?.exec === "mcp" ||
+      found?.kind === "mcp" ||
+      conn.kind === "mcp" ||
+      isStdioUrl(conn.url);
+    if (isMcp) {
+      const result = await listMcpTools(conn, deps);
+      if (result.ok) {
+        setRowTests((prev) => ({
+          ...prev,
+          [conn.id]: {
+            status: "done",
+            tone: "ok",
+            text: `MCP connected · ${result.tools.length} ${
+              result.tools.length === 1 ? "tool" : "tools"
+            }`,
+            ...(result.tools.length > 0 ? { tools: result.tools } : {}),
+          },
+        }));
+      } else {
+        setRowTests((prev) => ({
+          ...prev,
+          [conn.id]: { status: "done", tone: "error", text: result.error },
+        }));
+      }
+      return;
+    }
+    const result = await probeConnection(conn, deps);
+    setRowTests((prev) => ({
+      ...prev,
+      [conn.id]: {
+        status: "done",
+        tone: probeTone(result),
+        text: probeSummary(result),
+      },
+    }));
   }
 
   async function handleFormTest() {
-    if (!url.trim()) return;
-    setFormProbe("pending");
+    const entryUrl = resolveFormUrl(template, url);
+    if (!entryUrl) {
+      setFormTest({
+        status: "done",
+        tone: "error",
+        title:
+          template.id === "mcp-stdio"
+            ? "Enter a command line to test."
+            : "Enter a URL first.",
+      });
+      return;
+    }
+    setFormTest({ status: "pending" });
+    setFormTools([]);
     const secret = formSecret();
-    const result = await probeConnection(
-      { url, templateId: template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id },
-      { template, secret: secret?.secret, username: secret?.username },
-    );
-    setFormProbe(result);
+    const entry = {
+      url: entryUrl,
+      templateId:
+        template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id,
+    };
+    const deps = {
+      template,
+      secret: secret?.secret,
+      username: secret?.username,
+    };
+    const isMcp = template.exec === "mcp" || kind === "mcp";
+    if (isMcp) {
+      const result = await listMcpTools(entry, deps);
+      if (result.ok) {
+        setFormTools(result.tools);
+        const count = result.tools.length;
+        setFormTest({
+          status: "done",
+          tone: "ok",
+          title: `MCP connected · ${count} ${count === 1 ? "tool" : "tools"}`,
+          ...(count === 0
+            ? { detail: "The server exposed no tools." }
+            : {}),
+        });
+      } else {
+        setFormTest({
+          status: "done",
+          tone: "error",
+          title: mcpFailureTitle(result),
+          detail: result.error,
+        });
+      }
+      return;
+    }
+    const probe = await probeConnection(entry, deps);
+    if (!probe.reachable) {
+      setFormTest({
+        status: "done",
+        tone: "error",
+        title: probe.reason === "timeout" ? "Timed out" : "Couldn't connect",
+        detail: probeSummary(probe),
+      });
+      return;
+    }
+    if (probe.status === 401 || probe.status === 403) {
+      setFormTest({
+        status: "done",
+        tone: "error",
+        title: `Auth rejected (HTTP ${probe.status})`,
+        detail: "Check your key or token, then test again.",
+      });
+      return;
+    }
+    if (probe.status === 404) {
+      setFormTest({
+        status: "done",
+        tone: "warn",
+        title: "Reachable, but nothing at that path (HTTP 404)",
+        detail: "Check the URL — wrong port or path?",
+      });
+      return;
+    }
+    if (probe.status < 200 || probe.status >= 400) {
+      setFormTest({
+        status: "done",
+        tone: "warn",
+        title: `Server answered HTTP ${probe.status}`,
+        detail: "It's reachable, but that status isn't a success. Check the endpoint.",
+      });
+      return;
+    }
+    if (template.modelsPath) {
+      const modelsResult = await fetchModels(entry, deps);
+      if (modelsResult.ok) {
+        const count = modelsResult.models.length;
+        setFetchedModels(modelsResult.models);
+        setModelsStatus(
+          count > 0
+            ? `Fetched ${count} models — pick one or keep typing.`
+            : "The server returned no models — type the model name.",
+        );
+        setModelsTone(count > 0 ? "ok" : "warn");
+        setFormTest({
+          status: "done",
+          tone: "ok",
+          title: `Connected · ${count} ${count === 1 ? "model" : "models"}`,
+          detail: `HTTP ${probe.status} · ${probe.latencyMs}ms`,
+        });
+      } else {
+        setFormTest({
+          status: "done",
+          tone: "ok",
+          title: `Connected · HTTP ${probe.status}`,
+          detail: `Couldn't read the model list: ${modelsResult.error}`,
+        });
+      }
+    } else {
+      setFormTest({
+        status: "done",
+        tone: "ok",
+        title: `Connected · HTTP ${probe.status}`,
+        detail: `${probe.latencyMs}ms`,
+      });
+    }
   }
 
   async function handleFetchModels() {
     setModelsPending(true);
     setModelsStatus(null);
+    setModelsTone(null);
     const secret = formSecret();
     const result = await fetchModels(
-      { url, templateId: template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id },
+      {
+        url: resolveFormUrl(template, url),
+        templateId:
+          template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id,
+      },
       { template, secret: secret?.secret, username: secret?.username },
     );
     setModelsPending(false);
@@ -281,9 +541,11 @@ export function ConnectionsSettings({ crews }: Props) {
           ? `Fetched ${result.models.length} models — pick one or keep typing.`
           : "The server returned no models — type the model name.",
       );
+      setModelsTone(result.models.length > 0 ? "ok" : "warn");
     } else {
       setFetchedModels([]);
       setModelsStatus(result.error);
+      setModelsTone("error");
     }
   }
 
@@ -302,357 +564,753 @@ export function ConnectionsSettings({ crews }: Props) {
   const crewNameFor = (id?: string) =>
     id ? (crews.find((c) => c.id === id)?.name ?? "Unknown crew") : null;
 
-  const secretFieldLabel =
-    template.auth.type === "basic"
-      ? "Password"
-      : template.auth.type === "apiKey"
-        ? "API key"
-        : "API key / token";
-
   return (
     <div className="connections">
       <p className="connections__hint">
         Saved service endpoints on this device. Nothing is contacted
-        automatically — <em>Test</em> probes only when you click it, and{" "}
-        <em>Copy bridge JSON</em> hands one to external tooling by hand.
+        automatically — <em>Test connection</em> only sends a request when
+        you click it, and keys stay on this device.
       </p>
 
       {connections.length > 0 ? (
-        <ul className="connections__list">
-          {connections.map((conn) => {
-            const rowTemplate = templateById(conn.templateId ?? undefined);
-            return (
-            <li key={conn.id} className="connections__row">
-              <div className="connections__main">
-                <span className="connections__name">
-                  {conn.name}
-                  <span className="connections__kind">
-                    {KIND_LABELS[conn.kind]}
-                  </span>
-                </span>
-                <span className="connections__url" title={conn.url}>
-                  {conn.url}
-                </span>
-                {rowTemplate ? (
-                  <span className="connections__meta">
-                    {rowTemplate.label} ·{" "}
-                    {hasSecret(conn.id) ? "Key saved" : "No key"}
-                  </span>
-                ) : null}
-                {crewNameFor(conn.crewId) ? (
-                  <span className="connections__meta">
-                    Crew: {crewNameFor(conn.crewId)}
-                  </span>
-                ) : null}
-                {conn.model ? (
-                  <span className="connections__meta">Model: {conn.model}</span>
-                ) : null}
-                {conn.note ? (
-                  <span className="connections__meta">{conn.note}</span>
-                ) : null}
-                {probes[conn.id] === "pending" ? (
-                  <span className="connections__meta">Testing…</span>
-                ) : probes[conn.id] ? (
-                  <span className="connections__meta">
-                    {probeSummary(probes[conn.id] as ConnectionProbe)}
-                  </span>
-                ) : null}
-              </div>
-              <div className="connections__actions">
-                <a
-                  className="btn btn--ghost connections__btn"
-                  href={conn.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Open ${conn.name} in a new tab`}
+        <section className="connections__saved" aria-label="Saved connections">
+          <div className="connections__section-head">
+            <h3 className="connections__section-title">Saved connections</h3>
+            <span className="connections__count">{connections.length}</span>
+          </div>
+          <ul className="connections__list">
+            {connections.map((conn) => {
+              const rowTemplate = templateById(conn.templateId ?? undefined);
+              const rowTest = rowTests[conn.id];
+              const menuOpen = openActionsId === conn.id;
+              const scheme = connectionScheme(conn.url);
+              const canOpen = scheme === "http" || scheme === "https";
+              const keySaved = hasSecret(conn.id);
+              return (
+                <li
+                  key={conn.id}
+                  className={`connections__row${
+                    editingId === conn.id ? " connections__row--editing" : ""
+                  }`}
                 >
-                  Open
-                </a>
-                <button
-                  type="button"
-                  className="btn btn--ghost connections__btn"
-                  aria-label={
-                    copied === `${conn.id}-url`
-                      ? `Copied! URL for ${conn.name}`
-                      : `Copy URL for ${conn.name}`
-                  }
-                  onClick={() => void handleCopy(conn.url, `${conn.id}-url`)}
-                >
-                  {copied === `${conn.id}-url` ? "Copied!" : "Copy URL"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost connections__btn"
-                  aria-label={
-                    copied === `${conn.id}-json`
-                      ? `Copied! bridge JSON for ${conn.name}`
-                      : `Copy bridge JSON for ${conn.name}`
-                  }
-                  onClick={() =>
-                    void handleCopy(
-                      connectionToBridgeJson(conn),
-                      `${conn.id}-json`,
+                  <div className="connections__row-head">
+                    <div className="connections__row-title">
+                      <span className="connections__provider-badge">
+                        {rowTemplate && rowTemplate.id !== CUSTOM_TEMPLATE_ID
+                          ? rowTemplate.label
+                          : KIND_LABELS[conn.kind]}
+                      </span>
+                      <span className="connections__name">{conn.name}</span>
+                    </div>
+                    <div className="connections__row-actions">
+                      <button
+                        type="button"
+                        className="btn btn--primary connections__btn"
+                        aria-label={`Test ${conn.name}`}
+                        disabled={rowTest?.status === "pending"}
+                        onClick={() => void handleTest(conn)}
+                      >
+                        {rowTest?.status === "pending" ? "Testing…" : "Test"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        aria-label={`Edit ${conn.name}`}
+                        onClick={() => startEdit(conn)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        aria-expanded={menuOpen}
+                        aria-controls={`conn-actions-${conn.id}`}
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          setOpenActionsId(menuOpen ? null : conn.id);
+                        }}
+                      >
+                        {menuOpen ? "Less" : "More"}
+                      </button>
+                    </div>
+                  </div>
+                  <span className="connections__url" title={conn.url}>
+                    {conn.url}
+                  </span>
+                  <div className="connections__chips">
+                    <span className="connections__chip">
+                      {KIND_LABELS[conn.kind]}
+                    </span>
+                    {rowTemplate && rowTemplate.auth.type !== "none" ? (
+                      <span
+                        className={`connections__chip${
+                          keySaved ? " connections__chip--ok" : ""
+                        }`}
+                      >
+                        {keySaved ? "Key saved" : "No key"}
+                      </span>
+                    ) : null}
+                    {conn.model ? (
+                      <span className="connections__chip">Model: {conn.model}</span>
+                    ) : null}
+                    {crewNameFor(conn.crewId) ? (
+                      <span className="connections__chip">
+                        Crew: {crewNameFor(conn.crewId)}
+                      </span>
+                    ) : null}
+                    {(conn.tags ?? []).map((tag) => (
+                      <span
+                        key={tag}
+                        className="connections__chip connections__chip--tag"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                  {conn.note ? (
+                    <p className="connections__note">{conn.note}</p>
+                  ) : null}
+                  {rowTest ? (
+                    rowTest.status === "pending" ? (
+                      <div
+                        className="connections__banner connections__banner--pending"
+                        role="status"
+                      >
+                        <span
+                          className="connections__banner-icon"
+                          aria-hidden="true"
+                        >
+                          {BANNER_ICONS.pending}
+                        </span>
+                        <div className="connections__banner-body">
+                          <div className="connections__banner-title">
+                            Testing connection…
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        className={`connections__banner connections__banner--${rowTest.tone}`}
+                        role="status"
+                      >
+                        <span
+                          className="connections__banner-icon"
+                          aria-hidden="true"
+                        >
+                          {BANNER_ICONS[rowTest.tone]}
+                        </span>
+                        <div className="connections__banner-body">
+                          <div className="connections__banner-title">
+                            {rowTest.text}
+                          </div>
+                          {rowTest.tools && rowTest.tools.length > 0 ? (
+                            <details className="connections__row-tools">
+                              <summary>
+                                Show {rowTest.tools.length} discovered{" "}
+                                {rowTest.tools.length === 1 ? "tool" : "tools"}
+                              </summary>
+                              <ul className="connections__tool-list">
+                                {rowTest.tools.map((tool) => (
+                                  <li key={tool.name} className="connections__tool">
+                                    <span className="connections__tool-name">
+                                      {tool.name}
+                                    </span>
+                                    {tool.description ? (
+                                      <span
+                                        className="connections__tool-desc"
+                                        title={tool.description}
+                                      >
+                                        {tool.description}
+                                      </span>
+                                    ) : null}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          ) : null}
+                        </div>
+                      </div>
                     )
-                  }
-                >
-                  {copied === `${conn.id}-json`
-                    ? "Copied!"
-                    : "Copy bridge JSON"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost connections__btn"
-                  aria-label={`Test ${conn.name} reachability`}
-                  disabled={probes[conn.id] === "pending"}
-                  onClick={() => void handleTest(conn)}
-                >
-                  {probes[conn.id] === "pending" ? "Testing…" : "Test"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost connections__btn"
-                  aria-label={`Edit ${conn.name}`}
-                  onClick={() => startEdit(conn)}
-                >
-                  Edit
-                </button>
-                {confirmDeleteId === conn.id ? (
-                  <button
-                    type="button"
-                    className="btn btn--danger connections__btn"
-                    aria-label={`Confirm delete ${conn.name}`}
-                    onClick={() => {
-                      deleteSecret(conn.id);
-                      persist(removeConnection(connections, conn.id));
-                      if (editingId === conn.id) resetForm();
-                      setConfirmDeleteId(null);
-                    }}
-                  >
-                    Confirm delete
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn--ghost connections__btn"
-                    aria-label={`Delete ${conn.name}`}
-                    onClick={() => setConfirmDeleteId(conn.id)}
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            </li>
-            );
-          })}
-        </ul>
+                  ) : null}
+                  {menuOpen ? (
+                    <div
+                      className="connections__subactions"
+                      id={`conn-actions-${conn.id}`}
+                      role="group"
+                      aria-label={`More actions for ${conn.name}`}
+                    >
+                      {canOpen ? (
+                        <a
+                          className="btn btn--ghost connections__btn"
+                          href={conn.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${conn.name} in a new tab`}
+                        >
+                          Open
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        aria-label={
+                          copied === `${conn.id}-url`
+                            ? `Copied! URL for ${conn.name}`
+                            : `Copy URL for ${conn.name}`
+                        }
+                        onClick={() =>
+                          void handleCopy(conn.url, `${conn.id}-url`)
+                        }
+                      >
+                        {copied === `${conn.id}-url` ? "Copied!" : "Copy URL"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        aria-label={
+                          copied === `${conn.id}-json`
+                            ? `Copied! bridge JSON for ${conn.name}`
+                            : `Copy bridge JSON for ${conn.name}`
+                        }
+                        onClick={() =>
+                          void handleCopy(
+                            connectionToBridgeJson(conn),
+                            `${conn.id}-json`,
+                          )
+                        }
+                      >
+                        {copied === `${conn.id}-json`
+                          ? "Copied!"
+                          : "Copy bridge JSON"}
+                      </button>
+                      {confirmDeleteId === conn.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn--danger connections__btn"
+                            aria-label={`Confirm delete ${conn.name}`}
+                            onClick={() => {
+                              deleteSecret(conn.id);
+                              persist(removeConnection(connections, conn.id));
+                              if (editingId === conn.id) resetForm();
+                              setConfirmDeleteId(null);
+                              setOpenActionsId(null);
+                            }}
+                          >
+                            Confirm delete
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--ghost connections__btn"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn--ghost connections__btn connections__btn--danger"
+                          aria-label={`Delete ${conn.name}`}
+                          onClick={() => setConfirmDeleteId(conn.id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       ) : (
-        <p className="connections__hint">No connections saved yet.</p>
+        <p className="connections__hint">
+          No connections saved yet — pick a provider below to add your first.
+        </p>
       )}
 
-      <form className="connections__form" onSubmit={onSubmit}>
-        <label className="field">
-          <span>Provider</span>
-          <select
-            className="mic-select"
-            value={templateId}
-            onChange={(e) => applyTemplate(e.target.value)}
-            aria-label="Provider"
-          >
-            {TEMPLATE_GROUPS.map((group) => (
-              <optgroup key={group.id} label={group.label}>
-                {CONNECTION_TEMPLATES.filter((t) => t.group === group.id).map(
-                  (t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ),
-                )}
-              </optgroup>
-            ))}
-            <option value={CUSTOM_TEMPLATE_ID}>Custom / other</option>
-          </select>
-        </label>
-        <label className="field">
-          <span>Name</span>
-          <input
-            ref={nameInputRef}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Local API"
-            maxLength={60}
-            aria-describedby={error ? "connections-form-error" : undefined}
-          />
-        </label>
-        <label className="field">
-          <span>Kind</span>
-          <select
-            className="mic-select"
-            value={kind}
-            onChange={(e) => setKind(e.target.value as ConnectionKind)}
-          >
-            {CONNECTION_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {KIND_LABELS[k]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>URL</span>
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder={template.urlPlaceholder ?? "https://…"}
-            aria-describedby={error ? "connections-form-error" : undefined}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {template.hint ? (
-            <span className="connections__meta">{template.hint}</span>
-          ) : null}
-        </label>
-        <label className="field">
-          <span>Model (optional, for export)</span>
-          <input
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder={template.modelHint ?? "e.g. qwen3:8b"}
-            list="connection-models"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        <datalist id="connection-models">
-          {fetchedModels.slice(0, 200).map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-        {template.modelsPath ? (
-          <div className="room-create__row">
-            <button
-              type="button"
-              className="btn btn--ghost room-create__btn"
-              onClick={() => void handleFetchModels()}
-              disabled={modelsPending}
-            >
-              {modelsPending ? "Fetching…" : "Fetch models"}
-            </button>
-            {modelsStatus ? (
-              <span className="connections__meta">{modelsStatus}</span>
+      <form
+        ref={formRef}
+        className="connections__form connections__form--setup"
+        onSubmit={onSubmit}
+        aria-label={editingId ? "Edit connection" : "Add a connection"}
+      >
+        <div className="connections__form-card">
+          <div className="connections__form-head">
+            <h3 className="connections__form-title">
+              {editingId ? "Edit connection" : "Add a connection"}
+            </h3>
+            {editingId ? (
+              <span className="connections__editing-chip">Editing</span>
             ) : null}
           </div>
-        ) : null}
-        {template.auth.type !== "none" ? (
-          <>
-            {template.auth.type === "basic" ? (
+
+          <section
+            className="connections__step"
+            aria-labelledby="connections-step-provider"
+          >
+            <div className="connections__step-head">
+              <span className="connections__step-num" aria-hidden="true">
+                1
+              </span>
+              <h4
+                className="connections__step-title"
+                id="connections-step-provider"
+              >
+                Provider &amp; URL
+              </h4>
+            </div>
+            <div className="connections__step-body">
+              <div className="connections__provider-groups">
+                {TEMPLATE_GROUPS.map((group) => {
+                  const templates = CONNECTION_TEMPLATES.filter(
+                    (t) => t.group === group.id,
+                  );
+                  if (templates.length === 0) return null;
+                  return (
+                    <fieldset key={group.id} className="connections__group">
+                      <legend className="connections__group-label">
+                        {group.label}
+                      </legend>
+                      <div className="connections__provider-grid">
+                        {templates.map((t) => {
+                          const active = templateId === t.id;
+                          return (
+                            <label
+                              key={t.id}
+                              className={`connections__provider${
+                                active
+                                  ? " connections__provider--active"
+                                  : ""
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="connections-provider"
+                                value={t.id}
+                                checked={active}
+                                onChange={() => applyTemplate(t.id)}
+                              />
+                              <span className="connections__provider-name">
+                                {t.label}
+                              </span>
+                              <span className="connections__provider-desc">
+                                {t.summary}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  );
+                })}
+              </div>
+
+              {isStdioField ? (
+                <label className="field">
+                  <span>Command line (runs locally, no shell)</span>
+                  <input
+                    value={stdioInputValue(url)}
+                    onChange={(e) =>
+                      setUrl(
+                        e.target.value.trim()
+                          ? `stdio://${e.target.value}`
+                          : "",
+                      )
+                    }
+                    placeholder={
+                      template.urlPlaceholder
+                        ? template.urlPlaceholder.replace(/^stdio:\/\//, "")
+                        : "npx -y @modelcontextprotocol/server-everything"
+                    }
+                    aria-describedby={error ? "connections-form-error" : undefined}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <span className="connections__meta">
+                    Stored as <code>stdio://&lt;command&gt;</code>. Test starts
+                    it once, lists its tools, then stops it.
+                  </span>
+                </label>
+              ) : (
+                <label className="field">
+                  <span>URL</span>
+                  <input
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder={template.urlPlaceholder ?? "https://…"}
+                    aria-describedby={error ? "connections-form-error" : undefined}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              {template.hint ? (
+                <p className="connections__note">{template.hint}</p>
+              ) : null}
+            </div>
+          </section>
+
+          <section
+            className="connections__step"
+            aria-labelledby="connections-step-auth"
+          >
+            <div className="connections__step-head">
+              <span className="connections__step-num" aria-hidden="true">
+                2
+              </span>
+              <h4
+                className="connections__step-title"
+                id="connections-step-auth"
+              >
+                Authentication
+              </h4>
+            </div>
+            <div className="connections__step-body">
+              {template.auth.type === "none" ? (
+                <p className="connections__note">
+                  No key or token needed for this provider.
+                </p>
+              ) : (
+                <>
+                  {template.auth.type === "basic" ? (
+                    <label className="field">
+                      <span>Username</span>
+                      <input
+                        value={basicUsername}
+                        onChange={(e) => setBasicUsername(e.target.value)}
+                        placeholder="opencode"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </label>
+                  ) : null}
+                  <div className="field">
+                    <label htmlFor="connections-secret">
+                      {secretFieldLabel(template)}
+                    </label>
+                    <div className="connections__secret">
+                      <input
+                        id="connections-secret"
+                        type={showSecret ? "text" : "password"}
+                        value={secretInput}
+                        onChange={(e) => {
+                          setSecretInput(e.target.value);
+                          if (e.target.value) setClearSecret(false);
+                        }}
+                        placeholder={
+                          editingId && secretSaved
+                            ? "•••••••• saved on this device — leave blank to keep"
+                            : template.id === "github-mcp"
+                              ? "github_pat_… or ghp_…"
+                              : undefined
+                        }
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      <button
+                        type="button"
+                        className="connections__secret-toggle"
+                        aria-label={showSecret ? "Hide key" : "Show key"}
+                        aria-pressed={showSecret}
+                        onClick={() => setShowSecret((v) => !v)}
+                      >
+                        {showSecret ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                  </div>
+                  {template.id === "github-mcp" ? (
+                    <p className="connections__note">
+                      Paste a GitHub personal access token (classic or
+                      fine-grained). It is sent only as a Bearer token to the
+                      GitHub MCP endpoint.
+                    </p>
+                  ) : null}
+                  {editingId && secretSaved ? (
+                    <div className="connections__saved-key">
+                      <span>
+                        {clearSecret
+                          ? "Saved key will be removed when you save."
+                          : "Saved key on this device — leave blank to keep it."}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        aria-pressed={clearSecret}
+                        onClick={() => setClearSecret((v) => !v)}
+                      >
+                        {clearSecret ? "Keep saved key" : "Remove saved key"}
+                      </button>
+                    </div>
+                  ) : null}
+                  <p className="connections__note">
+                    Stored only on this device. Never included in exports or
+                    invites.
+                  </p>
+                </>
+              )}
+            </div>
+          </section>
+
+          <section
+            className="connections__step"
+            aria-labelledby="connections-step-model"
+          >
+            <div className="connections__step-head">
+              <span className="connections__step-num" aria-hidden="true">
+                3
+              </span>
+              <h4
+                className="connections__step-title"
+                id="connections-step-model"
+              >
+                Model
+              </h4>
+            </div>
+            <div className="connections__step-body">
               <label className="field">
-                <span>Username</span>
+                <span>Model (optional)</span>
                 <input
-                  value={basicUsername}
-                  onChange={(e) => setBasicUsername(e.target.value)}
-                  placeholder="opencode"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder={template.modelHint ?? "e.g. qwen3:8b"}
+                  list="connection-models"
                   autoComplete="off"
                   spellCheck={false}
                 />
               </label>
-            ) : null}
-            <label className="field">
-              <span>{secretFieldLabel}</span>
-              <input
-                type="password"
-                value={secretInput}
-                onChange={(e) => setSecretInput(e.target.value)}
-                placeholder={
-                  editingId && secretSaved
-                    ? "•••••••• saved on this device — leave blank to keep"
-                    : undefined
-                }
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            {editingId && secretSaved ? (
-              <label className="audio-filter">
-                <input
-                  type="checkbox"
-                  checked={clearSecret}
-                  onChange={(e) => setClearSecret(e.target.checked)}
-                />
-                <span>Remove saved key</span>
+              <datalist id="connection-models">
+                {fetchedModels.slice(0, 200).map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              {template.modelsPath ? (
+                <div className="connections__row-inline">
+                  <button
+                    type="button"
+                    className="btn btn--ghost connections__btn"
+                    onClick={() => void handleFetchModels()}
+                    disabled={
+                      modelsPending || !resolveFormUrl(template, url)
+                    }
+                  >
+                    {modelsPending ? "Fetching…" : "Fetch models"}
+                  </button>
+                  {modelsStatus ? (
+                    <span
+                      className={`connections__inline-status${
+                        modelsTone
+                          ? ` connections__inline-status--${modelsTone}`
+                          : ""
+                      }`}
+                    >
+                      {modelsStatus}
+                    </span>
+                  ) : (
+                    <span className="connections__inline-status">
+                      {template.modelHint
+                        ? `Suggested: ${template.modelHint}`
+                        : "Pick from the list or type a model name."}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="connections__note">
+                  {template.kind === "mcp" || template.exec === "mcp"
+                    ? "MCP servers don't need a model — leave this blank."
+                    : template.kind === "agent"
+                      ? "Optional for this provider — leave blank unless your setup needs one."
+                      : "This provider doesn't publish a model list — type a model name only if you need one."}
+                </p>
+              )}
+            </div>
+          </section>
+
+          <details
+            className="connections__optional"
+            open={detailsOpen}
+            onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
+          >
+            <summary>
+              <span className="connections__step-summary-title">
+                <span className="connections__step-num" aria-hidden="true">
+                  4
+                </span>
+                Optional details
+              </span>
+              <span className="connections__optional-hint">
+                {name ? name : "Name, crew link, tags, note"}
+              </span>
+            </summary>
+            <div className="connections__optional-body">
+              <div className="connections__optional-grid">
+                <label className="field">
+                  <span>Name (required)</span>
+                  <input
+                    ref={nameInputRef}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Local API"
+                    maxLength={60}
+                    aria-describedby={
+                      error ? "connections-form-error" : undefined
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Kind</span>
+                  <select
+                    className="mic-select"
+                    value={kind}
+                    onChange={(e) =>
+                      setKind(e.target.value as ConnectionKind)
+                    }
+                  >
+                    {CONNECTION_KINDS.map((k) => (
+                      <option key={k} value={k}>
+                        {KIND_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="field">
+                <span>Crew link (optional)</span>
+                <select
+                  className="mic-select"
+                  value={crewId}
+                  onChange={(e) => setCrewId(e.target.value)}
+                >
+                  <option value="">No crew link</option>
+                  {crews.map((crew) => (
+                    <option key={crew.id} value={crew.id}>
+                      {crew.name}
+                    </option>
+                  ))}
+                </select>
               </label>
-            ) : null}
-            <span className="connections__meta">
-              Stored only on this device. Never included in exports or
-              invites.
-            </span>
-          </>
-        ) : null}
-        <label className="field">
-          <span>Crew link (optional)</span>
-          <select
-            className="mic-select"
-            value={crewId}
-            onChange={(e) => setCrewId(e.target.value)}
-          >
-            <option value="">No crew link</option>
-            {crews.map((crew) => (
-              <option key={crew.id} value={crew.id}>
-                {crew.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Tags (comma-separated, optional)</span>
-          <input
-            value={tagsText}
-            onChange={(e) => setTagsText(e.target.value)}
-            placeholder="local, tts"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        <label className="field">
-          <span>Note (optional)</span>
-          <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Anything worth remembering"
-            maxLength={280}
-          />
-        </label>
-        {error ? (
-          <p className="gate__error" role="alert" id="connections-form-error">
-            {error}
-          </p>
-        ) : null}
-        <div className="room-create__row">
-          <button
-            type="button"
-            className="btn btn--ghost room-create__btn"
-            onClick={() => void handleFormTest()}
-            disabled={formProbe === "pending"}
-          >
-            {formProbe === "pending" ? "Testing…" : "Test"}
-          </button>
-          <button type="submit" className="btn btn--primary room-create__btn">
-            {editingId ? "Save connection" : "Add connection"}
-          </button>
-          {editingId ? (
+              <label className="field">
+                <span>Tags (comma-separated, optional)</span>
+                <input
+                  value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)}
+                  placeholder="local, tts"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label className="field">
+                <span>Note (optional)</span>
+                <input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Anything worth remembering"
+                  maxLength={280}
+                />
+              </label>
+            </div>
+          </details>
+
+          {error ? (
+            <p
+              className="gate__error connections__error"
+              role="alert"
+              id="connections-form-error"
+            >
+              {error}
+            </p>
+          ) : null}
+
+          <div className="connections__actions-row">
             <button
               type="button"
-              className="btn btn--ghost room-create__btn"
-              onClick={resetForm}
+              className="btn btn--primary"
+              onClick={() => void handleFormTest()}
+              disabled={formTest?.status === "pending"}
             >
-              Cancel
+              {formTest?.status === "pending"
+                ? "Testing…"
+                : "Test connection"}
             </button>
+            <button type="submit" className="btn btn--ghost">
+              {editingId ? "Save connection" : "Add connection"}
+            </button>
+            {editingId ? (
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={resetForm}
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+
+          {formTest ? (
+            formTest.status === "pending" ? (
+              <div
+                className="connections__banner connections__banner--pending"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="connections__banner-icon" aria-hidden="true">
+                  {BANNER_ICONS.pending}
+                </span>
+                <div className="connections__banner-body">
+                  <div className="connections__banner-title">
+                    Testing connection…
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div
+                className={`connections__banner connections__banner--${formTest.tone}`}
+                role="status"
+                aria-live="polite"
+              >
+                <span className="connections__banner-icon" aria-hidden="true">
+                  {BANNER_ICONS[formTest.tone]}
+                </span>
+                <div className="connections__banner-body">
+                  <div className="connections__banner-title">
+                    {formTest.title}
+                  </div>
+                  {formTest.detail ? (
+                    <div className="connections__banner-detail">
+                      {formTest.detail}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            )
+          ) : null}
+
+          {formTools.length > 0 ? (
+            <div className="connections__tools">
+              <div className="connections__tools-head">
+                <span>Discovered tools</span>
+                <span className="connections__tools-count">
+                  {formTools.length}{" "}
+                  {formTools.length === 1 ? "tool" : "tools"}
+                </span>
+              </div>
+              <ul className="connections__tool-list">
+                {formTools.map((tool) => (
+                  <li key={tool.name} className="connections__tool">
+                    <span className="connections__tool-name">{tool.name}</span>
+                    <span
+                      className="connections__tool-desc"
+                      title={tool.description ?? "No description"}
+                    >
+                      {tool.description ?? "No description"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </div>
-        {formProbe === "pending" ? (
-          <p className="connections__meta">Testing…</p>
-        ) : formProbe ? (
-          <p className="connections__meta">{probeSummary(formProbe)}</p>
-        ) : null}
       </form>
     </div>
   );

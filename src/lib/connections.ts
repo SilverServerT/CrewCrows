@@ -1,9 +1,13 @@
 import type { CrewStorage } from "./crews";
 import {
+  connectionAuthHeaders,
   templateById,
   type ConnectionTemplate,
 } from "./connectionTemplates";
+import { mcpHandshake, type StdioToolsFn } from "./mcp";
 import { version as CREW_VERSION } from "../../package.json";
+
+export { connectionAuthHeaders };
 
 /**
  * Device-level connections list: user-saved service endpoints (web/API/
@@ -65,7 +69,19 @@ const TEMPLATE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const CREW_ID_MAX_LENGTH = 128;
 const TAG_MAX_LENGTH = 32;
 const TAG_MAX_COUNT = 8;
-const ALLOWED_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
+const ALLOWED_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:", "stdio:"]);
+const STDIO_PREFIX = "stdio://";
+
+/** True when a connection URL represents a local stdio MCP command line. */
+export function isStdioUrl(url: string): boolean {
+  return typeof url === "string" && /^stdio:\/\//i.test(url.trim());
+}
+
+/** The raw command line stored after `stdio://` ("" when not stdio). */
+export function stdioCommandFromUrl(url: string): string {
+  if (!isStdioUrl(url)) return "";
+  return url.trim().slice(STDIO_PREFIX.length).trim();
+}
 
 function defaultStorage(): CrewStorage | null {
   try {
@@ -111,26 +127,55 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
   if (rawUrl.length > URL_MAX_LENGTH) {
     return { ok: false, error: `URL is too long (max ${URL_MAX_LENGTH}).` };
   }
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return { ok: false, error: "That doesn't look like a valid URL." };
-  }
-  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
-    return {
-      ok: false,
-      error: "URL must start with http://, https://, ws://, or wss://.",
-    };
-  }
-  if (!parsed.hostname) {
-    return { ok: false, error: "URL needs a host." };
-  }
-  if (parsed.username || parsed.password) {
-    return {
-      ok: false,
-      error: "URLs with embedded credentials aren't allowed — use a token-free URL.",
-    };
+  let normalizedUrl: string;
+  if (/^stdio:/i.test(rawUrl)) {
+    if (!/^stdio:\/\//i.test(rawUrl)) {
+      return {
+        ok: false,
+        error: "stdio commands must start with stdio://.",
+      };
+    }
+    const command = rawUrl.slice(STDIO_PREFIX.length).trim();
+    if (!command) {
+      return { ok: false, error: "Command line is required after stdio://." };
+    }
+    // Reject control characters/newlines: command lines are tokenized,
+    // never handed to a shell.
+    for (const ch of command) {
+      const code = ch.charCodeAt(0);
+      if (code < 32 || code === 127) {
+        return {
+          ok: false,
+          error: "stdio command can't contain newlines or control characters.",
+        };
+      }
+    }
+    normalizedUrl = `${STDIO_PREFIX}${command}`;
+  } else {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return { ok: false, error: "That doesn't look like a valid URL." };
+    }
+    if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+      return {
+        ok: false,
+        error:
+          "URL must start with http://, https://, ws://, wss://, or stdio://.",
+      };
+    }
+    if (!parsed.hostname) {
+      return { ok: false, error: "URL needs a host." };
+    }
+    if (parsed.username || parsed.password) {
+      return {
+        ok: false,
+        error:
+          "URLs with embedded credentials aren't allowed — use a token-free URL.",
+      };
+    }
+    normalizedUrl = parsed.href;
   }
 
   const note = cleanOptional(input.note, NOTE_MAX_LENGTH, "Note");
@@ -187,7 +232,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     value: {
       name,
       kind: input.kind,
-      url: parsed.href,
+      url: normalizedUrl,
       ...(note.value ? { note: note.value } : {}),
       ...(crewId.value ? { crewId: crewId.value } : {}),
       ...(model.value ? { model: model.value } : {}),
@@ -342,6 +387,7 @@ export function removeConnection(
 
 /** URL scheme without the colon (`https`, `ws`, …), or "" if unparseable. */
 export function connectionScheme(url: string): string {
+  if (isStdioUrl(url)) return "stdio";
   try {
     return new URL(url).protocol.replace(/:$/, "");
   } catch {
@@ -400,11 +446,15 @@ export type ConnectionProbe =
       reachable: true;
       status: number;
       latencyMs: number;
+      /** Optional honest detail (e.g. MCP handshake/protocol failure text). */
+      detail?: string;
     }
   | {
       reachable: false;
       reason: "timeout" | "network";
       latencyMs: number;
+      /** Optional plain-language detail overriding the generic reason text. */
+      detail?: string;
     };
 
 /** Args for the main-process fetch proxy (electron "net:fetch"). */
@@ -438,6 +488,8 @@ export type ProbeConnectionDeps = {
   username?: string;
   /** Resolved template; defaults to templateById(entry.templateId). */
   template?: ConnectionTemplate | null;
+  /** Stdio desktop IPC override (tests inject a fake). */
+  stdioToolsFn?: StdioToolsFn;
 };
 
 export const PROBE_TIMEOUT_MS = 6000;
@@ -475,51 +527,6 @@ export function joinUrlPath(baseUrl: string, path: string): string {
     ...probeSegs,
   ];
   return `${base.origin}/${merged.join("/")}`;
-}
-
-function base64Utf8(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-/**
- * Auth headers for a template + secret. Anthropic's apiKey template
- * also carries `anthropic-version` (required by GET /v1/models).
- * No secret → no credential header (Anthropic version still sent;
- * harmless and keeps the probe shape honest).
- */
-export function connectionAuthHeaders(
-  template: ConnectionTemplate,
-  secret?: string,
-  username?: string,
-): Record<string, string> {
-  const value = typeof secret === "string" ? secret.trim() : "";
-  const headers: Record<string, string> = {};
-  if (template.id === "anthropic") {
-    headers["anthropic-version"] = "2023-06-01";
-  }
-  if (!value) return headers;
-  switch (template.auth.type) {
-    case "bearer":
-      headers.Authorization = `Bearer ${value}`;
-      break;
-    case "apiKey":
-      headers["x-api-key"] = value;
-      break;
-    case "basic": {
-      const user =
-        (typeof username === "string" ? username.trim() : "") ||
-        template.auth.basicUser ||
-        "opencode";
-      headers.Authorization = `Basic ${base64Utf8(`${user}:${value}`)}`;
-      break;
-    }
-    default:
-      break;
-  }
-  return headers;
 }
 
 function resolveTemplate(
@@ -621,17 +628,8 @@ async function timedRequest(
   }
 }
 
-function mcpInitializeBody(): string {
-  return JSON.stringify({
-    jsonrpc: "2.0",
-    id: 1,
-    method: "initialize",
-    params: {
-      protocolVersion: "2025-03-26",
-      capabilities: {},
-      clientInfo: { name: "crew-ai-crows", version: CREW_VERSION },
-    },
-  });
+function isMcpTemplate(template: ConnectionTemplate | null): boolean {
+  return Boolean(template && (template.exec === "mcp" || template.kind === "mcp"));
 }
 
 export async function probeConnection(
@@ -639,28 +637,73 @@ export async function probeConnection(
   deps: ProbeConnectionDeps = {},
 ): Promise<ConnectionProbe> {
   const now = deps.now ?? (() => Date.now());
+  const template = resolveTemplate(entry, deps);
+  if (isMcpTemplate(template)) {
+    const started = now();
+    const result = await mcpHandshake(
+      { url: entry.url, templateId: entry.templateId },
+      {
+        netFetchFn: deps.netFetchFn,
+        fetchFn: deps.fetchFn,
+        timeoutMs: deps.timeoutMs,
+        secret: deps.secret,
+        username: deps.username,
+        template: template ?? undefined,
+        stdioToolsFn: deps.stdioToolsFn,
+      },
+    );
+    const latencyMs = Math.max(0, Math.round(now() - started));
+    if (result.ok) {
+      return { reachable: true, status: 200, latencyMs };
+    }
+    if (result.kind === "auth") {
+      return {
+        reachable: true,
+        status: result.status ?? 401,
+        latencyMs,
+      };
+    }
+    if (result.kind === "http" || (result.status !== undefined && result.status >= 400)) {
+      return {
+        reachable: true,
+        status: result.status ?? 404,
+        latencyMs,
+        ...(result.error ? { detail: result.error } : {}),
+      };
+    }
+    if (result.kind === "timeout") {
+      return {
+        reachable: false,
+        reason: "timeout",
+        latencyMs,
+        ...(result.error ? { detail: result.error } : {}),
+      };
+    }
+    return {
+      reachable: false,
+      reason: "network",
+      latencyMs,
+      ...(result.error ? { detail: result.error } : {}),
+    };
+  }
   const timeoutMs = deps.timeoutMs ?? PROBE_TIMEOUT_MS;
   const started = now();
-  const template = resolveTemplate(entry, deps);
   let url = entry.url;
   let method: "GET" | "POST" = "GET";
   let headers: Record<string, string> | undefined;
-  let body: string | undefined;
   if (template && template.id !== "custom") {
     url = joinUrlPath(entry.url, template.probe.path);
     method = template.probe.method;
     headers = connectionAuthHeaders(template, deps.secret, deps.username);
     if (method === "POST") {
-      body = mcpInitializeBody();
       headers = {
         ...headers,
         "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
       };
     }
   }
   try {
-    const res = await timedRequest(url, method, headers, body, timeoutMs, deps);
+    const res = await timedRequest(url, method, headers, undefined, timeoutMs, deps);
     return {
       reachable: true,
       status: res.status,
@@ -678,6 +721,7 @@ export async function probeConnection(
 /** Honest one-line rendering of a probe result (shared by Settings UIs). */
 export function probeSummary(probe: ConnectionProbe): string {
   if (!probe.reachable) {
+    if (probe.detail) return probe.detail;
     return probe.reason === "timeout"
       ? "No answer within 6s (timed out) — is it running and on this network?"
       : "Couldn't reach — network, DNS, or the server blocked the request (CORS). For a LAN server, enable CORS on it or use the desktop app.";
@@ -686,8 +730,12 @@ export function probeSummary(probe: ConnectionProbe): string {
     return `Reachable — auth rejected (HTTP ${probe.status}). Check the credential.`;
   }
   if (probe.status === 404) {
-    return "Reachable — nothing answered at that path (HTTP 404). Check the URL (wrong port or path?).";
+    return (
+      probe.detail ??
+      "Reachable — nothing answered at that path (HTTP 404). Check the URL (wrong port or path?)."
+    );
   }
+  if (probe.detail) return probe.detail;
   return `Reachable · HTTP ${probe.status} · ${probe.latencyMs}ms`;
 }
 
@@ -697,15 +745,13 @@ export type FetchModelsResult =
 
 const FETCH_MODELS_CAP = 500;
 
-function parseModelList(bodyText: string): string[] | null {
+export function parseModelList(bodyText: string): string[] | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(bodyText);
   } catch {
     return null;
   }
-  if (!parsed || typeof parsed !== "object") return null;
-  const obj = parsed as Record<string, unknown>;
   const out: string[] = [];
   const seen = new Set<string>();
   const push = (value: unknown) => {
@@ -715,11 +761,29 @@ function parseModelList(bodyText: string): string[] | null {
     seen.add(trimmed);
     out.push(trimmed);
   };
+  // Top-level array: GitHub Models /catalog/models and similar catalogs
+  // return [{ id }] or [{ name }] (bare strings tolerated too).
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (typeof item === "string") {
+        push(item);
+      } else if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        push(typeof rec.id === "string" && rec.id.trim() ? rec.id : rec.name);
+      }
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const obj = parsed as Record<string, unknown>;
   // Ollama native: { models: [{ name, ... }] }
   if (Array.isArray(obj.models)) {
     for (const item of obj.models) {
       if (item && typeof item === "object") {
-        push((item as Record<string, unknown>).name);
+        const rec = item as Record<string, unknown>;
+        push(typeof rec.name === "string" && rec.name.trim() ? rec.name : rec.id);
+      } else if (typeof item === "string") {
+        push(item);
       }
     }
     return out.slice(0, FETCH_MODELS_CAP);
@@ -738,6 +802,8 @@ function parseModelList(bodyText: string): string[] | null {
     }
     return out.slice(0, FETCH_MODELS_CAP);
   }
+  // Some catalogs wrap the array as { models: [{ id }] } (already
+  // handled above) or { items: [...] }; keep the shape strict otherwise.
   return null;
 }
 

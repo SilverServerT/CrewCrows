@@ -4,6 +4,7 @@ const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, nativeImage,
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
+const mcpStdio = require("./mcpStdio.cjs");
 const os = require("node:os");
 
 // Pin the profile directory explicitly: launching via
@@ -1111,6 +1112,44 @@ function registerIpc() {
       throw codedError("net:network");
     } finally {
       clearTimeout(timer);
+    }
+  });
+
+  // Local stdio MCP server (explicit Test/call click only): command is
+  // tokenized and spawned without a shell in mcpStdio.cjs; child is
+  // always cleaned up. Narrow results only — no raw stderr/stdout.
+  ipcMain.handle("mcp:stdio-tools", async (_event, args) => {
+    try {
+      const command =
+        args && typeof args === "object" && typeof args.command === "string"
+          ? args.command
+          : "";
+      const timeoutMs =
+        args && typeof args === "object" ? args.timeoutMs : undefined;
+      return await mcpStdio.listTools(command, timeoutMs);
+    } catch {
+      return {
+        ok: false,
+        error: "stdio — couldn't run the local MCP server.",
+      };
+    }
+  });
+  ipcMain.handle("mcp:stdio-call", async (_event, args) => {
+    try {
+      const obj = args && typeof args === "object" ? args : {};
+      const command = typeof obj.command === "string" ? obj.command : "";
+      const name = typeof obj.name === "string" ? obj.name : "";
+      const callArgs =
+        obj.arguments && typeof obj.arguments === "object" && !Array.isArray(obj.arguments)
+          ? obj.arguments
+          : {};
+      const timeoutMs = obj.timeoutMs;
+      return await mcpStdio.callTool(command, name, callArgs, timeoutMs);
+    } catch {
+      return {
+        ok: false,
+        error: "stdio — couldn't call that tool on the local MCP server.",
+      };
     }
   });
 }

@@ -21,7 +21,7 @@
     "dist:linux": "npm run build && electron-builder --linux AppImage deb",
     "dist:win": "npm run build && electron-builder --win nsis portable",
     "dist:generic": "node scripts/build-generic.mjs",
-    "test:electron": "node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs"
+    "test:electron": "node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs electron/mcpStdio.check.cjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
