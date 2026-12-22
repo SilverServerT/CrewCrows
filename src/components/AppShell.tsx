@@ -2218,6 +2218,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         secret: secret?.secret,
         username: secret?.username,
       };
+      if (cmd.kind === "help") {
+        const currentModel = conn.model?.trim() || "not set";
+        const example = /^ollama$/i.test(cmd.handle)
+          ? "qwen3.5:9b"
+          : "<model>";
+        reply(
+          [
+            `Current model: ${currentModel}.`,
+            `Change it from chat:`,
+            `• @${cmd.handle} models — pick a relevant installed model (reply 1-4 or x)`,
+            `• @${cmd.handle} use <model> — switch directly, e.g. @${cmd.handle} use ${example}`,
+            `• @${cmd.handle} model <model> / switch to <model>`,
+            `Ollama loads the new model automatically and announces when it's ready.`,
+          ].join("\n"),
+        );
+        return;
+      }
       if (cmd.kind === "list") {
         let infos: Array<{ id: string; capabilities?: string[] }>;
         if (conn.templateId === "ollama") {

@@ -69,6 +69,21 @@ describe("parseModelPromptCommand", () => {
     });
   });
 
+  it("parses help / bare model phrasings", () => {
+    expect(parseModelPromptCommand("model")).toEqual({ kind: "help" });
+    expect(parseModelPromptCommand("model?")).toEqual({ kind: "help" });
+    expect(parseModelPromptCommand("help")).toEqual({ kind: "help" });
+    expect(parseModelPromptCommand("how do i change model?")).toEqual({
+      kind: "help",
+    });
+    expect(parseModelPromptCommand("change model")).toEqual({ kind: "help" });
+    // model followed by an id is still a switch.
+    expect(parseModelPromptCommand("model qwen3:8b")).toEqual({
+      kind: "switch",
+      model: "qwen3:8b",
+    });
+  });
+
   it("leaves normal chat alone", () => {
     expect(parseModelPromptCommand("explain quicksort")).toBeNull();
     expect(parseModelPromptCommand("use JSON output")).toBeNull();
@@ -95,6 +110,12 @@ describe("parseModelChatCommand", () => {
     });
     expect(parseModelChatCommand("@ollama models", conns)).toEqual({
       kind: "list",
+      connectionId: "c1",
+      connectionName: "Ollama12gb",
+      handle: "ollama",
+    });
+    expect(parseModelChatCommand("@ollama model", conns)).toEqual({
+      kind: "help",
       connectionId: "c1",
       connectionName: "Ollama12gb",
       handle: "ollama",

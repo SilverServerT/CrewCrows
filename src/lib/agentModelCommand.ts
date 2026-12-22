@@ -17,7 +17,8 @@ import { matchAgentAliases } from "./mentions";
 
 export type ModelPromptCommand =
   | { kind: "switch"; model: string }
-  | { kind: "list" };
+  | { kind: "list" }
+  | { kind: "help" };
 
 export type ConnectionModelCommand =
   | {
@@ -32,6 +33,12 @@ export type ConnectionModelCommand =
       connectionId: string;
       connectionName: string;
       handle: string;
+    }
+  | {
+      kind: "help";
+      connectionId: string;
+      connectionName: string;
+      handle: string;
     };
 
 const LIST_PATTERNS = [
@@ -39,6 +46,12 @@ const LIST_PATTERNS = [
   /^(?:please\s+)?models\??$/i,
   /^(?:please\s+)?(?:list|show)\s+(?:the\s+)?(?:installed\s+|available\s+)?models\??$/i,
   /^(?:what|which)\s+models(?:\s+(?:are\s+)?(?:installed|available|do\s+you\s+have))?\??$/i,
+];
+
+const HELP_PATTERNS = [
+  /^(?:please\s+)?model\??$/i,
+  /^(?:please\s+)?(?:model\s+)?help\??$/i,
+  /^(?:how\s+(?:do\s+i|to|can\s+i)\s+)?(?:change|switch|set|pick|choose)\s+(?:the\s+|my\s+)?model\??$/i,
 ];
 
 const SWITCH_PATTERNS: RegExp[] = [
@@ -68,6 +81,9 @@ export function parseModelPromptCommand(
   if (!text) return null;
   for (const re of LIST_PATTERNS) {
     if (re.test(text)) return { kind: "list" };
+  }
+  for (const re of HELP_PATTERNS) {
+    if (re.test(text)) return { kind: "help" };
   }
   for (const re of SWITCH_PATTERNS) {
     const m = text.match(re);
@@ -123,5 +139,5 @@ export function parseModelChatCommand(
   };
   return cmd.kind === "switch"
     ? { kind: "switch", model: cmd.model, ...base }
-    : { kind: "list", ...base };
+    : { kind: cmd.kind, ...base };
 }
