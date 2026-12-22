@@ -487,6 +487,28 @@ export function Sidebar({
             «
           </button>
         </div>
+        {activeCrew?.project?.repoUrl ? (
+          <div className="sidebar__project">
+            <span>Project:</span>{" "}
+            {activeCrew.project.repoUrl.startsWith("http") ? (
+              <a
+                href={activeCrew.project.repoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={activeCrew.project.repoUrl}
+              >
+                {activeCrew.project.repoUrl.replace(/^https?:\/\//, "")}
+              </a>
+            ) : (
+              <span title={activeCrew.project.repoUrl}>
+                {activeCrew.project.repoUrl}
+              </span>
+            )}
+            {activeCrew.project.defaultBranch ? (
+              <span> · {activeCrew.project.defaultBranch}</span>
+            ) : null}
+          </div>
+        ) : null}
         {editingName ? (
           <form className="name-edit" onSubmit={saveName}>
             <input

@@ -26,7 +26,74 @@ export type Crew = {
   channels: Channel[];
   /** User-created rooms inside this crew. */
   customChannels: Channel[];
+  /**
+   * Optional shared-project descriptor carried by invites (additive,
+   * contract §2): where the crew's code lives. Display/suggestion only —
+   * the local clone path is per-device (project bind), never invited.
+   */
+  project?: CrewProjectDescriptor;
 };
+
+/** Parse/validate an invite project descriptor; invalid fields drop out. */
+export type CrewProjectDescriptor = {
+  repoUrl?: string;
+  defaultBranch?: string;
+};
+
+const PROJECT_REPO_URL_MAX_LENGTH = 512;
+const PROJECT_BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+const PROJECT_SCP_LIKE_RE = /^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+$/;
+
+export function parseProjectDescriptor(
+  value: unknown,
+): CrewProjectDescriptor | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const p = value as Record<string, unknown>;
+  let repoUrl: string | undefined;
+  if (typeof p.repoUrl === "string") {
+    const raw = p.repoUrl.trim();
+    if (raw && raw.length <= PROJECT_REPO_URL_MAX_LENGTH && !/\s/.test(raw)) {
+      if (PROJECT_SCP_LIKE_RE.test(raw)) {
+        repoUrl = raw;
+      } else {
+        try {
+          const parsed = new URL(raw);
+          if (
+            (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+            parsed.hostname &&
+            !parsed.username &&
+            !parsed.password
+          ) {
+            repoUrl = parsed.href.replace(/\/+$/, "");
+          }
+        } catch {
+          // Invalid URL: drop the field, keep the invite valid.
+        }
+      }
+    }
+  }
+  let defaultBranch: string | undefined;
+  if (typeof p.defaultBranch === "string") {
+    const raw = p.defaultBranch.trim();
+    if (
+      raw.length > 0 &&
+      raw.length <= 128 &&
+      PROJECT_BRANCH_RE.test(raw) &&
+      !raw.includes("..") &&
+      !raw.endsWith("/") &&
+      !raw.endsWith(".")
+    ) {
+      defaultBranch = raw;
+    }
+  }
+  if (!repoUrl && !defaultBranch) return undefined;
+  return {
+    ...(repoUrl ? { repoUrl } : {}),
+    ...(defaultBranch ? { defaultBranch } : {}),
+  };
+}
 
 export type CrewStorage = {
   getItem: (key: string) => string | null;
@@ -108,6 +175,7 @@ function parseCrew(value: unknown): Crew | null {
     owned: c.owned !== false,
     channels: validChannels(c.channels) ?? defaultChannels(),
     customChannels: validChannels(c.customChannels) ?? [],
+    project: parseProjectDescriptor(c.project),
   };
 }
 
@@ -416,6 +484,8 @@ export type CrewInvitePayload = {
   room: string;
   password: string;
   channels?: Channel[];
+  /** Additive optional shared-project descriptor (contract §2). */
+  project?: CrewProjectDescriptor;
 };
 
 function base64UrlEncode(text: string): string {
@@ -437,12 +507,14 @@ function base64UrlDecode(encoded: string): string {
 }
 
 export function encodeCrewInvite(crew: Crew): string {
+  const project = parseProjectDescriptor(crew.project);
   const payload: CrewInvitePayload = {
     v: 1,
     name: crew.name,
     room: crew.room,
     password: crew.password,
     channels: [...crew.channels, ...crew.customChannels],
+    ...(project ? { project } : {}),
   };
   return CREW_INVITE_PREFIX + base64UrlEncode(JSON.stringify(payload));
 }
@@ -459,12 +531,14 @@ function payloadFromObject(value: unknown): CrewInvitePayload | null {
     typeof p.name === "string" && p.name.trim()
       ? p.name.trim().slice(0, 40)
       : "Joined Crew";
+  const project = parseProjectDescriptor(p.project);
   return {
     v: 1,
     name,
     room,
     password,
     channels: validChannels(p.channels) ?? undefined,
+    ...(project ? { project } : {}),
   };
 }
 
@@ -537,6 +611,7 @@ export function crewFromInvite(
     owned: false,
     channels: payload.channels ?? defaultChannels(),
     customChannels: [],
+    project: payload.project,
   };
 }
 
@@ -602,10 +677,17 @@ export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Cr
     ...existing.customChannels.map((c) => c.id),
   ]);
   const additions = crew.channels.filter((c) => !knownIds.has(c.id));
-  if (additions.length === 0) return { crews, crew: existing };
+  // Project descriptor adoption follows the same append-only rule: a
+  // local descriptor always wins; an invite fills in only when absent.
+  const adoptProject =
+    !existing.project && crew.project ? crew.project : undefined;
+  if (additions.length === 0 && !adoptProject) {
+    return { crews, crew: existing };
+  }
   const merged: Crew = {
     ...existing,
     channels: [...existing.channels, ...additions],
+    ...(adoptProject ? { project: adoptProject } : {}),
   };
   return {
     crews: crews.map((c) => (c.id === existing.id ? merged : c)),

@@ -107,6 +107,65 @@ describe("crew invite codes", () => {
     expect(decodeCrewInvite("crew1.not-base64!!")).toBeNull();
   });
 
+  it("round-trips a project descriptor through encode/decode", () => {
+    const withProject: Crew = {
+      ...crew,
+      project: {
+        repoUrl: "https://github.com/example/demo.git",
+        defaultBranch: "main",
+      },
+    };
+    const payload = decodeCrewInvite(encodeCrewInvite(withProject));
+    expect(payload?.project).toEqual({
+      repoUrl: "https://github.com/example/demo.git",
+      defaultBranch: "main",
+    });
+    expect(crewFromInvite(payload!)?.project).toEqual(payload?.project);
+  });
+
+  it("accepts scp-like git URLs and drops invalid project fields", () => {
+    const scp: Crew = {
+      ...crew,
+      project: { repoUrl: "git@github.com:example/demo.git" },
+    };
+    expect(decodeCrewInvite(encodeCrewInvite(scp))?.project).toEqual({
+      repoUrl: "git@github.com:example/demo.git",
+    });
+
+    const creds: Crew = {
+      ...crew,
+      project: {
+        repoUrl: "https://user:pass@github.com/example/demo.git",
+        defaultBranch: "bad branch!",
+      },
+    };
+    expect(decodeCrewInvite(encodeCrewInvite(creds))?.project).toBeUndefined();
+  });
+
+  it("adopts a project descriptor on upsert only when locally absent", () => {
+    const incoming = crewFromInvite(
+      decodeCrewInvite(
+        encodeCrewInvite({
+          ...crew,
+          project: { repoUrl: "https://github.com/example/demo.git" },
+        }),
+      )!,
+      [],
+    );
+    const first = upsertCrew([crew], incoming);
+    expect(first.crew.project?.repoUrl).toBe(
+      "https://github.com/example/demo.git",
+    );
+
+    const localWins = upsertCrew([first.crew], {
+      ...incoming,
+      project: { repoUrl: "https://github.com/other/repo.git" },
+    });
+    expect(localWins.crew.project?.repoUrl).toBe(
+      "https://github.com/example/demo.git",
+    );
+  });
+
   it("builds a crew from an invite with a fresh local id", () => {
     const payload = decodeCrewInvite(encodeCrewInvite(crew))!;
     const joined = crewFromInvite(payload, [crew.id]);

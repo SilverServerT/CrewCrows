@@ -4,11 +4,14 @@ Status: **v0, partially implemented (2026-12-22).** Implemented:
 identity separation (§0), the `crewAgentStatus` / `crewLivePresence`
 envelopes (§3, as-built deviations noted inline), screenshot sharing
 (§5, desktop picker flow), code channels + LivePanel, and per-device
-git bind/sync P1+P2 (`docs/git-sync-design.md`). Still proposed: the
-invite project descriptor (§2) and the agent endpoint poll/ack (§4).
+git bind/sync P1+P2 (`docs/git-sync-design.md`), and the invite
+project descriptor (§2). Still proposed: the agent endpoint
+poll/ack (§4).
 Status flips per feature when it meets the merge-back criteria in
 §6. Companion doc: `docs/TECHNICAL.md` (§18 fork additions; storage
-keys §3, invite format §5, external provisioning §17).
+keys §3, invite format §5, external provisioning §17). §2 was
+flipped to implemented on 2026-12-22 (descriptor + tests); §4
+remains proposed.
 
 ## 0. Identity separation (Phase 0, implemented)
 
@@ -97,7 +100,17 @@ invite-link generation, parser mirrors in `src/lib/crews.ts` and
    (spike-verified, TECHNICAL §11), so anything sent on this pipe
    must be safe for every peer in the channel to see.
 
-## 2. Invite project descriptor (proposed)
+## 2. Invite project descriptor (implemented)
+
+As built (`parseProjectDescriptor`, `src/lib/crews.ts`): additive
+optional `project {repoUrl?, defaultBranch?}` on the v1 payload,
+persisted on the local `Crew` record, adopted on invite-merge only
+when the local crew has none (append-only, like channels). Caps are
+tighter than sketched: `repoUrl` ≤ 512 (http/https with host, no
+embedded credentials, or scp-like `git@host:path`), `defaultBranch`
+≤ 128 branch-shaped token; invalid fields drop silently and the
+invite still imports. The Sidebar header links the repo (explicit
+click only, http/https only; scp-like URLs render as text).
 
 Current invite payload (`src/lib/crews.ts`, `CrewInvitePayload`):
 
