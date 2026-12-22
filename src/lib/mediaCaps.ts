@@ -75,7 +75,12 @@ export function decideMediaPublish(opts: {
     };
   }
 
-  const others = Math.max(0, presenceCount - (opts.selfPublishing ? 1 : 0));
+  // The director's presence count always includes our own guest stream
+  // once joined (even cam/mic-off: the push guest still enumerates) —
+  // rig-verified: a 4th peer was cap-blocked with only 3 real cameras
+  // publishing because it counted itself. Exclude self unconditionally;
+  // `selfPublishing` now only matters for the mic hard-cap bypass below.
+  const others = Math.max(0, presenceCount - 1);
 
   if (mode === "video") {
     const allowCam = others < VIDEO_CAM_CAP;

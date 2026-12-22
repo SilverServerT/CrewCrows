@@ -3,27 +3,36 @@ import { decideMediaPublish } from "./mediaCaps";
 
 describe("decideMediaPublish", () => {
   it("video: allows cam below the 4-camera cap", () => {
+    // Presence includes our own guest stream: 3 total = 2 others.
     const d = decideMediaPublish({ mode: "video", presenceCount: 3 });
     expect(d.allowCam).toBe(true);
     expect(d.allowMic).toBe(true);
     expect(d.reason).toBe("ok");
-    expect(d.others).toBe(3);
+    expect(d.others).toBe(2);
   });
 
   it("video: blocks cam at 4 others but still allows mic (audio-only)", () => {
-    const d = decideMediaPublish({ mode: "video", presenceCount: 4 });
+    const d = decideMediaPublish({ mode: "video", presenceCount: 5 });
     expect(d.allowCam).toBe(false);
     expect(d.allowMic).toBe(true);
     expect(d.reason).toBe("video-cam-cap");
   });
 
   it("video: blocks mic at the 6-publisher hard cap", () => {
-    const d = decideMediaPublish({ mode: "video", presenceCount: 6 });
+    const d = decideMediaPublish({ mode: "video", presenceCount: 7 });
     expect(d.allowCam).toBe(false);
     expect(d.allowMic).toBe(false);
     expect(d.reason).toBe("video-cam-cap");
-    const almost = decideMediaPublish({ mode: "video", presenceCount: 5 });
+    const almost = decideMediaPublish({ mode: "video", presenceCount: 6 });
     expect(almost.allowMic).toBe(true);
+  });
+
+  it("video: self guest stream never counts against itself", () => {
+    // Rig-verified: cam-off self still enumerates in presence, so a
+    // 4th peer joining 3 live cameras must be allowed (others=3).
+    const d = decideMediaPublish({ mode: "video", presenceCount: 4 });
+    expect(d.others).toBe(3);
+    expect(d.allowCam).toBe(true);
   });
 
   it("video: self already publishing does not consume an extra seat", () => {
@@ -47,13 +56,13 @@ describe("decideMediaPublish", () => {
 
   it("voice: cam blocks at 12 others, mic at 24", () => {
     expect(
-      decideMediaPublish({ mode: "voice", presenceCount: 11 }).allowCam,
+      decideMediaPublish({ mode: "voice", presenceCount: 12 }).allowCam,
     ).toBe(true);
-    const camCap = decideMediaPublish({ mode: "voice", presenceCount: 12 });
+    const camCap = decideMediaPublish({ mode: "voice", presenceCount: 13 });
     expect(camCap.allowCam).toBe(false);
     expect(camCap.allowMic).toBe(true);
     expect(camCap.reason).toBe("voice-cam-cap");
-    const hard = decideMediaPublish({ mode: "voice", presenceCount: 24 });
+    const hard = decideMediaPublish({ mode: "voice", presenceCount: 25 });
     expect(hard.allowMic).toBe(false);
     expect(hard.reason).toBe("voice-cam-cap");
   });
@@ -70,7 +79,7 @@ describe("decideMediaPublish", () => {
     expect(
       decideMediaPublish({ mode: "code", presenceCount: 4 }).allowCam,
     ).toBe(true);
-    const camCap = decideMediaPublish({ mode: "code", presenceCount: 12 });
+    const camCap = decideMediaPublish({ mode: "code", presenceCount: 13 });
     expect(camCap.allowCam).toBe(false);
     expect(camCap.reason).toBe("voice-cam-cap");
   });

@@ -297,8 +297,13 @@ def main():
         )
         verify(out, "WEBP")
     slots_backdrop = BRAND_DIR / "cam-slots.webp"
-    cam_slots.save(slots_backdrop, "WebP", quality=85, method=6)
-    verify(slots_backdrop, "WEBP", cam_slots.size)
+    # cam-slots.webp is a PREMADE stage-fitted backdrop (1020x1342,
+    # generated 2026-12-22 to match the 4-stack tile geometry; see
+    # docs/TECHNICAL.md section 18). Do not overwrite it from
+    # 4callers.png — only regenerate slots above from the sheet.
+    if not slots_backdrop.exists():
+        cam_slots.save(slots_backdrop, "WebP", quality=85, method=6)
+        verify(slots_backdrop, "WEBP", cam_slots.size)
 
     # 4. App icon PNG from full master.
     icon_png = BUILD_DIR / "icon.png"

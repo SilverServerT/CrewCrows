@@ -190,11 +190,25 @@ function layoutThemeCss(layoutId: string | undefined): string {
       : layoutId === "row"
         ? "repeat(4,minmax(0,1fr))"
         : "minmax(0,1fr)";
+  const isStack = layoutId !== "grid" && layoutId !== "row";
   return (
     `#gridlayout{display:grid!important;grid-template-columns:${cols}!important;` +
     `gap:10px!important;padding:10px;align-content:start;height:100%;overflow-y:auto}` +
     `.container_holder_video{position:relative!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important}` +
-    `.holder{position:relative!important;left:auto!important;top:auto!important;width:100%!important;height:auto!important;aspect-ratio:16/9}`
+    `.holder{position:relative!important;left:auto!important;top:auto!important;width:100%!important;height:auto!important;aspect-ratio:16/9}` +
+    // Stack fits the stage height: cap holder width so N 16/9 tiles
+    // fit the iframe viewport height (100vh = stage height here),
+    // count via :has + --n var (URL-budget minified, §8). 1-2 tiles
+    // keep full width; 4 in ~510x671 stage => ~260x147, no scroll.
+    // (Container-query and 1fr-row attempts broke VDO mixer
+    // placement in rigs; vh units avoid containment side effects.)
+    (isStack
+      ? `#gridlayout:has(>*:nth-child(3)){--n:3}` +
+        `#gridlayout:has(>*:nth-child(4)){--n:4}` +
+        `#gridlayout:has(>*:nth-child(5)){--n:5}` +
+        `.holder{margin-inline:auto}` +
+        `#gridlayout:has(>*:nth-child(3)) .holder{width:min(100%,calc((100vh - 10px*var(--n) - 10px)*16/9/var(--n)))!important}`
+      : ``)
   );
 }
 
