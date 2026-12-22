@@ -283,21 +283,14 @@ function layoutThemeCss(layoutId: string | undefined): string {
     `gap:10px!important;padding:10px;align-content:start;height:100%;overflow-y:auto}` +
     `.container_holder_video{position:relative!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important}` +
     `.holder{position:relative!important;left:auto!important;top:auto!important;width:100%!important;height:auto!important;aspect-ratio:16/9}` +
-    // Stack fills the stage: equal flexible rows (1fr) so N tiles
-    // always fit the stage height exactly, holders full-width with
-    // cover-fit video (16/9 source cropped top/bottom as needed).
-    // Resizing the window or dragging the chat divider rescales the
-    // stage, and % heights make tiles follow proportionally — the
-    // desired start state is 4 stacked full-width tiles. (Earlier
-    // "mixer breakage" under 1fr was rig HMR resetting publishers,
-    // re-verified with all cameras on.)
+    // Stack = 4 fixed crow slots: rows are ALWAYS exactly 1/4 of the
+    // stage height, so a tile is one crow-slot tall even alone (never
+    // stretched to fill) and exits leave an empty dark row with
+    // survivors fixed. Holders full-width, cover-fit video.
+    // (Transparent-guest crow-on-exit was tried: Electron paints the
+    // iframe backdrop white here — reverted to opaque guest.)
     (isStack
-      ? `#gridlayout{grid-auto-rows:minmax(0,1fr)}` +
-        // Stable slots at 3+: rows lock to 4 so an exit leaves the
-        // 4th row empty (dark) and survivors keep their positions.
-        // (Transparent-guest crow-on-exit was tried: Electron paints
-        // the iframe backdrop white here — reverted to opaque guest.)
-        `#gridlayout:has(>*:nth-child(3)){grid-template-rows:repeat(4,minmax(0,1fr))}` +
+      ? `#gridlayout{grid-template-rows:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}` +
         `.container_holder_video{height:100%!important}` +
         `.holder{height:100%!important;aspect-ratio:auto!important}` +
         `.holder video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important}`
