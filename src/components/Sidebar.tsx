@@ -1023,14 +1023,11 @@ export function Sidebar({
                 </option>
               ))}
           </select>
-          {isObsVirtualCamera(
-            videoDevices.find((d) => d.deviceId === selectedCamId)?.label ??
-              "",
-          ) ? (
+          {videoDevices.some((d) => isObsVirtualCamera(d.label)) ? (
             <p className="sidebar__hint">
-              OBS Virtual Camera selected — capture a window in OBS, start
-              Virtual Camera, and keep Camera on. It shows as your camera
-              tile; use 1080p for sharp text.
+              OBS Virtual Camera detected — use “Share via OBS” in the control
+              bar to publish a captured window as a separate screen tile
+              without changing your camera.
             </p>
           ) : null}
           <select

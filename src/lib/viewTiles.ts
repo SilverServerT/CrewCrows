@@ -105,7 +105,7 @@ export function reconcileTileSlots(
     /** Learned self streamID (peer entry / loudness), or null if unknown. */
     selfStreamID: string | null;
     selfLabel: string;
-    /** Self video state from camEnabled/shareJoin (director self flag lies). */
+    /** Self video state from camEnabled (director self flag lies). */
     selfVideoOn: boolean;
     now: number;
   },

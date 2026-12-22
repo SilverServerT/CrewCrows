@@ -4526,3 +4526,16 @@ button {
 .chat__text {
   white-space: pre-wrap;
 }
+
+/* Featured screen-share tile in the tiles layout: big on top, cams strip below. */
+.stage__tiles--has-screen {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 2.2fr) minmax(0, 1fr);
+}
+.stage__tiles--has-screen .stage__tile--screen {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.stage__tiles--has-screen:has(.stage__tile--screen:only-child) {
+  grid-template-rows: minmax(0, 1fr);
+}

@@ -542,6 +542,46 @@ export function isScreenShareLabel(label?: string): boolean {
 }
 
 /**
+ * Hidden second-guest URL that publishes the OBS Virtual Camera device as
+ * a camera feed (1080p tier for sharp text), separate from the main webcam
+ * guest. Used for the OBS screen-share fallback without changing webcam.
+ */
+export function buildObsShareUrl(opts: {
+  displayName: string;
+  channel: Channel;
+  room?: string;
+  password?: string;
+  deviceId: string;
+}): string {
+  const url = new URL(config.vdoOrigin + "/");
+  url.searchParams.set("room", opts.room ?? config.vdoRoom);
+  url.searchParams.set("password", opts.password ?? config.vdoPassword);
+  url.searchParams.set("label", screenShareLabel(opts.displayName));
+  url.searchParams.set("group", opts.channel.id);
+  url.searchParams.set("groupmode", "");
+  url.searchParams.set("cleanoutput", "");
+  url.searchParams.set("autostart", "");
+  url.searchParams.set("hidechat", "");
+  url.searchParams.set("push", "");
+  url.searchParams.set("webcam", "");
+  if (opts.deviceId) url.searchParams.set("videodevice", opts.deviceId);
+  url.searchParams.set("audiodevice", "0");
+  url.searchParams.set("quality", "0");
+  url.searchParams.set("maxframerate", "30");
+  url.searchParams.set("ovb", "2500");
+  url.searchParams.set("mvb", "3000");
+  url.searchParams.set("rbr", "2500");
+  url.searchParams.set("trb", "6000");
+  if (
+    typeof window !== "undefined" &&
+    window.location.origin.startsWith("http")
+  ) {
+    url.searchParams.set("iframetarget", window.location.origin);
+  }
+  return url.toString();
+}
+
+/**
  * Minimal hidden-iframe URL for the second VDO guest that publishes only
  * the screen while the main guest stays on camera/mic/chat. No theme CSS
  * (keeps the URL short), no audio, screen video only.

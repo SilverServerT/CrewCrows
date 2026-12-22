@@ -206,6 +206,7 @@ function installPermissionHandlers() {
 // ---------------------------------------------------------------------------
 let mainWindow = null;
 let stageWindow = null;
+let screenWindow = null;
 let tray = null;
 let mainPinned = false;
 let stagePinned = true;
@@ -418,6 +419,56 @@ function closeStageWindow() {
     }
   } else {
     stageWindow = null;
+  }
+}
+
+function createScreenWindow(url, title) {
+  if (screenWindow && !screenWindow.isDestroyed()) {
+    screenWindow.setTitle(title || "Crew screen share");
+    void screenWindow.loadURL(url).catch(() => {});
+    screenWindow.show();
+    screenWindow.focus();
+    return screenWindow;
+  }
+  const win = new BrowserWindow({
+    title: title || "Crew screen share",
+    width: 1280,
+    height: 800,
+    minWidth: 480,
+    minHeight: 300,
+    icon: resolveIcon(),
+    backgroundColor: "#101814",
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  screenWindow = win;
+  installExternalLinkHandler(win);
+  win.once("ready-to-show", () => {
+    if (!win.isDestroyed()) win.show();
+  });
+  win.on("closed", () => {
+    if (screenWindow === win) screenWindow = null;
+  });
+  void win.loadURL(url).catch(() => {});
+  return win;
+}
+
+function closeScreenWindow() {
+  if (screenWindow && !screenWindow.isDestroyed()) {
+    const win = screenWindow;
+    screenWindow = null;
+    try {
+      win.close();
+    } catch {
+      // Window already gone.
+    }
+  } else {
+    screenWindow = null;
   }
 }
 
@@ -1220,6 +1271,32 @@ function registerIpc() {
     closeStageWindow();
   });
   ipcMain.handle("stage:isOpen", () => Boolean(stageWindow && !stageWindow.isDestroyed()));
+
+  // Bigger pop-out window for a screen-share view (view-only VDO URL).
+  ipcMain.handle("screen-window:open", (_event, opts) => {
+    const url = opts && typeof opts.url === "string" ? opts.url : "";
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return false;
+    }
+    if (parsed.origin !== VDO_ORIGIN || url.length > 4096) return false;
+    try {
+      createScreenWindow(
+        url,
+        typeof opts.title === "string"
+          ? opts.title.slice(0, 80)
+          : "Crew screen share",
+      );
+    } catch {
+      return false;
+    }
+    return true;
+  });
+  ipcMain.handle("screen-window:close", () => {
+    closeScreenWindow();
+  });
 
   ipcMain.on("stage:close-window", () => {
     closeStageWindow();

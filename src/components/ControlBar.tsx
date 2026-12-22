@@ -28,6 +28,8 @@ type Props = {
   onToggleObsShare?: (() => void) | null;
   /** True while camera is publishing the OBS Virtual Camera. */
   obsCamSharing?: boolean;
+  /** Open the active shared screen in a larger pop-out window. */
+  onPopOutScreen?: (() => void) | null;
 };
 
 export function ControlBar({
@@ -48,6 +50,7 @@ export function ControlBar({
   screenSharing,
   onToggleObsShare,
   obsCamSharing = false,
+  onPopOutScreen,
 }: Props) {
   const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
   const volPct =
@@ -211,6 +214,17 @@ export function ControlBar({
             }
           >
             {obsCamSharing ? "OBS sharing" : "Share via OBS"}
+          </button>
+        ) : null}
+        {onPopOutScreen ? (
+          <button
+            type="button"
+            className="ctrl"
+            onClick={onPopOutScreen}
+            disabled={!channel}
+            title="Open the shared screen in its own larger window"
+          >
+            Pop out screen
           </button>
         ) : null}
         {onTogglePin ? (

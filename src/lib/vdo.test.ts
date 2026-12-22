@@ -14,6 +14,7 @@ import {
   isAgentGuest,
   isScreenShareLabel,
   screenShareLabel,
+  buildObsShareUrl,
   buildScreenShareUrl,
   parsePresenceStreamGroups,
   parsePresenceStreamVideo,
@@ -950,5 +951,29 @@ describe("dedicated screen-share guest", () => {
       [true, "abc123"],
       [false, undefined],
     ]);
+  });
+});
+
+describe("OBS second-guest screen fallback", () => {
+  it("builds a separate 1080p camera-guest URL with the screen label", () => {
+    const url = new URL(
+      buildObsShareUrl({
+        displayName: "Sam",
+        channel: video,
+        room: "crew-test-room",
+        password: "pw",
+        deviceId: "obs-dev-123",
+      }),
+    );
+    expect(url.searchParams.get("label")).toBe("Sam (screen)");
+    expect(url.searchParams.get("group")).toBe("general");
+    expect(url.searchParams.get("videodevice")).toBe("obs-dev-123");
+    expect(url.searchParams.has("webcam")).toBe(true);
+    expect(url.searchParams.has("push")).toBe(true);
+    expect(url.searchParams.get("audiodevice")).toBe("0");
+    expect(url.searchParams.get("quality")).toBe("0");
+    expect(url.searchParams.has("screenshare")).toBe(false);
+    expect(url.searchParams.has("base64css")).toBe(false);
+    expect(url.toString().length).toBeLessThan(1500);
   });
 });

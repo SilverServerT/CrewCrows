@@ -8,6 +8,7 @@ import {
   tileShouldMount,
   type TileSlot,
 } from "../lib/viewTiles";
+import { isScreenShareLabel } from "../lib/vdo";
 
 const CROWS_BG_REMOTE =
   "https://raw.githubusercontent.com/SilverServerT/crew-crows/assets/src/assets/brand/cam-slots.webp";
@@ -107,6 +108,8 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     img.src = CROWS_BG_REMOTE;
   }, []);
   const tilesActive = tilesMode && !popped;
+  const hasScreenTile =
+    tilesActive && tileSlots.some((slot) => isScreenShareLabel(slot.label));
   return (
     <section className={`stage${tilesActive ? " stage--tiles" : ""}`}>
       {!channel || !iframeSrc ? (
@@ -165,11 +168,14 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             allow="camera;microphone;fullscreen;display-capture;autoplay"
             allowFullScreen
           />
-          <div className="stage__tiles" aria-label="Camera tiles">
+          <div
+            className={`stage__tiles${hasScreenTile ? " stage__tiles--has-screen" : ""}`}
+            aria-label="Camera tiles"
+          >
             {tileSlots.map((slot, i) => (
               <div
                 key={slot.streamID}
-                className="stage__tile"
+                className={`stage__tile${isScreenShareLabel(slot.label) ? " stage__tile--screen" : ""}`}
                 data-stream-id={slot.streamID}
                 data-tile-index={i}
                 data-tile-self={slot.isSelf ? "yes" : undefined}

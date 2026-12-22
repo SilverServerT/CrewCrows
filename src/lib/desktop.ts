@@ -29,6 +29,9 @@ export type CrewDesktop = {
   onStageEvent: (
     handler: (payload: Record<string, unknown>) => void,
   ) => () => void;
+  /** Open/focus a larger pop-out window showing a shared screen view URL. */
+  openScreenWindow: (opts: { url: string; title: string }) => Promise<boolean>;
+  closeScreenWindow: () => Promise<void>;
   /** Subscribe to auto-update events from the main process. */
   onUpdateEvent: (handler: (info: CrewUpdateInfo) => void) => () => void;
   /** Download a pending update (falls back to the releases page). */

@@ -106,11 +106,13 @@ import { clearSession, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
+  buildObsShareUrl,
   buildScreenShareUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
   isAgentGuest,
   isScreenShareLabel,
+  screenShareLabel,
   loadLayoutPreset,
   saveLayoutPreset,
   loadVideoQuality,
@@ -137,6 +139,7 @@ import {
   type MediaCapReason,
 } from "../lib/mediaCaps";
 import {
+  buildTileUrl,
   reconcileTileSlots,
   TILE_ABSENT_GRACE_MS,
   type TileSlot,
@@ -725,9 +728,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // ever started by the explicit ControlBar click.
   const [screenSharing, setScreenSharing] = useState(false);
   const screenSharingRef = useRef(false);
-  // True while the guest iframe URL carries &screenshare (join-as-screen
-  // -publisher). Toggling rebuilds the URL, which reloads the guest —
-  // the same mechanism mic/cam toggles use. See BuildVdoUrlOptions.
+  const screenModeRef = useRef<"native" | "obs" | null>(null);
+  // Hidden dedicated screen publisher guest: "native" = VDO &screenshare
+  // display capture; "obs" = OBS Virtual Camera published as a second
+  // camera stream. The main webcam/chat guest is never reloaded or changed.
+  const [screenMode, setScreenMode] = useState<"native" | "obs" | null>(null);
+  const [screenObsDeviceId, setScreenObsDeviceId] = useState<string | null>(
+    null,
+  );
   const [screenSession, setScreenSession] = useState(0);
 
   // Self streamID for tiles: the guest's peer tracker never lists
@@ -926,15 +934,26 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setMediaNotice("Screen sharing needs a voice or video channel.");
       return;
     }
-    if (screenSharingRef.current) {
+    if (screenSharingRef.current && screenModeRef.current === "native") {
       // Unmount the dedicated screen-share guest; the main camera/chat
       // guest is never reloaded.
       screenSharingRef.current = false;
+      screenModeRef.current = null;
       setScreenSharing(false);
+      setScreenMode(null);
+      setScreenObsDeviceId(null);
       return;
     }
+    if (screenSharingRef.current) {
+      // Switching from OBS share to native screenshare: replace guest.
+      screenSharingRef.current = false;
+      setScreenSharing(false);
+    }
     screenSharingRef.current = true;
+    screenModeRef.current = "native";
     setScreenSharing(true);
+    setScreenMode("native");
+    setScreenObsDeviceId(null);
     setScreenSession((n) => n + 1);
   }, [channel]);
 
@@ -2744,8 +2763,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const appliedMicRef = useRef<string | null>(null);
   const selectedCamRef = useRef<MicSelection | null>(camSelection);
   const appliedCamRef = useRef<string | null>(null);
-  // Previous physical camera restored when stopping OBS screen sharing.
-  const preObsCamRef = useRef<MicSelection | null>(null);
   const lastTypingSentRef = useRef(0);
 
   const selectMic = useCallback((deviceId: string | null, label: string | null) => {
@@ -2870,7 +2887,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setAgentStatusByFrom({});
     stopAllHotSessions();
     screenSharingRef.current = false;
+    screenModeRef.current = null;
     setScreenSharing(false);
+    setScreenMode(null);
+    setScreenObsDeviceId(null);
     setWatchSharedScreen(false);
     lastSentChatRef.current = null;
     lastTypingSentRef.current = 0;
@@ -2924,6 +2944,57 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     );
   }, [channel, screenSharing, presenceScreenStreams]);
 
+  // Stream ID for the active screen share (own or remote) to pop out big.
+  const activeScreenStreamId = useMemo(() => {
+    if (!channel) return null;
+    const ownLabel = screenShareLabel(session.displayName).toLowerCase();
+    const inChannel = Object.entries(presenceScreenStreams)
+      .filter(([, s]) => s.groups.includes(channel.id))
+      .map(([id, s]) => ({ id, ...s }));
+    const ownFromPresence = inChannel.find(
+      (s) => (s.label ?? "").toLowerCase() === ownLabel,
+    )?.id;
+    const ownFromPeer = visiblePeers.find(
+      (p) =>
+        p.streamID && (p.label ?? "").toLowerCase() === ownLabel,
+    )?.streamID;
+    const ownScreen = ownFromPresence ?? ownFromPeer ?? null;
+    if (screenSharing) return ownScreen;
+    const remote = inChannel.find(
+      (s) =>
+        (s.label ?? "").toLowerCase() !== ownLabel &&
+        (s.active || s.screenshareUrl || isScreenShareLabel(s.label)),
+    )?.id;
+    if (remote) return remote;
+    return (
+      visiblePeers.find(
+        (p) =>
+          p.streamID &&
+          isScreenShareLabel(p.label) &&
+          (p.label ?? "").toLowerCase() !== ownLabel,
+      )?.streamID ?? null
+    );
+  }, [
+    channel,
+    presenceScreenStreams,
+    screenSharing,
+    visiblePeers,
+    session.displayName,
+  ]);
+
+  const openScreenPopout = useCallback(() => {
+    if (!desktop || !channel || !activeScreenStreamId) return;
+    const url = buildTileUrl({
+      room: crew.room,
+      password: crew.password,
+      streamID: activeScreenStreamId,
+    });
+    void desktop.openScreenWindow({
+      url,
+      title: `Crew screen · ${channel.name}`,
+    });
+  }, [desktop, channel, activeScreenStreamId, crew.room, crew.password]);
+
   const joinChannel = useCallback(
     (next: Channel) => {
       teardownBridge();
@@ -2954,7 +3025,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         : DEV_HOT_TAB_ID,
     );
     screenSharingRef.current = false;
+    screenModeRef.current = null;
     setScreenSharing(false);
+    setScreenMode(null);
+    setScreenObsDeviceId(null);
     setWatchSharedScreen(false);
       const history = loadChatHistory(`${crew.id}:${next.id}`);
       chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
@@ -3751,15 +3825,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     () => videoDevices.find((d) => isObsVirtualCamera(d.label)),
     [videoDevices],
   );
-  const obsCamSharing = Boolean(
-    isObsVirtualCamera(camSelection?.label) && camEnabled,
-  );
+  const obsCamSharing = Boolean(screenMode === "obs" && screenSharing);
 
-  // OBS Virtual Camera fallback: use OBS as a camera source to publish a
-  // captured window when native screen capture isn't available/working.
+  // OBS Virtual Camera fallback: publish OBS as a SEPARATE hidden guest
+  // (second camera stream) — the main webcam/camera selection is untouched.
   const toggleObsScreenShare = () => {
     if (!channel || channel.mode === "idle") {
       setMediaNotice("OBS screen sharing needs a voice or video channel.");
+      return;
+    }
+    if (screenSharingRef.current && screenModeRef.current === "obs") {
+      screenSharingRef.current = false;
+      screenModeRef.current = null;
+      setScreenSharing(false);
+      setScreenMode(null);
+      setScreenObsDeviceId(null);
+      setMediaNotice("Stopped OBS screen share.");
       return;
     }
     if (!obsCamDevice) {
@@ -3768,55 +3849,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       );
       return;
     }
-    if (obsCamSharing) {
-      const prev = preObsCamRef.current;
-      preObsCamRef.current = null;
-      setCamEnabled(false);
-      prefsRef.current.camEnabled = false;
-      if (stagePopped) {
-        void repopStage({
-          camEnabled: false,
-          videoDevice: prev?.deviceId ?? null,
-        });
-      }
-      if (prev && !isObsVirtualCamera(prev.label)) {
-        selectCam(prev.deviceId, prev.label);
-      } else {
-        selectCam(null, null);
-      }
-      setMediaNotice("Stopped OBS screen share.");
-      return;
+    if (screenSharingRef.current) {
+      // Replace native screenshare guest with the OBS screen guest.
+      screenSharingRef.current = false;
+      setScreenSharing(false);
     }
-    if (!camEnabled) {
-      const decision = decideMediaPublish({
-        mode: channel.mode,
-        presenceCount: roomCountsRef.current?.[channel.id] ?? null,
-        otherVideoCount: otherVideoCountFor(channel.id),
-        selfPublishing: micEnabled || camEnabled,
-      });
-      if (!decision.allowCam) {
-        setMediaNotice(mediaNoticeFor(decision.reason));
-        return;
-      }
-    }
-    if (!isObsVirtualCamera(camSelection?.label)) {
-      preObsCamRef.current = camSelection;
-    }
-    if (camSelection?.deviceId !== obsCamDevice.deviceId) {
-      selectCam(obsCamDevice.deviceId, obsCamDevice.label);
-    }
-    if (!camEnabled) {
-      setCamEnabled(true);
-      prefsRef.current.camEnabled = true;
-    }
-    if (stagePopped) {
-      void repopStage({
-        camEnabled: true,
-        videoDevice: obsCamDevice.deviceId,
-      });
-    }
+    screenSharingRef.current = true;
+    screenModeRef.current = "obs";
+    setScreenSharing(true);
+    setScreenMode("obs");
+    setScreenObsDeviceId(obsCamDevice.deviceId);
+    setScreenSession((n) => n + 1);
     setMediaNotice(
-      "OBS Virtual Camera on — capture a window in OBS and start Virtual Camera.",
+      "OBS screen sharing on — capture a window in OBS and start Virtual Camera. Your camera stays separate.",
     );
   };
 
@@ -4107,16 +4152,26 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         <iframe
           key={`${crew.id}:${channel.id}:${screenSession}`}
           className="presence-frame screen-share-frame"
-          src={buildScreenShareUrl({
-            displayName: session.displayName,
-            channel,
-            room: crew.room,
-            password: crew.password,
-          })}
+          src={
+            screenMode === "obs" && screenObsDeviceId
+              ? buildObsShareUrl({
+                  displayName: session.displayName,
+                  channel,
+                  room: crew.room,
+                  password: crew.password,
+                  deviceId: screenObsDeviceId,
+                })
+              : buildScreenShareUrl({
+                  displayName: session.displayName,
+                  channel,
+                  room: crew.room,
+                  password: crew.password,
+                })
+          }
           title="Crew screen share"
           aria-hidden
           tabIndex={-1}
-          allow="display-capture;autoplay"
+          allow="camera;display-capture;autoplay"
         />
       ) : null}
       {updateInfo ? (
@@ -4528,6 +4583,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           screenSharing={screenSharing}
           onToggleObsShare={toggleObsScreenShare}
           obsCamSharing={obsCamSharing}
+          onPopOutScreen={desktop && activeScreenStreamId ? openScreenPopout : null}
         />
       </div>
       <AgentsRoom
