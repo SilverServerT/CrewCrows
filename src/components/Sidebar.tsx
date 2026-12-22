@@ -492,52 +492,89 @@ export function Sidebar({
             </button>
           </form>
         ) : (
-          <p className="sidebar__you">
-            <CrowAvatar name={selfName} size={22} />
-            <span>
-              Signed in as {selfName}{" "}
-            </span>
+          <div className="sidebar__you">
+            <CrowAvatar name={selfName} size={26} />
+            <span className="sidebar__you-name">{selfName}</span>
             <button
               type="button"
-              className="name-edit-btn"
+              className="sidebar__you-btn"
               onClick={startEditName}
               title="Change display name"
+              aria-label="Change display name"
             >
-              Edit
+              <span aria-hidden>✎</span>
             </button>
-          </p>
+            <button
+              type="button"
+              className="sidebar__you-btn"
+              onClick={onSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <span aria-hidden>⎋</span>
+            </button>
+          </div>
         )}
       </header>
 
       <div className="sidebar__section">
-        <h2 className="sidebar__label">Your crews</h2>
-        <ul className="crew-list">
+        <div className="sidebar__section-head">
+          <h2 className="sidebar__label">Crews</h2>
+          {!creatingCrew && !joiningCrew ? (
+            <button
+              type="button"
+              className="section-add-btn"
+              onClick={() => {
+                setJoiningCrew(true);
+                setCreatingCrew(false);
+                setCrewFormError(null);
+              }}
+            >
+              Join crew
+            </button>
+          ) : null}
+        </div>
+        <div className="crew-tiles">
+          <button
+            type="button"
+            className="crew-tile crew-tile--create"
+            onClick={() => {
+              setCreatingCrew(true);
+              setJoiningCrew(false);
+              setCrewFormError(null);
+            }}
+            title="New crew"
+            aria-label="New crew"
+          >
+            <span aria-hidden>+</span>
+          </button>
           {crews.map((c) => (
-            <li key={c.id} className="crew-row">
-              <button
-                type="button"
-                className={`crew-btn${c.id === activeCrewId ? " crew-btn--active" : ""}`}
-                onClick={() => onSwitchCrew(c.id)}
-                aria-current={c.id === activeCrewId ? "true" : undefined}
-                title={c.id === activeCrewId ? `${c.name} (current)` : `Switch to ${c.name}`}
-              >
-                <span className="crew-btn__avatar" aria-hidden>
-                  {c.name.trim().charAt(0).toUpperCase() || "C"}
-                </span>
-                <span className="crew-btn__name">{c.name}</span>
-              </button>
-              <button
-                type="button"
-                className="crew__leave"
-                title={`Leave ${c.name}`}
-                aria-label={`Leave ${c.name}`}
-                onClick={() => leaveCrew(c)}
-              >
-                ×
-              </button>
-            </li>
+            <button
+              key={c.id}
+              type="button"
+              className={`crew-tile${c.id === activeCrewId ? " crew-tile--active" : ""}`}
+              onClick={() => onSwitchCrew(c.id)}
+              aria-current={c.id === activeCrewId ? "true" : undefined}
+              aria-label={c.name}
+              title={c.id === activeCrewId ? `${c.name} (current)` : `Switch to ${c.name}`}
+            >
+              <span aria-hidden>
+                {c.name.trim().charAt(0).toUpperCase() || "C"}
+              </span>
+            </button>
           ))}
-        </ul>
+          {activeCrew ? (
+            <button
+              type="button"
+              className="crew-tile crew-tile--leave"
+              title={`Leave ${activeCrew.name}`}
+              aria-label={`Leave ${activeCrew.name}`}
+              onClick={() => leaveCrew(activeCrew)}
+            >
+              <span aria-hidden>×</span>
+            </button>
+          ) : null}
+        </div>
         {creatingCrew ? (
           <form className="room-create" onSubmit={submitCrew}>
             <input
@@ -604,32 +641,7 @@ export function Sidebar({
               </button>
             </div>
           </form>
-        ) : (
-          <div className="crew-actions">
-            <button
-              type="button"
-              className="btn btn--ghost room-new-btn"
-              onClick={() => {
-                setCreatingCrew(true);
-                setJoiningCrew(false);
-                setCrewFormError(null);
-              }}
-            >
-              + New crew
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost room-new-btn"
-              onClick={() => {
-                setJoiningCrew(true);
-                setCreatingCrew(false);
-                setCrewFormError(null);
-              }}
-            >
-              Join crew
-            </button>
-          </div>
-        )}
+        ) : null}
         {crewFormError ? (
           <p className="gate__hint" role="alert" id="crew-form-error">
             {crewFormError}
@@ -638,7 +650,22 @@ export function Sidebar({
       </div>
 
       <div className="sidebar__section">
-        <h2 className="sidebar__label">Channels</h2>
+        <div className="sidebar__section-head">
+          <h2 className="sidebar__label">Channels</h2>
+          {!creatingRoom ? (
+            <button
+              type="button"
+              className="section-add-btn"
+              onClick={() => {
+                setRoomName("");
+                setRoomMode("video");
+                setCreatingRoom(true);
+              }}
+            >
+              + Room
+            </button>
+          ) : null}
+        </div>
         <ul className="channel-list">
           {channels.map((channel) => {
             const active = channel.id === activeChannelId;
@@ -722,32 +749,10 @@ export function Sidebar({
               </button>
             </div>
           </form>
-        ) : (
-          <button
-            type="button"
-            className="btn btn--ghost room-new-btn"
-            onClick={() => {
-              setRoomName("");
-              setRoomMode("video");
-              setCreatingRoom(true);
-            }}
-          >
-            + New room
-          </button>
-        )}
+        ) : null}
       </div>
 
       <div className="sidebar__section settings-zone">
-        <button
-          ref={settingsBtnRef}
-          type="button"
-          className="btn btn--ghost settings-btn"
-          onClick={() => setSettingsOpen((v) => !v)}
-          aria-expanded={settingsOpen}
-          aria-haspopup="dialog"
-        >
-          <span aria-hidden>{"\u2699\uFE0F"}</span> Settings
-        </button>
         {settingsOpen
           ? createPortal(
           <>
@@ -1111,27 +1116,44 @@ export function Sidebar({
         )}
       </div>
 
-      <footer className="sidebar__footer">
-        <button
-          type="button"
-          className="btn btn--ghost invite-copy"
-          onClick={() => void copyCrewInvite()}
-          disabled={!activeCrew}
-          title="Copy this crew's invite code — friends paste it under “Join a crew”. Contains the room password, DM only"
-        >
-          {copiedInvite ? "Copied!" : "Copy invite"}
-        </button>
-        <button
-          type="button"
-          className="btn btn--ghost invite-copy"
-          onClick={() => void copyText(copyLink)}
-          title="Copy a direct vdo.ninja link for this channel (no app needed) — contains the room password, DM only"
-        >
-          {copied ? "Copied!" : "Copy link"}
-        </button>
-        <button type="button" className="btn btn--ghost" onClick={onSignOut}>
-          Sign out
-        </button>
+      <footer className="sidebar__controls">
+        <div className="controls-card__head">
+          <CrowAvatar name={selfName} size={26} />
+          <span className="controls-card__title">In Channel</span>
+          {activeChannelId ? (
+            <span className="controls-card__count">{peers.length + 1}</span>
+          ) : null}
+        </div>
+        <div className="controls-card__actions">
+          <button
+            type="button"
+            className="btn btn--ghost controls-card__btn"
+            onClick={() => void copyCrewInvite()}
+            disabled={!activeCrew}
+            title="Copy this crew's invite code — friends paste it under “Join a crew”. Contains the room password, DM only"
+          >
+            {copiedInvite ? "Copied!" : "Invite"}
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost controls-card__btn controls-card__link"
+            onClick={() => void copyText(copyLink)}
+            aria-label={copied ? "Copied! Copy link" : "Copy link"}
+            title="Copy a direct vdo.ninja link for this channel (no app needed) — contains the room password, DM only"
+          >
+            <span aria-hidden>🔗</span>
+          </button>
+          <button
+            ref={settingsBtnRef}
+            type="button"
+            className="btn btn--ghost controls-card__btn"
+            onClick={() => setSettingsOpen((v) => !v)}
+            aria-expanded={settingsOpen}
+            aria-haspopup="dialog"
+          >
+            <span aria-hidden>{"\u2699\uFE0F"}</span> Settings
+          </button>
+        </div>
       </footer>
     </aside>
   );

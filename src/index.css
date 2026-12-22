@@ -495,9 +495,107 @@ button {
 }
 
 .sidebar__you {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
   margin: 0.35rem 0 0;
   color: var(--text-dim);
   font-size: 0.85rem;
+}
+
+.sidebar__you-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar__you-btn {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.sidebar__you-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sidebar__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.section-add-btn {
+  padding: 0.15rem 0.45rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text, var(--accent));
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.section-add-btn:hover {
+  background: var(--bg-hover);
+}
+
+.crew-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.crew-tile {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.crew-tile:hover {
+  background: var(--bg-hover);
+}
+
+.crew-tile--active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg-elevated));
+  color: var(--accent-text, var(--accent));
+}
+
+.crew-tile--create {
+  border-style: dashed;
+  color: var(--text-dim);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.crew-tile--leave {
+  color: var(--text-dim);
 }
 
 .sidebar__section {
@@ -552,6 +650,62 @@ button {
 
 .sidebar__footer > :last-child {
   grid-column: 1 / -1;
+}
+
+/* Floating controls card (Option 3): presence summary + primary actions. */
+.sidebar__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-panel);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.controls-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.15rem;
+}
+
+.controls-card__title {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.controls-card__count {
+  margin-left: auto;
+  min-width: 24px;
+  padding: 0.08rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
+  color: var(--accent-text, var(--accent));
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.controls-card__actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.controls-card__btn {
+  flex: 1;
+  width: auto;
+  padding: 0.45rem 0.5rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.controls-card__link {
+  flex: 0 0 auto;
+  width: 38px;
+  padding-inline: 0;
 }
 
 .channel-list,
