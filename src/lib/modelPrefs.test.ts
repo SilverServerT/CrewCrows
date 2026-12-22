@@ -3,8 +3,11 @@ import {
   classifyModelFree,
   filterModelOptions,
   isModelFavorite,
+  loadCachedModelOptions,
   loadFreeOnly,
   loadModelFavorites,
+  modelCacheSignature,
+  saveCachedModelOptions,
   saveFreeOnly,
   saveModelFavorites,
   toggleModelFavorite,
@@ -65,5 +68,29 @@ describe("model favorites", () => {
     favs = toggleModelFavorite(favs, "conn2", "b");
     saveModelFavorites(favs, s);
     expect(loadModelFavorites(s)).toEqual({ conn1: ["a"], conn2: ["b"] });
+  });
+});
+
+describe("model list cache", () => {
+  it("returns fresh cached options and expires after the TTL", () => {
+    const s = fakeStorage();
+    const sig = modelCacheSignature({ url: "http://x", templateId: "ollama" }, false);
+    const options = [{ id: "a", free: "free" as const }, { id: "b", free: "unknown" as const }];
+    saveCachedModelOptions("c1", sig, options, s, 1000);
+    expect(loadCachedModelOptions("c1", sig, s, 1000 + 1000)).toEqual({ options, ts: 1000 });
+    expect(loadCachedModelOptions("c1", sig, s, 1000 + 24 * 60 * 60_000 + 1)).toBeNull();
+  });
+
+  it("invalidates on signature change and handles missing entries", () => {
+    const s = fakeStorage();
+    const sig = modelCacheSignature({ url: "http://x", templateId: "ollama" }, false);
+    saveCachedModelOptions("c1", sig, [{ id: "a", free: "free" }], s, 1000);
+    expect(
+      loadCachedModelOptions("c1", modelCacheSignature({ url: "http://y", templateId: "ollama" }, false), s, 1000),
+    ).toBeNull();
+    expect(
+      loadCachedModelOptions("c1", modelCacheSignature({ url: "http://x", templateId: "ollama" }, true), s, 1000),
+    ).toBeNull();
+    expect(loadCachedModelOptions("missing", sig, s, 1000)).toBeNull();
   });
 });

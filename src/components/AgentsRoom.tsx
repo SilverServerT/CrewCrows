@@ -25,8 +25,11 @@ import { CrowAvatar } from "./CrowAvatar";
 import {
   filterModelOptions,
   isModelFavorite,
+  loadCachedModelOptions,
   loadFreeOnly,
   loadModelFavorites,
+  modelCacheSignature,
+  saveCachedModelOptions,
   saveFreeOnly,
   saveModelFavorites,
   toggleModelFavorite,
@@ -160,6 +163,30 @@ function AgentsRoomPanel({
       timersRef.current = [];
     };
   }, []);
+
+  // Hydrate model lists from the 24h cache so opening the room does not
+  // refetch from providers; Fetch models refreshes and overwrites.
+  useEffect(() => {
+    setRowModels((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const conn of connections) {
+        if (!isAgentKind(conn) || next[conn.id]) continue;
+        const sig = modelCacheSignature(conn, Boolean(getSecret(conn.id)?.secret));
+        const cached = loadCachedModelOptions(conn.id, sig);
+        if (cached && cached.options.length > 0) {
+          next[conn.id] = {
+            pending: false,
+            options: cached.options,
+            tone: "ok",
+            text: "Cached model list — Fetch models to refresh.",
+          };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [connections]);
 
   useEffect(() => {
     panelRef.current?.focus({ preventScroll: true });
@@ -369,6 +396,8 @@ function AgentsRoomPanel({
     if (result.ok) {
       const count = result.models.length;
       const freeCount = result.models.filter((m) => m.free === "free").length;
+      const sig = modelCacheSignature(conn, Boolean(saved?.secret));
+      saveCachedModelOptions(conn.id, sig, result.models);
       setRowModels((prev) => ({
         ...prev,
         [conn.id]: {

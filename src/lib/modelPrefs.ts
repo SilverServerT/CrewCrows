@@ -172,3 +172,114 @@ export function filterModelOptions(
   if (!freeOnly) return options;
   return options.filter((o) => o.free !== "paid");
 }
+
+// ---------------------------------------------------------------------------
+// Model-list cache: per connection, 24h TTL, invalidated when the
+// connection's URL/template (or whether it has a key) changes. Fetch
+// models always refreshes from the provider.
+// ---------------------------------------------------------------------------
+
+export const MODEL_CACHE_KEY = "crew.models.cache.v1";
+export const MODEL_CACHE_TTL_MS = 24 * 60 * 60_000;
+const MODEL_CACHE_MAX_ENTRIES = 40;
+const MODEL_CACHE_MAX_OPTIONS = 500;
+
+export type ModelListCacheEntry = {
+  sig: string;
+  ts: number;
+  options: ModelOption[];
+};
+
+export type ModelListCache = Record<string, ModelListCacheEntry>;
+
+/** Cache key for a connection: URL + template + whether a key is saved. */
+export function modelCacheSignature(
+  conn: { url: string; templateId?: string },
+  hasSecret: boolean,
+): string {
+  return `${conn.url}\u0000${conn.templateId ?? ""}\u0000${hasSecret ? "key" : "nokey"}`;
+}
+
+function cleanCache(raw: unknown): ModelListCache {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: ModelListCache = {};
+  for (const [connId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!connId || !value || typeof value !== "object") continue;
+    const v = value as Record<string, unknown>;
+    if (typeof v.sig !== "string" || typeof v.ts !== "number") continue;
+    if (!Array.isArray(v.options)) continue;
+    const options: ModelOption[] = [];
+    for (const item of v.options) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const id = typeof rec.id === "string" ? rec.id.trim() : "";
+      const free = rec.free === "free" || rec.free === "paid" ? rec.free : "unknown";
+      if (!id) continue;
+      options.push({ id, free });
+      if (options.length >= MODEL_CACHE_MAX_OPTIONS) break;
+    }
+    if (options.length === 0) continue;
+    out[connId] = { sig: v.sig, ts: v.ts, options };
+  }
+  return out;
+}
+
+function loadModelCache(storage: PrefStorage | null): ModelListCache {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(MODEL_CACHE_KEY);
+    if (!raw) return {};
+    return cleanCache(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+function saveModelCache(cache: ModelListCache, storage: PrefStorage | null): void {
+  if (!storage) return;
+  try {
+    storage.setItem(MODEL_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+/** Fresh cached options for a connection, or null when missing/expired/stale. */
+export function loadCachedModelOptions(
+  connectionId: string,
+  sig: string,
+  storage: PrefStorage | null = defaultStorage(),
+  now: number = Date.now(),
+  ttlMs: number = MODEL_CACHE_TTL_MS,
+): { options: ModelOption[]; ts: number } | null {
+  const entry = loadModelCache(storage)[connectionId];
+  if (!entry) return null;
+  if (entry.sig !== sig) return null;
+  if (now - entry.ts > ttlMs || entry.ts > now + 60_000) return null;
+  return { options: entry.options, ts: entry.ts };
+}
+
+export function saveCachedModelOptions(
+  connectionId: string,
+  sig: string,
+  options: ModelOption[],
+  storage: PrefStorage | null = defaultStorage(),
+  now: number = Date.now(),
+): void {
+  if (!connectionId || options.length === 0) return;
+  const cache = loadModelCache(storage);
+  cache[connectionId] = {
+    sig,
+    ts: now,
+    options: options.slice(0, MODEL_CACHE_MAX_OPTIONS),
+  };
+  // Bound the number of cached connections (drop oldest).
+  const entries = Object.entries(cache);
+  if (entries.length > MODEL_CACHE_MAX_ENTRIES) {
+    entries.sort((a, b) => a[1].ts - b[1].ts);
+    for (const [key] of entries.slice(0, entries.length - MODEL_CACHE_MAX_ENTRIES)) {
+      delete cache[key];
+    }
+  }
+  saveModelCache(cache, storage);
+}
