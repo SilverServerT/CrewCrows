@@ -184,6 +184,9 @@ export function ConnectionsSettings({ crews }: Props) {
   // Last name auto-filled from a template, so switching providers
   // only renames a name the user hasn't customised.
   const prefillNameRef = useRef("");
+  // True once the user types a Name themselves; provider switches only
+  // auto-rename an untouched (template/default) name.
+  const nameTouchedRef = useRef(false);
 
   const template =
     templateById(templateId) ?? templateById(CUSTOM_TEMPLATE_ID)!;
@@ -238,6 +241,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setModelsTone(null);
     setFormProbeState();
     prefillNameRef.current = "";
+    nameTouchedRef.current = false;
     setDetailsOpen(false);
   }
 
@@ -266,7 +270,7 @@ export function ConnectionsSettings({ crews }: Props) {
       setUrl("");
     }
     setBasicUsername(resolved.auth.basicUser ?? "");
-    if (!name || name === prefillNameRef.current) {
+    if (!name || !nameTouchedRef.current) {
       setName(resolved.label);
       prefillNameRef.current = resolved.label;
     }
@@ -365,6 +369,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setFormTest(null);
     setFormTools([]);
     prefillNameRef.current = "";
+    nameTouchedRef.current = false;
     setDetailsOpen(true);
     focusOnEditRef.current = true;
   }
@@ -1203,7 +1208,10 @@ export function ConnectionsSettings({ crews }: Props) {
                   <input
                     ref={nameInputRef}
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      nameTouchedRef.current = true;
+                      setName(e.target.value);
+                    }}
                     placeholder="e.g. Local API"
                     maxLength={60}
                     aria-describedby={
