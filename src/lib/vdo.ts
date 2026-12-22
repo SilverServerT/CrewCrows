@@ -196,18 +196,19 @@ function layoutThemeCss(layoutId: string | undefined): string {
     `gap:10px!important;padding:10px;align-content:start;height:100%;overflow-y:auto}` +
     `.container_holder_video{position:relative!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important}` +
     `.holder{position:relative!important;left:auto!important;top:auto!important;width:100%!important;height:auto!important;aspect-ratio:16/9}` +
-    // Stack fits the stage height: cap holder width so N 16/9 tiles
-    // fit the iframe viewport height (100vh = stage height here),
-    // count via :has + --n var (URL-budget minified, §8). 1-2 tiles
-    // keep full width; 4 in ~510x671 stage => ~260x147, no scroll.
-    // (Container-query and 1fr-row attempts broke VDO mixer
-    // placement in rigs; vh units avoid containment side effects.)
+    // Stack fills the stage: equal flexible rows (1fr) so N tiles
+    // always fit the stage height exactly, holders full-width with
+    // cover-fit video (16/9 source cropped top/bottom as needed).
+    // Resizing the window or dragging the chat divider rescales the
+    // stage, and % heights make tiles follow proportionally — the
+    // desired start state is 4 stacked full-width tiles. (Earlier
+    // "mixer breakage" under 1fr was rig HMR resetting publishers,
+    // re-verified with all cameras on.)
     (isStack
-      ? `#gridlayout:has(>*:nth-child(3)){--n:3}` +
-        `#gridlayout:has(>*:nth-child(4)){--n:4}` +
-        `#gridlayout:has(>*:nth-child(5)){--n:5}` +
-        `.holder{margin-inline:auto}` +
-        `#gridlayout:has(>*:nth-child(3)) .holder{width:min(100%,calc((100vh - 10px*var(--n) - 10px)*16/9/var(--n)))!important}`
+      ? `#gridlayout{grid-auto-rows:minmax(0,1fr)}` +
+        `.container_holder_video{height:100%!important}` +
+        `.holder{height:100%!important;aspect-ratio:auto!important}` +
+        `.holder video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important}`
       : ``)
   );
 }
