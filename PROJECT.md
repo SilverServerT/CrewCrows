@@ -260,9 +260,13 @@ Running at handoff (check these first on pickup):
   hotload (design: `/tmp/opencode/hotload-design.md`; owner chose option 1 —
   bytes via git sync, loopback token serving, CodePanel preview, chat cards).
   On completion: verify commits/evidence (`git cat-file -t`), review diffs.
-- **MergeMasterDesign subagent** (`ses_d6076290dffe3hvRV6VyJ2aphj`): merge-master
-  AI design at `/tmp/opencode/merge-master-design.md` (landing protocol, tool
-  surface, safety rails). Its build sequences after the git landing loop exists.
+- **MergeMasterDesign — DONE** (`ses_d6076290dffe3hvRV6VyJ2aphj`): design at
+  `/tmp/opencode/merge-master-design.md` (655 lines): landing protocol
+  (proposed→queued→verifying→ready→landing→landed, plus bounced/escalated),
+  10-op gitRunner delta, LLM-reviewer-first brain (OpenCode hands only after
+  P3), safety rails (never land unverified, never force-push, dry-run card,
+  audit ledger). Owner decisions with recommended defaults in its §8 — fold
+  into the git-landing decisions below.
 
 Pending owner decisions:
 
