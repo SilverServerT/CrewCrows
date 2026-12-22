@@ -22,6 +22,8 @@ export type TemplateAuth = {
   type: "none" | "bearer" | "apiKey" | "basic";
   /** Prefilled Basic username (OpenCode only). */
   basicUser?: string;
+  /** Header name for apiKey auth (default x-api-key; Gemini native uses x-goog-api-key). */
+  headerName?: string;
 };
 
 export type ConnectionTemplate = {
@@ -36,7 +38,7 @@ export type ConnectionTemplate = {
   auth: TemplateAuth;
   probe: { method: "GET" | "POST"; path: string };
   modelsPath?: string;
-  exec: "ollama" | "openai-compat" | "anthropic" | "opencode" | "mcp" | null;
+  exec: "ollama" | "openai-compat" | "anthropic" | "opencode" | "mcp" | "gemini-image" | null;
   /** Override chat path for openai-compat/agent templates whose base isn't .../v1 (e.g. GitHub Models). */
   execPath?: string;
   modelHint?: string;
@@ -195,6 +197,20 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     hint: "Uses a GitHub personal access token (fine-grained: Models → read). Chat runs on GitHub's OpenAI-compatible inference endpoint; the token stays on this device.",
   },
   {
+    id: "gemini-image",
+    label: "Gemini image generation",
+    summary: "Generate images in chat with Gemini (owner only)",
+    group: "cloud",
+    kind: "image",
+    defaultUrl: "https://generativelanguage.googleapis.com",
+    auth: { type: "apiKey", headerName: "x-goog-api-key" },
+    probe: { method: "GET", path: "/v1beta/models" },
+    modelsPath: "/v1beta/models",
+    exec: "gemini-image",
+    modelHint: "e.g. gemini-2.5-flash-image",
+    hint: "Uses a Google AI Studio API key (sent as x-goog-api-key). Owner-only: image generation runs on this device with your key and is never shared with the crew. After saving, use “AI image” in chat.",
+  },
+  {
     id: "anthropic",
     label: "Anthropic (Claude)",
     summary: "Claude models (Anthropic API)",
@@ -322,7 +338,7 @@ export function connectionAuthHeaders(
       headers.Authorization = `Bearer ${value}`;
       break;
     case "apiKey":
-      headers["x-api-key"] = value;
+      headers[template.auth.headerName?.trim() || "x-api-key"] = value;
       break;
     case "basic": {
       const user =

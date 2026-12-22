@@ -47,6 +47,8 @@ type Props = {
   onSendImage: (dataUrl: string, name: string) => void;
   /** Desktop-only consented screenshot flow; omitted in browser dev. */
   onShareScreen?: () => void;
+  /** Owner-only local Gemini image generation; omitted in browser dev. */
+  onGenerateImage?: (prompt: string) => Promise<{ ok: boolean; error?: string }>;
   /** Open a hotload card's build (starts/verifies the local replica). */
   onOpenHotBuild?: (entry: ChatEntry) => void;
   /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
@@ -76,12 +78,17 @@ export function ChatPanel({
   onSend,
   onSendImage,
   onShareScreen,
+  onGenerateImage,
   onOpenHotBuild,
   hotBuildState,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [genOpen, setGenOpen] = useState(false);
+  const [genPrompt, setGenPrompt] = useState("");
+  const [genBusy, setGenBusy] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
@@ -249,6 +256,27 @@ export function ChatPanel({
       setError(err instanceof Error ? err.message : "Could not send that image.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function submitGenerate() {
+    if (!onGenerateImage || !canChat || genBusy) return;
+    const prompt = genPrompt.trim();
+    if (!prompt) return;
+    setGenBusy(true);
+    setGenError(null);
+    try {
+      const result = await onGenerateImage(prompt);
+      if (result.ok) {
+        setGenPrompt("");
+        setGenOpen(false);
+      } else {
+        setGenError(result.error || "Image generation failed.");
+      }
+    } catch {
+      setGenError("Image generation failed.");
+    } finally {
+      setGenBusy(false);
     }
   }
 
@@ -487,6 +515,48 @@ export function ChatPanel({
           <span>{typingLabel}</span>
         </p>
       ) : null}
+      {onGenerateImage && genOpen ? (
+        <form
+          className="chat__genbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitGenerate();
+          }}
+        >
+          <input
+            value={genPrompt}
+            onChange={(e) => setGenPrompt(e.target.value)}
+            placeholder="Describe the image…"
+            aria-label="Image prompt"
+            disabled={genBusy || !canChat}
+            maxLength={600}
+            autoComplete="off"
+          />
+          <button
+            type="submit"
+            className="btn btn--primary chat__genbtn"
+            disabled={genBusy || !canChat || !genPrompt.trim()}
+          >
+            {genBusy ? "Generating…" : "Generate"}
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost chat__genbtn"
+            disabled={genBusy}
+            onClick={() => {
+              setGenOpen(false);
+              setGenError(null);
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      ) : null}
+      {genError ? (
+        <p className="chat__error" role="alert">
+          {genError}
+        </p>
+      ) : null}
       <form className="chat__form" onSubmit={onSubmit} onPaste={onPaste}>
         {showEmoji ? (
           <div className="emoji-picker" role="dialog" aria-label="Emoji picker">
@@ -587,6 +657,20 @@ export function ChatPanel({
             <span aria-hidden="true">🙂</span>
           </button>
         </div>
+        {onGenerateImage ? (
+          <button
+            type="button"
+            className="btn btn--ghost chat__imgpick"
+            disabled={!canChat || busy || genBusy}
+            onClick={() => {
+              setGenOpen((v) => !v);
+              setGenError(null);
+            }}
+            title="Generate an image with your Gemini connection (owner only — runs on this device with your key)"
+          >
+            AI image
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn btn--ghost chat__imgpick"

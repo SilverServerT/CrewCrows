@@ -20,15 +20,15 @@ describe("connection template catalog", () => {
       expect(["none", "bearer", "apiKey", "basic"]).toContain(t.auth.type);
       expect(
         t.exec === null ||
-          ["ollama", "openai-compat", "anthropic", "opencode", "mcp"].includes(
+          ["ollama", "openai-compat", "anthropic", "opencode", "mcp", "gemini-image"].includes(
             t.exec,
           ),
       ).toBe(true);
     }
   });
 
-  it("covers the catalog (17 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(17);
+  it("covers the catalog (18 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(18);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -50,6 +50,9 @@ describe("connection template catalog", () => {
     );
     expect(byId.get("github-mcp")?.defaultUrl).toBe(
       "https://api.githubcopilot.com/mcp/",
+    );
+    expect(byId.get("gemini-image")?.defaultUrl).toBe(
+      "https://generativelanguage.googleapis.com",
     );
     expect(byId.get("anthropic")?.defaultUrl).toBe(
       "https://api.anthropic.com/v1",

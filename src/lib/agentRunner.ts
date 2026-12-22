@@ -33,7 +33,7 @@ export type AgentExecAdapter =
   | "anthropic"
   | "opencode";
 
-export type ConnectionExecAdapter = AgentExecAdapter | "mcp" | null;
+export type ConnectionExecAdapter = AgentExecAdapter | "mcp" | "gemini-image" | null;
 
 export type RunAgentJobForConnectionInput = {
   connection: ConnectionEntry;
@@ -355,6 +355,11 @@ export async function runAgentJobForConnection(
       throw new AgentExecError(
         "unsupported",
         "MCP servers don't run chat jobs — they expose tools.",
+      );
+    case "gemini-image":
+      throw new AgentExecError(
+        "unsupported",
+        "Image connections generate pictures — use “AI image” in chat.",
       );
     default:
       if (connection.kind === "agent") {

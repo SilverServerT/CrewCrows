@@ -44,6 +44,7 @@ import {
 import { getSecret } from "../lib/connectionSecrets";
 import { loadConnections } from "../lib/connections";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
+import { DEFAULT_GEMINI_IMAGE_MODEL, generateGeminiImage } from "../lib/imageGen";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
 import {
@@ -1872,6 +1873,52 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     },
     [appendChat, channel],
   );
+  // Owner-only Gemini image generation: uses a local image connection
+  // and its saved key on THIS device (never shared with the crew).
+  const generateChatImage = useCallback(
+    async (prompt: string): Promise<{ ok: boolean; error?: string }> => {
+      const conn = loadConnections().find(
+        (c) => c.kind === "image" && Boolean(getSecret(c.id)?.secret),
+      );
+      if (!conn) {
+        return {
+          ok: false,
+          error:
+            "Add a Gemini image connection in Settings → Connections first (owner-only — uses your key on this device).",
+        };
+      }
+      const secret = getSecret(conn.id);
+      if (!secret?.secret) {
+        return {
+          ok: false,
+          error:
+            "That image connection has no API key saved — edit it in Settings → Connections.",
+        };
+      }
+      const result = await generateGeminiImage({
+        baseUrl: conn.url,
+        model: conn.model || DEFAULT_GEMINI_IMAGE_MODEL,
+        apiKey: secret.secret,
+        prompt,
+      });
+      if (!result.ok) return { ok: false, error: result.error };
+      try {
+        const dataUrl = await dataUrlToChatImage(result.dataUrl);
+        const stamp = new Date()
+          .toISOString()
+          .replace(/[:.]/g, "-")
+          .slice(0, 19);
+        sendChatImage(dataUrl, `gemini-${stamp}.jpg`);
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: "Couldn't prepare the generated image for chat.",
+        };
+      }
+    },
+    [sendChatImage],
+  );
   // Consented screenshot sharing (desktop only): explicit composer
   // click → Chromium getDisplayMedia picker (the reliable path on
   // Linux; desktopCapturer enumeration proved flaky-to-hanging here,
@@ -3251,6 +3298,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onChatWidthCommit={handleChatWidthCommit}
             onSend={sendChat}
             onSendImage={sendChatImage}
+            onGenerateImage={desktop ? generateChatImage : undefined}
             time24h={time24h}
             onShareScreen={desktop ? openScreenShare : undefined}
             onOpenHotBuild={

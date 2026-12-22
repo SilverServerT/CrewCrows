@@ -45,6 +45,7 @@ const KIND_LABELS: Record<ConnectionKind, string> = {
   bot: "Bot",
   llm: "LLM",
   agent: "Agent host",
+  image: "Image",
   mcp: "MCP",
 };
 

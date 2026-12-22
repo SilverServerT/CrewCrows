@@ -26,6 +26,7 @@ export const CONNECTION_KINDS = [
   "bot",
   "llm",
   "agent",
+  "image",
   "mcp",
 ] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];

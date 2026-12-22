@@ -989,7 +989,8 @@ function registerIpc() {
   // validation, fixed coded errors only (never a stack or upstream
   // body detail) so nothing sensitive crosses back to the renderer.
   const NET_FETCH_MAX_BODY = 256 * 1024;
-  const NET_FETCH_MAX_RESPONSE = 1024 * 1024;
+  // 12 MB: base64 image replies (Gemini image generation) exceed 1 MB.
+  const NET_FETCH_MAX_RESPONSE = 12 * 1024 * 1024;
   const NET_FETCH_MAX_HEADERS = 32;
   const NET_FETCH_HEADER_NAME = /^[A-Za-z0-9-]+$/;
   ipcMain.handle("net:fetch", async (_event, args) => {
