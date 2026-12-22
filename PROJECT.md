@@ -47,10 +47,11 @@ cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
 `~/Projects/CrewAiCrows/docs/agent-contract.md`,
 `~/Projects/CrewAiCrows/docs/view-tiles-design.md`,
 `~/Projects/CrewAiCrows/docs/spikes-2026-12-22.md`. Spike evidence lives in
-`/tmp/opencode/*REPORT.md` — **/tmp is ephemeral; copy verdicts into repo
-docs when they become load-bearing.** Latest design work:
-`/tmp/opencode/connections-design.md` (provider catalog + phased plan),
-`/tmp/opencode/cam-crash-report.md`, `/tmp/opencode/viewlinks-spike/REPORT.md`.
+`/tmp/opencode/*REPORT.md` — **/tmp is ephemeral**, so load-bearing design
+docs are copied into `docs/design/` in the repo:
+`connections-design.md` (provider catalog + phased plan),
+`hotload-design.md`, `merge-master-design.md`, `git-landing-ux.md`,
+`cam-crash-report.md`, `viewlinks-spike-REPORT.md`.
 
 ## 3. Stack & architecture (one screen)
 
@@ -118,9 +119,13 @@ Done and committed (verify via `git log` in each repo; recent first):
 - **Invite/crew:** invite codes w/ project descriptor, connections kinds
   (`llm|agent|mcp`) + manual probe (pre-P1 form; see above).
 
-Tests: **222 passing** in both repos at last full run. Lint: a few
-pre-existing warnings only (AppShell refs, ControlBar/Sidebar purity) —
-don't add new ones.
+Tests: **262 Vitest** in Crew (222 + 40 for caps/tiles/connections) + 44
+`electron/gitRunner.check.cjs` checks; fork adds hotload tests. Lint: 4
+pre-existing warnings only (AppShell refs/set-state-in-effect,
+ControlBar/Sidebar purity) — don't add new ones. CI
+(`.github/workflows/ci.yml`) gates every push/PR on lint + tests +
+electron checks + generic build; `release.yml` runs the same gate before
+publishing a tag.
 
 ## 5. Publishing state (read carefully)
 
@@ -256,12 +261,14 @@ Landed & committed (both repos, local-only unless noted):
 
 Running at handoff (check these first on pickup):
 
-- **HotloadBuild subagent** (`ses_d6076b8bcffek8sVUuc3acjy2S`): replica-per-device
-  hotload (design: `/tmp/opencode/hotload-design.md`; owner chose option 1 —
+- **HotloadBuild — LANDED IN FORK** (`6837a38`, 14 files, +2688): replica-per-device
+  hotload (design: `docs/design/hotload-design.md`; owner chose option 1 —
   bytes via git sync, loopback token serving, CodePanel preview, chat cards).
-  On completion: verify commits/evidence (`git cat-file -t`), review diffs.
+  Fork green (273 Vitest + 52 node:test checks, build OK, 4 lint warnings
+  baseline). Evidence: `/tmp/opencode/hotload-evidence/` (copy to repo if
+  load-bearing). **Pending mirror to Crew + independent rig re-check.**
 - **MergeMasterDesign — DONE** (`ses_d6076290dffe3hvRV6VyJ2aphj`): design at
-  `/tmp/opencode/merge-master-design.md` (655 lines): landing protocol
+  `docs/design/merge-master-design.md` (655 lines): landing protocol
   (proposed→queued→verifying→ready→landing→landed, plus bounced/escalated),
   10-op gitRunner delta, LLM-reviewer-first brain (OpenCode hands only after
   P3), safety rails (never land unverified, never force-push, dry-run card,

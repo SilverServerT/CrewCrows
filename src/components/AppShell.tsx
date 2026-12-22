@@ -3032,6 +3032,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   localBuildId: local?.buildId ?? sess?.buildId ?? null,
                   hasLocal: (local?.hasLocal ?? false) || Boolean(sess),
                 });
+          // The frame may lag the local dir (paused/unfollowed): that
+          // snapshot is never presented as current.
+          const displayedStale = Boolean(
+            sess &&
+              local?.buildId &&
+              sess.displayedBuildId !== local.buildId,
+          );
           return {
             id: tabId,
             label: `${build.from}'s build`,
@@ -3041,13 +3048,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             announcedBuildId: build.buildId,
             localBuildId: local?.buildId ?? sess?.buildId ?? null,
             stateLabel:
-              state === "current"
-                ? "● current"
-                : state === "gone"
-                  ? "stopped"
-                  : state === "paused-mismatch"
-                    ? "⚠ sync needed"
-                    : "⚠ not on this device",
+              state === "gone"
+                ? "stopped"
+                : displayedStale
+                  ? "↑ update available"
+                  : state === "current"
+                    ? "● current"
+                    : state === "paused-mismatch"
+                      ? "⚠ sync needed"
+                      : "⚠ not on this device",
             pill: hotPills[tabId] ?? null,
             following: hotFollow.follow[key] === true,
             viewingNames: hotViewing[key] ?? [],

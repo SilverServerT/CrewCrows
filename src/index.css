@@ -2647,6 +2647,7 @@ button {
   flex-direction: column;
   gap: 0.7rem;
   padding: 1rem;
+  overflow-y: auto;
 }
 
 .codepanel__presence {

@@ -1,15 +1,17 @@
 # Crew Crow's — Technical Handoff
 
-Last updated: 2026-12-22 · HEAD: see `git log --oneline -5` · Installers in `release/` are **paused** (see §9)
+Last updated: 2026-12-22 (late) · HEAD: see `git log --oneline -5` · Installers in `release/` are **paused** (see §9)
 
-Read this first when resuming. Companion design doc: `docs/passkey-lobby-plan.md` (per-user passkey lobby + Python guardian spike results + rate limits).
+**Start with [`PROJECT.md`](../PROJECT.md) for current status, roadmap and handoff.** This file remains the canonical architecture / contracts / lessons reference. Companion design docs: `docs/passkey-lobby-plan.md`, `docs/view-tiles-design.md`, `docs/design/` (connections, hotload, merge-master, git-landing audit, camera crash report, view-links spike).
 
-## Where we are now (2026-12-22)
+## Where we are now (2026-12-22 late)
 
-- **Live window is on the current build and verified in place:** General connected solo (cam/mic off), 4callers empty-room background showing, emoji toggle live in the composer. If placeholders ever “disappear”, check the loaded bundle hash first (§16) — that exact false alarm happened today.
-- **Done and committed:** app-owned layout presets (Stack/Grid/Row), per-slot `4callers` tile placeholders, empty-room 4callers background + black self-preview hide, in-field emoji toggle. 94 unit tests passing.
-- **Installers:** v1.15.0 cooked + published 2026-12-22 via the tag-triggered Actions workflow (GitHub Release with NSIS/AppImage/deb + update feeds, verified). Local `release/` artifacts are older 1.12.0 builds. Further cooks only when the owner says so (§9).
-- **Next, in order:** two-peer cam-off placeholder screenshot · cook on owner word · passkey implementation decisions (Q1–Q12) · video-quality stats spike (§12/§13).
+- **Fork (prototype lab, `crew-ai-crows`, no remote):** all features land here first — view-link tiles, connection templates/secrets/probe + `net:fetch` proxy, camera cap by video counts + audio-only seat, backdrop gate + GitHub-served backdrop, 24h time, capture tiers, mic tester, git bind/sync P1–P3, agent share, and now **hotload builds** (replica-per-device, commit `6837a38` — pending mirror to Crew).
+- **Tests:** 273 Vitest tests + 44 `gitRunner.check.cjs` + 8 `hotloadServer.check.cjs` node:test checks, all passing; `npm run lint` 4 known warnings; generic `npm run build` green.
+- **CI:** `.github/workflows/ci.yml` gates every push/PR (lint, tests, electron checks, generic build); `release.yml` runs the same gate before publishing a tag.
+- **Published (Crew repo):** v1.16.0 plus the `assets` branch (crow backdrop image only). Fork pushes nothing.
+- **Designs ready, not yet built:** connections P2–P4 execution adapters, git landing loop + merge-master AI (see `docs/design/`).
+- If placeholders ever “disappear”, check the loaded bundle hash first (§16).
 
 ---
 
@@ -158,8 +160,8 @@ Artifacts land in `release/` (gitignored). Current on-disk installers (1.12.0) p
 
 ## 10. Testing
 
-- `npm test` (Vitest, 111 tests at last run), `npm run lint` (oxlint; one pre-existing react-refs warning in AppShell is expected), `npm run build`.
-- No React/DOM component tests; visual QA is via CDP against Electron instances.
+- `npm test` (Vitest, 273 tests at last run), `npm run test:electron` (`node --test` gitRunner + hotloadServer checks, 52 checks), `npm run lint` (oxlint; 4 known warnings: ControlBar/Sidebar `Date.now` purity, AppShell ref-read + set-state-in-effect — do not add new ones), `npm run build`. CI (`.github/workflows/ci.yml`) runs all of these on every push/PR; `release.yml` gates tags on the same set.
+- No React/DOM component tests; visual QA is via CDP against Electron instances (plus real-display captures with `spectacle` — CDP screenshots flatten alpha to white).
 - **Rig recipe (isolated, safe):** separate `HOME=/tmp/opencode/crewtest-home` (A), `crewtest2-home` (B), `crewtest3-home` (C); Xvfb `:99` (`CREW_OZONE=x11` for lean GPU-off runs); vite dev on **5199** with generic env (`VITE_VDO_ROOM=` etc. + `--bypass-lock`); Electron with `--remote-debugging-port=9231/9234/9236`, `--mute-audio` on any instance that might hear a peer (**fake mic is a loud test tone — always mute rigs that can hear it**), `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream` for fake cameras. **Never** touch ports 9226/5173 (the owner’s live app), the real camera, or the owner’s profile. Helper CDP scripts live in `/tmp/opencode/cdp-*.mjs` (may not persist — recreate from patterns in git history shell logs if gone). Known hazard: 3 simultaneous rig Electrons OOM/slow under machine load — prefer 1–2 peers, sequential joins, and check `uptime` first.
 - The owner’s live instance (CDP 9226) may be in a call — **never reload/restart it without checking**; idle-state reloads for screenshots have been acceptable so far.
 

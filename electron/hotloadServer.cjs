@@ -35,10 +35,16 @@ function isValidBuildId(value) {
   return typeof value === "string" && BUILD_ID_RE.test(value);
 }
 
-// Content-Security-Policy on every response (design §5). 'unsafe-inline'
-// and 'unsafe-eval' are required for typical game/demo bundles; the
-// iframe sandbox without allow-same-origin is the boundary, CSP only
-// narrows network exfil/beaconing.
+// Content-Security-Policy on every response (design §5, with one
+// rig-proven correction). 'unsafe-inline' and 'unsafe-eval' are
+// required for typical game/demo bundles; the iframe sandbox without
+// allow-same-origin is the boundary, CSP only narrows network
+// exfil/beaconing. NOTE: no `frame-ancestors 'self'` — the embedding
+// app runs on a DIFFERENT origin (vite dev port, or the packaged app
+// scheme) than this session's loopback port, so 'self' refuses the
+// app's own embed (rig-verified blank frame). The sandbox (opaque
+// origin, no top-navigation) is what protects the parent; the token
+// path means only this device's renderer can address the session.
 const CSP_HEADER = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
@@ -48,7 +54,6 @@ const CSP_HEADER = [
   "media-src 'self' data: blob:",
   "connect-src 'self'",
   "worker-src 'self' blob:",
-  "frame-ancestors 'self'",
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");

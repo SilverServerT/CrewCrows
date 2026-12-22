@@ -1,0 +1,33 @@
+name: CI
+
+# Every push and pull request is gated: lint, unit tests, Electron
+# helper checks (node:test), and a generic typecheck+renderer build.
+# The release workflow runs the same checks before publishing a tag.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs
+      # Generic build: no baked room/password/invite secrets (see docs §9).
+      - run: npm run build
+        env:
+          VITE_VDO_ROOM: ""
+          VITE_VDO_PASSWORD: ""
+          VITE_INVITE_HASHES: ""
+          VITE_GUEST_PASSWORD_HASH: ""

@@ -29,6 +29,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Gate the release on the same checks as CI — never publish a tag
+      # whose tests/lint fail.
+      - run: npm run lint
+      - run: npm test
+      - run: node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs
       # Generic build: no baked room/password/invite secrets (see docs §9).
       - run: npm run build
         env:

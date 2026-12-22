@@ -102,8 +102,10 @@ plus optional invite-hash gating with `npm run invite`). That built-in server ap
 - **VDO.Ninja** iframe for media (each channel = a VDO group inside the crew room); presence counts via a hidden director observer
 - **electron-builder** packaging; **electron-updater** + GitHub Releases for updates
 
-Deeper docs: [`docs/TECHNICAL.md`](docs/TECHNICAL.md) (architecture, storage, flows, build recipes, hard-won lessons) ·
-[`docs/passkey-lobby-plan.md`](docs/passkey-lobby-plan.md) (planned passkey admission design).
+Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff) ·
+[`docs/TECHNICAL.md`](docs/TECHNICAL.md) (architecture, storage, flows, build recipes, hard-won lessons) ·
+[`docs/passkey-lobby-plan.md`](docs/passkey-lobby-plan.md) (planned passkey admission design) ·
+[`docs/design/`](docs/design/) (connections, hotload, git landing/merge-master, camera report, view-links spike).
 
 ## 📜 Scripts
 
@@ -113,6 +115,7 @@ Deeper docs: [`docs/TECHNICAL.md`](docs/TECHNICAL.md) (architecture, storage, fl
 | `npm run dev` | Browser dev server |
 | `npm run build` | Typecheck + production build |
 | `npm test` | Vitest unit tests |
+| `npm run test:electron` | Electron helper checks (`node:test`: git runner + hotload server) |
 | `npm run lint` | Oxlint |
 | `npm run dist:win` / `dist:linux` | Package installers into `release/` |
 | `npm run dist:generic` | Generic Windows build (secrets cleared + scanned) |

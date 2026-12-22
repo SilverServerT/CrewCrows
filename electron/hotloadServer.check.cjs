@@ -161,6 +161,9 @@ test("server: token gate, serving, headers, methods, no listing", async (t) => {
   assert.equal(home.headers["cache-control"], "no-store");
   assert.equal(home.headers["x-content-type-options"], "nosniff");
   assert.match(home.headers["content-security-policy"], /connect-src 'self'/);
+  // The app embeds from a different origin; frame-ancestors 'self' would
+  // refuse the app's own frame (rig-proven) — must stay absent.
+  assert.equal(home.headers["content-security-policy"].includes("frame-ancestors"), false);
   assert.equal(home.headers["access-control-allow-origin"], undefined);
   assert.equal(home.headers["set-cookie"], undefined);
 
