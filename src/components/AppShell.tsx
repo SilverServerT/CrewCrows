@@ -982,9 +982,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sessionRef.current = session;
   }, [session]);
   const channelIdRef = useRef<string | null>(null);
-  const lastAgentAnswerRef = useRef<Record<string, { agent: string; ts: number }>>(
-    {},
-  );
+  const lastAgentAnswerRef = useRef<
+    Record<string, { agent: string; owner?: string; ts: number }>
+  >({});
   useEffect(() => {
     channelIdRef.current = channel?.id ?? null;
   }, [channel]);
@@ -1083,6 +1083,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // Follow-up window: remember which agent answered most recently here.
       lastAgentAnswerRef.current[channelId] = {
         agent: result.from,
+        owner: result.owner,
         ts: Date.now(),
       };
       appendChat(
@@ -1111,6 +1112,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     async function executeAgentJobSelf(job: CrewAgentJob) {
       const settings = agentShareRef.current;
       const selfName = sessionRef.current.displayName;
+      // Owner-aware routing: a job addressed to another member's agent
+      // (targetOwner) must only run on that owner's device.
+      if (job.targetOwner && job.targetOwner !== selfName) return;
       const isSelfJob = job.from === selfName || job.origin === selfName;
       const allConns = loadConnections();
       const runnable = (c: ConnectionEntry) =>
@@ -1942,11 +1946,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       prompt: string,
       chainStep?: { agent: string; prompt: string },
       echo = true,
+      targetOwner?: string,
     ) => {
       const job = buildCrewAgentJob({
         jobId: newAgentJobId(),
         from: sessionRef.current.displayName,
         agent,
+        targetOwner,
         prompt,
         hops: 0,
         chain: chainStep ? [chainStep] : undefined,
@@ -2008,25 +2014,44 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // a plain follow-up within the window goes to the agent that just
       // answered in this channel; otherwise nothing answers (no broadcast).
       const channelId = channelIdRef.current;
-      const directory = new Map<
-        string,
-        { agent: string; handle: string; online: boolean }
-      >();
+      const directory: Array<{
+        agent: string;
+        handle: string;
+        owner: string;
+        online: boolean;
+        local?: boolean;
+      }> = [];
+      const seenAgents = new Set<string>();
+      const addDirectoryAgent = (entry: {
+        agent: string;
+        handle: string;
+        owner: string;
+        online: boolean;
+        local?: boolean;
+      }) => {
+        const key = `${entry.owner.toLowerCase()}\u0000${entry.agent.toLowerCase()}`;
+        if (seenAgents.has(key)) return;
+        seenAgents.add(key);
+        directory.push(entry);
+      };
       for (const c of loadConnections()) {
         if (c.kind !== "llm" && c.kind !== "agent") continue;
-        const key = c.name.toLowerCase();
-        if (directory.has(key)) continue;
         const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
-        directory.set(key, {
+        addDirectoryAgent({
           agent: c.name,
           handle: agentHandleFor(c),
+          owner: sessionRef.current.displayName,
           online: av.online,
+          local: true,
         });
       }
       for (const s of sharedAgentsRef.current) {
-        const key = s.agent.toLowerCase();
-        if (directory.has(key)) continue;
-        directory.set(key, { agent: s.agent, handle: s.handle, online: true });
+        addDirectoryAgent({
+          agent: s.agent,
+          handle: s.handle,
+          owner: s.owner,
+          online: true,
+        });
       }
       let followUpAgent: string | undefined;
       if (channelId) {
@@ -2037,16 +2062,27 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       const route = routeChatMessage({
         text: trimmed,
-        agents: [...directory.values()],
+        agents: directory,
+        senderName: sessionRef.current.displayName,
         followUpAgent,
       });
-      if (route.offline.length > 0 && route.targets.length === 0) {
+      if (route.reason === "ambiguous-mention") {
+        setMediaNotice(
+          "Several agents match that @handle — qualify it as @handle@Owner.",
+        );
+      } else if (route.offline.length > 0 && route.targets.length === 0) {
         setMediaNotice(
           `${route.offline[0]} is offline — check its connection in Agents & models.`,
         );
       }
-      for (const name of route.targets) {
-        dispatchAgentJob(name, route.prompt, undefined, false);
+      for (const target of route.targets) {
+        dispatchAgentJob(
+          target.agent,
+          route.prompt,
+          undefined,
+          false,
+          target.owner,
+        );
       }
     },
     [appendChat, channel, dispatchAgentJob],
@@ -3636,13 +3672,42 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   )
                 : chatMessages
             }
-            mentionNames={[
-              ...visiblePeers
-                .map((p) => p.label)
-                .filter((label): label is string => Boolean(label)),
-              ...localMentionAgents.map((a) => a.handle),
-              ...sharedAgents.map((s) => s.handle),
-            ]}
+            mentionNames={(() => {
+              const names: Array<{ name: string; owner?: string }> = [
+                ...visiblePeers
+                  .map((p) => p.label)
+                  .filter((label): label is string => Boolean(label))
+                  .map((name) => ({ name })),
+                ...localMentionAgents.map((a) => ({
+                  name: a.handle,
+                  owner: session.displayName,
+                })),
+                ...sharedAgents.map((s) => ({
+                  name: s.handle,
+                  owner: s.owner,
+                })),
+              ];
+              const counts = new Map<string, number>();
+              for (const n of names) {
+                const k = n.name.toLowerCase();
+                counts.set(k, (counts.get(k) ?? 0) + 1);
+              }
+              const out: string[] = [];
+              const seen = new Set<string>();
+              const pushName = (value: string) => {
+                const k = value.toLowerCase();
+                if (seen.has(k)) return;
+                seen.add(k);
+                out.push(value);
+              };
+              for (const n of names) {
+                pushName(n.name);
+                if ((counts.get(n.name.toLowerCase()) ?? 0) > 1 && n.owner) {
+                  pushName(`${n.name}@${n.owner}`);
+                }
+              }
+              return out;
+            })()}
             typingLabel={typingLabel}
             onTyping={onTypingActivity}
             onChatWidthChange={handleChatWidthChange}

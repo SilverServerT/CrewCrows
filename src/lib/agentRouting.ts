@@ -1,23 +1,27 @@
 /**
  * Crew-native conversation router: one place decides whether/who answers a
- * human chat message. Pure + deterministic (no I/O) so it is easy to test
- * and to evolve (default agent, follow-up window, chains).
+ * human chat message. Pure + deterministic (no I/O).
+ *
+ * Owner-aware identity: every member can expose their own connections, so
+ * two people may both have "Cloudflare Workers AI" / @cloudflare-workers-ai.
+ * Agents are identified by (owner, agent). Aliases = full name, short handle,
+ * plus owner-qualified `handle@Owner` / `name@Owner` forms. When a mention
+ * maps to several owners: the sender's own agent wins; otherwise a unique
+ * online match wins; otherwise the mention is ambiguous and nobody answers
+ * (the UI tells the user to qualify it as `@handle@Owner`).
  *
  * Rules (P1):
  * - Only human text is routable; agent-generated/system messages are ignored.
- * - Explicit @mentions are exclusive: only the mentioned agents answer.
- *   Aliases (full name + short handle) match case-insensitively, longest
- *   first; mention tokens are stripped from the prompt (intro prompt when
- *   nothing remains). A message whose only explicit @mention matches no
- *   known agent never falls back to a default/follow-up agent.
+ * - Explicit @mentions are exclusive: only the matched agents answer; mention
+ *   tokens are stripped from the prompt (intro prompt when nothing remains).
+ *   An explicit @token matching no known agent never falls back.
  * - No mention = quiet by default. An optional follow-up target (recently
- *   answered agent in this channel, within AGENT_FOLLOWUP_WINDOW_MS) or a
- *   room default agent may answer plain follow-ups; never a broadcast.
- * - Mentioned agents that are offline are not dispatched; they are reported
- *   in `offline` so the UI can tell the user why nobody answered.
+ *   answered agent in this channel, within AGENT_FOLLOWUP_WINDOW_MS) for
+ *   question/continuation messages, or a room default agent, may answer;
+ *   never a broadcast.
+ * - Mentioned agents that are offline are not dispatched; reported in
+ *   `offline` so the UI can explain why nobody answered.
  */
-
-import { matchAgentAliases } from "./mentions";
 
 export const AGENT_FOLLOWUP_WINDOW_MS = 2 * 60_000;
 export const AGENT_INTRO_PROMPT =
@@ -28,14 +32,25 @@ export type RoutableAgent = {
   agent: string;
   /** Short @mention handle. */
   handle: string;
+  /** Display name of the device/member that owns this agent. */
+  owner?: string;
   /** False when paused/missing key/model or peer announcement is stale. */
   online?: boolean;
   local?: boolean;
 };
 
+export type RoutedAgentTarget = {
+  /** Canonical agent/connection name. */
+  agent: string;
+  /** Owner display name to route the job to (undefined = any/legacy). */
+  owner?: string;
+};
+
 export type RouteMessageInput = {
   text: string;
   agents: RoutableAgent[];
+  /** Display name of the human sender (prefers their own agent on ties). */
+  senderName?: string;
   /** Agent-authored/system text — never routed (loop guard). */
   fromAgent?: boolean;
   /** Optional room default agent (plain messages without mentions). */
@@ -52,11 +67,12 @@ export type AgentRouteReason =
   | "empty"
   | "agent-message"
   | "unknown-mention"
+  | "ambiguous-mention"
   | "offline";
 
 export type AgentRouteResult = {
-  /** Canonical agent names to dispatch (mention order). */
-  targets: string[];
+  /** Agents to dispatch (mention order). */
+  targets: RoutedAgentTarget[];
   /** Message text with matched @mentions stripped (or intro prompt). */
   prompt: string;
   reason: AgentRouteReason;
@@ -67,6 +83,10 @@ export type AgentRouteResult = {
 /** Any explicit `@token` at start or after whitespace (not emails). */
 function hasExplicitAtToken(text: string): boolean {
   return /(?:^|\s)@[A-Za-z0-9]/.test(text);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const FOLLOWUP_START_RE =
@@ -84,6 +104,24 @@ export function isFollowUpText(text: string): boolean {
   return FOLLOWUP_START_RE.test(t);
 }
 
+function ownerKey(owner: string | undefined): string {
+  return (owner ?? "").trim().toLowerCase();
+}
+
+function identityKey(a: RoutableAgent): string {
+  return `${ownerKey(a.owner)}\u0000${a.agent.toLowerCase()}`;
+}
+
+function sameOwner(a: RoutableAgent, senderName: string | undefined): boolean {
+  const s = (senderName ?? "").trim().toLowerCase();
+  return Boolean(s) && ownerKey(a.owner) === s;
+}
+
+function toTarget(a: RoutableAgent): RoutedAgentTarget {
+  const owner = (a.owner ?? "").trim();
+  return owner ? { agent: a.agent, owner } : { agent: a.agent };
+}
+
 export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
   const text = (input.text ?? "").trim();
   if (!text) {
@@ -93,37 +131,121 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
     return { targets: [], prompt: text, reason: "agent-message", offline: [] };
   }
 
-  // Dedupe known agents by canonical name (first wins).
-  const byName = new Map<string, RoutableAgent>();
+  // Dedupe agents by (owner, name); first wins.
+  const entries: RoutableAgent[] = [];
+  const seenIdentities = new Set<string>();
   for (const raw of input.agents ?? []) {
     const agent = typeof raw?.agent === "string" ? raw.agent.trim() : "";
     const handle = typeof raw?.handle === "string" ? raw.handle.trim() : "";
     if (!agent || !handle) continue;
-    const key = agent.toLowerCase();
-    if (byName.has(key)) continue;
-    byName.set(key, { ...raw, agent, handle });
+    const entry: RoutableAgent = {
+      ...raw,
+      agent,
+      handle,
+      owner: typeof raw.owner === "string" ? raw.owner.trim() : undefined,
+    };
+    const key = identityKey(entry);
+    if (seenIdentities.has(key)) continue;
+    seenIdentities.add(key);
+    entries.push(entry);
   }
 
-  const mention = matchAgentAliases(
-    text,
-    [...byName.values()].map((a) => ({
-      id: a.agent,
-      aliases: [a.agent, a.handle],
-    })),
-  );
+  // Alias map: full name, handle, owner-qualified handle@Owner.
+  const aliasMap = new Map<string, { alias: string; entries: RoutableAgent[] }>();
+  const addAlias = (alias: string, entry: RoutableAgent) => {
+    const trimmed = alias.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    const group = aliasMap.get(key);
+    if (group) {
+      if (!group.entries.some((e) => identityKey(e) === identityKey(entry))) {
+        group.entries.push(entry);
+      }
+    } else {
+      aliasMap.set(key, { alias: trimmed, entries: [entry] });
+    }
+  };
+  for (const entry of entries) {
+    addAlias(entry.agent, entry);
+    addAlias(entry.handle, entry);
+    const owner = (entry.owner ?? "").trim();
+    if (owner) {
+      addAlias(`${entry.handle}@${owner}`, entry);
+      addAlias(`${entry.agent}@${owner}`, entry);
+    }
+  }
 
-  if (mention.ids.length > 0) {
-    const targets: string[] = [];
+  let rest = text;
+  const hitGroups: Array<{ alias: string; entries: RoutableAgent[]; index: number }> = [];
+  const aliasesByLength = [...aliasMap.values()].sort(
+    (a, b) => b.alias.length - a.alias.length,
+  );
+  for (const group of aliasesByLength) {
+    const re = new RegExp(
+      `(^|\\s)@${escapeRegExp(group.alias)}(?=$|[\\s,.;:!?])`,
+      "gi",
+    );
+    let found = false;
+    rest = rest.replace(re, (_m, lead: string) => {
+      found = true;
+      return lead;
+    });
+    if (found) {
+      const idx = text.toLowerCase().indexOf("@" + group.alias.toLowerCase());
+      hitGroups.push({
+        alias: group.alias,
+        entries: group.entries,
+        index: idx === -1 ? Number.MAX_SAFE_INTEGER : idx,
+      });
+    }
+  }
+
+  if (hitGroups.length > 0) {
+    hitGroups.sort((a, b) => a.index - b.index);
+    const chosen: RoutableAgent[] = [];
+    const chosenIds = new Set<string>();
+    let ambiguous = false;
+    for (const group of hitGroups) {
+      let pick: RoutableAgent | undefined;
+      if (group.entries.length === 1) {
+        pick = group.entries[0];
+      } else {
+        // Disambiguate by sender's own agent first, then unique online.
+        const own = group.entries.filter((e) => sameOwner(e, input.senderName));
+        if (own.length === 1) {
+          pick = own[0];
+        } else {
+          const online = group.entries.filter((e) => e.online !== false);
+          if (online.length === 1) pick = online[0];
+          else ambiguous = true;
+        }
+      }
+      if (pick) {
+        const key = identityKey(pick);
+        if (!chosenIds.has(key)) {
+          chosenIds.add(key);
+          chosen.push(pick);
+        }
+      }
+    }
+    const prompt = rest.replace(/[ \t]+/g, " ").replace(/\s+/g, " ").trim();
+    if (ambiguous) {
+      return {
+        targets: [],
+        prompt: prompt || AGENT_INTRO_PROMPT,
+        reason: "ambiguous-mention",
+        offline: [],
+      };
+    }
+    const targets: RoutedAgentTarget[] = [];
     const offline: string[] = [];
-    for (const id of mention.ids) {
-      const a = byName.get(id.toLowerCase());
-      if (!a) continue;
+    for (const a of chosen) {
       if (a.online === false) offline.push(a.agent);
-      else targets.push(a.agent);
+      else targets.push(toTarget(a));
     }
     return {
       targets,
-      prompt: mention.prompt || AGENT_INTRO_PROMPT,
+      prompt: prompt || AGENT_INTRO_PROMPT,
       reason: targets.length === 0 && offline.length > 0 ? "offline" : "explicit",
       offline,
     };
@@ -135,20 +257,32 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
     return { targets: [], prompt: text, reason: "unknown-mention", offline: [] };
   }
 
-  const online = (name?: string): RoutableAgent | undefined => {
-    if (!name) return undefined;
-    const a = byName.get(name.trim().toLowerCase());
-    return a && a.online !== false ? a : undefined;
+  const findUniqueByName = (name?: string): RoutableAgent | undefined => {
+    const needle = (name ?? "").trim().toLowerCase();
+    if (!needle) return undefined;
+    const candidates = entries.filter((e) => e.agent.toLowerCase() === needle);
+    if (candidates.length === 0) return undefined;
+    const own = candidates.filter((e) => sameOwner(e, input.senderName));
+    if (own.length === 1) return own[0];
+    const online = candidates.filter((e) => e.online !== false);
+    return online.length === 1 ? online[0] : undefined;
   };
 
-  const follow = isFollowUpText(text) ? online(input.followUpAgent) : undefined;
+  const follow = isFollowUpText(text)
+    ? findUniqueByName(input.followUpAgent)
+    : undefined;
   if (follow) {
-    return { targets: [follow.agent], prompt: text, reason: "follow-up", offline: [] };
+    return {
+      targets: [toTarget(follow)],
+      prompt: text,
+      reason: "follow-up",
+      offline: [],
+    };
   }
-  const fallback = online(input.defaultAgent);
+  const fallback = findUniqueByName(input.defaultAgent);
   if (fallback) {
     return {
-      targets: [fallback.agent],
+      targets: [toTarget(fallback)],
       prompt: text,
       reason: "default-agent",
       offline: [],

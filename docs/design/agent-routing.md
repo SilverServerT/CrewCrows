@@ -67,3 +67,20 @@ guests, so it answered `@openrouter` / `@gemini-free` / `@cloudflare-workers-ai`
   `/audio/speech`) or local Piper; drop PC2 bridge dependency.
 - **P4:** project coding agent via Crew's OpenCode connection + MCP tools
   (replaces the external OpenCode session/brain).
+
+## Owner-aware identities (multiple members, same provider)
+
+Every member may expose a connection with the same name/handle (e.g. two
+`Cloudflare Workers AI` → `@cloudflare-workers-ai`). Agents are therefore
+identified by **(owner, agent)**:
+
+- Aliases: full name, `@handle`, and owner-qualified `@handle@Owner` /
+  `@name@Owner` (e.g. `@cloudflare-workers-ai@Alice`). Autocomplete adds the
+  `@handle@Owner` form when a handle collides.
+- Resolution on an unqualified mention that matches several owners:
+  1. the **sender's own** agent wins (owner == sender display name);
+  2. else the unique online agent wins;
+  3. else `ambiguous-mention` — nobody answers and the UI asks to qualify it.
+- Jobs carry `targetOwner`; `executeAgentJob` refuses a job whose
+  `targetOwner` is not this device's display name, so only the intended
+  owner executes.

@@ -231,3 +231,24 @@ describe("agent result agent metadata", () => {
     expect(plain).not.toHaveProperty("model");
   });
 });
+
+describe("agent job targetOwner", () => {
+  it("round-trips an optional targetOwner (owner-aware routing)", () => {
+    const job = buildCrewAgentJob({
+      jobId: "job-owned-1",
+      from: "Bob",
+      agent: "Cloudflare Workers AI",
+      targetOwner: "Alice",
+      prompt: "hi",
+    });
+    expect(job?.targetOwner).toBe("Alice");
+    expect(parseCrewAgentJob({ sendData: { crewAgentJob: job } })?.targetOwner).toBe("Alice");
+    const noOwner = buildCrewAgentJob({
+      jobId: "job-owned-2",
+      from: "Bob",
+      agent: "Ollama",
+      prompt: "hi",
+    });
+    expect(noOwner).not.toHaveProperty("targetOwner");
+  });
+});

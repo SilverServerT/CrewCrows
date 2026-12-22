@@ -6,18 +6,24 @@ import {
 } from "./agentRouting";
 
 const agents: RoutableAgent[] = [
-  { agent: "Gemini Free (text)", handle: "gemini-free", online: true },
-  { agent: "OpenRouter", handle: "openrouter", online: true },
-  { agent: "Ollama", handle: "ollama", online: true },
-  { agent: "OpenAI", handle: "openai", online: false },
+  { agent: "Gemini Free (text)", handle: "gemini-free", owner: "Me", online: true },
+  { agent: "OpenRouter", handle: "openrouter", owner: "Me", online: true },
+  { agent: "Ollama", handle: "ollama", owner: "Me", online: true },
+  { agent: "OpenAI", handle: "openai", owner: "Me", online: false },
 ];
+
+const t = (agent: string, owner = "Me") => ({ agent, owner });
 
 describe("routeChatMessage", () => {
   it("routes explicit @handle / @name mentions exclusively and strips them", () => {
     expect(
-      routeChatMessage({ text: "@openrouter explain quicksort", agents }),
+      routeChatMessage({
+        text: "@openrouter explain quicksort",
+        agents,
+        senderName: "Me",
+      }),
     ).toEqual({
-      targets: ["OpenRouter"],
+      targets: [t("OpenRouter")],
       prompt: "explain quicksort",
       reason: "explicit",
       offline: [],
@@ -26,9 +32,10 @@ describe("routeChatMessage", () => {
       routeChatMessage({
         text: "hey @Gemini Free (text)! summarize this",
         agents,
+        senderName: "Me",
       }),
     ).toEqual({
-      targets: ["Gemini Free (text)"],
+      targets: [t("Gemini Free (text)")],
       prompt: "hey ! summarize this",
       reason: "explicit",
       offline: [],
@@ -36,8 +43,8 @@ describe("routeChatMessage", () => {
   });
 
   it("uses the intro prompt when only a mention is sent", () => {
-    const res = routeChatMessage({ text: "@ollama", agents });
-    expect(res.targets).toEqual(["Ollama"]);
+    const res = routeChatMessage({ text: "@ollama", agents, senderName: "Me" });
+    expect(res.targets).toEqual([t("Ollama")]);
     expect(res.prompt).toBe(AGENT_INTRO_PROMPT);
   });
 
@@ -45,8 +52,9 @@ describe("routeChatMessage", () => {
     const res = routeChatMessage({
       text: "@openrouter compare with @ollama please",
       agents,
+      senderName: "Me",
     });
-    expect(res.targets).toEqual(["OpenRouter", "Ollama"]);
+    expect(res.targets).toEqual([t("OpenRouter"), t("Ollama")]);
     expect(res.prompt).toBe("compare with please");
     expect(res.reason).toBe("explicit");
   });
@@ -56,6 +64,7 @@ describe("routeChatMessage", () => {
       routeChatMessage({
         text: "@nobody hello",
         agents,
+        senderName: "Me",
         defaultAgent: "Ollama",
         followUpAgent: "OpenRouter",
       }),
@@ -68,28 +77,34 @@ describe("routeChatMessage", () => {
   });
 
   it("does not dispatch offline mentioned agents and reports them", () => {
-    const res = routeChatMessage({ text: "@openai hi", agents });
+    const res = routeChatMessage({ text: "@openai hi", agents, senderName: "Me" });
     expect(res.targets).toEqual([]);
     expect(res.offline).toEqual(["OpenAI"]);
     expect(res.reason).toBe("offline");
-    const mixed = routeChatMessage({ text: "@openai and @ollama hi", agents });
-    expect(mixed.targets).toEqual(["Ollama"]);
+    const mixed = routeChatMessage({
+      text: "@openai and @ollama hi",
+      agents,
+      senderName: "Me",
+    });
+    expect(mixed.targets).toEqual([t("Ollama")]);
     expect(mixed.offline).toEqual(["OpenAI"]);
     expect(mixed.reason).toBe("explicit");
   });
 
   it("is quiet on plain messages unless follow-up/default agent applies", () => {
-    expect(routeChatMessage({ text: "just chatting", agents })).toEqual({
+    expect(
+      routeChatMessage({ text: "just chatting", agents, senderName: "Me" }),
+    ).toEqual({
       targets: [],
       prompt: "just chatting",
       reason: "quiet",
       offline: [],
     });
-    // A plain statement is NOT a follow-up even inside the window.
     expect(
       routeChatMessage({
         text: "plain status message with no mention",
         agents,
+        senderName: "Me",
         followUpAgent: "OpenRouter",
       }),
     ).toEqual({
@@ -102,17 +117,19 @@ describe("routeChatMessage", () => {
       routeChatMessage({
         text: "what about tomorrow?",
         agents,
+        senderName: "Me",
         followUpAgent: "OpenRouter",
       }).targets,
-    ).toEqual(["OpenRouter"]);
+    ).toEqual([t("OpenRouter")]);
     expect(
       routeChatMessage({
         text: "hello",
         agents,
+        senderName: "Me",
         followUpAgent: "OpenAI",
         defaultAgent: "Ollama",
       }),
-    ).toMatchObject({ targets: ["Ollama"], reason: "default-agent" });
+    ).toMatchObject({ targets: [t("Ollama")], reason: "default-agent" });
   });
 
   it("ignores agent-authored messages and empty text", () => {
@@ -130,8 +147,43 @@ describe("routeChatMessage", () => {
     const res = routeChatMessage({
       text: "mail me at user@ollama.dev",
       agents,
+      senderName: "Me",
     });
     expect(res.targets).toEqual([]);
     expect(res.reason).toBe("quiet");
+  });
+
+  it("owner-aware: prefers sender's own agent when two members share a handle", () => {
+    const cf: RoutableAgent[] = [
+      { agent: "Cloudflare Workers AI", handle: "cloudflare-workers-ai", owner: "Me", online: true, local: true },
+      { agent: "Cloudflare Workers AI", handle: "cloudflare-workers-ai", owner: "Alice", online: true },
+    ];
+    expect(
+      routeChatMessage({ text: "@cloudflare-workers-ai hi", agents: cf, senderName: "Me" }),
+    ).toMatchObject({ targets: [t("Cloudflare Workers AI", "Me")], reason: "explicit" });
+    // Bob owns neither -> ambiguous unless qualified by owner.
+    expect(
+      routeChatMessage({ text: "@cloudflare-workers-ai hi", agents: cf, senderName: "Bob" }),
+    ).toMatchObject({ targets: [], reason: "ambiguous-mention" });
+    expect(
+      routeChatMessage({
+        text: "@cloudflare-workers-ai@Alice hi",
+        agents: cf,
+        senderName: "Bob",
+      }),
+    ).toMatchObject({ targets: [t("Cloudflare Workers AI", "Alice")], reason: "explicit" });
+    // If Bob has his own disconnected one and Alice's is online -> Alice's.
+    const cf2: RoutableAgent[] = [
+      { agent: "Cloudflare Workers AI", handle: "cloudflare-workers-ai", owner: "Alice", online: true },
+      { agent: "Cloudflare Workers AI", handle: "cloudflare-workers-ai", owner: "Bob", online: false },
+    ];
+    expect(
+      routeChatMessage({ text: "@cloudflare-workers-ai hi", agents: cf2, senderName: "Bob" }),
+    ).toMatchObject({ targets: [], reason: "offline", offline: ["Cloudflare Workers AI"] });
+    // With Bob's online too, Bob's own wins.
+    cf2[1] = { ...cf2[1], online: true };
+    expect(
+      routeChatMessage({ text: "@cloudflare-workers-ai hi", agents: cf2, senderName: "Bob" }),
+    ).toMatchObject({ targets: [t("Cloudflare Workers AI", "Bob")] });
   });
 });

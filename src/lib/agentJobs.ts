@@ -175,6 +175,8 @@ export type CrewAgentJob = {
   origin: string;
   /** Shared agent label being asked (connection name on owner's device). */
   agent: string;
+  /** Optional owner display name to route to (owner-aware mentions). */
+  targetOwner?: string;
   prompt: string;
   hops: number;
   ts: number;
@@ -227,6 +229,7 @@ export function buildCrewAgentJob(input: {
   from: string;
   origin?: string;
   agent: string;
+  targetOwner?: string;
   prompt: string;
   hops?: number;
   ts?: number;
@@ -247,6 +250,7 @@ export function buildCrewAgentJob(input: {
       ? Math.min(Math.floor(input.hops), AGENT_JOB_MAX_HOPS)
       : 0;
   const origin = cleanShort(input?.origin, FROM_MAX) || from;
+  const targetOwner = cleanShort(input?.targetOwner, FROM_MAX) || undefined;
   const ts =
     typeof input?.ts === "number" && Number.isFinite(input.ts) && input.ts > 0
       ? input.ts
@@ -257,6 +261,7 @@ export function buildCrewAgentJob(input: {
     from,
     origin,
     agent,
+    ...(targetOwner ? { targetOwner } : {}),
     prompt,
     hops,
     ts,
@@ -338,6 +343,7 @@ export function parseCrewAgentJob(value: unknown): CrewAgentJob | null {
     from: typeof e.from === "string" ? e.from : "",
     origin: typeof e.origin === "string" ? e.origin : undefined,
     agent: typeof e.agent === "string" ? e.agent : "",
+    targetOwner: typeof e.targetOwner === "string" ? e.targetOwner : undefined,
     prompt: typeof e.prompt === "string" ? e.prompt : "",
     hops: typeof e.hops === "number" ? e.hops : undefined,
     ts: typeof e.ts === "number" ? e.ts : undefined,
