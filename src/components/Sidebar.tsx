@@ -97,7 +97,15 @@ type Props = {
 
 function LevelMeter({ level }: { level: number | null }) {
   const pct = level === null ? 0 : Math.max(0, Math.min(100, level * 100));
-  const speaking = level !== null && level > 0.08;
+  // Hold the speaking highlight ~900ms past the last above-threshold
+  // sample so inter-word pauses don't strobe the meter (render-adjust
+  // timestamp; loudness ticks keep re-rendering so expiry is timely).
+  const rawSpeaking = level !== null && level > 0.08;
+  const [lastAboveAt, setLastAboveAt] = useState(0);
+  const now = Date.now();
+  if (rawSpeaking && now - lastAboveAt > 100) setLastAboveAt(now);
+  const speaking =
+    rawSpeaking || (lastAboveAt > 0 && now - lastAboveAt < 900);
   return (
     <span
       className={`member__meter${speaking ? " member__meter--speaking" : ""}`}

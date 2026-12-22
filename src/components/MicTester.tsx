@@ -131,7 +131,7 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
       }
       stream = recovered;
     }
-    return useStream(stream);
+    return applyStream(stream);
 
     function failStart(err: unknown): void {
       const name = err instanceof DOMException ? err.name : "";
@@ -146,7 +146,7 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
       });
     }
 
-    async function useStream(stream: MediaStream) {
+    async function applyStream(stream: MediaStream) {
       streamRef.current = stream;
       const trackLabel =
         stream.getAudioTracks()[0]?.label || deviceLabel || "System default";
