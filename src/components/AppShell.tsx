@@ -3691,6 +3691,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   head={presenceHeadFor(projectStatus, previewSettings.head)}
                   presence={codePresence}
                   selfName={session.displayName}
+                  crewId={crew.id}
+                  desktop={desktop}
                   projectStatus={desktop ? projectStatus : undefined}
                   onPickRepo={desktop ? pickProjectRepo : undefined}
                   onRefreshRepo={desktop ? refreshProjectStatus : undefined}

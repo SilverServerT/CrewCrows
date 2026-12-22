@@ -6,12 +6,17 @@ import {
   type CrewLivePresence,
 } from "../lib/livePreview";
 
-import type { ProjectBranch, ProjectStatus } from "../lib/desktop";
+import type {
+  CrewDesktop,
+  ProjectBranch,
+  ProjectStatus,
+} from "../lib/desktop";
 import {
   projectStatusSummary,
   suggestBranchForTopic,
 } from "../lib/projectBind";
 import { shortBuildId } from "../lib/hotload";
+import { LandingPanel } from "./LandingPanel";
 
 /** One preview tab: the dev-server tab, our published build, or a peer's. */
 export type HotTabView = {
@@ -39,6 +44,8 @@ type Props = {
   presence: CrewLivePresence[];
   selfName: string;
   /** Bound local repo status (desktop only); omit handlers to hide row. */
+  crewId?: string;
+  desktop?: CrewDesktop | null;
   projectStatus?: ProjectStatus | null;
   onPickRepo?: () => void;
   onRefreshRepo?: () => void;
@@ -112,6 +119,8 @@ export function CodePanel({
   onSavePreview,
   watchShared,
   onToggleWatchShared,
+  crewId,
+  desktop,
   projectStatus,
   onPickRepo,
   onRefreshRepo,
@@ -361,6 +370,16 @@ export function CodePanel({
             </>
           )}
         </div>
+      ) : null}
+
+      {crewId && desktop ? (
+        <LandingPanel
+          key={`${crewId}:${projectStatus?.name ?? "unbound"}`}
+          crewId={crewId}
+          desktop={desktop}
+          projectStatus={projectStatus ?? null}
+          onRefreshStatus={onRefreshRepo}
+        />
       ) : null}
 
       {onHotloadPublish ? (

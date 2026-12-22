@@ -4304,3 +4304,192 @@ button {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* —— Git landing panel (propose → verify → land) —— */
+.landing-panel {
+  margin: 0.15rem 0.2rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-panel) 88%, var(--accent) 12%);
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.landing-panel--unbound {
+  padding: 0.35rem 0.55rem;
+}
+.landing-summary {
+  cursor: pointer;
+  padding: 0.35rem 0.55rem;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  list-style-position: inside;
+}
+.landing-summary__pill {
+  font-weight: 500;
+  font-size: 0.74rem;
+  padding: 0.08rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-dim);
+  background: var(--bg-elevated);
+}
+.landing-summary__pill.landing-ok {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--text);
+}
+.landing-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.1rem 0.55rem 0.55rem;
+  border-top: 1px solid var(--line);
+}
+.landing-config {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.45rem;
+}
+.landing-config .field {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.landing-config .landing-config__verify {
+  flex: 1 1 260px;
+}
+.landing-config input {
+  min-width: 0;
+}
+.landing-remote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.landing-remote__label {
+  color: var(--text-dim);
+}
+.landing-remote__chip {
+  font-size: 0.74rem;
+  padding: 0.1rem 0.4rem;
+}
+.landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.landing-confirm {
+  color: var(--text);
+}
+.landing-gate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  padding: 0.3rem 0.45rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+.landing-check {
+  white-space: nowrap;
+}
+.landing-check.landing-ok {
+  color: var(--text);
+}
+.landing-check.landing-warn {
+  color: var(--danger, #e07a6a);
+}
+.landing-result {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.5rem;
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.landing-result--ok {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.landing-result--bad {
+  border-color: color-mix(in srgb, var(--danger, #e07a6a) 55%, var(--line));
+}
+.landing-result__title {
+  margin: 0;
+  color: var(--text);
+}
+.landing-error {
+  margin: 0;
+  color: var(--danger, #e07a6a);
+  font-size: 0.8rem;
+}
+.landing-info {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+.landing-hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}
+.landing-scroll {
+  max-height: 220px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.landing-files,
+.landing-commits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.landing-files li {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+  min-width: 0;
+}
+.landing-file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.landing-file-stat {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.landing-commits li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.landing-commits code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.landing-pre {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--radius);
+  background: var(--bg-deep);
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
