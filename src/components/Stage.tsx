@@ -8,12 +8,19 @@ type Props = {
   channel: Channel | null;
   iframeSrc: string | null;
   popped?: boolean;
+  /**
+   * Bump to force a fresh iframe element (full page reload) for the same
+   * channel/src — recovery when the inline guest was hung up but a pop-out
+   * failed to open, so the dead page is replaced instead of leaving a
+   * stranded session. The element is also remounted per channel id.
+   */
+  frameKey?: string | number;
   /** No cameras connected: show the 4callers stack as the stage background. */
   showSlotsBg?: boolean;
 };
 
 export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
-  { channel, iframeSrc, popped = false, showSlotsBg = false },
+  { channel, iframeSrc, popped = false, showSlotsBg = false, frameKey },
   ref,
 ) {
   return (
@@ -54,6 +61,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
       ) : (
         <>
           <iframe
+            key={`${channel.id}:${frameKey ?? ""}`}
             ref={ref}
             className="stage__frame"
             title={`VDO.Ninja · ${channel.name}`}

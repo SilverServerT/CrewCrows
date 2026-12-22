@@ -42,8 +42,10 @@ import {
 } from "../lib/crews";
 import { ChatPanel } from "./ChatPanel";
 import {
+  clearChatHistory,
   loadChatHistory,
   saveChatHistory,
+  MAX_STORED_PER_CHANNEL,
   type ChatEntry,
 } from "../lib/chatHistory";
 import { ControlBar } from "./ControlBar";
@@ -205,6 +207,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, [themeMode]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
+  // Loudness bookkeeping: streamIDs of the currently visible peers, and
+  // the presumed self streamID (the single loudness key matching no peer).
+  // Used to prune `levels` when peers leave / the self streamID rotates on
+  // an iframe reload, instead of merging forever.
+  const peerStreamIdsRef = useRef<Set<string>>(new Set());
+  const selfLevelStreamIdRef = useRef<string | null>(null);
 
   const [channel, setChannel] = useState<Channel | null>(null);
   // Mic starts muted on every fresh join; the user unmutes explicitly.
@@ -256,6 +264,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   });
   const [pinned, setPinned] = useState(false);
   const [stagePopped, setStagePopped] = useState(false);
+  // Bumped when a pop-out fails after the inline guest was hung up, to
+  // force a fresh inline iframe (see toggleStage).
+  const [inlineReloadNonce, setInlineReloadNonce] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("crew.sidebarCollapsed.v1") === "1";
@@ -327,7 +338,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       chatIdRef.current += 1;
       const full: ChatEntry = { ...entry, id: chatIdRef.current };
       setChatMessages((prev) => {
-        const next = [...prev.slice(-199), full];
+        // Same cap as persistence (100/channel): the live list must not
+        // hold messages a reload would drop, and each image entry can be
+        // up to ~256k chars of data URL held in the DOM.
+        const next = [...prev.slice(-(MAX_STORED_PER_CHANNEL - 1)), full];
         saveChatHistory(`${crewRef.current.id}:${channelId}`, next);
         return next;
       });
@@ -499,7 +513,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setConnected(false);
     setPeers([]);
     setLevels({});
+    peerStreamIdsRef.current = new Set();
+    selfLevelStreamIdRef.current = null;
+    // Drop the left channel's chat/typing from view: the idle screen has
+    // no channel, so showing its history (or a stale "typing…") is wrong.
+    setChatMessages([]);
+    setTypingUsers({});
     lastSentChatRef.current = null;
+    lastTypingSentRef.current = 0;
     setMicMuted(true);
     prefsRef.current.micMuted = true;
     setMicEnabled(false);
@@ -517,10 +538,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setConnected(false);
       setPeers([]);
       setLevels({});
+      peerStreamIdsRef.current = new Set();
+      selfLevelStreamIdRef.current = null;
+      setTypingUsers({});
       const history = loadChatHistory(`${crew.id}:${next.id}`);
       chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
       setChatMessages(history);
       lastSentChatRef.current = null;
+      lastTypingSentRef.current = 0;
       // Every join starts media-off (chat first); enable via toggles.
       setMicEnabled(false);
       setCamEnabled(false);
@@ -605,6 +630,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         clearLastChannelId(crew.id);
         leaveChannel();
       }
+      // The room is gone: its persisted history must not linger forever.
+      clearChatHistory(`${crew.id}:${id}`);
       persistCustomChannels(customChannels.filter((c) => c.id !== id));
     },
     [channel, crew.id, customChannels, leaveChannel, persistCustomChannels],
@@ -640,7 +667,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setConnected(false);
         setPeers([]);
         setLevels({});
+        peerStreamIdsRef.current = new Set();
+        selfLevelStreamIdRef.current = null;
         setStagePopped(true);
+      } else {
+        // The inline guest was already hung up above; without a pop-out
+        // the user would be stranded on a dead page. Force a fresh inline
+        // iframe (frameKey bump) so the guest rejoins inline.
+        setInlineReloadNonce((n) => n + 1);
       }
     });
   }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, stagePopped, videoAspect]);
@@ -673,6 +707,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setConnected(false);
         setPeers([]);
         setLevels({});
+        peerStreamIdsRef.current = new Set();
+        selfLevelStreamIdRef.current = null;
         setStagePopped(true);
       }
     },
@@ -720,11 +756,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Notify when a new peer joins the active channel (unfocused only).
   const announcedPeerIdsRef = useRef<Set<string>>(new Set());
   const peerBaselineRef = useRef(false);
+  const announcedChannelIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!channel) {
       peerBaselineRef.current = false;
       announcedPeerIdsRef.current.clear();
+      announcedChannelIdRef.current = null;
       return;
+    }
+    // Switching straight from channel A to B (no null in between) must not
+    // carry A's announced set/baseline over: a peer already announced in A
+    // would never be announced joining B. Within one channel the set is
+    // deliberately kept across iframe reloads (mic/cam toggles) so peers
+    // are not re-announced after every reload.
+    if (announcedChannelIdRef.current !== channel.id) {
+      announcedChannelIdRef.current = channel.id;
+      announcedPeerIdsRef.current.clear();
+      peerBaselineRef.current = false;
     }
     if (!peerBaselineRef.current) {
       peers.forEach((p) => announcedPeerIdsRef.current.add(p.uuid));
@@ -797,12 +845,45 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onPeers: (next: VdoPeer[]) => {
         if (next.length > 0) setConnected(true);
         // Hide our own presence-director observer from the member list.
-        setPeers(next.filter((p) => p.label !== "CrewPresence"));
+        const visible = next.filter((p) => p.label !== "CrewPresence");
+        const nextIds = new Set<string>();
+        for (const p of visible) {
+          if (p.streamID) nextIds.add(p.streamID);
+        }
+        peerStreamIdsRef.current = nextIds;
+        // Prune loudness for departed peers (and stale unmatched keys from
+        // before an iframe reload rotated the self streamID): merging on
+        // loudness alone would keep dead streamIDs forever, and a second
+        // stale unmatched key breaks the unambiguous self-level below.
+        // The current self key (single unmatched loudness key) is kept.
+        const selfId = selfLevelStreamIdRef.current;
+        setLevels((prev) => {
+          let changed = false;
+          const pruned: Record<string, number> = {};
+          for (const [id, level] of Object.entries(prev)) {
+            if (nextIds.has(id) || id === selfId) {
+              pruned[id] = level;
+            } else {
+              changed = true;
+            }
+          }
+          return changed ? pruned : prev;
+        });
+        setPeers(visible);
       },
       onLevels: (next: Record<string, number>) => {
         // Loudness only flows after room join — also a join signal if
         // joined-room-complete was missed (fast cache load race).
         setConnected(true);
+        // Remember the self streamID when unambiguous (exactly one key
+        // matching no visible peer), so onPeers pruning can keep it while
+        // dropping pre-reload stale keys once the ID rotates.
+        const unmatched = Object.keys(next).filter(
+          (id) => !peerStreamIdsRef.current.has(id),
+        );
+        if (unmatched.length === 1) {
+          selfLevelStreamIdRef.current = unmatched[0] ?? null;
+        }
         setLevels((prev) => ({ ...prev, ...next }));
       },
       onChat: (msg: VdoChatMessage) => {
@@ -960,7 +1041,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         bridgeRef.current = null;
       }
     };
-  }, [appendChat, channel, notify, stagePopped, desktop]);
+    // inlineReloadNonce: a forced iframe remount (pop-out failure recovery)
+    // must rebind the bridge to the new iframe element.
+  }, [appendChat, channel, notify, stagePopped, desktop, inlineReloadNonce]);
 
   const toggleMic = () => {
     if (!micEnabled) {
@@ -1188,6 +1271,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         >
           <ChatPanel
             channelName={channel?.name ?? null}
+            channelKey={channel ? `${crew.id}:${channel.id}` : null}
             messages={chatMessages}
             mentionNames={peers
               .map((p) => p.label)
@@ -1205,6 +1289,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               channel={channel}
               iframeSrc={iframeSrc}
               popped={stagePopped}
+              frameKey={inlineReloadNonce}
               showSlotsBg={Boolean(
                 channel &&
                   !camEnabled &&
