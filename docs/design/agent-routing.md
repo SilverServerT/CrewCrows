@@ -176,3 +176,18 @@ AppShell preloads enabled `comfyui-image` connections on launch (and when the
 AI image bar opens / selection changes), once per URL+model per session;
 ComfyUI keeps the cached model warm for subsequent prompts, avoiding the
 cold-load delay. `GenerateComfyImage` reuses the loaded model.
+
+### Shared-GPU local model coordination (backend-agnostic)
+
+`src/lib/localGpu.ts` coordinates local backends sharing one GPU/RAM:
+
+- ComfyUI target (warm/generate) → unload loopback Ollama models first
+  (`GET /api/ps` then `POST /api/generate {keep_alive: 0}`);
+- Ollama target (model switch/warm or agent job) → ask loopback ComfyUI to
+  free/unload (`POST /free {unload_models: true, free_memory: true}`).
+
+Only loopback endpoints are touched (LAN Ollama/PC2 is someone else's GPU);
+failures are best-effort and never block generation. Preload is now on-demand
+when a ComfyUI image connection is selected/opened in the AI image bar (no
+launch prewarm that would evict Ollama), then stays cached until another
+local backend needs the GPU.

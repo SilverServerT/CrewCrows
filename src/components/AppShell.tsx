@@ -59,6 +59,10 @@ import {
   parseModelChatCommand,
   type ConnectionModelCommand,
 } from "../lib/agentModelCommand";
+import {
+  localGpuBackend,
+  prepareLocalGpuFor,
+} from "../lib/localGpu";
 import { loadModelFavorites } from "../lib/modelPrefs";
 import {
   buildFullModelList,
@@ -583,11 +587,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setConnectionsVersion((v) => v + 1);
   }, []);
 
-  // Keep enabled local ComfyUI checkpoints warm: preload on launch and
-  // when the AI image bar opens/selection changes; once loaded ComfyUI
-  // keeps the model cached so the first prompt isn't a cold start.
-  const warmComfyConnections = useCallback(() => {
-    for (const c of loadConnections()) {
+  // GPU-aware local model preload: when the selected image connection is
+  // ComfyUI, free other local GPU backends (e.g. Ollama) first, then warm
+  // the checkpoint so it stays loaded and fits in the shared GPU memory.
+  const warmImageConnection = useCallback((connectionId?: string) => {
+    const all = loadConnections();
+    const targets = connectionId
+      ? all.filter((c) => c.id === connectionId)
+      : all.filter(
+          (c) =>
+            c.kind === "image" &&
+            c.templateId === "comfyui-image" &&
+            isConnectionEnabled(c),
+        );
+    for (const c of targets) {
       if (
         c.kind !== "image" ||
         c.templateId !== "comfyui-image" ||
@@ -599,19 +612,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const key = `${c.url}\u0000${model}`;
       if (comfyWarmedRef.current.has(key)) continue;
       const secret = getSecret(c.id);
-      void warmComfyModel({
-        baseUrl: c.url,
-        model: model || undefined,
-        apiKey: secret?.secret,
-      }).then((res) => {
+      void (async () => {
+        await prepareLocalGpuFor(c, all);
+        const res = await warmComfyModel({
+          baseUrl: c.url,
+          model: model || undefined,
+          apiKey: secret?.secret,
+        });
         if (res.ok) comfyWarmedRef.current.add(key);
-      });
+      })();
     }
   }, []);
-
-  useEffect(() => {
-    warmComfyConnections();
-  }, [warmComfyConnections, crew.id]);
   const [agentsRoomOpen, setAgentsRoomOpen] = useState(false);
 
   // Hotload builds v1 (docs/hotload-design.md): announce-and-follow over
@@ -1256,6 +1267,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           const mcpConnections = loadConnections()
             .filter((c) => c.kind === "mcp" && isConnectionEnabled(c))
             .map((c) => ({ connection: c, secret: getSecret(c.id) }));
+          if (localGpuBackend(conn) === "ollama") {
+            // Share one GPU: evict locally loaded ComfyUI models first.
+            await prepareLocalGpuFor(conn, allConns);
+          }
           text = await runAgentJobForConnection(
             {
               connection: conn,
@@ -2151,6 +2166,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         );
         const template = templateById(conn.templateId ?? undefined) ?? undefined;
         const secret = getSecret(conn.id);
+        await prepareLocalGpuFor(conn, all);
         const loaded = await warmOllamaModel(conn, nextModel, {
           template,
           secret: secret?.secret,
@@ -2614,6 +2630,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       const isCloudflare = conn.templateId === "cloudflare-image";
       const isComfy = conn.templateId === "comfyui-image";
+      if (isComfy) {
+        // Same-GPU coordination: unload local Ollama models before ComfyUI runs.
+        await prepareLocalGpuFor(conn, all);
+      }
       const model = isComfy
         ? conn.model || ""
         : isCloudflare
@@ -4200,7 +4220,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onSend={sendChat}
             onSendImage={sendChatImage}
             onGenerateImage={desktop ? generateChatImage : undefined}
-            onWarmImageConnections={desktop ? warmComfyConnections : undefined}
+            onWarmImageConnections={desktop ? warmImageConnection : undefined}
             getImageConnections={
               desktop
                 ? () =>

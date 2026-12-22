@@ -55,7 +55,7 @@ type Props = {
   /** Enabled image connections with saved keys, read fresh when the bar opens. */
   getImageConnections?: () => Array<{ id: string; name: string }>;
   /** Preload local image models (e.g. ComfyUI) when the bar opens/selection changes. */
-  onWarmImageConnections?: () => void;
+  onWarmImageConnections?: (connectionId?: string) => void;
   /** Open a hotload card's build (starts/verifies the local replica). */
   onOpenHotBuild?: (entry: ChatEntry) => void;
   /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
@@ -601,7 +601,7 @@ export function ChatPanel({
               value={genConnId}
               onChange={(e) => {
                 setGenConnId(e.target.value);
-                onWarmImageConnections?.();
+                onWarmImageConnections?.(e.target.value);
               }}
               disabled={genBusy}
             >
@@ -747,10 +747,11 @@ export function ChatPanel({
                 if (!v) {
                   const conns = getImageConnections?.() ?? [];
                   setGenConns(conns);
-                  setGenConnId((cur) =>
-                    conns.some((c) => c.id === cur) ? cur : (conns[0]?.id ?? ""),
-                  );
-                  onWarmImageConnections?.();
+                  const initial = conns.some((c) => c.id === genConnId)
+                    ? genConnId
+                    : (conns[0]?.id ?? "");
+                  setGenConnId(initial);
+                  onWarmImageConnections?.(initial);
                 }
                 return !v;
               });
