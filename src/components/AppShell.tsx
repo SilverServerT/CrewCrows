@@ -50,7 +50,10 @@ import {
   type ConnectionEntry,
 } from "../lib/connections";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
-import { matchAgentAliases } from "../lib/mentions";
+import {
+  AGENT_FOLLOWUP_WINDOW_MS,
+  routeChatMessage,
+} from "../lib/agentRouting";
 import {
   buildSharedAgentDetail,
   mergeSharedAgents,
@@ -979,6 +982,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sessionRef.current = session;
   }, [session]);
   const channelIdRef = useRef<string | null>(null);
+  const lastAgentAnswerRef = useRef<Record<string, { agent: string; ts: number }>>(
+    {},
+  );
   useEffect(() => {
     channelIdRef.current = channel?.id ?? null;
   }, [channel]);
@@ -1074,6 +1080,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     (result: CrewAgentResult) => {
       const channelId = channelIdRef.current;
       if (!channelId) return;
+      // Follow-up window: remember which agent answered most recently here.
+      lastAgentAnswerRef.current[channelId] = {
+        agent: result.from,
+        ts: Date.now(),
+      };
       appendChat(
         {
           text: result.error
@@ -1993,42 +2004,49 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // by VDO when the receiving page uses &hidechat (verified live);
       // {action:"sendChat", value} delivers to hidechat guests.
       bridgeRef.current?.send({ action: "sendChat", value: trimmed });
-      // @Agent mentions dispatch agent jobs: enabled runnable connections
-      // on this device (short handle or full name) plus shared agents in
-      // the room. e.g. "@openrouter explain X" / "@gemini-free explain X".
-      const localAgents = loadConnections()
-        .filter(
-          (c) =>
-            (c.kind === "llm" || c.kind === "agent") &&
-            isConnectionEnabled(c) &&
-            isConnectionRunnable(c),
-        )
-        .map((c) => ({
+      // Crew-native conversation router: explicit @mentions are exclusive;
+      // a plain follow-up within the window goes to the agent that just
+      // answered in this channel; otherwise nothing answers (no broadcast).
+      const channelId = channelIdRef.current;
+      const directory = new Map<
+        string,
+        { agent: string; handle: string; online: boolean }
+      >();
+      for (const c of loadConnections()) {
+        if (c.kind !== "llm" && c.kind !== "agent") continue;
+        const key = c.name.toLowerCase();
+        if (directory.has(key)) continue;
+        const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
+        directory.set(key, {
           agent: c.name,
           handle: agentHandleFor(c),
-          owner: sessionRef.current.displayName,
-        }));
-      const pool = new Map<string, { agent: string; handle: string }>();
-      for (const a of [...localAgents, ...sharedAgentsRef.current]) {
-        const key = a.agent.toLowerCase();
-        if (!pool.has(key)) pool.set(key, a);
+          online: av.online,
+        });
       }
-      if (pool.size > 0) {
-        const mention = matchAgentAliases(
-          trimmed,
-          [...pool.values()].map((a) => ({
-            id: a.agent,
-            aliases: [a.agent, a.handle],
-          })),
-        );
-        for (const name of mention.ids) {
-          dispatchAgentJob(
-            name,
-            mention.prompt || "Say hi and briefly describe what you can do.",
-            undefined,
-            false,
-          );
+      for (const s of sharedAgentsRef.current) {
+        const key = s.agent.toLowerCase();
+        if (directory.has(key)) continue;
+        directory.set(key, { agent: s.agent, handle: s.handle, online: true });
+      }
+      let followUpAgent: string | undefined;
+      if (channelId) {
+        const last = lastAgentAnswerRef.current[channelId];
+        if (last && Date.now() - last.ts <= AGENT_FOLLOWUP_WINDOW_MS) {
+          followUpAgent = last.agent;
         }
+      }
+      const route = routeChatMessage({
+        text: trimmed,
+        agents: [...directory.values()],
+        followUpAgent,
+      });
+      if (route.offline.length > 0 && route.targets.length === 0) {
+        setMediaNotice(
+          `${route.offline[0]} is offline — check its connection in Agents & models.`,
+        );
+      }
+      for (const name of route.targets) {
+        dispatchAgentJob(name, route.prompt, undefined, false);
       }
     },
     [appendChat, channel, dispatchAgentJob],
