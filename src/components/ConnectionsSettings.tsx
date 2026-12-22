@@ -190,6 +190,9 @@ export function ConnectionsSettings({ crews }: Props) {
   // True once the user types a Name themselves; provider switches only
   // auto-rename an untouched (template/default) name.
   const nameTouchedRef = useRef(false);
+  // Same idea for the model field: template switches prefill defaultModel
+  // only while the user hasn't typed a model themselves.
+  const modelTouchedRef = useRef(false);
 
   const template =
     templateById(templateId) ?? templateById(CUSTOM_TEMPLATE_ID)!;
@@ -229,6 +232,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setUrl("");
     setNote("");
     setModel("");
+    modelTouchedRef.current = false;
     setCrewId("");
     setTagsText("");
     setEnabledFlag(true);
@@ -277,6 +281,9 @@ export function ConnectionsSettings({ crews }: Props) {
     if (!name || !nameTouchedRef.current) {
       setName(resolved.label);
       prefillNameRef.current = resolved.label;
+    }
+    if (!model || !modelTouchedRef.current) {
+      setModel(resolved.defaultModel ?? "");
     }
     // Bring the provider's fields (URL, auth, model) into view instead of
     // leaving the user on the chooser grid after picking a provider.
@@ -359,6 +366,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setUrl(conn.url);
     setNote(conn.note ?? "");
     setModel(conn.model ?? "");
+    modelTouchedRef.current = false;
     setCrewId(conn.crewId ?? "");
     setTagsText((conn.tags ?? []).join(", "));
     setEnabledFlag(isConnectionEnabled(conn));
@@ -1144,7 +1152,10 @@ export function ConnectionsSettings({ crews }: Props) {
                 <span>Model (optional)</span>
                 <input
                   value={model}
-                  onChange={(e) => setModel(e.target.value)}
+                  onChange={(e) => {
+                    modelTouchedRef.current = true;
+                    setModel(e.target.value);
+                  }}
                   placeholder={template.modelHint ?? "e.g. qwen3:8b"}
                   list="connection-models"
                   autoComplete="off"

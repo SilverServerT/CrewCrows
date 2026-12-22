@@ -43,6 +43,8 @@ export type ConnectionTemplate = {
   exec: "ollama" | "openai-compat" | "anthropic" | "opencode" | "mcp" | "gemini-image" | null;
   /** Override chat path for openai-compat/agent templates whose base isn't .../v1 (e.g. GitHub Models). */
   execPath?: string;
+  /** Default (cheapest/free) model prefilled when picking this provider. */
+  defaultModel?: string;
   modelHint?: string;
   hint?: string;
 };
@@ -143,8 +145,9 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     probe: { method: "GET", path: "/v1/models" },
     modelsPath: "/v1/models",
     exec: "openai-compat",
-    modelHint: "e.g. openai/gpt-oss-120b",
-    hint: "Has a free plan (rate-limited: e.g. 10 RPM / 100 requests/day, 8K tokens/min on gpt-oss-120b). Key from console.groq.com; stays on this device.",
+    defaultModel: "openai/gpt-oss-20b",
+    modelHint: "openai/gpt-oss-20b (free plan · cheapest)",
+    hint: "Has a free plan (rate-limited). Free-plan models include openai/gpt-oss-20b (default), openai/gpt-oss-120b and qwen/qwen3.8-27b; gpt-oss-20b is the smallest/cheapest. Key from console.groq.com; stays on this device.",
   },
   {
     id: "openrouter",
@@ -158,8 +161,9 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     probe: { method: "GET", path: "/v1/models" },
     modelsPath: "/v1/models",
     exec: "openai-compat",
-    modelHint: "e.g. openrouter/free or any model ending :free",
-    hint: "Free option: pick a model ending in :free (or openrouter/free). Free-model limits: 20 req/min, 50 req/day with under 10 credits purchased (1,000/day after). Key stays on this device.",
+    defaultModel: "openrouter/free",
+    modelHint: "openrouter/free (free router) or any :free model",
+    hint: "Free option: openrouter/free (auto-routes among the free models; default) or any model id ending in :free. Free-model limits: 20 req/min, 50 req/day with under 10 credits purchased (1,000/day after). Key stays on this device.",
   },
   {
     id: "together",
@@ -187,8 +191,9 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     probe: { method: "GET", path: "/v1beta/openai/models" },
     modelsPath: "/v1beta/openai/models",
     exec: "openai-compat",
-    modelHint: "e.g. gemini-… (flash models often on free tier)",
-    hint: "Uses a Google AI Studio API key as a Bearer token. Free tier exists on some text models (check AI Studio limits); image models are paid only. Key stays on this device.",
+    defaultModel: "gemini-3.1-flash-lite",
+    modelHint: "gemini-3.1-flash-lite (free tier · cheapest)",
+    hint: "Uses a Google AI Studio API key as a Bearer token. Free tier exists on some text models (check AI Studio limits); image models are paid only. Default: gemini-3.1-flash-lite (free tier, cheapest paid rate among free Gemini text models).",
   },
   {
     id: "mistral",
@@ -202,8 +207,9 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     probe: { method: "GET", path: "/v1/models" },
     modelsPath: "/v1/models",
     exec: "openai-compat",
-    modelHint: "e.g. mistral-small-latest",
-    hint: "Has a free Experiment plan (rate-limited; prompts may be used for training — check the limits in your Mistral workspace). API key from console.mistral.ai; stays on this device.",
+    defaultModel: "mistral-5-nano",
+    modelHint: "mistral-5-nano (free plan · cheapest)",
+    hint: "Has a free Experiment/Free plan (rate-limited; prompts may be used for training — check the limits in your Mistral workspace). Default: mistral-5-nano (newest cheap model; Mistral 5 Flash is also on the free plan). API key from console.mistral.ai; stays on this device.",
   },
   {
     id: "cloudflare-ai",
@@ -219,8 +225,9 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     modelsPath: "/ai/models/search",
     exec: "openai-compat",
     execPath: "/ai/v1/chat/completions",
-    modelHint: "e.g. @cf/meta/llama-3.1-8b-instruct-fp8-fast",
-    hint: "Replace YOUR_ACCOUNT_ID with your Cloudflare account id (Workers & Pages dashboard); key is a Cloudflare API token with Workers AI permission. Test and Fetch models use /ai/models/search; chat calls /ai/v1/chat/completions automatically (the OpenAI-compatible base has no /models list — GET there returns 405). Free allocation: 10,000 neurons/day (00:00 UTC reset); some frontier models require a paid plan.",
+    defaultModel: "@cf/ibm-granite/granite-4.0-h-micro",
+    modelHint: "@cf/ibm-granite/granite-4.0-h-micro (cheapest free pool)",
+    hint: "Replace YOUR_ACCOUNT_ID with your Cloudflare account id (Workers & Pages dashboard); key is a Cloudflare API token with Workers AI permission. Test and Fetch models use /ai/models/search; chat calls /ai/v1/chat/completions automatically. Default: @cf/ibm-granite/granite-4.0-h-micro (cheapest per neuron; llama-3.1-8b-fp8-fast is a stronger option). Free allocation: 10,000 neurons/day (00:00 UTC reset); some frontier models require a paid plan.",
   },
   {
     id: "gemini-image",
@@ -233,7 +240,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     probe: { method: "GET", path: "/v1beta/models" },
     modelsPath: "/v1beta/models",
     exec: "gemini-image",
-    modelHint: "e.g. gemini-3.1-flash-lite-image",
+    defaultModel: "gemini-3.1-flash-lite-image",
+    modelHint: "gemini-3.1-flash-lite-image (cheapest paid image)",
     hint: "Uses a Google AI Studio API key (sent as x-goog-api-key). Paid only: Gemini image models have no free API tier (roughly $0.03–0.15 per image depending on model/resolution). Owner-only: runs on this device with your key and is never shared with the crew. After saving, use “AI image” in chat.",
   },
   {
@@ -254,7 +262,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     // Image providers are dispatched by templateId (imageGen/AppShell),
     // not through the chat execution adapters (see agentRunner.ts).
     exec: null,
-    modelHint: "e.g. @cf/black-forest-labs/flux-1-schnell",
+    defaultModel: "@cf/black-forest-labs/flux-1-schnell",
+    modelHint: "@cf/black-forest-labs/flux-1-schnell (cheapest image)",
     hint: "Replace YOUR_ACCOUNT_ID with your Cloudflare account id (Workers & Pages dashboard); key is a Cloudflare API token with Workers AI permission. Fetch models uses /ai/models/search to list models; chat calls /ai/run/<model> automatically. Free allocation: 10,000 neurons/day (00:00 UTC reset); some models require a paid plan. Owner-only: runs on this device with your key and is never shared with the crew.",
   },
   {

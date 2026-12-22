@@ -142,6 +142,19 @@ describe("connection template catalog", () => {
       probe: { method: "POST", path: "" },
     });
     expect(templateById("ollama")?.summary).toBeTruthy();
+    expect(templateById("gemini")?.defaultModel).toBe("gemini-3.1-flash-lite");
+    expect(templateById("groq")?.defaultModel).toBe("openai/gpt-oss-20b");
+    expect(templateById("openrouter")?.defaultModel).toBe("openrouter/free");
+    expect(templateById("mistral")?.defaultModel).toBe("mistral-5-nano");
+    expect(templateById("cloudflare-ai")?.defaultModel).toBe(
+      "@cf/ibm-granite/granite-4.0-h-micro",
+    );
+    expect(templateById("gemini-image")?.defaultModel).toBe(
+      "gemini-3.1-flash-lite-image",
+    );
+    expect(templateById("cloudflare-image")?.defaultModel).toBe(
+      "@cf/black-forest-labs/flux-1-schnell",
+    );
     expect(templateById("github-mcp")?.summary).toContain("Issues");
   });
 
