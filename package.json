@@ -1,12 +1,12 @@
 {
-  "name": "crew",
+  "name": "crew-ai-crows",
   "private": true,
   "version": "1.15.0",
   "description": "Private voice and camera rooms for a small crew (VDO.Ninja under a custom UI).",
   "author": "Crew <crew@localhost>",
   "homepage": "https://vdo.ninja",
   "type": "module",
-  "desktopName": "app.crew.desktop",
+  "desktopName": "app.crewaicrows.desktop",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
@@ -40,14 +40,8 @@
     "vitest": "^5.1.2"
   },
   "build": {
-    "appId": "app.crew.desktop",
-    "productName": "Crew Crows",
-    "publish": {
-      "provider": "github",
-      "owner": "SilverServerT",
-      "repo": "crew-crows",
-      "releaseType": "release"
-    },
+    "appId": "app.crewaicrows.desktop",
+    "productName": "CrewAiCrows",
     "protocols": [
       {
         "name": "Crew Crow's",
@@ -75,7 +69,7 @@
       "output": "release"
     },
     "linux": {
-      "artifactName": "Crew-Crows-${version}.${ext}",
+      "artifactName": "CrewAiCrows-${version}.${ext}",
       "target": [
         "AppImage",
         "deb"
@@ -95,13 +89,13 @@
       "icon": "build-resources/icon.ico"
     },
     "nsis": {
-      "artifactName": "Crew-Crows-Setup-${version}-${arch}.${ext}",
+      "artifactName": "CrewAiCrows-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
     },
     "portable": {
-      "artifactName": "Crew-Crows-${version}-${arch}.${ext}"
+      "artifactName": "CrewAiCrows-${version}-${arch}.${ext}"
     }
   }
 }
