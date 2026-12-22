@@ -6,7 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import {
-  fetchModels,
+  fetchModelOptions,
   isConnectionEnabled,
   loadConnections,
   probeConnection,
@@ -22,6 +22,17 @@ import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
 import { agentHandleFor, defaultAgentHandle } from "../lib/agentJobs";
 import { CrowAvatar } from "./CrowAvatar";
+import {
+  filterModelOptions,
+  isModelFavorite,
+  loadFreeOnly,
+  loadModelFavorites,
+  saveFreeOnly,
+  saveModelFavorites,
+  toggleModelFavorite,
+  type ModelFavorites,
+  type ModelOption,
+} from "../lib/modelPrefs";
 
 export type AgentsRoomSharedAgent = {
   agent: string;
@@ -66,7 +77,7 @@ type RowTestState =
 
 type RowModelsState = {
   pending: boolean;
-  models: string[];
+  options: ModelOption[];
   text?: string;
   tone?: DoneTone;
 };
@@ -123,6 +134,10 @@ function AgentsRoomPanel({
   const [rowTests, setRowTests] = useState<Record<string, RowTestState>>({});
   const [rowModels, setRowModels] = useState<Record<string, RowModelsState>>(
     {},
+  );
+  const [freeOnly, setFreeOnlyState] = useState<boolean>(() => loadFreeOnly());
+  const [modelFavorites, setModelFavorites] = useState<ModelFavorites>(() =>
+    loadModelFavorites(),
   );
   const [askAgent, setAskAgent] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -246,6 +261,19 @@ function AgentsRoomPanel({
     });
   }
 
+  function setFreeOnly(next: boolean) {
+    setFreeOnlyState(next);
+    saveFreeOnly(next);
+  }
+
+  function toggleFavorite(connId: string, model: string) {
+    setModelFavorites((prev) => {
+      const next = toggleModelFavorite(prev, connId, model);
+      saveModelFavorites(next);
+      return next;
+    });
+  }
+
   function commitModel(conn: ConnectionEntry, value?: string) {
     const draft = (value ?? modelDrafts[conn.id] ?? conn.model ?? "").trim();
     const current = (conn.model ?? "").trim();
@@ -331,24 +359,25 @@ function AgentsRoomPanel({
     const saved = getSecret(conn.id);
     setRowModels((prev) => ({
       ...prev,
-      [conn.id]: { pending: true, models: prev[conn.id]?.models ?? [] },
+      [conn.id]: { pending: true, options: prev[conn.id]?.options ?? [] },
     }));
-    const result = await fetchModels(conn, {
+    const result = await fetchModelOptions(conn, {
       template: template ?? undefined,
       secret: saved?.secret,
       username: saved?.username,
     });
     if (result.ok) {
       const count = result.models.length;
+      const freeCount = result.models.filter((m) => m.free === "free").length;
       setRowModels((prev) => ({
         ...prev,
         [conn.id]: {
           pending: false,
-          models: result.models,
+          options: result.models,
           tone: count > 0 ? "ok" : "warn",
           text:
             count > 0
-              ? `Fetched ${count} ${count === 1 ? "model" : "models"} — pick one or keep typing.`
+              ? `Fetched ${count} ${count === 1 ? "model" : "models"}${freeCount > 0 ? ` (${freeCount} free)` : ""} — pick one or keep typing.`
               : "The server returned no models — type the model name.",
         },
       }));
@@ -357,7 +386,7 @@ function AgentsRoomPanel({
         ...prev,
         [conn.id]: {
           pending: false,
-          models: [],
+          options: [],
           tone: "error",
           text: result.error,
         },
@@ -452,6 +481,18 @@ function AgentsRoomPanel({
           <div className="agents-room__section-head">
             <h3 className="agents-room__section-title">Your agents</h3>
             <span className="agents-room__count">{ownAgents.length}</span>
+            <label
+              className="agents-room__freeonly"
+              title="Hide models known to be paid-only (e.g. OpenRouter non-:free models, Cloudflare paid-only list). Local providers are all free; providers without public pricing keep all models."
+            >
+              <input
+                type="checkbox"
+                checked={freeOnly}
+                onChange={(e) => setFreeOnly(e.target.checked)}
+                aria-label="Free models only"
+              />
+              <span>Free only</span>
+            </label>
           </div>
           <p className="agents-room__note">
             One model per agent — add another connection with the same
@@ -479,6 +520,12 @@ function AgentsRoomPanel({
                 const draft = modelDrafts[conn.id] ?? conn.model ?? "";
                 const rowError = rowErrors[conn.id];
                 const modelsListId = `agents-room-models-${conn.id}`;
+                const allOptions = modelsState?.options ?? [];
+                const visibleOptions = filterModelOptions(allOptions, freeOnly);
+                const favIds = modelFavorites[conn.id] ?? [];
+                const draftTrim = draft.trim();
+                const favIsOn = (id: string) =>
+                  isModelFavorite(modelFavorites, conn.id, id);
                 return (
                   <li
                     key={conn.id}
@@ -578,7 +625,7 @@ function AgentsRoomPanel({
                           // Picking a datalist entry commits right away;
                           // free typing still commits on blur/Enter.
                           if (
-                            (modelsState?.models ?? []).includes(value.trim())
+                            allOptions.some((o) => o.id === value.trim())
                           ) {
                             commitModel(conn, value);
                           }
@@ -596,9 +643,30 @@ function AgentsRoomPanel({
                         autoComplete="off"
                         spellCheck={false}
                       />
+                      <button
+                        type="button"
+                        className={`agents-room__fav-btn${
+                          draftTrim && favIsOn(draftTrim)
+                            ? " agents-room__fav-btn--on"
+                            : ""
+                        }`}
+                        aria-label={`Favorite model ${
+                          draftTrim || "(empty)"
+                        } for ${conn.name}`}
+                        aria-pressed={Boolean(draftTrim && favIsOn(draftTrim))}
+                        title={
+                          draftTrim && favIsOn(draftTrim)
+                            ? "Remove this model from favorites"
+                            : "Save this model to favorites for quick pick"
+                        }
+                        disabled={!draftTrim}
+                        onClick={() => toggleFavorite(conn.id, draftTrim)}
+                      >
+                        ★
+                      </button>
                       <datalist id={modelsListId}>
-                        {(modelsState?.models ?? []).slice(0, 200).map((m) => (
-                          <option key={m} value={m} />
+                        {visibleOptions.slice(0, 200).map((m) => (
+                          <option key={m.id} value={m.id} />
                         ))}
                       </datalist>
                       <button
@@ -627,6 +695,106 @@ function AgentsRoomPanel({
                         </span>
                       ) : null}
                     </div>
+
+                    {favIds.length > 0 ? (
+                      <div
+                        className="agents-room__fav-row"
+                        aria-label={`Favorite models for ${conn.name}`}
+                      >
+                        <span className="agents-room__fav-label">★ Quick</span>
+                        {favIds.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`agents-room__fav-chip${
+                              draftTrim === m
+                                ? " agents-room__fav-chip--active"
+                                : ""
+                            }`}
+                            aria-label={`Use favorite model ${m} for ${conn.name}`}
+                            onClick={() => {
+                              setModelDrafts((prev) => ({
+                                ...prev,
+                                [conn.id]: m,
+                              }));
+                              commitModel(conn, m);
+                            }}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {allOptions.length > 0 ? (
+                      <div
+                        className="agents-room__model-list"
+                        aria-label={`Available models for ${conn.name}`}
+                      >
+                        {visibleOptions.length === 0 ? (
+                          <p className="agents-room__muted-note">
+                            No free models in this list — untick Free only to
+                            see all.
+                          </p>
+                        ) : (
+                          visibleOptions.slice(0, 200).map((m) => (
+                            <div key={m.id} className="agents-room__model-option">
+                              <button
+                                type="button"
+                                className={`agents-room__model-pick${
+                                  draftTrim === m.id
+                                    ? " agents-room__model-pick--active"
+                                    : ""
+                                }`}
+                                aria-label={`Use model ${m.id} for ${conn.name}`}
+                                onClick={() => {
+                                  setModelDrafts((prev) => ({
+                                    ...prev,
+                                    [conn.id]: m.id,
+                                  }));
+                                  commitModel(conn, m.id);
+                                }}
+                              >
+                                <span className="agents-room__model-name">
+                                  {m.id}
+                                </span>
+                                <span
+                                  className={`agents-room__model-tag agents-room__model-tag--${m.free}`}
+                                >
+                                  {m.free === "free"
+                                    ? "FREE"
+                                    : m.free === "paid"
+                                      ? "PAID"
+                                      : "—"}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className={`agents-room__fav-btn${
+                                  favIsOn(m.id) ? " agents-room__fav-btn--on" : ""
+                                }`}
+                                aria-label={`Favorite model ${m.id} for ${conn.name}`}
+                                aria-pressed={favIsOn(m.id)}
+                                title={
+                                  favIsOn(m.id)
+                                    ? "Remove from favorites"
+                                    : "Add to favorites"
+                                }
+                                onClick={() => toggleFavorite(conn.id, m.id)}
+                              >
+                                ★
+                              </button>
+                            </div>
+                          ))
+                        )}
+                        {freeOnly && visibleOptions.length !== allOptions.length ? (
+                          <span className="agents-room__list-count">
+                            Showing {visibleOptions.length} of {allOptions.length}{" "}
+                            (free only)
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
 
                     {rowError ? (
                       <p className="agents-room__row-error" role="alert">

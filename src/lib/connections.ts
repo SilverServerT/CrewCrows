@@ -5,6 +5,12 @@ import {
   type ConnectionTemplate,
 } from "./connectionTemplates";
 import { mcpHandshake, type StdioToolsFn } from "./mcp";
+import {
+  classifyModelFree,
+  type ModelFreeClass,
+  type ModelOption,
+} from "./modelPrefs";
+export type { ModelFreeClass, ModelOption };
 import { version as CREW_VERSION } from "../../package.json";
 
 export { connectionAuthHeaders };
@@ -876,10 +882,116 @@ export function parseModelList(bodyText: string): string[] | null {
  * / Anthropic `/v1/models`). Errors are classified honestly by prefix:
  * `auth rejected …`, `timeout …`, `network …`, `bad shape …`.
  */
-export async function fetchModels(
+function pricingFreeClass(rec: Record<string, unknown>): ModelFreeClass | null {
+  const pricing = rec.pricing;
+  if (!pricing || typeof pricing !== "object" || Array.isArray(pricing)) {
+    return null;
+  }
+  let sawNumber = false;
+  for (const value of Object.values(pricing as Record<string, unknown>)) {
+    if (typeof value !== "number" && typeof value !== "string") continue;
+    const n = Number(value);
+    if (!Number.isFinite(n)) continue;
+    sawNumber = true;
+    if (n !== 0) return "paid";
+  }
+  return sawNumber ? "free" : null;
+}
+
+/**
+ * Like parseModelList but returns {id, free} options. OpenRouter-style
+ * pricing objects mark zero-cost models free; otherwise provider
+ * template heuristics classify the model.
+ */
+export function parseModelOptions(
+  bodyText: string,
+  templateId?: string | null,
+): ModelOption[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    return null;
+  }
+  const out: ModelOption[] = [];
+  const seen = new Set<string>();
+  const push = (rawId: unknown, rec?: Record<string, unknown>) => {
+    if (typeof rawId !== "string") return;
+    const id = rawId.trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const priced = rec ? pricingFreeClass(rec) : null;
+    out.push({ id, free: priced ?? classifyModelFree(id, templateId) });
+  };
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (typeof item === "string") {
+        push(item);
+      } else if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        push(
+          typeof rec.id === "string" && rec.id.trim() ? rec.id : rec.name,
+          rec,
+        );
+      }
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const obj = parsed as Record<string, unknown>;
+  if (Array.isArray(obj.models)) {
+    for (const item of obj.models) {
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        push(
+          typeof rec.name === "string" && rec.name.trim() ? rec.name : rec.id,
+          rec,
+        );
+      } else if (typeof item === "string") {
+        push(item);
+      }
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
+  if (Array.isArray(obj.result)) {
+    for (const item of obj.result) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      push(
+        typeof rec.name === "string" && rec.name.trim() ? rec.name : rec.id,
+        rec,
+      );
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
+  if (Array.isArray(obj.data)) {
+    for (const item of obj.data) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const provider =
+        typeof rec.providerID === "string" ? rec.providerID.trim() : "";
+      const id = typeof rec.id === "string" ? rec.id.trim() : "";
+      if (provider && id) push(`${provider}/${id}`, rec);
+      else push(rec.id, rec);
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
+  return null;
+}
+
+export type FetchModelOptionsResult =
+  | { ok: true; models: ModelOption[] }
+  | { ok: false; error: string };
+
+/**
+ * Fetch the model list for a template (Ollama /api/tags, OpenAI-compat,
+ * Anthropic, Cloudflare model search, OpenRouter pricing). Each option
+ * carries a free/paid/unknown classification.
+ */
+export async function fetchModelOptions(
   entry: Pick<ConnectionEntry, "url" | "templateId">,
   deps: ProbeConnectionDeps & { modelsPath?: string } = {},
-): Promise<FetchModelsResult> {
+): Promise<FetchModelOptionsResult> {
   const template = resolveTemplate(entry, deps);
   const modelsPath = deps.modelsPath ?? template?.modelsPath;
   if (!modelsPath) {
@@ -914,7 +1026,7 @@ export async function fetchModels(
   if (res.status < 200 || res.status >= 300) {
     return { ok: false, error: `server answered HTTP ${res.status}.` };
   }
-  const models = parseModelList(res.bodyText);
+  const models = parseModelOptions(res.bodyText, template?.id ?? null);
   if (!models) {
     return {
       ok: false,
@@ -922,4 +1034,17 @@ export async function fetchModels(
     };
   }
   return { ok: true, models };
+}
+
+/**
+ * Fetch just model ids for a template. Errors are classified honestly by
+ * prefix: `auth rejected …`, `timeout …`, `network …`, `bad shape …`.
+ */
+export async function fetchModels(
+  entry: Pick<ConnectionEntry, "url" | "templateId">,
+  deps: ProbeConnectionDeps & { modelsPath?: string } = {},
+): Promise<FetchModelsResult> {
+  const result = await fetchModelOptions(entry, deps);
+  if (!result.ok) return result;
+  return { ok: true, models: result.models.map((m) => m.id) };
 }

@@ -4,6 +4,7 @@ import {
   connectionScheme,
   connectionToBridgeExport,
   connectionToBridgeJson,
+  fetchModelOptions,
   fetchModels,
   isConnectionEnabled,
   isStdioUrl,
@@ -998,5 +999,56 @@ describe("connection shared flag", () => {
     const loaded = loadConnections(store);
     expect(loaded).toHaveLength(1);
     expect(loaded[0]?.shared).toBeUndefined();
+  });
+});
+
+describe("fetchModelOptions", () => {
+  it("classifies free/paid from OpenRouter pricing and :free ids", async () => {
+    const { fetchFn } = captureFetch({
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          data: [
+            { id: "openai/gpt-4o", pricing: { prompt: "0", completion: "0" } },
+            { id: "meta/llama:free", pricing: { prompt: "0", completion: "0" } },
+            { id: "anthropic/claude", pricing: { prompt: "0.1", completion: "0.2" } },
+          ],
+        }),
+    });
+    const result = await fetchModelOptions(
+      { url: "https://openrouter.ai/api/v1", templateId: "openrouter" },
+      { fetchFn, now: () => 0 },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.models).toEqual([
+      { id: "openai/gpt-4o", free: "free" },
+      { id: "meta/llama:free", free: "free" },
+      { id: "anthropic/claude", free: "paid" },
+    ]);
+  });
+
+  it("marks Cloudflare models free unless on the paid-only list", async () => {
+    const { fetchFn } = captureFetch({
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          success: true,
+          result: [
+            { name: "@cf/meta/llama-3.1-8b-instruct" },
+            { name: "@cf/zai-org/glm-5.2" },
+          ],
+        }),
+    });
+    const result = await fetchModelOptions(
+      { url: "https://api.cloudflare.com/client/v4/accounts/x", templateId: "cloudflare-ai" },
+      { fetchFn, secret: "tok", now: () => 0 },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.models).toEqual([
+      { id: "@cf/meta/llama-3.1-8b-instruct", free: "free" },
+      { id: "@cf/zai-org/glm-5.2", free: "paid" },
+    ]);
   });
 });
