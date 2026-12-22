@@ -31,6 +31,15 @@ type Props = {
   onLoadBranches?: () => void;
   onSwitchBranch?: (name: string) => void;
   switchingBranch?: string | null;
+  /** Shared agents announced in this room (owner-enabled group share). */
+  sharedAgents?: Array<{ agent: string; owner: string }>;
+  /** This device's shared agent label, when sharing is enabled. */
+  ownSharedLabel?: string | null;
+  onAskAgent?: (
+    agent: string,
+    prompt: string,
+    chainStep?: { agent: string; prompt: string },
+  ) => void;
   /**
    * Persist preview settings from the in-panel form. Return an error
    * string to show it in the form, or null/void on success.
@@ -71,8 +80,22 @@ export function CodePanel({
   onLoadBranches,
   onSwitchBranch,
   switchingBranch,
+  sharedAgents,
+  ownSharedLabel,
+  onAskAgent,
 }: Props) {
   const [confirmSync, setConfirmSync] = useState(false);
+  const [askAgentKey, setAskAgentKey] = useState("");
+  const [askPrompt, setAskPrompt] = useState("");
+  const [thenAgentKey, setThenAgentKey] = useState("");
+  const [thenPrompt, setThenPrompt] = useState(
+    "Review the previous answer and improve it where needed:",
+  );
+  const agentByKey = (key: string) =>
+    sharedAgents?.find((s) => `${s.owner}:${s.agent}` === key);
+  const selectedAgent =
+    agentByKey(askAgentKey) ?? sharedAgents?.[0] ?? null;
+  const selectedThenAgent = agentByKey(thenAgentKey) ?? null;
   const [showBranches, setShowBranches] = useState(false);
   const suggestedBranch =
     projectBranches && topic
@@ -296,6 +319,107 @@ export function CodePanel({
             ))
           )}
         </div>
+      ) : null}
+
+      {onAskAgent ? (
+        <form
+          className="codepanel__ask"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!selectedAgent || !askPrompt.trim()) return;
+            onAskAgent(
+              selectedAgent.agent,
+              askPrompt.trim(),
+              selectedThenAgent
+                ? {
+                    agent: selectedThenAgent.agent,
+                    prompt:
+                      thenPrompt.trim() ||
+                      "Review the previous answer and improve it where needed:",
+                  }
+                : undefined,
+            );
+            setAskPrompt("");
+          }}
+        >
+          <div className="codepanel__ask-head">
+            <strong>Ask a shared agent</strong>
+            {ownSharedLabel ? (
+              <span>· yours: {ownSharedLabel}</span>
+            ) : null}
+          </div>
+          <label className="field">
+            <span>Agent</span>
+            <select
+              value={
+                selectedAgent
+                  ? `${selectedAgent.owner}:${selectedAgent.agent}`
+                  : ""
+              }
+              onChange={(event) => setAskAgentKey(event.target.value)}
+              aria-label="Shared agent"
+              disabled={!sharedAgents || sharedAgents.length === 0}
+            >
+              {(!sharedAgents || sharedAgents.length === 0) && (
+                <option value="">No shared agents in this room yet</option>
+              )}
+              {sharedAgents?.map((s) => (
+                <option key={`${s.owner}:${s.agent}`} value={`${s.owner}:${s.agent}`}>
+                  {s.agent} (via {s.owner})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Job prompt</span>
+            <textarea
+              rows={3}
+              value={askPrompt}
+              onChange={(event) => setAskPrompt(event.target.value)}
+              placeholder="Ask it to review, explain, draft, debug…"
+              aria-label="Agent job prompt"
+            />
+          </label>
+          <label className="field">
+            <span>Then ask (optional, agent-to-agent)</span>
+            <select
+              value={thenAgentKey}
+              onChange={(event) => setThenAgentKey(event.target.value)}
+              aria-label="Then ask another agent"
+            >
+              <option value="">— no follow-up —</option>
+              {sharedAgents?.map((s) => (
+                <option key={`then:${s.owner}:${s.agent}`} value={`${s.owner}:${s.agent}`}>
+                  {s.agent} (via {s.owner})
+                </option>
+              ))}
+            </select>
+          </label>
+          {selectedThenAgent ? (
+            <label className="field">
+              <span>Follow-up prompt</span>
+              <input
+                type="text"
+                value={thenPrompt}
+                onChange={(event) => setThenPrompt(event.target.value)}
+                aria-label="Follow-up prompt for the second agent"
+              />
+            </label>
+          ) : null}
+          <div className="room-create__row">
+            <button
+              type="submit"
+              className="btn btn--primary room-create__btn"
+              disabled={!selectedAgent || !askPrompt.trim()}
+            >
+              Ask agent
+            </button>
+          </div>
+          <p className="codepanel__repo-status">
+            Runs on the agent owner’s device; prompts and answers are
+            visible in this channel.
+          </p>
+        </form>
       ) : null}
 
       {previewUrl ? (

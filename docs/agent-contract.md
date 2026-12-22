@@ -220,7 +220,24 @@ Receiver/transport rules for both envelopes:
   are public to the channel — no tokens, passwords, or private
   paths, ever.
 
-## 4. Agent endpoint contract (proposed)
+## 4. Agent endpoint contract (proposed; client-relay v1 implemented)
+
+As built (2026-12-22, `src/lib/agentJobs.ts` + `src/lib/agentExec.ts`):
+instead of a bridge poll/ack endpoint, jobs ride the room data pipe
+(`crewAgentJob`/`crewAgentResult` envelopes, §3 transport rules) and
+execute **only on the sharer's own client** against their own
+configured Ollama connection (`/api/chat`, `think:false`, 120s timeout).
+Sharing is opt-in per device (`crew.agentshare.v1`: enabled +
+connectionId + optional crew restriction, Settings → Agent share);
+the executor accepts a job only when enabled, the job's agent label
+exactly matches the shared connection's name, and crew restriction
+(if set) matches. Prompts/results are channel-visible (caps: prompt
+≤8192, result ≤16384), deduped by job id, one job at a time (queued),
+with agent-to-agent chaining (`chain` steps, max 3 hops, previous
+output embedded) for dev handoffs like coder → reviewer. The
+bridge-shaped endpoint below remains the proposed alternative when a
+bridge-hosted variant is wanted; the client-relay variant needs no
+server and works wherever VDO signalling works.
 
 Precedent is the whisper poller (`src/lib/whisper.ts`): opt-in,
 user-entered endpoint, dedicated token key, long-poll with an

@@ -23,6 +23,8 @@ import { CrowBadge } from "./CrowBadge";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import { WhisperSettings } from "./WhisperSettings";
 import type { WhisperSettings as WhisperSettingsType } from "../lib/whisper";
+import { AgentShareSettings } from "./AgentShareSettings";
+import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type {
   AudioFilters,
   VdoDevice,
@@ -72,6 +74,8 @@ type Props = {
   whisperSettings: WhisperSettingsType;
   whisperToken: string;
   onSaveWhisper: (settings: WhisperSettingsType, token: string) => string | null;
+  agentShare: AgentShareSettingsType;
+  onSaveAgentShare: (settings: AgentShareSettingsType) => string | null;
   /** Active crew display name (sidebar header). */
   crewName: string;
   crews: Crew[];
@@ -137,6 +141,8 @@ export function Sidebar({
   whisperSettings,
   whisperToken,
   onSaveWhisper,
+  agentShare,
+  onSaveAgentShare,
   crewName,
   crews,
   activeCrewId,
@@ -178,6 +184,7 @@ export function Sidebar({
     { id: "audio", label: "Audio" },
     { id: "connections", label: "Connections" },
     { id: "whisper", label: "Whisper" },
+    { id: "agents", label: "Agent share" },
     ...(canRotate && activeCrew
       ? [{ id: "crew", label: "Crew" }]
       : []),
@@ -1057,6 +1064,15 @@ export function Sidebar({
           settings={whisperSettings}
           token={whisperToken}
           onSave={onSaveWhisper}
+        />
+      </div>
+
+      <div className="settings-group" id="settings-section-agents">
+        <h2 className="sidebar__label">Agent share</h2>
+        <AgentShareSettings
+          settings={agentShare}
+          crews={crews}
+          onSave={onSaveAgentShare}
         />
       </div>
 

@@ -1,0 +1,162 @@
+import { useState, type FormEvent } from "react";
+import {
+  loadConnections,
+  probeConnection,
+  type ConnectionEntry,
+  type ConnectionProbe,
+} from "../lib/connections";
+import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
+import type { Crew } from "../lib/crews";
+
+type Props = {
+  settings: AgentShareSettingsType;
+  crews: Crew[];
+  /** Persist settings; returns an error string or null. */
+  onSave: (settings: AgentShareSettingsType) => string | null;
+};
+
+function isRunnable(conn: ConnectionEntry): boolean {
+  return conn.kind === "llm" || conn.kind === "agent";
+}
+
+/**
+ * Group-share settings: opt-in sharing of one of this device's LLM/agent
+ * connections (e.g. a local Ollama on your own GPU) as a shared agent for
+ * the crew. Jobs arrive over the room data pipe and execute only here,
+ * against the selected connection — see src/lib/agentJobs.ts.
+ */
+export function AgentShareSettings({ settings, crews, onSave }: Props) {
+  const [enabled, setEnabled] = useState(settings.enabled);
+  const [connectionId, setConnectionId] = useState(settings.connectionId);
+  const [crewId, setCrewId] = useState(settings.crewId);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [connections, setConnections] = useState<ConnectionEntry[]>(() =>
+    loadConnections(),
+  );
+  const [probe, setProbe] = useState<ConnectionProbe | "pending" | null>(
+    null,
+  );
+
+  const runnable = connections.filter(isRunnable);
+  const selected = runnable.find((c) => c.id === connectionId) ?? null;
+
+  const handleTestSelected = () => {
+    if (!selected) return;
+    setProbe("pending");
+    void probeConnection(selected).then(setProbe);
+  };
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const saveError = onSave({ enabled, connectionId, crewId });
+    if (saveError) {
+      setError(saveError);
+      return;
+    }
+    setError(null);
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 1600);
+  };
+
+  return (
+    <form className="connections__form" onSubmit={onSubmit}>
+      <p className="connections__hint">
+        Share one of your LLM/agent connections (e.g. Ollama on your own
+        GPU) as a group agent: anyone in the crew can ask it jobs, and it
+        answers in chat. Jobs run only on this device, against the
+        connection below — prompts and answers are visible to the channel.
+        Off by default; nothing executes while it’s off.
+      </p>
+      <label className="audio-filter">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+        />
+        <span>Enable group share for this agent</span>
+      </label>
+      <label className="field">
+        <span>Shared agent connection</span>
+        <select
+          value={connectionId}
+          onChange={(e) => {
+            setConnectionId(e.target.value);
+            setProbe(null);
+          }}
+          aria-label="Shared agent connection"
+        >
+          <option value="">— pick a connection —</option>
+          {runnable.map((conn) => (
+            <option key={conn.id} value={conn.id}>
+              {conn.name} ({conn.kind}
+              {conn.model ? ` · ${conn.model}` : ""})
+            </option>
+          ))}
+        </select>
+      </label>
+      {runnable.length === 0 ? (
+        <p className="connections__hint">
+          No LLM/agent connections yet — add one under Connections first
+          (kind LLM or Agent host), then pick it here.
+        </p>
+      ) : null}
+      {selected ? (
+        <div className="room-create__row">
+          <button
+            type="button"
+            className="btn btn--ghost room-create__btn"
+            onClick={handleTestSelected}
+            disabled={probe === "pending"}
+          >
+            {probe === "pending" ? "Testing…" : "Test endpoint"}
+          </button>
+          {probe && probe !== "pending" ? (
+            <span className="connections__meta">
+              {probe.reachable
+                ? `Reachable · HTTP ${probe.status} · ${probe.latencyMs}ms`
+                : probe.reason === "timeout"
+                  ? "No answer within 6s (timed out)"
+                  : "Couldn't reach — network, DNS, or CORS blocked the probe"}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      <label className="field">
+        <span>Share only in crew</span>
+        <select
+          value={crewId}
+          onChange={(e) => setCrewId(e.target.value)}
+          aria-label="Limit sharing to one crew"
+        >
+          <option value="">Any crew on this device</option>
+          {crews.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="room-create__row">
+        <button
+          type="button"
+          className="btn btn--ghost room-create__btn"
+          onClick={() => {
+            setConnections(loadConnections());
+            setProbe(null);
+          }}
+        >
+          Reload connections
+        </button>
+        <button type="submit" className="btn btn--primary room-create__btn">
+          {saved ? "Saved!" : "Save agent share"}
+        </button>
+      </div>
+      {error ? (
+        <p className="gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+}

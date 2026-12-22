@@ -24,6 +24,20 @@ import {
   type ScreenSource,
 } from "../lib/desktop";
 import { presenceHeadFor } from "../lib/projectBind";
+import {
+  buildCrewAgentJob,
+  buildCrewAgentResult,
+  IdDedupe,
+  loadAgentShareSettings,
+  newAgentJobId,
+  nextJobAfterResult,
+  saveAgentShareSettings,
+  type AgentShareSettings,
+  type CrewAgentJob,
+  type CrewAgentResult,
+} from "../lib/agentJobs";
+import { AgentExecError, runAgentJob } from "../lib/agentExec";
+import { loadConnections } from "../lib/connections";
 import { dataUrlToChatImage } from "../lib/image";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -327,6 +341,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Bumped when a pop-out fails after the inline guest was hung up, to
   // force a fresh inline iframe (see toggleStage).
   const [inlineReloadNonce, setInlineReloadNonce] = useState(0);
+  // Join watchdog: a fresh guest that never reaches joined-room (seen
+  // on first-join into a brand-new group, esp. creator in a new code
+  // channel) gets exactly one forced iframe remount per channel join.
+  const joinWatchdogFiredForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!channel || connected || stagePopped) return;
+    const channelId = channel.id;
+    const timer = window.setTimeout(() => {
+      if (joinWatchdogFiredForRef.current === channelId) return;
+      joinWatchdogFiredForRef.current = channelId;
+      setInlineReloadNonce((n) => n + 1);
+    }, 20_000);
+    return () => window.clearTimeout(timer);
+  }, [channel, connected, stagePopped]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("crew.sidebarCollapsed.v1") === "1";
@@ -717,6 +745,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+  const channelIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    channelIdRef.current = channel?.id ?? null;
+  }, [channel]);
   const chatIdRef = useRef(0);
   const lastSentChatRef = useRef<{ text: string; ts: number } | null>(null);
 
@@ -734,6 +766,221 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       });
     },
     [],
+  );
+
+  // --- Group-shared agents -------------------------------------------------
+  // This device executes jobs addressed to its shared connection only
+  // (opt-in settings, exact label match). Results broadcast as
+  // crewAgentResult and render as chat rows attributed to the agent.
+  const [agentShare, setAgentShare] = useState<AgentShareSettings>(() =>
+    loadAgentShareSettings(),
+  );
+  const agentShareRef = useRef(agentShare);
+  useEffect(() => {
+    agentShareRef.current = agentShare;
+  }, [agentShare]);
+  const [ownSharedLabel, setOwnSharedLabel] = useState<string | null>(() => {
+    const initial = loadAgentShareSettings();
+    if (!initial.enabled) return null;
+    return (
+      loadConnections().find((c) => c.id === initial.connectionId)?.name ??
+      null
+    );
+  });
+  const ownSharedLabelRef = useRef(ownSharedLabel);
+  useEffect(() => {
+    ownSharedLabelRef.current = ownSharedLabel;
+  }, [ownSharedLabel]);
+
+  const saveAgentShare = useCallback(
+    (settings: AgentShareSettings): string | null => {
+      const saved = saveAgentShareSettings(settings);
+      if (!saved.ok) return saved.error;
+      setAgentShare(saved.value);
+      const label = saved.value.enabled
+        ? (loadConnections().find((c) => c.id === saved.value.connectionId)
+            ?.name ?? null)
+        : null;
+      setOwnSharedLabel(label);
+      return null;
+    },
+    [],
+  );
+
+  const agentJobDedupeRef = useRef(new IdDedupe());
+  const agentResultDedupeRef = useRef(new IdDedupe());
+  // Serial execution chain: each job appends to the tail promise, so a
+  // job arriving mid-execution (e.g. a chained follow-up from the job
+  // currently running) can never be dropped by a busy-flag race.
+  const agentChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  const sendAgentStatus = useCallback(
+    (kind: "thinking" | "working" | "done" | "error", detail: string) => {
+      try {
+        bridgeRef.current?.send({
+          sendData: {
+            crewAgentStatus: {
+              from: sessionRef.current.displayName,
+              kind,
+              detail,
+              ts: Date.now(),
+            },
+          },
+        });
+      } catch {
+        // Transport not ready; status is best-effort presence.
+      }
+    },
+    [],
+  );
+
+  const appendAgentResult = useCallback(
+    (result: CrewAgentResult) => {
+      const channelId = channelIdRef.current;
+      if (!channelId) return;
+      appendChat(
+        {
+          text: result.error
+            ? `Agent error: ${result.error}`
+            : result.text,
+          from: `${result.from} via ${result.owner}`,
+          self: false,
+          time: result.ts,
+        },
+        channelId,
+      );
+    },
+    [appendChat],
+  );
+
+  const executeAgentJob = useCallback(
+    async (job: CrewAgentJob) => {
+      const settings = agentShareRef.current;
+      if (!settings.enabled) return;
+      const conn = loadConnections().find(
+        (c) => c.id === settings.connectionId,
+      );
+      if (!conn || (conn.kind !== "llm" && conn.kind !== "agent")) return;
+      if (conn.name !== job.agent) return;
+      if (settings.crewId && settings.crewId !== crewRef.current.id) return;
+
+      sendAgentStatus("thinking", `shared:${conn.name}`);
+      let text = "";
+      let errorText: string | undefined;
+      if (!conn.model) {
+        errorText =
+          "No model configured for this shared agent (set Model on its connection).";
+      } else {
+        try {
+          text = await runAgentJob({
+            baseUrl: conn.url,
+            model: conn.model,
+            prompt: job.prompt,
+          });
+        } catch (err) {
+          errorText =
+            err instanceof AgentExecError
+              ? err.message
+              : "The agent failed to run on this device.";
+        }
+      }
+      sendAgentStatus(errorText ? "error" : "done", `shared:${conn.name}`);
+      const result = buildCrewAgentResult({
+        jobId: job.jobId,
+        from: conn.name,
+        owner: sessionRef.current.displayName,
+        text: errorText ? undefined : text,
+        error: errorText,
+        hops: job.hops,
+      });
+      if (!result) return;
+      agentResultDedupeRef.current.add(job.jobId);
+      try {
+        bridgeRef.current?.send({
+          sendData: { crewAgentResult: result },
+        });
+      } catch {
+        // Broadcast is best-effort; local row still renders.
+      }
+      appendAgentResult(result);
+      if (!errorText) {
+        const next = nextJobAfterResult(job, text);
+        if (next) {
+          try {
+            bridgeRef.current?.send({ sendData: { crewAgentJob: next } });
+          } catch {
+            // Chain follow-up is best-effort.
+          }
+        }
+      }
+    },
+    [appendAgentResult, sendAgentStatus],
+  );
+
+  // Re-announce our shared agent periodically while in a channel:
+  // a one-shot join announcement is lost for anyone who joins later
+  // (rig-verified), and enabling share mid-session must also announce.
+  useEffect(() => {
+    if (!ownSharedLabel || !channel) return;
+    sendAgentStatus("thinking", `shared:${ownSharedLabel}`);
+    const interval = window.setInterval(() => {
+      sendAgentStatus("thinking", `shared:${ownSharedLabel}`);
+    }, 15_000);
+    return () => window.clearInterval(interval);
+  }, [ownSharedLabel, channel, sendAgentStatus]);
+
+  const receiveAgentJob = useCallback(
+    (job: CrewAgentJob) => {
+      if (!agentJobDedupeRef.current.add(job.jobId)) return;
+      agentChainRef.current = agentChainRef.current
+        .then(() => executeAgentJob(job))
+        .catch(() => undefined);
+    },
+    [executeAgentJob],
+  );
+
+  const receiveAgentResult = useCallback(
+    (result: CrewAgentResult) => {
+      if (!agentResultDedupeRef.current.add(result.jobId)) return;
+      appendAgentResult(result);
+    },
+    [appendAgentResult],
+  );
+
+  const sendAgentJob = useCallback(
+    (
+      agent: string,
+      prompt: string,
+      chainStep?: { agent: string; prompt: string },
+    ) => {
+      const job = buildCrewAgentJob({
+        jobId: newAgentJobId(),
+        from: sessionRef.current.displayName,
+        agent,
+        prompt,
+        hops: 0,
+        chain: chainStep ? [chainStep] : undefined,
+      });
+      if (!job) return;
+      const channelId = channelIdRef.current;
+      if (channelId) {
+        appendChat(
+          {
+            text: `[${agent}] ${prompt}`,
+            from: sessionRef.current.displayName,
+            self: true,
+            time: job.ts,
+          },
+          channelId,
+        );
+      }
+      try {
+        bridgeRef.current?.send({ sendData: { crewAgentJob: job } });
+      } catch {
+        setMediaNotice("Couldn't reach the shared agent right now.");
+      }
+    },
+    [appendChat],
   );
 
   const sendChat = useCallback(
@@ -993,6 +1240,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setStagePopped(false);
       }
       setConnected(false);
+      joinWatchdogFiredForRef.current = null;
       setPeers([]);
       setLevels({});
       peerStreamIdsRef.current = new Set();
@@ -1503,6 +1751,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           presence,
         ]);
       },
+      onAgentJob: (job: CrewAgentJob) => {
+        receiveAgentJob(job);
+      },
+      onAgentResult: (result: CrewAgentResult) => {
+        receiveAgentResult(result);
+      },
       onAgentStatus: (status: CrewAgentStatus) => {
         if (status.from === sessionRef.current.displayName) return;
         setAgentStatusByFrom((prev) => {
@@ -1517,6 +1771,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       },
       onJoinedRoom: () => {
         setConnected(true);
+        // Announce our shared agent (if enabled) so peers can ask it jobs.
+        if (ownSharedLabelRef.current) {
+          sendAgentStatus("thinking", `shared:${ownSharedLabelRef.current}`);
+        }
         // Re-announce live presence on (re)join for code channels.
         if (channel.mode === "code") {
           const selfPresence = buildCrewLivePresence({
@@ -1583,7 +1841,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     };
     // inlineReloadNonce: a forced iframe remount (pop-out failure recovery)
     // must rebind the bridge to the new iframe element.
-  }, [appendChat, channel, notify, stagePopped, desktop, inlineReloadNonce]);
+  }, [
+    appendChat,
+    channel,
+    notify,
+    stagePopped,
+    desktop,
+    inlineReloadNonce,
+    receiveAgentJob,
+    receiveAgentResult,
+    sendAgentStatus,
+  ]);
 
   const toggleMic = () => {
     if (!micEnabled) {
@@ -1710,6 +1978,29 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         ),
       ]
     : crewLivePresence;
+
+  // Shared agents visible in this room (from peers' shared: statuses,
+  // plus our own when sharing is enabled). Discovery is best-effort
+  // presence only — asking always goes through the owner's client.
+  const sharedAgents: Array<{ agent: string; owner: string }> = [];
+  if (ownSharedLabel) {
+    sharedAgents.push({
+      agent: ownSharedLabel,
+      owner: session.displayName,
+    });
+  }
+  for (const status of Object.values(agentStatusByFrom)) {
+    if (!status.detail.startsWith("shared:")) continue;
+    const agent = status.detail.slice("shared:".length).split("·")[0]?.trim();
+    if (!agent) continue;
+    if (
+      agent === ownSharedLabel &&
+      status.from === session.displayName
+    ) {
+      continue;
+    }
+    sharedAgents.push({ agent, owner: status.from });
+  }
 
   return (
     <div className={`shell${sidebarCollapsed ? " shell--collapsed" : ""}`}>
@@ -1855,6 +2146,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onSelectChannel={joinChannel}
         onSignOut={handleSignOut}
         whisperSettings={whisperSettings}
+        agentShare={agentShare}
+        onSaveAgentShare={saveAgentShare}
         whisperToken={whisperToken}
         onSaveWhisper={saveWhisper}
       />
@@ -1930,6 +2223,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     desktop ? switchProjectBranch : undefined
                   }
                   switchingBranch={switchingBranch}
+                  sharedAgents={sharedAgents}
+                  ownSharedLabel={ownSharedLabel}
+                  onAskAgent={sendAgentJob}
                   onSavePreview={savePreview}
                   watchShared={watchSharedScreen}
                   onToggleWatchShared={() =>

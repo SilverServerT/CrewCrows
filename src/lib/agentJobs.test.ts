@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildCrewAgentJob,
+  buildCrewAgentResult,
+  IdDedupe,
+  loadAgentShareSettings,
+  nextJobAfterResult,
+  parseCrewAgentJob,
+  parseCrewAgentResult,
+  saveAgentShareSettings,
+  validateAgentShareSettings,
+  AGENT_JOB_MAX_HOPS,
+  type CrewAgentJob,
+} from "./agentJobs";
+import type { CrewStorage } from "./crews";
+
+function fakeStorage(initial: Record<string, string> = {}): CrewStorage {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+    removeItem: (k) => void map.delete(k),
+  };
+}
+
+describe("agent share settings", () => {
+  it("defaults off and round-trips", () => {
+    const storage = fakeStorage();
+    expect(loadAgentShareSettings(storage)).toEqual({
+      enabled: false,
+      connectionId: "",
+      crewId: "",
+    });
+    const saved = saveAgentShareSettings(
+      { enabled: true, connectionId: "conn-1", crewId: "crew-9" },
+      storage,
+    );
+    expect(saved.ok).toBe(true);
+    expect(loadAgentShareSettings(storage)).toEqual({
+      enabled: true,
+      connectionId: "conn-1",
+      crewId: "crew-9",
+    });
+  });
+
+  it("enabled without a connection is rejected", () => {
+    expect(
+      validateAgentShareSettings({
+        enabled: true,
+        connectionId: "",
+        crewId: "",
+      }),
+    ).toEqual({
+      ok: false,
+      error: "Pick a connection to share before enabling group share.",
+    });
+  });
+
+  it("tampered storage falls back to off", () => {
+    const storage = fakeStorage({
+      "crew.agentshare.v1": JSON.stringify({
+        enabled: true,
+        connectionId: "",
+        crewId: "",
+      }),
+    });
+    expect(loadAgentShareSettings(storage).enabled).toBe(false);
+  });
+});
+
+describe("job/result envelopes", () => {
+  const jobInput = {
+    jobId: "job-abc123",
+    from: "Maya",
+    agent: "Ollama",
+    prompt: "Review src/lib/vdo.ts for races.",
+    hops: 0,
+    ts: 42,
+  };
+
+  it("builds and parses jobs through wrappers", () => {
+    const job = buildCrewAgentJob(jobInput);
+    expect(job).toMatchObject({ ...jobInput, origin: "Maya" });
+    expect(parseCrewAgentJob(job)).toEqual(job);
+    expect(
+      parseCrewAgentJob({ dataReceived: { crewAgentJob: job } }),
+    ).toEqual(job);
+    expect(
+      parseCrewAgentResult({
+        sendData: {
+          crewAgentResult: buildCrewAgentResult({
+            jobId: "job-abc123",
+            from: "Ollama",
+            owner: "Sam",
+            text: "No races found.",
+            hops: 0,
+            ts: 43,
+          }),
+        },
+      })?.text,
+    ).toBe("No races found.");
+  });
+
+  it("rejects bad ids, empty prompts, over-long fields", () => {
+    expect(buildCrewAgentJob({ ...jobInput, jobId: "bad id!" })).toBeNull();
+    expect(buildCrewAgentJob({ ...jobInput, prompt: "  " })).toBeNull();
+    expect(buildCrewAgentJob({ ...jobInput, agent: "" })).toBeNull();
+    expect(parseCrewAgentJob({ jobId: "x".repeat(65) })).toBeNull();
+    expect(
+      buildCrewAgentResult({
+        jobId: "job-1",
+        from: "Ollama",
+        owner: "Sam",
+        text: "",
+      }),
+    ).toBeNull();
+  });
+
+  it("caps hops and carries error instead of text", () => {
+    expect(buildCrewAgentJob({ ...jobInput, hops: 99 })?.hops).toBe(
+      AGENT_JOB_MAX_HOPS,
+    );
+    const failed = buildCrewAgentResult({
+      jobId: "job-1",
+      from: "Ollama",
+      owner: "Sam",
+      text: "ignored",
+      error: "The agent endpoint returned HTTP 500.",
+      hops: 1,
+      ts: 7,
+    });
+    expect(failed?.error).toContain("HTTP 500");
+    expect(failed?.text).toBe("");
+  });
+});
+
+describe("nextJobAfterResult", () => {
+  const base: CrewAgentJob = {
+    jobId: "job-1",
+    from: "Maya",
+    origin: "Maya",
+    agent: "Coder",
+    prompt: "Write the parser.",
+    hops: 0,
+    ts: 1,
+    chain: [{ agent: "Reviewer", prompt: "Review this parser:" }],
+  };
+
+  it("chains to the next agent with previous output embedded", () => {
+    const next = nextJobAfterResult(base, "fn parse() {}");
+    expect(next?.agent).toBe("Reviewer");
+    expect(next?.from).toBe("Coder");
+    expect(next?.origin).toBe("Maya");
+    expect(next?.hops).toBe(1);
+    expect(next?.prompt).toContain("fn parse() {}");
+    expect(next?.chain).toBeUndefined();
+    expect(next?.jobId).not.toBe("job-1");
+  });
+
+  it("stops at hop limit and without a chain", () => {
+    expect(nextJobAfterResult({ ...base, hops: AGENT_JOB_MAX_HOPS }, "x")).toBeNull();
+    expect(
+      nextJobAfterResult({ ...base, chain: undefined }, "x"),
+    ).toBeNull();
+  });
+});
+
+describe("IdDedupe", () => {
+  it("records first sightings and evicts FIFO at cap", () => {
+    const dedupe = new IdDedupe(2);
+    expect(dedupe.add("a")).toBe(true);
+    expect(dedupe.add("a")).toBe(false);
+    expect(dedupe.add("b")).toBe(true);
+    expect(dedupe.add("c")).toBe(true);
+    expect(dedupe.has("a")).toBe(false);
+    expect(dedupe.add("a")).toBe(true);
+  });
+});

@@ -2693,6 +2693,23 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.codepanel__ask {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.2rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+.codepanel__ask-head {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  color: var(--text-dim);
+}
+.codepanel__ask textarea {
+  resize: vertical;
+}
 
 /* Consented screenshot picker (desktopCapturer thumbnails). */
 .screen-picker__backdrop {

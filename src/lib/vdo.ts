@@ -12,6 +12,12 @@ import {
   parseCrewAgentStatus,
   type CrewAgentStatus,
 } from "./agentStatus";
+import {
+  parseCrewAgentJob,
+  parseCrewAgentResult,
+  type CrewAgentJob,
+  type CrewAgentResult,
+} from "./agentJobs";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -482,6 +488,10 @@ export type VdoBridgeHandlers = {
   onLivePresence?: (presence: CrewLivePresence) => void;
   /** A peer's agent announced activity (crewAgentStatus pipe). */
   onAgentStatus?: (status: CrewAgentStatus) => void;
+  /** A peer asked a shared agent to run a job (crewAgentJob pipe). */
+  onAgentJob?: (job: CrewAgentJob) => void;
+  /** A shared agent produced a job result (crewAgentResult pipe). */
+  onAgentResult?: (result: CrewAgentResult) => void;
 };
 
 export function parseChatLabel(label: unknown): string | undefined {
@@ -545,8 +555,20 @@ export class VdoPeerTracker {
           crewTyping?: { from?: unknown };
           crewLivePresence?: unknown;
           crewAgentStatus?: unknown;
+          crewAgentJob?: unknown;
+          crewAgentResult?: unknown;
         }
       | undefined;
+    if (received?.crewAgentJob !== undefined) {
+      const job = parseCrewAgentJob(received.crewAgentJob);
+      if (job) this.handlers.onAgentJob?.(job);
+      return;
+    }
+    if (received?.crewAgentResult !== undefined) {
+      const result = parseCrewAgentResult(received.crewAgentResult);
+      if (result) this.handlers.onAgentResult?.(result);
+      return;
+    }
     if (received?.crewAgentStatus !== undefined) {
       const status = parseCrewAgentStatus(received.crewAgentStatus);
       if (status) this.handlers.onAgentStatus?.(status);

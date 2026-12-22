@@ -1,0 +1,392 @@
+import type { CrewStorage } from "./crews";
+
+/**
+ * Group-shared agent jobs (`crewAgentJob` / `crewAgentResult` sendData
+ * pipes, siblings of `crewTyping`): a room member asks another member's
+ * shared LLM/agent to run a job; the OWNER's client executes it against
+ * the owner's own configured endpoint and broadcasts the result. Jobs
+ * and results are channel-visible by design (the VDO data pipe is
+ * broadcast) — never send secrets in prompts. Safety rails are caps,
+ * dedupe, a hop limit for agent-to-agent chains, and the receiver-side
+ * opt-in (`crew.agentshare.v1`, default OFF): a job can never make a
+ * device execute anything unless that device enabled sharing for
+ * exactly the named agent. See docs/agent-contract.md §4 (client-relay
+ * variant of the proposed endpoint contract).
+ */
+
+export type AgentShareSettings = {
+  enabled: boolean;
+  /** Connection id (llm/agent kind) this device shares, "" when unset. */
+  connectionId: string;
+  /** Restrict sharing to one crew id, "" = any crew this device is in. */
+  crewId: string;
+};
+
+export const AGENT_SHARE_SETTINGS_KEY = "crew.agentshare.v1";
+const CONNECTION_ID_MAX = 128;
+const CREW_ID_MAX = 128;
+
+export type AgentShareValidation =
+  | { ok: true; value: AgentShareSettings }
+  | { ok: false; error: string };
+
+function defaultStorage(): CrewStorage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function validateAgentShareSettings(
+  input: AgentShareSettings,
+): AgentShareValidation {
+  const connectionId =
+    typeof input?.connectionId === "string" ? input.connectionId.trim() : "";
+  const crewId = typeof input?.crewId === "string" ? input.crewId.trim() : "";
+  if (connectionId.length > CONNECTION_ID_MAX) {
+    return { ok: false, error: "Shared connection is invalid." };
+  }
+  if (crewId.length > CREW_ID_MAX) {
+    return { ok: false, error: "Shared crew link is invalid." };
+  }
+  if (input.enabled === true && !connectionId) {
+    return {
+      ok: false,
+      error: "Pick a connection to share before enabling group share.",
+    };
+  }
+  return {
+    ok: true,
+    value: { enabled: input.enabled === true, connectionId, crewId },
+  };
+}
+
+const EMPTY_SHARE: AgentShareSettings = {
+  enabled: false,
+  connectionId: "",
+  crewId: "",
+};
+
+export function loadAgentShareSettings(
+  storage: CrewStorage | null = defaultStorage(),
+): AgentShareSettings {
+  try {
+    const raw = storage?.getItem(AGENT_SHARE_SETTINGS_KEY);
+    if (!raw) return { ...EMPTY_SHARE };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ...EMPTY_SHARE };
+    }
+    const checked = validateAgentShareSettings({
+      enabled: parsed.enabled === true,
+      connectionId:
+        typeof parsed.connectionId === "string" ? parsed.connectionId : "",
+      crewId: typeof parsed.crewId === "string" ? parsed.crewId : "",
+    });
+    return checked.ok ? checked.value : { ...EMPTY_SHARE };
+  } catch {
+    return { ...EMPTY_SHARE };
+  }
+}
+
+export function saveAgentShareSettings(
+  settings: AgentShareSettings,
+  storage: CrewStorage | null = defaultStorage(),
+): AgentShareValidation {
+  const checked = validateAgentShareSettings(settings);
+  if (!checked.ok) return checked;
+  if (storage) {
+    try {
+      if (
+        !checked.value.enabled &&
+        !checked.value.connectionId &&
+        !checked.value.crewId
+      ) {
+        storage.removeItem(AGENT_SHARE_SETTINGS_KEY);
+      } else {
+        storage.setItem(
+          AGENT_SHARE_SETTINGS_KEY,
+          JSON.stringify(checked.value),
+        );
+      }
+    } catch {
+      // Persistence is best-effort.
+    }
+  }
+  return checked;
+}
+
+// ---------------------------------------------------------------------------
+// Envelopes
+// ---------------------------------------------------------------------------
+
+export const AGENT_JOB_PROMPT_MAX_LENGTH = 8192;
+export const AGENT_RESULT_TEXT_MAX_LENGTH = 16384;
+export const AGENT_JOB_MAX_HOPS = 3;
+const FROM_MAX = 64;
+const AGENT_LABEL_MAX = 60;
+const JOB_ID_MAX = 64;
+const JOB_ID_RE = /^[A-Za-z0-9_-]+$/;
+const CHAIN_MAX_STEPS = 2;
+
+export type AgentChainStep = { agent: string; prompt: string };
+
+export type CrewAgentJob = {
+  jobId: string;
+  /** Requesting display name (or previous agent label when chained). */
+  from: string;
+  /** Original requester display name (kept across chain hops). */
+  origin: string;
+  /** Shared agent label being asked (connection name on owner's device). */
+  agent: string;
+  prompt: string;
+  hops: number;
+  ts: number;
+  chain?: AgentChainStep[];
+};
+
+export type CrewAgentResult = {
+  jobId: string;
+  /** Agent label that ran the job. */
+  from: string;
+  /** Owner display name whose device executed it. */
+  owner: string;
+  text: string;
+  hops: number;
+  ts: number;
+  /** Set instead of text when execution failed (fixed safe strings). */
+  error?: string;
+};
+
+function cleanShort(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function validJobId(value: unknown): string {
+  return typeof value === "string" && value.length > 0 && value.length <= JOB_ID_MAX && JOB_ID_RE.test(value)
+    ? value
+    : "";
+}
+
+function cleanChain(value: unknown): AgentChainStep[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const steps: AgentChainStep[] = [];
+  for (const step of value.slice(0, CHAIN_MAX_STEPS)) {
+    if (!step || typeof step !== "object") continue;
+    const s = step as Record<string, unknown>;
+    const agent = cleanShort(s.agent, AGENT_LABEL_MAX);
+    const prompt =
+      typeof s.prompt === "string" ? s.prompt.slice(0, AGENT_JOB_PROMPT_MAX_LENGTH) : "";
+    if (agent && prompt.trim()) steps.push({ agent, prompt });
+  }
+  return steps.length > 0 ? steps : undefined;
+}
+
+export function buildCrewAgentJob(input: {
+  jobId: string;
+  from: string;
+  origin?: string;
+  agent: string;
+  prompt: string;
+  hops?: number;
+  ts?: number;
+  chain?: AgentChainStep[];
+}): CrewAgentJob | null {
+  const jobId = validJobId(input?.jobId);
+  const from = cleanShort(input?.from, FROM_MAX);
+  const agent = cleanShort(input?.agent, AGENT_LABEL_MAX);
+  const prompt =
+    typeof input?.prompt === "string"
+      ? input.prompt.slice(0, AGENT_JOB_PROMPT_MAX_LENGTH)
+      : "";
+  if (!jobId || !from || !agent || !prompt.trim()) return null;
+  const hops =
+    typeof input?.hops === "number" &&
+    Number.isFinite(input.hops) &&
+    input.hops >= 0
+      ? Math.min(Math.floor(input.hops), AGENT_JOB_MAX_HOPS)
+      : 0;
+  const origin = cleanShort(input?.origin, FROM_MAX) || from;
+  const ts =
+    typeof input?.ts === "number" && Number.isFinite(input.ts) && input.ts > 0
+      ? input.ts
+      : Date.now();
+  const chain = cleanChain(input?.chain);
+  return {
+    jobId,
+    from,
+    origin,
+    agent,
+    prompt,
+    hops,
+    ts,
+    ...(chain ? { chain } : {}),
+  };
+}
+
+export function buildCrewAgentResult(input: {
+  jobId: string;
+  from: string;
+  owner: string;
+  text?: string;
+  error?: string;
+  hops?: number;
+  ts?: number;
+}): CrewAgentResult | null {
+  const jobId = validJobId(input?.jobId);
+  const from = cleanShort(input?.from, AGENT_LABEL_MAX);
+  const owner = cleanShort(input?.owner, FROM_MAX);
+  if (!jobId || !from || !owner) return null;
+  const error =
+    typeof input?.error === "string" && input.error.trim()
+      ? input.error.trim().slice(0, 500)
+      : undefined;
+  const text = error
+    ? ""
+    : typeof input?.text === "string"
+      ? input.text.slice(0, AGENT_RESULT_TEXT_MAX_LENGTH)
+      : "";
+  if (!error && !text.trim()) return null;
+  const hops =
+    typeof input?.hops === "number" &&
+    Number.isFinite(input.hops) &&
+    input.hops >= 0
+      ? Math.min(Math.floor(input.hops), AGENT_JOB_MAX_HOPS)
+      : 0;
+  const ts =
+    typeof input?.ts === "number" && Number.isFinite(input.ts) && input.ts > 0
+      ? input.ts
+      : Date.now();
+  return {
+    jobId,
+    from,
+    owner,
+    text,
+    hops,
+    ts,
+    ...(error ? { error } : {}),
+  };
+}
+
+function unwrap(key: string, value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  const obj = value as Record<string, unknown>;
+  for (const wrapper of ["dataReceived", "sendData"] as const) {
+    const nested = obj[wrapper];
+    if (nested && typeof nested === "object") {
+      const inner = (nested as Record<string, unknown>)[key];
+      if (inner !== undefined) return inner;
+    }
+  }
+  if (obj[key] !== undefined) return obj[key];
+  return value;
+}
+
+/** Parse an incoming job envelope (inner entry or any pipe wrapper). */
+export function parseCrewAgentJob(value: unknown): CrewAgentJob | null {
+  const entry = unwrap("crewAgentJob", value);
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const e = entry as Record<string, unknown>;
+  return buildCrewAgentJob({
+    jobId: typeof e.jobId === "string" ? e.jobId : "",
+    from: typeof e.from === "string" ? e.from : "",
+    origin: typeof e.origin === "string" ? e.origin : undefined,
+    agent: typeof e.agent === "string" ? e.agent : "",
+    prompt: typeof e.prompt === "string" ? e.prompt : "",
+    hops: typeof e.hops === "number" ? e.hops : undefined,
+    ts: typeof e.ts === "number" ? e.ts : undefined,
+    chain: cleanChain(e.chain),
+  });
+}
+
+/** Parse an incoming result envelope (inner entry or any pipe wrapper). */
+export function parseCrewAgentResult(
+  value: unknown,
+): CrewAgentResult | null {
+  const entry = unwrap("crewAgentResult", value);
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const e = entry as Record<string, unknown>;
+  return buildCrewAgentResult({
+    jobId: typeof e.jobId === "string" ? e.jobId : "",
+    from: typeof e.from === "string" ? e.from : "",
+    owner: typeof e.owner === "string" ? e.owner : "",
+    text: typeof e.text === "string" ? e.text : undefined,
+    error: typeof e.error === "string" ? e.error : undefined,
+    hops: typeof e.hops === "number" ? e.hops : undefined,
+    ts: typeof e.ts === "number" ? e.ts : undefined,
+  });
+}
+
+const JOB_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+export function newAgentJobId(): string {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== "undefined" && "getRandomValues" in crypto) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return (
+    "job-" +
+    [...bytes].map((b) => JOB_ID_ALPHABET[b % JOB_ID_ALPHABET.length]).join("")
+  );
+}
+
+/**
+ * Next chained job after an executor produced `resultText`, or null when
+ * the chain is finished / hop limit reached. The follow-up prompt is the
+ * step's prompt plus the previous output (head-truncated to the cap).
+ */
+export function nextJobAfterResult(
+  job: CrewAgentJob,
+  resultText: string,
+): CrewAgentJob | null {
+  if (!job.chain || job.chain.length === 0) return null;
+  if (job.hops >= AGENT_JOB_MAX_HOPS) return null;
+  const [step, ...rest] = job.chain;
+  if (!step) return null;
+  const previous = resultText.slice(0, AGENT_JOB_PROMPT_MAX_LENGTH);
+  const prompt = `${step.prompt}\n\nPrevious agent output:\n${previous}`.slice(
+    0,
+    AGENT_JOB_PROMPT_MAX_LENGTH,
+  );
+  return buildCrewAgentJob({
+    jobId: newAgentJobId(),
+    from: job.agent,
+    origin: job.origin,
+    agent: step.agent,
+    prompt,
+    hops: job.hops + 1,
+    chain: rest.length > 0 ? rest : undefined,
+  });
+}
+
+/** Bounded FIFO dedupe for job/result ids (executor + receiver sides). */
+export class IdDedupe {
+  private seen = new Set<string>();
+  private order: string[] = [];
+  private readonly cap: number;
+
+  constructor(cap = 200) {
+    this.cap = cap;
+  }
+
+  /** True when the id is new (and now recorded); false when repeated. */
+  add(id: string): boolean {
+    if (!id || this.seen.has(id)) return false;
+    this.seen.add(id);
+    this.order.push(id);
+    while (this.order.length > this.cap) {
+      const oldest = this.order.shift();
+      if (oldest) this.seen.delete(oldest);
+    }
+    return true;
+  }
+
+  has(id: string): boolean {
+    return this.seen.has(id);
+  }
+}
