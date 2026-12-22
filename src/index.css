@@ -950,9 +950,11 @@ button {
 }
 
 .brand-lockup .sidebar__brand {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Wrap like the in-channel header instead of ellipsizing the crew
+     name next to the lockup logo (attached-image design). */
+  font-size: 1.35rem;
+  line-height: 1.15;
+  overflow-wrap: break-word;
 }
 
 .start-brand {
