@@ -84,3 +84,23 @@ identified by **(owner, agent)**:
 - Jobs carry `targetOwner`; `executeAgentJob` refuses a job whose
   `targetOwner` is not this device's display name, so only the intended
   owner executes.
+
+## Legacy AI guests in presence counts
+
+The old bridge/PC2 bots may still be connected to VDO rooms (e.g. `CrowAi` in
+`ai-chat`, `Ollama` in `firstflight`). Even though bridge chat routing is
+retired, those guest streams still appear in the director's `getDetails`
+reply, so Crew now classifies them (`AGENT_GUEST_LABELS` / `isAgentGuest` in
+`src/lib/vdo.ts`) as AI presence rather than people:
+
+- excluded from room people counts (`parsePresenceCounts`), camera/video
+  budgets, per-stream video maps and stream/group maps;
+- excluded from the human member list (`visiblePeers`) and `In Channel`
+  count;
+- surfaced as room-list **AI** markers via `parsePresenceAgentGroups` (tooltip
+  lists the AI guest names), so rooms with AI still get the badge without
+  counting as users.
+
+Anyone can still run their own Crew-native agents (local connections + shared
+agents) — those are real roster members with `@handle` and AI badge, and their
+availability marks the active room AI as before.

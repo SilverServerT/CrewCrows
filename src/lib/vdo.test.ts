@@ -6,7 +6,9 @@ import {
   buildStandaloneVdoLink,
   buildVdoThemeCss,
   buildVdoUrl,
+  parsePresenceAgentGroups,
   parsePresenceCounts,
+  isAgentGuest,
   parsePresenceStreamGroups,
   parsePresenceStreamVideo,
   parsePresenceVideoCounts,
@@ -793,5 +795,35 @@ describe("createVdoBridgeForTransport (pop-out stage path)", () => {
       { camera: false },
       { close: true },
     ]);
+  });
+});
+
+describe("agent guests are not people", () => {
+  const details = {
+    cib: "crew-presence",
+    s1: { group: ["general"], label: "Alice", videoVisible: true },
+    s2: { group: ["ai-chat"], label: "CrowAi", videoVisible: true },
+    s3: { group: ["firstflight"], label: "Ollama", videoVisible: true },
+    s4: { group: ["ai-chat"], label: "Bob", videoVisible: true },
+  };
+
+  it("recognises legacy bridge/agent guest labels", () => {
+    expect(isAgentGuest("CrowAi", "CrowAi")).toBe(true);
+    expect(isAgentGuest(undefined, "Ollama")).toBe(true);
+    expect(isAgentGuest("s1", "Alice")).toBe(false);
+    expect(isAgentGuest()).toBe(false);
+  });
+
+  it("excludes agent guests from people and video counts", () => {
+    expect(parsePresenceCounts(details)).toEqual({ general: 1, "ai-chat": 1 });
+    expect(parsePresenceVideoCounts(details)).toEqual({ general: 1, "ai-chat": 1 });
+  });
+
+  it("reports which groups contain agent guests for the room AI marker", () => {
+    expect(parsePresenceAgentGroups(details)).toEqual({
+      "ai-chat": ["crowai"],
+      firstflight: ["ollama"],
+    });
+    expect(parsePresenceAgentGroups({})).toEqual({});
   });
 });

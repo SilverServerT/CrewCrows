@@ -79,6 +79,8 @@ type Props = {
   customChannelIds: string[];
   /** Occupant counts per room id from presence observer; null until first poll. */
   roomCounts: Record<string, number> | null;
+  /** Legacy AI agent guests per room id (labels), from presence. */
+  roomAgents?: Record<string, string[]>;
   onCreateRoom: (name: string, mode: ChannelMode) => void;
   onDeleteRoom: (id: string) => void;
   selfName: string;
@@ -161,6 +163,7 @@ export function Sidebar({
   onToggleFaceCrop,
   customChannelIds,
   roomCounts,
+  roomAgents,
   onCreateRoom,
   onDeleteRoom,
   selfName,
@@ -753,15 +756,17 @@ export function Sidebar({
             // AI agents are not counted as people: the room's people count
             // stays human-only; an online agent in the active room gets a
             // separate AI marker in the room list.
+            const roomAiLabels = roomAgents?.[channel.id] ?? [];
+            const hasRoomAi = roomAiLabels.length > 0;
             const showAi =
-              active && agents.some((a) => a.online !== false);
+              hasRoomAi || (active && agents.some((a) => a.online !== false));
             return (
               <li key={channel.id}>
                 <button
                   type="button"
                   className={`channel ${active ? "channel--active" : ""}`}
                   aria-current={active ? "true" : undefined}
-                  aria-label={`${channel.name} (${channel.mode === "video" ? "cam" : channel.mode}, ${count ?? "…"} people${showAi ? ", AI agents" : ""})`}
+                  aria-label={`${channel.name} (${channel.mode === "video" ? "cam" : channel.mode}, ${count ?? "…"} people${showAi ? ", AI in room" : ""})`}
                   onClick={() => onSelectChannel(channel)}
                 >
                   <span className="channel__glyph" aria-hidden>
@@ -780,7 +785,11 @@ export function Sidebar({
                     {showAi ? (
                       <span
                         className="channel__ai"
-                        title="AI agents available in this room"
+                        title={
+                          hasRoomAi
+                            ? `AI in this room: ${roomAiLabels.join(", ")}`
+                            : "AI agents available in this room"
+                        }
                       >
                         AI
                       </span>

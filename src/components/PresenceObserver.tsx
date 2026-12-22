@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { config } from "../config";
 import {
+  parsePresenceAgentGroups,
   parsePresenceCounts,
   parsePresenceStreamGroups,
   parsePresenceStreamVideo,
@@ -13,6 +14,8 @@ type Props = {
   onCounts: (counts: Record<string, number>) => void;
   onStreamGroups?: (groups: PresenceStreamGroups) => void;
   onVideoCounts?: (counts: Record<string, number>) => void;
+  /** Legacy AI agent guests currently in each group (labels). */
+  onAgentGroups?: (groups: Record<string, string[]>) => void;
   /** Per-stream videoVisible map (tiles layout slot on/off). */
   onStreamVideo?: (video: Record<string, boolean>) => void;
 };
@@ -22,12 +25,13 @@ type Props = {
  * counts. Renders a 2px offscreen iframe; `&pauseinvisible` on the URL
  * pauses director-side media decoding.
  */
-export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts, onStreamVideo }: Props) {
+export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts, onStreamVideo, onAgentGroups }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const onCountsRef = useRef(onCounts);
   const onStreamGroupsRef = useRef(onStreamGroups);
   const onVideoCountsRef = useRef(onVideoCounts);
   const onStreamVideoRef = useRef(onStreamVideo);
+  const onAgentGroupsRef = useRef(onAgentGroups);
   useEffect(() => {
     onCountsRef.current = onCounts;
   }, [onCounts]);
@@ -40,6 +44,9 @@ export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts,
   useEffect(() => {
     onStreamVideoRef.current = onStreamVideo;
   }, [onStreamVideo]);
+  useEffect(() => {
+    onAgentGroupsRef.current = onAgentGroups;
+  }, [onAgentGroups]);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -67,6 +74,7 @@ export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts,
         onStreamGroupsRef.current?.(parsePresenceStreamGroups(payload));
         onVideoCountsRef.current?.(parsePresenceVideoCounts(payload));
         onStreamVideoRef.current?.(parsePresenceStreamVideo(payload));
+        onAgentGroupsRef.current?.(parsePresenceAgentGroups(payload));
       } else if (String(payload.action ?? "").includes("guest")) {
         schedule();
       }

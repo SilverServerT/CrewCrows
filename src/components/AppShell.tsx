@@ -79,6 +79,7 @@ import {
   buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
+  isAgentGuest,
   loadLayoutPreset,
   saveLayoutPreset,
   loadVideoQuality,
@@ -370,14 +371,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // group map (fail-open for peers the director hasn't mapped yet).
   const visiblePeers = useMemo(() => {
     if (!channel) return [];
+    // Legacy bridge/PC2 AI guests are not people: keep them out of the
+    // member list, levels and tile slots (their room still gets the AI
+    // marker via roomAgentGroups).
+    const humans = peers.filter((p) => !isAgentGuest(p.streamID, p.label));
     const { byStream, byLabel } = presenceGroups;
     if (
       Object.keys(byStream).length === 0 &&
       Object.keys(byLabel).length === 0
     ) {
-      return peers;
+      return humans;
     }
-    return peers.filter((p) => {
+    return humans.filter((p) => {
       const byId = p.streamID ? byStream[p.streamID] : undefined;
       if (byId) return byId.includes(channel.id);
       const byName = p.label ? byLabel[p.label.toLowerCase()] : undefined;
@@ -388,6 +393,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
+  const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
   const [roomVideoCounts, setRoomVideoCounts] = useState<Record<string, number> | null>(null);
   // `tiles` layout: director per-stream video presence + the ordered
   // slot registry (see src/lib/viewTiles.ts). Maintained in every
@@ -3509,6 +3515,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onStreamGroups={setPresenceGroups}
         onVideoCounts={setRoomVideoCounts}
         onStreamVideo={setPresenceStreamVideo}
+        onAgentGroups={setRoomAgentGroups}
       />
       {updateInfo ? (
         <div className="update-banner" role="status">
@@ -3584,6 +3591,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         collapsed={sidebarCollapsed}
         onToggleSidebar={toggleSidebar}
         roomCounts={roomCounts}
+        roomAgents={roomAgentGroups}
         channels={channels}
         crewName={crew.name}
         crews={crews}

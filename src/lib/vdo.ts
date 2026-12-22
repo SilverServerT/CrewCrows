@@ -523,6 +523,60 @@ export function buildPresenceUrl(opts?: { room?: string; password?: string }): s
   return url.toString();
 }
 
+/**
+ * Known non-human guests that may still be connected to a room by the
+ * legacy bridge/PC2 relay (CrowAi in ai-chat, Ollama in firstflight).
+ * They are AI presence, not people: excluded from room people counts,
+ * camera budgets, member lists and tile slots, and surfaced as AI
+ * markers in the room list instead.
+ */
+export const AGENT_GUEST_LABELS: ReadonlySet<string> = new Set([
+  "crowai",
+  "ollama",
+  "housecrow",
+]);
+
+function detailLabel(detail: object): string {
+  const label = (detail as { label?: unknown }).label;
+  return typeof label === "string" ? label.trim().toLowerCase() : "";
+}
+
+/** True when a director stream / VDO peer is a legacy AI agent guest. */
+export function isAgentGuest(streamID?: string, label?: string): boolean {
+  const id = (streamID ?? "").trim().toLowerCase();
+  const name = (label ?? "").trim().toLowerCase();
+  if (id && AGENT_GUEST_LABELS.has(id)) return true;
+  if (name && AGENT_GUEST_LABELS.has(name)) return true;
+  return false;
+}
+
+function isAgentGuestDetail(streamID: string, detail: object): boolean {
+  return isAgentGuest(streamID, detailLabel(detail));
+}
+
+/**
+ * Groups that currently contain legacy AI agent guests → their labels
+ * (for the room-list AI marker). People counts below exclude them.
+ */
+export function parsePresenceAgentGroups(
+  details: Record<string, unknown>,
+): Record<string, string[]> {
+  const groupsOut: Record<string, string[]> = {};
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if (!isAgentGuestDetail(streamID, detail)) continue;
+    const groups = (detail as { group?: unknown }).group;
+    if (!Array.isArray(groups)) continue;
+    const label = detailLabel(detail) || streamID;
+    for (const g of groups) {
+      if (typeof g !== "string" || !g) continue;
+      const list = groupsOut[g] ?? (groupsOut[g] = []);
+      if (!list.includes(label)) list.push(label);
+    }
+  }
+  return groupsOut;
+}
+
 export type PresenceStreamGroups = {
   byStream: Record<string, string[]>;
   /** Lowercased display label → groups (fallback when streamID unseen). */
@@ -541,6 +595,7 @@ export function parsePresenceStreamGroups(
   const byLabel: Record<string, string[]> = {};
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if (isAgentGuestDetail(streamID, detail)) continue;
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
     const valid = groups.filter(
@@ -563,6 +618,7 @@ export function parsePresenceCounts(
   const counts: Record<string, number> = {};
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if (isAgentGuestDetail(streamID, detail)) continue;
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
     for (const g of groups) {
@@ -584,6 +640,7 @@ export function parsePresenceVideoCounts(
   const counts: Record<string, number> = {};
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if (isAgentGuestDetail(streamID, detail)) continue;
     if ((detail as { videoVisible?: unknown }).videoVisible !== true) continue;
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
@@ -609,6 +666,7 @@ export function parsePresenceStreamVideo(
   const video: Record<string, boolean> = {};
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if (isAgentGuestDetail(streamID, detail)) continue;
     video[streamID] = (detail as { videoVisible?: unknown }).videoVisible === true;
   }
   return video;
