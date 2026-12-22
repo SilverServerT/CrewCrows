@@ -264,6 +264,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // label-keyed loudness isn't mistaken for the self stream.
   const peerLabelsRef = useRef<Set<string>>(new Set());
   const selfLevelStreamIdRef = useRef<string | null>(null);
+  const [selfLevelId, setSelfLevelId] = useState<string | null>(null);
 
   const [channel, setChannel] = useState<Channel | null>(null);
   // Mic starts muted on every fresh join; the user unmutes explicitly.
@@ -1200,6 +1201,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setLevels({});
     peerStreamIdsRef.current = new Set();
     selfLevelStreamIdRef.current = null;
+        setSelfLevelId(null);
     // Drop the left channel's chat/typing from view: the idle screen has
     // no channel, so showing its history (or a stale "typing…") is wrong.
     setChatMessages([]);
@@ -1248,6 +1250,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setLevels({});
       peerStreamIdsRef.current = new Set();
       selfLevelStreamIdRef.current = null;
+        setSelfLevelId(null);
       setTypingUsers({});
       setCrewLivePresence([]);
     setAgentStatusByFrom({});
@@ -1397,6 +1400,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setLevels({});
         peerStreamIdsRef.current = new Set();
         selfLevelStreamIdRef.current = null;
+        setSelfLevelId(null);
         setStagePopped(true);
       } else {
         // The inline guest was already hung up above; without a pop-out
@@ -1438,6 +1442,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setLevels({});
         peerStreamIdsRef.current = new Set();
         selfLevelStreamIdRef.current = null;
+        setSelfLevelId(null);
         setStagePopped(true);
       }
     },
@@ -1587,14 +1592,27 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         if (next.length > 0) setConnected(true);
         // Hide our own presence-director observer from the member list.
         const visible = next.filter((p) => p.label !== "CrewPresence");
+        // Loudness matching uses the FULL room peer list (all groups):
+        // VDO loudness is room-wide, so cross-group bots' keys must be
+        // excluded from the self computation even though they are not
+        // visible in this channel's member list.
         const nextIds = new Set<string>();
         const nextLabels = new Set<string>();
-        for (const p of visible) {
+        for (const p of next) {
           if (p.streamID) nextIds.add(p.streamID);
           if (p.label) nextLabels.add(p.label);
         }
         peerStreamIdsRef.current = nextIds;
         peerLabelsRef.current = nextLabels;
+        // Learn our own streamID deterministically: our peer entry is
+        // the one labeled with our display name.
+        const selfPeer = next.find(
+          (p) => p.label === sessionRef.current.displayName && p.streamID,
+        );
+        if (selfPeer?.streamID) {
+          selfLevelStreamIdRef.current = selfPeer.streamID;
+          setSelfLevelId(selfPeer.streamID);
+        }
         // Prune loudness for departed peers (and stale unmatched keys from
         // before an iframe reload rotated the self streamID): merging on
         // loudness alone would keep dead streamIDs forever, and a second
@@ -1629,6 +1647,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         );
         if (unmatched.length === 1) {
           selfLevelStreamIdRef.current = unmatched[0] ?? null;
+          setSelfLevelId(unmatched[0] ?? null);
         }
         setLevels((prev) => ({ ...prev, ...next }));
       },
@@ -1946,16 +1965,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         })
       : null;
 
-  // Self is the one loudness key matching no peer by streamID OR label
-  // (VDO may key loudness by label for labeled peers; when unambiguous).
+  // Self level: prefer the learned self streamID (from our own peer
+  // entry); fall back to the one loudness key matching no visible peer
+  // by streamID OR label (VDO may key loudness by label).
+  const rememberedSelfId = selfLevelId;
   const unmatchedLevels = Object.keys(levels).filter(
     (id) =>
       !visiblePeers.some((p) => p.streamID === id || p.label === id),
   );
   const selfLevel =
-    unmatchedLevels.length === 1
-      ? (levels[unmatchedLevels[0] ?? ""] ?? null)
-      : null;
+    rememberedSelfId && levels[rememberedSelfId] !== undefined
+      ? levels[rememberedSelfId]
+      : unmatchedLevels.length === 1
+        ? (levels[unmatchedLevels[0] ?? ""] ?? null)
+        : null;
 
   const typingNames = Object.keys(typingUsers).filter(
     (n) => n !== session.displayName,
