@@ -44,6 +44,8 @@ export type ConnectionEntry = {
   templateId?: string;
   /** On/off switch. false = paused (excluded from shared agents / image gen); absent = on. */
   enabled?: boolean;
+  /** Short @mention handle for shared/chat agents (optional; derived from name when absent). */
+  agentHandle?: string;
 };
 
 export type ConnectionInput = {
@@ -56,6 +58,7 @@ export type ConnectionInput = {
   tags?: string[];
   templateId?: string;
   enabled?: boolean;
+  agentHandle?: string;
 };
 
 export type ConnectionValidation =
@@ -210,6 +213,22 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     return { ok: false, error: "Enabled flag is invalid." };
   }
   const enabledOff = input.enabled === false;
+  let agentHandle: string | undefined;
+  if (input.agentHandle !== undefined) {
+    if (typeof input.agentHandle !== "string") {
+      return { ok: false, error: "Short name is invalid." };
+    }
+    const h = input.agentHandle.trim().toLowerCase();
+    if (h) {
+      if (h.length > 24 || !/^[a-z0-9][a-z0-9-]*$/.test(h)) {
+        return {
+          ok: false,
+          error: "Short name: lowercase letters, numbers and dashes only (max 24).",
+        };
+      }
+      agentHandle = h;
+    }
+  }
 
   let tags: string[] | undefined;
   if (input.tags !== undefined) {
@@ -248,6 +267,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(tags ? { tags } : {}),
       ...(templateId ? { templateId } : {}),
       ...(enabledOff ? { enabled: false } : {}),
+      ...(agentHandle ? { agentHandle } : {}),
     },
   };
 }
@@ -288,6 +308,7 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
     tags: Array.isArray(c.tags) ? (c.tags as string[]) : undefined,
     templateId: storedTemplateId,
     enabled: typeof c.enabled === "boolean" ? c.enabled : undefined,
+    agentHandle: typeof c.agentHandle === "string" ? c.agentHandle : undefined,
   });
   if (!checked.ok) return null;
   return { id: c.id, ...checked.value };

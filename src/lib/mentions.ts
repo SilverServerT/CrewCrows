@@ -96,3 +96,40 @@ export function matchAgentMentions(
     prompt: rest.replace(/[ \t]+/g, " ").replace(/\s+/g, " ").trim(),
   };
 }
+
+export type AgentAliasGroup = {
+  /** Canonical agent id returned on match (e.g. connection name). */
+  id: string;
+  /** Aliases matched in chat (name, short handle). */
+  aliases: string[];
+};
+
+/**
+ * Match chat text against agent alias groups (full names + short handles),
+ * returning matched ids in order of appearance and the prompt with matched
+ * mention tokens removed.
+ */
+export function matchAgentAliases(
+  text: string,
+  agents: AgentAliasGroup[],
+): { ids: string[]; prompt: string } {
+  const aliasMap = new Map<string, string>();
+  const aliases: string[] = [];
+  for (const agent of agents) {
+    for (const raw of agent.aliases) {
+      const alias = raw.trim();
+      if (!alias) continue;
+      const key = alias.toLowerCase();
+      if (aliasMap.has(key)) continue;
+      aliasMap.set(key, agent.id);
+      aliases.push(alias);
+    }
+  }
+  const matched = matchAgentMentions(text, aliases);
+  const ids: string[] = [];
+  for (const alias of matched.agents) {
+    const id = aliasMap.get(alias.toLowerCase());
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return { ids, prompt: matched.prompt };
+}

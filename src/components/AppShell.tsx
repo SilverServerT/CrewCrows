@@ -25,9 +25,12 @@ import {
 import { loadTime24h, saveTime24h } from "../lib/timeFormat";
 import { presenceHeadFor } from "../lib/projectBind";
 import {
+  agentHandleFor,
   buildCrewAgentJob,
   buildCrewAgentResult,
+  defaultAgentHandle,
   IdDedupe,
+  normalizeAgentHandle,
   loadAgentShareSettings,
   newAgentJobId,
   nextJobAfterResult,
@@ -39,12 +42,17 @@ import {
 import { AgentExecError } from "../lib/agentExec";
 import {
   connectionAllowsEmptyModel,
+  isConnectionRunnable,
   runAgentJobForConnection,
 } from "../lib/agentRunner";
 import { getSecret } from "../lib/connectionSecrets";
-import { isConnectionEnabled, loadConnections } from "../lib/connections";
+import {
+  isConnectionEnabled,
+  loadConnections,
+  type ConnectionEntry,
+} from "../lib/connections";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
-import { matchAgentMentions } from "../lib/mentions";
+import { matchAgentAliases } from "../lib/mentions";
 import { DEFAULT_GEMINI_IMAGE_MODEL, generateGeminiImage } from "../lib/imageGen";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -991,7 +999,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     ownSharedLabelRef.current = ownSharedLabel;
   }, [ownSharedLabel]);
-  const sharedAgentsRef = useRef<Array<{ agent: string; owner: string }>>([]);
+  const sharedAgentsRef = useRef<
+    Array<{ agent: string; owner: string; handle: string }>
+  >([]);
 
   const saveAgentShare = useCallback(
     (settings: AgentShareSettings): string | null => {
@@ -1057,16 +1067,39 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const executeAgentJob = useCallback(
     async function executeAgentJobSelf(job: CrewAgentJob) {
       const settings = agentShareRef.current;
-      if (!settings.enabled) return;
-      const conn = loadConnections().find(
-        (c) => c.id === settings.connectionId,
-      );
-      if (!conn || (conn.kind !== "llm" && conn.kind !== "agent")) return;
-      if (!isConnectionEnabled(conn)) return;
-      if (conn.name !== job.agent) return;
-      if (settings.crewId && settings.crewId !== crewRef.current.id) return;
+      const selfName = sessionRef.current.displayName;
+      const isSelfJob = job.from === selfName || job.origin === selfName;
+      const allConns = loadConnections();
+      const runnable = (c: ConnectionEntry) =>
+        (c.kind === "llm" || c.kind === "agent") && isConnectionRunnable(c);
+      let conn: ConnectionEntry | undefined;
+      // Peer jobs: only when group share is enabled for that exact agent
+      // (opt-in allowlist). Local owner-initiated jobs (chat @mention /
+      // Ask form): any enabled runnable connection on this device.
+      if (settings.enabled) {
+        const sharedConn = allConns.find(
+          (c) => c.id === settings.connectionId,
+        );
+        if (
+          sharedConn &&
+          runnable(sharedConn) &&
+          isConnectionEnabled(sharedConn) &&
+          sharedConn.name === job.agent &&
+          (!settings.crewId || settings.crewId === crewRef.current.id)
+        ) {
+          conn = sharedConn;
+        }
+      }
+      if (!conn && isSelfJob) {
+        conn = allConns.find(
+          (c) =>
+            runnable(c) && isConnectionEnabled(c) && c.name === job.agent,
+        );
+      }
+      if (!conn) return;
+      const sharedDetail = `shared:${conn.name} · @${agentHandleFor(conn)}`;
 
-      sendAgentStatus("thinking", `shared:${conn.name}`);
+      sendAgentStatus("thinking", sharedDetail);
       let text = "";
       let errorText: string | undefined;
       if (!conn.model && !connectionAllowsEmptyModel(conn)) {
@@ -1086,7 +1119,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               : "The agent failed to run on this device.";
         }
       }
-      sendAgentStatus(errorText ? "error" : "done", `shared:${conn.name}`);
+      sendAgentStatus(errorText ? "error" : "done", sharedDetail);
       const result = buildCrewAgentResult({
         jobId: job.jobId,
         from: conn.name,
@@ -1132,9 +1165,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // (rig-verified), and enabling share mid-session must also announce.
   useEffect(() => {
     if (!ownSharedLabel || !channel) return;
-    sendAgentStatus("thinking", `shared:${ownSharedLabel}`);
+    const ownConn = loadConnections().find((c) => c.name === ownSharedLabel);
+    const handle = ownConn
+      ? agentHandleFor(ownConn)
+      : defaultAgentHandle(ownSharedLabel);
+    const detail = `shared:${ownSharedLabel} · @${handle}`;
+    sendAgentStatus("thinking", detail);
     const interval = window.setInterval(() => {
-      sendAgentStatus("thinking", `shared:${ownSharedLabel}`);
+      sendAgentStatus("thinking", detail);
     }, 15_000);
     return () => window.clearInterval(interval);
   }, [ownSharedLabel, channel, sendAgentStatus]);
@@ -1860,18 +1898,38 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // by VDO when the receiving page uses &hidechat (verified live);
       // {action:"sendChat", value} delivers to hidechat guests.
       bridgeRef.current?.send({ action: "sendChat", value: trimmed });
-      // @Agent mentions dispatch shared-agent jobs (connection names are
-      // the agent names; e.g. "@Gemini Free (text) explain X").
-      const shared = sharedAgentsRef.current;
-      if (shared.length > 0) {
-        const mentions = matchAgentMentions(
+      // @Agent mentions dispatch agent jobs: enabled runnable connections
+      // on this device (short handle or full name) plus shared agents in
+      // the room. e.g. "@openrouter explain X" / "@gemini-free explain X".
+      const localAgents = loadConnections()
+        .filter(
+          (c) =>
+            (c.kind === "llm" || c.kind === "agent") &&
+            isConnectionEnabled(c) &&
+            isConnectionRunnable(c),
+        )
+        .map((c) => ({
+          agent: c.name,
+          handle: agentHandleFor(c),
+          owner: sessionRef.current.displayName,
+        }));
+      const pool = new Map<string, { agent: string; handle: string }>();
+      for (const a of [...localAgents, ...sharedAgentsRef.current]) {
+        const key = a.agent.toLowerCase();
+        if (!pool.has(key)) pool.set(key, a);
+      }
+      if (pool.size > 0) {
+        const mention = matchAgentAliases(
           trimmed,
-          shared.map((s) => s.agent),
+          [...pool.values()].map((a) => ({
+            id: a.agent,
+            aliases: [a.agent, a.handle],
+          })),
         );
-        for (const name of mentions.agents) {
+        for (const name of mention.ids) {
           dispatchAgentJob(
             name,
-            mentions.prompt || "Say hi and briefly describe what you can do.",
+            mention.prompt || "Say hi and briefly describe what you can do.",
             undefined,
             false,
           );
@@ -2819,7 +2877,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setConnected(true);
         // Announce our shared agent (if enabled) so peers can ask it jobs.
         if (ownSharedLabelRef.current) {
-          sendAgentStatus("thinking", `shared:${ownSharedLabelRef.current}`);
+          const label = ownSharedLabelRef.current;
+          const conn = loadConnections().find((c) => c.name === label);
+          const handle = conn ? agentHandleFor(conn) : defaultAgentHandle(label);
+          sendAgentStatus("thinking", `shared:${label} · @${handle}`);
         }
         // Re-announce live presence on (re)join for code channels.
         if (channel.mode === "code") {
@@ -3059,16 +3120,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Shared agents visible in this room (from peers' shared: statuses,
   // plus our own when sharing is enabled). Discovery is best-effort
   // presence only — asking always goes through the owner's client.
-  const sharedAgents: Array<{ agent: string; owner: string }> = [];
+  const sharedAgents: Array<{ agent: string; owner: string; handle: string }> =
+    [];
   if (ownSharedLabel) {
+    const ownConn = loadConnections().find((c) => c.name === ownSharedLabel);
     sharedAgents.push({
       agent: ownSharedLabel,
       owner: session.displayName,
+      handle: ownConn
+        ? agentHandleFor(ownConn)
+        : defaultAgentHandle(ownSharedLabel),
     });
   }
   for (const status of Object.values(agentStatusByFrom)) {
     if (!status.detail.startsWith("shared:")) continue;
-    const agent = status.detail.slice("shared:".length).split("·")[0]?.trim();
+    const parts = status.detail.slice("shared:".length).split("·");
+    const agent = parts[0]?.trim();
     if (!agent) continue;
     if (
       agent === ownSharedLabel &&
@@ -3076,8 +3143,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ) {
       continue;
     }
-    sharedAgents.push({ agent, owner: status.from });
+    const announced = normalizeAgentHandle(
+      parts[1]?.trim().replace(/^@/, "") ?? "",
+    );
+    sharedAgents.push({
+      agent,
+      owner: status.from,
+      handle: announced || defaultAgentHandle(agent),
+    });
   }
+  const localMentionAgents = loadConnections()
+    .filter(
+      (c) =>
+        (c.kind === "llm" || c.kind === "agent") &&
+        isConnectionEnabled(c) &&
+        isConnectionRunnable(c),
+    )
+    .map((c) => ({ handle: agentHandleFor(c) }));
 
   // Keep the ref used by sendChat (defined earlier) in sync with the
   // current shared-agent list without reading a ref during render.
@@ -3352,7 +3434,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               ...visiblePeers
                 .map((p) => p.label)
                 .filter((label): label is string => Boolean(label)),
-              ...sharedAgents.map((s) => s.agent),
+              ...localMentionAgents.map((a) => a.handle),
+              ...sharedAgents.map((s) => s.handle),
             ]}
             typingLabel={typingLabel}
             onTyping={onTypingActivity}

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentHandleFor,
   buildCrewAgentJob,
+  defaultAgentHandle,
+  normalizeAgentHandle,
   buildCrewAgentResult,
   IdDedupe,
   loadAgentShareSettings,
@@ -174,5 +177,26 @@ describe("IdDedupe", () => {
     expect(dedupe.add("c")).toBe(true);
     expect(dedupe.has("a")).toBe(false);
     expect(dedupe.add("a")).toBe(true);
+  });
+});
+
+describe("agent handles", () => {
+  it("derives short handles, dropping parentheticals", () => {
+    expect(defaultAgentHandle("OpenRouter")).toBe("openrouter");
+    expect(defaultAgentHandle("Gemini Free (text)")).toBe("gemini-free");
+    expect(defaultAgentHandle("  My  Agent!! ")).toBe("my-agent");
+    expect(defaultAgentHandle("")).toBe("agent");
+    expect(defaultAgentHandle("A".repeat(50)).length).toBeLessThanOrEqual(24);
+  });
+
+  it("validates overrides and falls back to the derived handle", () => {
+    expect(normalizeAgentHandle("Gem-Free")).toBe("gem-free");
+    expect(normalizeAgentHandle("bad name")).toBe("");
+    expect(normalizeAgentHandle("")).toBe("");
+    expect(agentHandleFor({ name: "OpenRouter" })).toBe("openrouter");
+    expect(agentHandleFor({ name: "OpenRouter", agentHandle: "or" })).toBe("or");
+    expect(agentHandleFor({ name: "OpenRouter", agentHandle: "bad!" })).toBe(
+      "openrouter",
+    );
   });
 });

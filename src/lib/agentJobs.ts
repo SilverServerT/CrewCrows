@@ -14,6 +14,41 @@ import type { CrewStorage } from "./crews";
  * variant of the proposed endpoint contract).
  */
 
+export const AGENT_HANDLE_MAX_LENGTH = 24;
+export const AGENT_HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * Derive a short @mention handle from an agent/connection name.
+ * Parenthetical qualifiers are dropped: "Gemini Free (text)" → "gemini-free".
+ */
+export function defaultAgentHandle(name: string): string {
+  const base = String(name || "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, AGENT_HANDLE_MAX_LENGTH)
+    .replace(/-+$/g, "");
+  return base || "agent";
+}
+
+/** Validate/normalize a user-supplied short handle ("" when invalid). */
+export function normalizeAgentHandle(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const h = value.trim().toLowerCase();
+  if (!h || h.length > AGENT_HANDLE_MAX_LENGTH) return "";
+  if (!AGENT_HANDLE_PATTERN.test(h)) return "";
+  return h;
+}
+
+/** Short handle for a connection: explicit short name, else derived. */
+export function agentHandleFor(conn: {
+  name: string;
+  agentHandle?: string;
+}): string {
+  return normalizeAgentHandle(conn.agentHandle) || defaultAgentHandle(conn.name);
+}
+
 export type AgentShareSettings = {
   enabled: boolean;
   /** Connection id (llm/agent kind) this device shares, "" when unset. */

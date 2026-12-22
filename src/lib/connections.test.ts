@@ -894,3 +894,28 @@ describe("connection on/off switch", () => {
     expect(isConnectionEnabled(on.connection)).toBe(true);
   });
 });
+
+describe("connection agentHandle", () => {
+  it("stores a validated lowercase short name and rejects invalid ones", () => {
+    const ok = addConnection([], {
+      name: "OpenRouter",
+      kind: "llm",
+      url: "https://openrouter.ai/api/v1",
+      agentHandle: "  OR  ",
+    });
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect(ok.connection.agentHandle).toBe("or");
+    const store = fakeStorage();
+    saveConnections(ok.connections, store);
+    expect(loadConnections(store)[0]?.agentHandle).toBe("or");
+    expect(
+      validateConnection({
+        name: "Bad",
+        kind: "llm",
+        url: "https://x.example/v1",
+        agentHandle: "not a handle",
+      }).ok,
+    ).toBe(false);
+  });
+});

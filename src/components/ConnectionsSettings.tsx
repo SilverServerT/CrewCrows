@@ -33,6 +33,7 @@ import {
   type ConnectionSecret,
 } from "../lib/connectionSecrets";
 import { listMcpTools, type McpTool } from "../lib/mcp";
+import { defaultAgentHandle } from "../lib/agentJobs";
 import type { Crew } from "../lib/crews";
 
 type Props = {
@@ -160,6 +161,7 @@ export function ConnectionsSettings({ crews }: Props) {
   const [crewId, setCrewId] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [enabledFlag, setEnabledFlag] = useState(true);
+  const [agentHandle, setAgentHandle] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
   const secretInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
@@ -230,6 +232,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setCrewId("");
     setTagsText("");
     setEnabledFlag(true);
+    setAgentHandle("");
     setError(null);
     setTemplateId(CUSTOM_TEMPLATE_ID);
     setSecretInput("");
@@ -303,6 +306,7 @@ export function ConnectionsSettings({ crews }: Props) {
       name,
       kind,
       enabled: enabledFlag,
+      agentHandle: agentHandle.trim() || undefined,
       url: resolveFormUrl(template, url),
       note: note || undefined,
       crewId: crewId || undefined,
@@ -358,6 +362,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setCrewId(conn.crewId ?? "");
     setTagsText((conn.tags ?? []).join(", "));
     setEnabledFlag(isConnectionEnabled(conn));
+    setAgentHandle(conn.agentHandle ?? "");
     setError(null);
     setConfirmDeleteId(null);
     setOpenActionsId(null);
@@ -1252,6 +1257,20 @@ export function ConnectionsSettings({ crews }: Props) {
                 />
                 <span>
                   Enabled — available to shared agents and image generation
+                </span>
+              </label>
+              <label className="field">
+                <span>Short name for @mentions (optional)</span>
+                <input
+                  value={agentHandle}
+                  onChange={(e) => setAgentHandle(e.target.value)}
+                  placeholder={`auto: ${defaultAgentHandle(name || template.label)}`}
+                  maxLength={24}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <span className="connections__meta">
+                  Used as @handle in chat (e.g. @{defaultAgentHandle(agentHandle || name || template.label)}). Leave blank to derive from the name.
                 </span>
               </label>
               <label className="field">

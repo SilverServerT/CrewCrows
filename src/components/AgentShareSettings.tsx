@@ -10,7 +10,10 @@ import {
 import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
-import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
+import {
+  agentHandleFor,
+  type AgentShareSettings as AgentShareSettingsType,
+} from "../lib/agentJobs";
 import type { Crew } from "../lib/crews";
 
 type Props = {
@@ -113,6 +116,11 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
           No runnable LLM/agent connections yet — add one under Connections
           first (Ollama, an OpenAI-compatible or Anthropic endpoint, or an
           OpenCode server), then pick it here.
+        </p>
+      ) : null}
+      {selected ? (
+        <p className="connections__meta">
+          Chat mention: <code>@{agentHandleFor(selected)}</code>
         </p>
       ) : null}
       {selected ? (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   findMentionToken,
+  matchAgentAliases,
   matchAgentMentions,
   rankMentionCandidates,
   replaceMention,
@@ -109,6 +110,26 @@ describe("matchAgentMentions", () => {
     expect(matchAgentMentions("@ollama hi", ["Ollama"])).toEqual({
       agents: ["Ollama"],
       prompt: "hi",
+    });
+  });
+});
+
+describe("matchAgentAliases", () => {
+  it("maps short handles and full names to canonical agent ids", () => {
+    const agents = [
+      { id: "Gemini Free (text)", aliases: ["Gemini Free (text)", "gemini-free"] },
+      { id: "OpenRouter", aliases: ["OpenRouter", "openrouter"] },
+    ];
+    expect(matchAgentAliases("@openrouter compare these", agents)).toEqual({
+      ids: ["OpenRouter"],
+      prompt: "compare these",
+    });
+    expect(
+      matchAgentAliases("hey @gemini-free and @OpenRouter: go", agents),
+    ).toEqual({ ids: ["Gemini Free (text)", "OpenRouter"], prompt: "hey and : go" });
+    expect(matchAgentAliases("no mentions here", agents)).toEqual({
+      ids: [],
+      prompt: "no mentions here",
     });
   });
 });
