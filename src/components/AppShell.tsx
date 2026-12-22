@@ -1061,7 +1061,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           .replace(/[:.]/g, "-")
           .slice(0, 19);
         sendChatImage(dataUrl, `screenshot-${stamp}.jpg`);
-      } catch {
+      } catch (err) {
+        console.error("[screenshot] capture/encode failed", err);
         setMediaNotice("Screenshot failed — that source had no picture.");
       } finally {
         stream.getTracks().forEach((track) => track.stop());
