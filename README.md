@@ -1,180 +1,126 @@
+<div align="center">
+
+<img src="build-resources/icon.png" alt="Crew Crow's logo" width="170">
+
 # Crew Crow's
 
-Happy to communicate!
+**Happy to communicate!**
 
-Private Discord-like voice and camera rooms for a small group, powered by [VDO.Ninja](https://vdo.ninja) under a custom UI.
+Private Discord-like voice, camera and chat rooms for a small group of friends —
+no accounts, no server to run, no data leaving your devices except the calls themselves.
 
-Invite-only access: share an unguessable link. No accounts. Room passwords stay out of the UI.
+[![Latest release](https://img.shields.io/github/v/release/SilverServerT/crew-crows?label=latest%20release)](https://github.com/SilverServerT/crew-crows/releases/latest)
+![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
+![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
 
-## Quick start
+</div>
+
+<img src="docs/images/app-main.png" alt="Crew Crow's desktop app: crew and channel sidebar, chat, and video stage" width="100%">
+
+## 👋 What is this?
+
+Crew Crow's is a desktop app (Linux + Windows) for **small private groups** who want to hang out over voice/camera and chat — think a tiny Discord server that lives entirely under your control:
+
+- **Crews = servers.** Each crew is its own private room with its own channels. Create one in seconds, or join with an invite code a friend sends you. Switch between crews from the sidebar.
+- **Video stays small by design** (a handful of cameras, stacked tiles), while **voice scales higher** — Discord-style channels with a stage that fits a second monitor.
+- **Chat-first joins.** Entering a channel starts with mic and camera *off* — chat works immediately, and you enable media yourself when you’re ready.
+- **Nothing is baked in.** Downloaded builds contain no rooms, passwords or invite codes. Your crews, channels and history live only in your device’s local storage.
+
+Under the hood, media runs through [VDO.Ninja](https://vdo.ninja) (WebRTC) inside a custom Electron shell — Crew Crow's adds the crew/channel management, themed stage, chat, presence counts, and desktop window tricks (pin-on-top, pop-out stage, tray).
+
+## ⬇️ Download
+
+Grab the latest build from [**GitHub Releases**](https://github.com/SilverServerT/crew-crows/releases/latest):
+
+- **Windows:** NSIS installer (`Crew-Crows-Setup-<version>-x64.exe`) — unsigned, so SmartScreen may warn (*More info → Run anyway*)
+- **Linux:** AppImage (`Crew-Crows-<version>.AppImage`) or `.deb`
+
+Installed builds check GitHub Releases for updates and prompt you in-app when a new version is ready.
+
+## 🚀 Getting started
+
+1. Launch Crew Crow's and pick a display name.
+2. **Create your own crew** — a fresh private room + password are generated on your device — or **join a crew** by pasting an invite code a friend sent you.
+3. Click a channel to join. You start muted and camera-off; toggle mic/cam from the control bar when you want in.
+4. Share your crew with *Copy invite* in the sidebar. Treat invite codes like passwords — DM them, don’t post them publicly.
+
+No account is ever created. Leaving a crew (the × on its row) removes it from your device only.
+
+## ✨ Features
+
+- **Crews & channels** — multiple private servers per device; video, voice, and chat-only (idle) channels; custom rooms; owner can rotate a crew’s room key & password if one leaks
+- **Chat that keeps up** — history per crew/channel, images (paste, drag, or attach), links, emoji picker (the 🙂 button in the message field), `@mention` autocomplete with suggestions, typing indicators, smart scroll
+- **Stage & controls** — stacked camera tiles (Stack / Grid 2×2 / Single-row layouts), per-tile placeholder crows when a camera is off, pop-out floating stage, always-on-top pin, system tray, tray notifications for joins/mentions
+- **Privacy-first joins** — every join is media-off until you enable mic/cam; device selection and audio filters (echo cancellation, noise suppression, gain, gate/compressor/limiter) live in Settings
+- **Your look** — 15 accent colors (light→deep in five hues) that retint backgrounds; Auto follows your OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow profile pictures per display name
+- **Connections panel** — save service endpoints (web/API/WebSocket/bot) with optional crew links; copy them out as JSON for your own tooling. Crew itself never contacts them
+- **Deep links** — packaged builds register `crew://join/<code>` so an invite link opens the app and imports the crew
+
+## 🔒 How privacy works (honestly)
+
+- **Invite codes are the credential.** A `crew1.…` code carries the crew’s room + password — anyone with the code can join. Send them privately, and rotate the room key if one leaks.
+- **Your data stays on your device.** Crews, history and settings are in local storage. There is no Crew Crow's server, no analytics, no accounts.
+- **WebRTC mesh:** calls are peer-to-peer via VDO.Ninja’s signalling — participants in a small trusted group can see each other’s IP addresses, as with any WebRTC call. Keep groups small and trusted.
+- **No-shows:** people who never enable mic/cam don’t appear as tiles (that’s VDO.Ninja behaviour); the empty-room stage shows the four placeholder crows instead.
+
+## 🛠️ Build from source
+
+Requires Node.js (22+ recommended).
 
 ```bash
-cp .env.example .env.local
 npm install
-npm run invite -- --origin http://localhost:5173
-# Paste the printed hash into VITE_INVITE_HASHES in .env.local
-# Set VITE_VDO_ROOM and VITE_VDO_PASSWORD to long random values
-npm run dev
+cp .env.example .env.local   # only needed for legacy baked-in builds (see below)
+npm run dev:electron         # Vite + Electron together (generic builds start empty)
+# — or —
+npm run dev                  # browser dev server at http://localhost:5173
 ```
 
-Open the printed invite URL (or paste the token on the gate screen).
+The generic build is the normal path: first run opens the start screen (display name → create/join crew). Nothing needs configuring.
 
-## How it works
-
-- Your React shell handles invites, channels, and controls.
-- Media runs in a hidden-style VDO.Ninja iframe (`cleanoutput` + `groupmode`).
-- Each channel is a VDO **group** inside one shared private room, so people only hear/see others in the same channel.
-- Invite tokens are checked as **SHA-256 hashes** (`VITE_INVITE_HASHES`). Raw tokens are never stored in config.
-
-Invite link format:
-
-```text
-https://your-app.example/#/i/<token>
-```
-
-A valid invite creates a local session (default 14 days). Revoke by removing the hash from `VITE_INVITE_HASHES` and redeploying; existing sessions re-check the allowlist on load.
-
-## Crews (multi-server)
-
-A **Crew** is one private server: its own VDO.Ninja room + password and
-channel list, stored only on the device (localStorage). Builds can
-either bake in one legacy server (the env vars above, shown as the
-built-in crew) or ship generic with nothing baked in:
-
-- **Generic build** (room/password/invite hashes left empty): first run
-  opens the start screen — pick a display name, **create your own
-  crew** (generates a fresh private room + password), or **join a
-  crew** by pasting an invite code/link. Your crews list lives in the
-  sidebar; switch between them like Discord servers, and leave any
-  crew with its × button.
-- **Sharing a crew:** *Copy crew invite* in the sidebar copies a
-  `crew1.…` code carrying the crew name, room, and password. Friends
-  paste it under *Join a crew* (a direct vdo.ninja link with
-  `room`+`password` params, or an app `#/join/…` link, also works).
-  Treat invite codes like passwords — DM only.
-- **Compromised room/password?** The crew owner (whoever created it on
-  that device) can *Rotate room key & pass* under the collapsed Crew settings section in the sidebar. It needs an
-  explicit confirmation warning that everyone in the crew will need new
-  invites, generates a fresh room + password, and disconnects you;
-  share the new invite afterwards. Joined (non-owned) crews can't be
-  rotated from a member's device.
-- **Legacy invite-gated builds** still work exactly as before; the
-  baked-in server appears as the first crew and invites gate entry.
-
-## Generate invites
+Production builds:
 
 ```bash
-npm run invite
-npm run invite -- --origin https://crew.example.com
-npm run invite -- --count 5 --origin https://crew.example.com
+npm run build                # typecheck + renderer build into dist/
+npm run dist:win             # Windows NSIS + portable (Wine needed on Linux)
+npm run dist:linux           # Linux AppImage + .deb into release/
+npm run dist:generic         # friend-ready Windows build, secrets cleared + verified absent
 ```
 
-Treat invite URLs like passwords. DM them; do not post publicly.
+Releases are published by tagging (`vX.Y.Z`) — the GitHub Actions workflow builds generic installers and publishes them with the update feeds the in-app updater reads.
 
-When signed in, the sidebar's single **Copy link** button copies a
-direct `vdo.ninja` URL for the current channel (General when idle) with
-the Crew theme encoded — no Crew app or web deployment needed on the
-recipient's side. It bypasses the invite gate and contains the room
-password, so DM it privately only. The recipient appears as “Guest”
-and uses their own default mic/camera.
+### Legacy baked-in builds
 
-Crew invite links (`https://your-domain/#/i/<token>`, minted with
-`npm run invite`) still work for hosted web deployments — set
-`VITE_APP_ORIGIN` to the public deployed URL at build time.
+For a single-server deployment you can bake a room into the build via
+`.env.local` (`VITE_VDO_ROOM`, `VITE_VDO_PASSWORD`, `VITE_CHANNELS=id:Label:video|voice|idle,...`,
+plus optional invite-hash gating with `npm run invite`). That built-in server appears as a “builtin” crew.
+**Never commit `.env.local`** — it’s gitignored, and generic/release builds clear these values.
 
-**Waiting room + room code:** optionally set a shared guest password
-(`VITE_GUEST_PASSWORD_HASH`, generated with
-`CREW_GUEST_PASSWORD='…' npm run passwordhash`), or set one later in the
-app under **Room code** in the sidebar (stored as a hash on that device
-and carried in copied invite links). With a code set, guests joining a
-video/voice channel land in a lobby — no group, no chat, no media —
-until they enter the code; then chat unlocks and they enable mic/camera
-themselves. The first person in a room (and idle rooms) skip the lobby.
-Password login at the gate is the alternative to an invite token. Treat
-the code like a password; note the hash ships in the bundle, so only
-long passphrases are meaningful protection.
+## 🧱 Stack & structure
 
-## Channels
+- **Electron** shell (windows, tray, pin/pop-out stage, protocol handler, auto-update) — `electron/`
+- **React + TypeScript + Vite** UI — `src/components/`, logic in `src/lib/` (`crews`, `vdo`, `accent`, `theme`, `connections`)
+- **VDO.Ninja** iframe for media (each channel = a VDO group inside the crew room); presence counts via a hidden director observer
+- **electron-builder** packaging; **electron-updater** + GitHub Releases for updates
 
-Configure with `VITE_CHANNELS`:
+Deeper docs: [`docs/TECHNICAL.md`](docs/TECHNICAL.md) (architecture, storage, flows, build recipes, hard-won lessons) ·
+[`docs/passkey-lobby-plan.md`](docs/passkey-lobby-plan.md) (planned passkey admission design).
 
-```env
-VITE_CHANNELS=general:General:video,hangout:Hangout:video,voice:Voice:voice,afk:AFK:idle
-```
-
-Format: `id:Label:video|voice|idle` (comma-separated). Voice channels force camera off; idle channels publish no mic/camera at all (presence + chat only). Video/voice joins start chat-first: nothing is sent until you enable mic/camera with the toggles (enabling reloads the publish; muting after that is live). On the gate screen you can paste either a bare token or a full invite link, or use the password tab when configured.
-
-## Deploy (HTTPS required)
-
-Camera and microphone need HTTPS (localhost is fine for development).
-
-1. Set production env vars (`VITE_*`) for your host (Cloudflare Pages, Netlify, Vercel, nginx static, etc.).
-2. Build: `npm run build`
-3. Publish the `dist/` folder.
-4. Generate production invites with `--origin https://your-domain`.
-
-### Honest security notes
-
-- Invite hashes in the client bundle cannot be reversed into tokens (32-byte entropy).
-- `VITE_VDO_ROOM` / `VITE_VDO_PASSWORD` are still embedded in the static build (required for a pure static embed). Obscure room names + strong passwords help; for stricter secrecy, put credential issuance behind a tiny backend later.
-- WebRTC mesh can expose peer IPs to other participants — normal for small trusted groups.
-- Always use HTTPS in production.
-
-## Desktop app (Linux + Windows)
-
-Crew also ships as an Electron desktop app with the same UI, plus two
-window tricks borrowed from [ElectronCapture](https://electroncapture.app):
-
-- **Pin** — the Pin/Pinned button in the control bar toggles *always on
-  top* for the main window (remembered across launches). CLI flags work
-  too: `--pin`, `--no-pin`, `--width`, `--height`, `--x`, `--y`, e.g.
-  `crew --pin --width 960 --height 600`.
-- **Pop out** — while in a channel, "Pop out" moves the stage into a
-  separate small frameless, always-on-top window (drag it anywhere; its
-  own Pin/Dock buttons appear on hover). Mic/cam controls and the member
-  list keep working from the main window. "Dock stage" (or closing the
-  pop-out) rejoins inline.
-
-```bash
-npm run dev:electron        # Vite + Electron together for development
-npm run dist:linux          # release/: AppImage + .deb
-npm run dist:win            # release/: NSIS installer (needs Wine on Linux)
-npm run dist                # both, per host OS defaults
-```
-
-Notes:
-
-- Config (`VITE_*`, including invite hashes and the VDO room) is baked
-  into the build exactly like the web version — set `.env.local` before
-  `dist:*`. The desktop app is single-instance; launching it again
-  focuses the running window (and applies `--pin` if passed).
-- Linux runs on the native platform by default (Wayland on Wayland
-  sessions). Forcing X11 was tried first: under some XWayland/KWin
-  setups the window fails to map at all, and the GPU process can
-  segfault-loop on Mesa ("failed to open dri … Permission denied" +
-  repeated `exit_code=139`). If always-on-top doesn't stick on your
-  Wayland compositor (e.g. GNOME/mutter ignores it for native Wayland
-  windows), opt into X11 with `CREW_OZONE=x11` — GPU acceleration is
-  then disabled by default (software rendering; set
-  `CREW_ENABLE_GPU=1` to re-enable). If the window ever gets lost, the
-  tray icon (click) restores/focuses it.
-- Camera/mic/screen-share permissions are auto-granted only to
-  `vdo.ninja` (and the app itself), matching the web iframe's `allow=`.
-
-## Scripts
+## 📜 Scripts
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Local Vite server |
-| `npm run build` | Typecheck + production build |
-| `npm run preview` | Preview production build |
-| `npm run invite` | Generate invite token + hash |
-| `npm run lint` | Oxlint |
-| `npm test` | Vitest unit tests (invite parsing/hashing, channel config, VDO URL building, peer tracking) |
 | `npm run dev:electron` | Desktop app against the Vite dev server |
-| `npm run dist:linux` | Linux AppImage + .deb into `release/` |
-| `npm run dist:win` | Windows NSIS installer into `release/` |
+| `npm run dev` | Browser dev server |
+| `npm run build` | Typecheck + production build |
+| `npm test` | Vitest unit tests |
+| `npm run lint` | Oxlint |
+| `npm run dist:win` / `dist:linux` | Package installers into `release/` |
+| `npm run dist:generic` | Generic Windows build (secrets cleared + scanned) |
 
-## Stack
+---
 
-Vite · React · TypeScript · VDO.Ninja iframe API · Electron (desktop)
+<div align="center">
+
+**Crew Crow's** — Happy to communicate! 🐦‍⬛
+
+</div>
