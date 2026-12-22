@@ -58,6 +58,63 @@ export type CrewDesktop = {
     crewId: string,
     branch: string,
   ) => Promise<ProjectResult>;
+  /** List remote branches of the bound clone (read-only). */
+  listRemoteBranches: (
+    crewId: string,
+    remote?: string,
+  ) => Promise<ProjectRemoteBranchesResult>;
+  /** Fetch one branch into refs/remotes/<remote>/<branch> (explicit refspec). */
+  fetchRef: (
+    crewId: string,
+    remote: string,
+    branch: string,
+  ) => Promise<ProjectFetchRefResult>;
+  /** Push one topic branch (never trunk; no force flags). */
+  pushTopic: (
+    crewId: string,
+    remote: string,
+    topic: string,
+  ) => Promise<ProjectPushTopicResult>;
+  /** Diff stat + capped file list between base...head. */
+  diffStat: (
+    crewId: string,
+    base: string,
+    head: string,
+  ) => Promise<ProjectDiffStatResult>;
+  /** Commit list for base..head (capped 50). */
+  commitRange: (
+    crewId: string,
+    base: string,
+    head: string,
+  ) => Promise<ProjectCommitRangeResult>;
+  /** Dry-run merge conflict check without touching the worktree. */
+  mergeTreeCheck: (
+    crewId: string,
+    topic: string,
+    trunk: string,
+  ) => Promise<ProjectMergeTreeResult>;
+  /** Run a local verify argv (no shell); optional ref runs in a scratch worktree. */
+  runVerify: (
+    crewId: string,
+    argv: string[],
+    timeoutMs?: number,
+    ref?: string,
+  ) => Promise<ProjectVerifyResult>;
+  /** Fast-forward-only land of a topic onto remote trunk (no force). */
+  landTopic: (
+    crewId: string,
+    remote: string,
+    topic: string,
+    trunk: string,
+    expectedHead?: string,
+  ) => Promise<ProjectLandResult>;
+  /** Delete a merged remote topic branch (ancestor-guarded, never trunk). */
+  deleteRemoteBranch: (
+    crewId: string,
+    remote: string,
+    topic: string,
+    trunk?: string,
+  ) => Promise<ProjectDeleteBranchResult>;
   /** Pick this device's build folder for a topic slug (native dialog), serve it. */
   pickHotBuild: (crewId: string, slug: string) => Promise<HotStartResult>;
   /** Serve this device's local replica for a slug (designated/convention dir). */
@@ -132,6 +189,108 @@ export type ProjectSyncResult =
 export type ProjectResult =
   | { ok: true; status: ProjectStatus | null }
   | { ok: false; error: string };
+
+/** Failure shape shared by landing/push/fetch/verify IPC results. */
+export type ProjectOpFailure = {
+  ok: false;
+  /** Stable refusal/error code (gitRunner/landing message table key). */
+  code?: string;
+  error: string;
+};
+
+export type RemoteBranch = {
+  name: string;
+  /** Full commit sha on the remote. */
+  sha: string;
+};
+
+export type ProjectRemoteBranchesResult =
+  | { ok: true; branches: RemoteBranch[] }
+  | ProjectOpFailure;
+
+export type ProjectFetchRefResult =
+  | {
+      ok: true;
+      remote: string;
+      branch: string;
+      /** Local tracking ref, e.g. refs/remotes/origin/topic. */
+      ref: string;
+      sha: string;
+    }
+  | ProjectOpFailure;
+
+export type ProjectPushTopicResult =
+  | { ok: true; remote: string; topic: string; head: string }
+  | ProjectOpFailure;
+
+export type ProjectDiffFile = {
+  path: string;
+  insertions: number | null;
+  deletions: number | null;
+};
+
+export type ProjectDiffStatResult =
+  | {
+      ok: true;
+      base: string;
+      head: string;
+      files: ProjectDiffFile[];
+      fileCount: number;
+      filesCapped: boolean;
+      insertions: number;
+      deletions: number;
+      summary: string;
+    }
+  | ProjectOpFailure;
+
+export type ProjectCommit = {
+  sha: string;
+  subject: string;
+  author: string;
+  /** Author timestamp (epoch seconds). */
+  ts: number;
+};
+
+export type ProjectCommitRangeResult =
+  | { ok: true; commits: ProjectCommit[] }
+  | ProjectOpFailure;
+
+export type ProjectMergeTreeResult =
+  | { ok: true; clean: boolean; conflicts: string[]; tree?: string }
+  | ProjectOpFailure;
+
+export type ProjectVerifyResult =
+  | {
+      ok: true;
+      passed: boolean;
+      exitCode: number | null;
+      timedOut: boolean;
+      durationMs: number;
+      output: string;
+      truncated: boolean;
+    }
+  | ProjectOpFailure;
+
+export type ProjectLandResult =
+  | {
+      ok: true;
+      trunk: string;
+      landedSha: string;
+      previousTrunkSha: string;
+      alreadyLanded?: boolean;
+    }
+  | ProjectOpFailure;
+
+export type ProjectDeleteBranchResult =
+  | {
+      ok: true;
+      remote: string;
+      topic: string;
+      trunk: string;
+      deletedSha: string;
+      trunkSha: string;
+    }
+  | ProjectOpFailure;
 
 /**
  * An active local hotload session. `url` carries the per-session token

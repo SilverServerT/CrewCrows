@@ -12,11 +12,28 @@ const {
   parseBranch,
   parseBranchList,
   parsePorcelain,
+  parseRemoteHeads,
+  parseDiffNumstat,
+  parseCommitLog,
+  parseMergeTreeOutput,
   detectInProgress,
   decideSync,
   syncRepo,
   listBranches,
   switchBranch,
+  listRemoteBranches,
+  fetchRef,
+  pushTopic,
+  diffStat,
+  commitRange,
+  mergeTreeCheck,
+  createScratchWorktree,
+  removeScratchWorktree,
+  runVerify,
+  landTopic,
+  deleteRemoteBranch,
+  revParseExists,
+  isAncestor,
 } = require("./gitRunner.cjs");
 
 describe("parsePorcelain", () => {
@@ -191,11 +208,29 @@ describe("decideSync", () => {
 
 // --- Integration: real git repos under a temp bare remote -------------------
 
+// CI runners have no git identity configured; syncRepo/switchBranch spawn
+// git with this process's env, so give them one for the temp rigs.
+process.env.GIT_AUTHOR_NAME ||= "T";
+process.env.GIT_AUTHOR_EMAIL ||= "a@b.c";
+process.env.GIT_COMMITTER_NAME ||= "T";
+process.env.GIT_COMMITTER_EMAIL ||= "a@b.c";
+
 function git(cwd, args) {
   return new Promise((resolve, reject) => {
     execFile(
       "git",
-      args,
+      // Temp-repo rigs must not depend on the host's git config: force
+      // identity (CI runners have none, so rebase fails) and raw line
+      // endings (Windows runners default core.autocrlf=true).
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=a@b.c",
+        ...args,
+      ],
       {
         cwd,
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
@@ -228,6 +263,12 @@ async function commitAll(cwd, message) {
 
 async function headOf(cwd) {
   return (await git(cwd, ["rev-parse", "HEAD"])).trim();
+}
+
+/** Read a worktree file with line endings normalized (Windows autocrlf). */
+async function readText(cwd, name) {
+  const text = await fs.promises.readFile(path.join(cwd, name), "utf8");
+  return text.replace(/\r\n/g, "\n");
 }
 
 /** Bare remote + cloneA/cloneB seeded with a single commit on main. */
@@ -295,7 +336,7 @@ describe("syncRepo integration (temp bare remote)", () => {
       assert.equal(status.head, remoteHead.slice(0, 12));
       assert.equal(status.trackedDirty, false);
       assert.equal(
-        await fs.promises.readFile(path.join(cloneA, "file2.txt"), "utf8"),
+        await readText(cloneA, "file2.txt"),
         "two\n",
       );
     });
@@ -339,11 +380,11 @@ describe("syncRepo integration (temp bare remote)", () => {
       assert.equal(status.ahead, 1);
       assert.equal(status.behind, 0);
       assert.match(
-        await fs.promises.readFile(path.join(cloneA, "file1.txt"), "utf8"),
+        await readText(cloneA, "file1.txt"),
         /A local/,
       );
       assert.equal(
-        await fs.promises.readFile(path.join(cloneA, "file2.txt"), "utf8"),
+        await readText(cloneA, "file2.txt"),
         "B remote\n",
       );
     });
@@ -377,7 +418,7 @@ describe("syncRepo integration (temp bare remote)", () => {
         // Aborted: HEAD and the worktree file still hold A's local change.
         assert.equal(await headOf(cloneA), aHead);
         assert.equal(
-          await fs.promises.readFile(path.join(cloneA, "file1.txt"), "utf8"),
+          await readText(cloneA, "file1.txt"),
           "A version\n",
         );
       },
@@ -420,7 +461,7 @@ describe("branch switching integration (temp repos)", () => {
       assert.equal(status.head, featureHead.slice(0, 12));
       assert.equal(await headOf(cloneA), featureHead);
       assert.equal(
-        await fs.promises.readFile(path.join(cloneA, "feature.txt"), "utf8"),
+        await readText(cloneA, "feature.txt"),
         "feature\n",
       );
     });
@@ -528,8 +569,553 @@ describe("branch switching integration (temp repos)", () => {
       assert.equal(await headOf(cloneA), before);
       assert.equal((await introspect(cloneA)).branch, "main");
       assert.equal(
-        await fs.promises.readFile(path.join(cloneA, "feature.txt"), "utf8"),
+        await readText(cloneA, "feature.txt"),
         "untracked collision\n",
+      );
+    });
+  });
+});
+
+// --- Landing write-surface (P0) parser + integration checks ----------------
+
+async function remoteSha(remote, ref) {
+  return (await git(remote, ["rev-parse", ref])).trim();
+}
+
+async function assertRejectCode(promise, code) {
+  await assert.rejects(promise, (err) => {
+    assert.equal(err.code, code);
+    assert.equal(err.stderr, undefined);
+    return true;
+  });
+}
+
+describe("landing parser helpers", () => {
+  it("parseRemoteHeads strips refs/heads and skips malformed lines", () => {
+    const shaA = "a".repeat(40);
+    const shaB = "b".repeat(40);
+    const text =
+      `${shaA}\trefs/heads/main\n` +
+      `${shaB}\trefs/tags/v1\n` +
+      `bad\tabc\n` +
+      `${shaB}\trefs/heads/agent/sam/topic\r\n` +
+      `${shaA}\trefs/heads/agent/sam/topic\n`;
+    assert.deepEqual(parseRemoteHeads(text), [
+      { name: "main", sha: shaA },
+      { name: "agent/sam/topic", sha: shaB },
+    ]);
+    assert.deepEqual(parseRemoteHeads(""), []);
+    assert.deepEqual(parseRemoteHeads(null), []);
+  });
+
+  it("parseDiffNumstat handles counts, binary and malformed lines", () => {
+    const out = parseDiffNumstat(
+      "3\t1\tsrc/a.ts\n-\t-\timg.png\nbadline\n2\t0\tdir/b.ts\n",
+    );
+    assert.equal(out.fileCount, 3);
+    assert.equal(out.filesCapped, false);
+    assert.equal(out.insertions, 5);
+    assert.equal(out.deletions, 1);
+    assert.deepEqual(out.files[0], {
+      path: "src/a.ts",
+      insertions: 3,
+      deletions: 1,
+    });
+    assert.deepEqual(out.files[1], {
+      path: "img.png",
+      insertions: null,
+      deletions: null,
+    });
+    assert.equal(out.files[2].path, "dir/b.ts");
+  });
+
+  it("parseDiffNumstat caps the file list at 100 and reports overflow", () => {
+    const text = Array.from(
+      { length: 105 },
+      (_, i) => `1\t0\tfile-${i}.txt`,
+    ).join("\n");
+    const out = parseDiffNumstat(text);
+    assert.equal(out.fileCount, 105);
+    assert.equal(out.files.length, 100);
+    assert.equal(out.filesCapped, true);
+  });
+
+  it("parseCommitLog parses fields and caps at 50", () => {
+    const sha = (i) => i.toString(16).padStart(40, "0");
+    const lines = Array.from(
+      { length: 55 },
+      (_, i) => `${sha(i + 10)}\x1fsubject ${i}\x1fauthor ${i}\x1f${1000 + i}`,
+    );
+    const commits = parseCommitLog(lines.join("\n"));
+    assert.equal(commits.length, 50);
+    assert.deepEqual(commits[0], {
+      sha: sha(10),
+      subject: "subject 0",
+      author: "author 0",
+      ts: 1000,
+    });
+    assert.deepEqual(parseCommitLog(""), []);
+    assert.deepEqual(parseCommitLog("garbage"), []);
+  });
+
+  it("parseMergeTreeOutput separates tree and conflict paths", () => {
+    const tree = "c".repeat(40);
+    assert.deepEqual(parseMergeTreeOutput(`${tree}\n`, 0), {
+      clean: true,
+      conflicts: [],
+      tree,
+    });
+    assert.deepEqual(
+      parseMergeTreeOutput(`${tree}\0a.txt\0b/c.txt\0a.txt\0`, 1),
+      { clean: false, conflicts: ["a.txt", "b/c.txt"], tree },
+    );
+  });
+
+  it("runner source has no force-push or hard-reset argv tokens", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "gitRunner.cjs"),
+      "utf8",
+    );
+    assert.equal(src.includes("--force-with-lease"), false);
+    assert.equal(src.includes("--no-verify"), false);
+    assert.equal(/["']reset["']\s*,\s*["']--hard["']/.test(src), false);
+  });
+});
+
+describe("landing remote ops integration (temp bare remote)", () => {
+  it("listRemoteBranches and fetchRef resolve explicit remote refs", async () => {
+    await withRig({ "file1.txt": "one\n" }, async (rig) => {
+      const { root, remote, cloneA, cloneB } = rig;
+      const mainSha = await headOf(cloneA);
+      await git(cloneA, ["switch", "-c", "agent/sam/topic"]);
+      await fs.promises.writeFile(
+        path.join(cloneA, "topic.txt"),
+        "topic\n",
+      );
+      await commitAll(cloneA, "topic commit");
+      const topicHead = await headOf(cloneA);
+      const pushed = await pushTopic(cloneA, "origin", "agent/sam/topic");
+      assert.deepEqual(pushed, {
+        remote: "origin",
+        topic: "agent/sam/topic",
+        head: topicHead,
+      });
+      assert.equal(await remoteSha(remote, "refs/heads/agent/sam/topic"), topicHead);
+
+      const branches = await listRemoteBranches(cloneB);
+      const byName = new Map(branches.map((b) => [b.name, b.sha]));
+      assert.equal(byName.get("main"), mainSha);
+      assert.equal(byName.get("agent/sam/topic"), topicHead);
+
+      const fetched = await fetchRef(cloneB, "origin", "agent/sam/topic");
+      assert.deepEqual(fetched, {
+        remote: "origin",
+        branch: "agent/sam/topic",
+        ref: "refs/remotes/origin/agent/sam/topic",
+        sha: topicHead,
+      });
+      assert.equal(
+        await revParseExists(cloneB, "refs/remotes/origin/agent/sam/topic"),
+        true,
+      );
+
+      await assertRejectCode(
+        fetchRef(cloneB, "https://evil.example/repo", "main"),
+        "invalid-remote",
+      );
+      await assertRejectCode(
+        fetchRef(cloneB, "nope", "main"),
+        "invalid-remote",
+      );
+      await assertRejectCode(
+        fetchRef(cloneB, "origin", "../evil"),
+        "invalid-branch",
+      );
+      await assertRejectCode(
+        fetchRef(cloneB, "origin", "-x"),
+        "invalid-branch",
+      );
+      await assertRejectCode(
+        fetchRef(cloneB, "origin", "no-such-branch"),
+        "ref-not-found",
+      );
+      await assertRejectCode(
+        listRemoteBranches(cloneB, "nope"),
+        "invalid-remote",
+      );
+      await assertRejectCode(listRemoteBranches(root), "not-a-repo");
+    });
+  });
+
+  it("pushTopic pushes topics, refuses trunk, and rejects non-fast-forward", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ remote, cloneA, cloneB }) => {
+      await git(cloneA, ["switch", "-c", "topic1"]);
+      await fs.promises.writeFile(path.join(cloneA, "a.txt"), "A\n");
+      await commitAll(cloneA, "topic A");
+      const headA = await headOf(cloneA);
+      await pushTopic(cloneA, "origin", "topic1");
+      assert.equal(await remoteSha(remote, "refs/heads/topic1"), headA);
+
+      await assertRejectCode(
+        pushTopic(cloneA, "origin", "main"),
+        "trunk-protected",
+      );
+      await assertRejectCode(
+        pushTopic(cloneA, "origin", "master"),
+        "trunk-protected",
+      );
+      await assertRejectCode(
+        pushTopic(cloneA, "origin", "../evil"),
+        "invalid-branch",
+      );
+      await assertRejectCode(
+        pushTopic(cloneA, "origin", "no-local-branch"),
+        "invalid-branch",
+      );
+
+      // cloneB branches divergently from main with the same topic name.
+      await git(cloneB, ["switch", "-c", "topic1"]);
+      await fs.promises.writeFile(path.join(cloneB, "b.txt"), "B\n");
+      await commitAll(cloneB, "topic B");
+      await assertRejectCode(
+        pushTopic(cloneB, "origin", "topic1"),
+        "non-fast-forward",
+      );
+      assert.equal(await remoteSha(remote, "refs/heads/topic1"), headA);
+    });
+  });
+
+  it("landTopic fast-forwards remote trunk, checks expectedHead, is idempotent", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ remote, cloneA }) => {
+      const seedMain = await remoteSha(remote, "refs/heads/main");
+      await git(cloneA, ["switch", "-c", "topic1"]);
+      await fs.promises.writeFile(path.join(cloneA, "t.txt"), "T\n");
+      await commitAll(cloneA, "topic");
+      const topicHead = await headOf(cloneA);
+      await pushTopic(cloneA, "origin", "topic1");
+
+      await assertRejectCode(
+        landTopic(cloneA, "origin", "topic1", "main", "0".repeat(40)),
+        "head-mismatch",
+      );
+      await assertRejectCode(
+        landTopic(cloneA, "origin", "topic1", "main", "not-a-sha"),
+        "invalid-ref",
+      );
+      assert.equal(await remoteSha(remote, "refs/heads/main"), seedMain);
+
+      const landed = await landTopic(
+        cloneA,
+        "origin",
+        "topic1",
+        "main",
+        topicHead,
+      );
+      assert.equal(landed.ok, true);
+      assert.equal(landed.trunk, "main");
+      assert.equal(landed.landedSha, topicHead);
+      assert.equal(landed.previousTrunkSha, seedMain);
+      assert.equal(await remoteSha(remote, "refs/heads/main"), topicHead);
+      // No local checkout/switch of the landing clone.
+      assert.equal((await introspect(cloneA)).branch, "topic1");
+
+      const again = await landTopic(cloneA, "origin", "topic1", "main", topicHead);
+      assert.equal(again.ok, true);
+      assert.equal(again.alreadyLanded, true);
+      assert.equal(again.landedSha, topicHead);
+      assert.equal(await remoteSha(remote, "refs/heads/main"), topicHead);
+
+      await assertRejectCode(
+        landTopic(cloneA, "origin", "main", "main"),
+        "trunk-protected",
+      );
+      await assertRejectCode(
+        landTopic(cloneA, "origin", "missing-topic", "main"),
+        "ref-not-found",
+      );
+    });
+  });
+
+  it("landTopic refuses a stale topic when trunk moved (land-behind)", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ remote, cloneA, cloneB }) => {
+      await git(cloneA, ["switch", "-c", "topic1"]);
+      await fs.promises.writeFile(path.join(cloneA, "t.txt"), "T\n");
+      await commitAll(cloneA, "topic");
+      const topicHead = await headOf(cloneA);
+      await pushTopic(cloneA, "origin", "topic1");
+
+      await fs.promises.writeFile(path.join(cloneB, "m.txt"), "M\n");
+      await commitAll(cloneB, "trunk moved");
+      await git(cloneB, ["push", "origin", "main"]);
+      const movedMain = await headOf(cloneB);
+
+      await assertRejectCode(
+        landTopic(cloneA, "origin", "topic1", "main", topicHead),
+        "land-behind",
+      );
+      assert.equal(await remoteSha(remote, "refs/heads/main"), movedMain);
+    });
+  });
+
+  it("deleteRemoteBranch deletes only merged topics and never trunk", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ remote, cloneA }) => {
+      await git(cloneA, ["switch", "-c", "topic1"]);
+      await fs.promises.writeFile(path.join(cloneA, "t.txt"), "T\n");
+      await commitAll(cloneA, "topic");
+      const topicHead = await headOf(cloneA);
+      await pushTopic(cloneA, "origin", "topic1");
+
+      await assertRejectCode(
+        deleteRemoteBranch(cloneA, "origin", "topic1"),
+        "not-merged",
+      );
+      assert.equal(await remoteSha(remote, "refs/heads/topic1"), topicHead);
+      await assertRejectCode(
+        deleteRemoteBranch(cloneA, "origin", "main"),
+        "trunk-protected",
+      );
+      await assertRejectCode(
+        deleteRemoteBranch(cloneA, "origin", "master"),
+        "trunk-protected",
+      );
+
+      await landTopic(cloneA, "origin", "topic1", "main", topicHead);
+      const deleted = await deleteRemoteBranch(cloneA, "origin", "topic1");
+      assert.equal(deleted.remote, "origin");
+      assert.equal(deleted.topic, "topic1");
+      assert.equal(deleted.trunk, "main");
+      assert.equal(deleted.deletedSha, topicHead);
+      await assert.rejects(
+        git(remote, ["rev-parse", "--verify", "refs/heads/topic1"]),
+      );
+      const branches = await listRemoteBranches(cloneA);
+      assert.equal(branches.some((b) => b.name === "topic1"), false);
+    });
+  });
+
+  it("revParseExists and isAncestor helpers", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      const mainSha = await headOf(cloneA);
+      assert.equal(await revParseExists(cloneA, "HEAD"), true);
+      assert.equal(await revParseExists(cloneA, "nope"), false);
+      assert.equal(await revParseExists(cloneA, "--help"), false);
+      await git(cloneA, ["switch", "-c", "topic1"]);
+      await fs.promises.writeFile(path.join(cloneA, "t.txt"), "T\n");
+      await commitAll(cloneA, "topic");
+      const topicSha = await headOf(cloneA);
+      assert.equal(await isAncestor(cloneA, mainSha, topicSha), true);
+      assert.equal(await isAncestor(cloneA, topicSha, mainSha), false);
+      assert.equal(await isAncestor(cloneA, mainSha, mainSha), true);
+      await assertRejectCode(isAncestor(cloneA, "nope", "HEAD"), "invalid-ref");
+    });
+  });
+});
+
+describe("landing diff/verify/worktree integration (temp repos)", () => {
+  it("diffStat and commitRange summarize base...head", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      const mainSha = await headOf(cloneA);
+      await git(cloneA, ["switch", "-c", "topic1"]);
+      await fs.promises.writeFile(
+        path.join(cloneA, "file1.txt"),
+        "one\ntwo\n",
+      );
+      await fs.promises.writeFile(path.join(cloneA, "file2.txt"), "new\n");
+      await commitAll(cloneA, "topic commit 1");
+      await fs.promises.writeFile(
+        path.join(cloneA, "file2.txt"),
+        "new\nmore\n",
+      );
+      await commitAll(cloneA, "topic commit 2");
+      const head = await headOf(cloneA);
+
+      const stat = await diffStat(cloneA, "main", "topic1");
+      assert.equal(stat.base, mainSha);
+      assert.equal(stat.head, head);
+      assert.equal(stat.fileCount, 2);
+      assert.equal(stat.filesCapped, false);
+      assert.deepEqual(
+        stat.files.map((f) => f.path).sort(),
+        ["file1.txt", "file2.txt"],
+      );
+      assert.equal(stat.insertions, 3);
+      assert.equal(stat.deletions, 0);
+      assert.match(stat.summary, /2 files changed/);
+
+      const commits = await commitRange(cloneA, "main", "topic1");
+      assert.equal(commits.length, 2);
+      assert.equal(commits[0].sha, head);
+      assert.equal(commits[0].subject, "topic commit 2");
+      assert.equal(commits[0].author, "T");
+      assert.equal(typeof commits[0].ts, "number");
+      assert.equal(commits[1].subject, "topic commit 1");
+      assert.deepEqual(await commitRange(cloneA, "main", "main"), []);
+
+      await assertRejectCode(
+        diffStat(cloneA, "--output=/tmp/x", "HEAD"),
+        "invalid-ref",
+      );
+      await assertRejectCode(
+        commitRange(cloneA, "main", "missing-ref"),
+        "invalid-ref",
+      );
+    });
+  });
+
+  it("mergeTreeCheck reports clean and conflicting merges without touching files", async () => {
+    await withRig({ "file1.txt": "base\n" }, async ({ cloneA }) => {
+      await git(cloneA, ["switch", "-c", "conflict-topic"]);
+      await fs.promises.writeFile(
+        path.join(cloneA, "file1.txt"),
+        "topic version\n",
+      );
+      await commitAll(cloneA, "topic edit");
+
+      await git(cloneA, ["switch", "main"]);
+      await fs.promises.writeFile(
+        path.join(cloneA, "file1.txt"),
+        "main version\n",
+      );
+      await commitAll(cloneA, "main edit");
+      const mainHead = await headOf(cloneA);
+
+      const conflicting = await mergeTreeCheck(
+        cloneA,
+        "conflict-topic",
+        "main",
+      );
+      assert.equal(conflicting.clean, false);
+      assert.deepEqual(conflicting.conflicts, ["file1.txt"]);
+      assert.match(conflicting.tree, /^[0-9a-f]{40,64}$/);
+      assert.equal(await headOf(cloneA), mainHead);
+      assert.equal(await readText(cloneA, "file1.txt"), "main version\n");
+      assert.equal(await detectInProgress(cloneA), false);
+
+      // Clean case: topic edits a different file than main.
+      await git(cloneA, ["switch", "-c", "clean-topic", "main"]);
+      await fs.promises.writeFile(path.join(cloneA, "clean.txt"), "clean\n");
+      await commitAll(cloneA, "clean edit");
+      await git(cloneA, ["switch", "main"]);
+      const clean = await mergeTreeCheck(cloneA, "clean-topic", "main");
+      assert.equal(clean.clean, true);
+      assert.deepEqual(clean.conflicts, []);
+      assert.match(clean.tree, /^[0-9a-f]{40,64}$/);
+      assert.equal(await headOf(cloneA), mainHead);
+      assert.equal(await readText(cloneA, "file1.txt"), "main version\n");
+      await assert.rejects(fs.promises.access(path.join(cloneA, "clean.txt")));
+
+      await assertRejectCode(
+        mergeTreeCheck(cloneA, "--flag", "main"),
+        "invalid-ref",
+      );
+    });
+  });
+
+  it("runVerify reports success, failure, timeout, truncation and guards", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ root, cloneA }) => {
+      const okRun = await runVerify(cloneA, [
+        process.execPath,
+        "-e",
+        "console.log('verify-ok')",
+      ]);
+      assert.equal(okRun.ok, true);
+      assert.equal(okRun.exitCode, 0);
+      assert.equal(okRun.timedOut, false);
+      assert.equal(typeof okRun.durationMs, "number");
+      assert.match(okRun.output, /verify-ok/);
+      assert.equal(okRun.truncated, false);
+
+      const failRun = await runVerify(cloneA, [
+        process.execPath,
+        "-e",
+        "process.stderr.write('boom'); process.exit(3)",
+      ]);
+      assert.equal(failRun.ok, false);
+      assert.equal(failRun.exitCode, 3);
+      assert.equal(failRun.timedOut, false);
+      assert.match(failRun.output, /boom/);
+
+      const timeoutRun = await runVerify(
+        cloneA,
+        [process.execPath, "-e", "setTimeout(() => {}, 10000)"],
+        150,
+      );
+      assert.equal(timeoutRun.ok, false);
+      assert.equal(timeoutRun.timedOut, true);
+      assert.equal(timeoutRun.exitCode, null);
+
+      const longRun = await runVerify(cloneA, [
+        process.execPath,
+        "-e",
+        "process.stdout.write('x'.repeat(10000))",
+      ]);
+      assert.equal(longRun.ok, true);
+      assert.equal(longRun.truncated, true);
+      assert.equal(longRun.output.length, 4000);
+      assert.equal(/^x+$/.test(longRun.output), true);
+
+      await assertRejectCode(runVerify(cloneA, []), "invalid-argv");
+      await assertRejectCode(
+        runVerify(cloneA, [process.execPath, "a".repeat(300)]),
+        "invalid-argv",
+      );
+      await assertRejectCode(
+        runVerify(
+          cloneA,
+          Array.from({ length: 17 }, () => "arg"),
+        ),
+        "invalid-argv",
+      );
+      await assertRejectCode(
+        runVerify(cloneA, [process.execPath, "-e", "x\n"]),
+        "invalid-argv",
+      );
+      await assertRejectCode(
+        runVerify(root, [process.execPath, "-e", "process.exit(0)"]),
+        "not-a-repo",
+      );
+    });
+  });
+
+  it("createScratchWorktree/removeScratchWorktree stay under tmp and clean up", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      const head = await headOf(cloneA);
+      const scratch = await createScratchWorktree(cloneA, "verify");
+      try {
+        assert.equal(scratch.head, head);
+        const tmpReal = await fs.promises.realpath(os.tmpdir());
+        const scratchReal = await fs.promises.realpath(scratch.path);
+        assert.equal(
+          path.basename(scratch.path).startsWith("crew-land-verify-"),
+          true,
+        );
+        const relToTmp = path.relative(tmpReal, scratchReal);
+        assert.equal(
+          relToTmp.startsWith("..") || path.isAbsolute(relToTmp),
+          false,
+        );
+        await fs.promises.access(path.join(scratch.path, "file1.txt"));
+        const listed = await git(cloneA, ["worktree", "list", "--porcelain"]);
+        assert.equal(listed.includes(scratch.path), true);
+      } finally {
+        const removed = await removeScratchWorktree(cloneA, scratch.path);
+        assert.equal(removed.removed, true);
+      }
+      await assert.rejects(fs.promises.access(scratch.path));
+      const listedAfter = await git(cloneA, ["worktree", "list", "--porcelain"]);
+      assert.equal(listedAfter.includes(scratch.path), false);
+
+      await assertRejectCode(
+        createScratchWorktree(cloneA, "../evil"),
+        "invalid-scratch-name",
+      );
+      await assertRejectCode(
+        removeScratchWorktree(cloneA, path.join(os.tmpdir(), "not-crew-land")),
+        "invalid-scratch-path",
+      );
+      await assertRejectCode(
+        removeScratchWorktree(cloneA, cloneA),
+        "invalid-scratch-path",
       );
     });
   });

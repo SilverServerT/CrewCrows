@@ -11,7 +11,9 @@
 // result (held main-side) and a main-revalidated branch name.
 
 const { execFile } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 const GIT_TIMEOUT_MS = 10_000;
@@ -50,13 +52,104 @@ const SYNC_MESSAGES = {
     "Couldn't switch branches — nothing was overwritten. Check the repo state outside CrewAiCrows, then retry.",
 };
 
+// Fixed, user-safe message per landing/push/fetch/verify error code.
+// Raw git stderr (paths, URLs, hook output) never reaches these strings.
+const LANDING_MESSAGES = {
+  "invalid-remote": "That remote isn't one of this repo's configured remotes.",
+  "invalid-ref": "That git reference isn't valid for this repo.",
+  "ref-not-found": "That branch doesn't exist on the remote.",
+  "head-mismatch":
+    "The topic moved since it was proposed — re-check the new head and propose again.",
+  "land-behind":
+    "The trunk moved since this topic was proposed — sync and rebase your topic, re-verify, then land.",
+  "land-race":
+    "The trunk moved while landing — nothing was forced. Sync your topic and try again.",
+  "non-fast-forward":
+    "That push would overwrite remote history — Crew never force-pushes. Sync or rebase first.",
+  "push-rejected":
+    "The remote refused the push — branch protection or a hook? Crew never force-pushes.",
+  "trunk-protected":
+    "The trunk branch is protected — topics can't push to or delete it directly.",
+  "not-merged":
+    "That topic branch isn't merged into the trunk yet — nothing was deleted.",
+  conflict:
+    "This topic conflicts with the current trunk — nothing was landed.",
+  "conflict-check-unavailable":
+    "This device's git is too old for a safe conflict check — update git, then retry.",
+  "scratch-failed":
+    "Couldn't create a scratch worktree to verify safely — nothing was changed.",
+  "scratch-remove-failed":
+    "Couldn't clean up the scratch worktree — remove it outside the app.",
+  "invalid-scratch-path":
+    "Refused that scratch worktree path — it must be a Crew temp folder.",
+  "invalid-scratch-name": "That scratch worktree name is invalid.",
+  "invalid-argv":
+    "That verify command is invalid — use an argv list within the size limits.",
+  "verify-not-configured":
+    "No verify command is configured on this device — nothing was landed.",
+  "verify-timeout":
+    "Verify timed out — a timeout is not a pass, so nothing was landed.",
+  "verify-failed": "Verify failed — nothing was landed.",
+  "verify-changed":
+    "The verify command changed since it was approved — review it again.",
+  "stale-verify":
+    "That verify ran on an older head — run verify again on the current topic head.",
+  "already-landed": "The trunk already contains this topic head.",
+  "lander-busy":
+    "Another landing is already running on this device — try again when it finishes.",
+  "brain-error": "The review brain errored — nothing was landed.",
+  "brain-ambiguous":
+    "The review brain gave an unusable answer — nothing was landed.",
+  "not-bound": "No local repo bound on this device.",
+  dirty:
+    "Uncommitted changes on this device — commit or stash them outside CrewAiCrows, then retry.",
+  "fetch-failed":
+    "Couldn't fetch from this repo's remote — check the connection and credentials outside the app.",
+  "push-failed": "The push failed — nothing was overwritten.",
+  timeout: "git took too long to answer.",
+  "git-missing": "git was not found on this device.",
+  "not-a-repo": "The bound folder is no longer a repo root — bind it again.",
+  "not-root": "The bound folder is no longer the repo root — bind it again.",
+  "git-failed": "That git action failed — nothing was overwritten.",
+};
+
+const PUSH_TIMEOUT_MS = 120_000;
+const DIFF_TIMEOUT_MS = 30_000;
+const MAX_DIFF_FILES = 100;
+const MAX_COMMITS = 50;
+const MAX_CONFLICTS = 100;
+const MAX_REMOTE_BRANCHES = MAX_BRANCHES;
+const PROTECTED_TRUNK_NAMES = new Set(["main", "master"]);
+const FULL_SHA_RE = /^[0-9a-f]{40,64}$/;
+const REQUESTED_SHA_RE = /^[0-9a-fA-F]{40,64}$/;
+const VERIFY_MAX_ARGS = 16;
+const VERIFY_MAX_ARG_LENGTH = 256;
+const VERIFY_MIN_TIMEOUT_MS = 50;
+const VERIFY_DEFAULT_TIMEOUT_MS = 300_000;
+const VERIFY_MAX_TIMEOUT_MS = 600_000;
+const VERIFY_OUTPUT_TAIL = 4000;
+const VERIFY_MAX_BUFFER = 256 * 1024;
+
 function gitError(code, message) {
   const err = new Error(message);
   err.code = code;
   return err;
 }
 
-function runGit(repoPath, args, options = {}) {
+/** Fixed user-safe message for a git/landing error code. */
+function messageForCode(code, fallback) {
+  if (typeof code === "string" && LANDING_MESSAGES[code]) {
+    return LANDING_MESSAGES[code];
+  }
+  return fallback || LANDING_MESSAGES["git-failed"];
+}
+
+/**
+ * Run git and resolve {stdout, stderr, exitCode} for non-zero exits
+ * (without raw stderr escaping via Error messages). Environment/tool
+ * failures (ENOENT, timeout, buffer overflow) still reject coded.
+ */
+function runGitStatus(repoPath, args, options = {}) {
   const timeoutMs =
     typeof options === "number"
       ? options
@@ -79,19 +172,37 @@ function runGit(repoPath, args, options = {}) {
             reject(gitError("git-missing", "git was not found on this device."));
           } else if (error.killed && error.signal === "SIGTERM") {
             reject(gitError("timeout", "git took too long to answer."));
+          } else if (typeof error.code === "number") {
+            resolve({
+              stdout: String(stdout || ""),
+              stderr: String(stderr || ""),
+              exitCode: error.code,
+            });
           } else {
-            const err = gitError(
-              "git-failed",
-              `git ${args[0]} failed.`,
-            );
+            const err = gitError("git-failed", `git ${args[0]} failed.`);
             err.stderr = String(stderr || "").slice(0, 500);
             reject(err);
           }
           return;
         }
-        resolve(String(stdout));
+        resolve({
+          stdout: String(stdout || ""),
+          stderr: String(stderr || ""),
+          exitCode: 0,
+        });
       },
     );
+  });
+}
+
+function runGit(repoPath, args, options = {}) {
+  return runGitStatus(repoPath, args, options).then((result) => {
+    if (result.exitCode !== 0) {
+      const err = gitError("git-failed", `git ${args[0]} failed.`);
+      err.stderr = result.stderr.slice(0, 500);
+      throw err;
+    }
+    return result.stdout;
   });
 }
 
@@ -565,16 +676,940 @@ async function switchBranch(repoPath, branch) {
   }
 }
 
+// --- Landing write-surface (P0 git landing audit L0/L1+) --------------------
+// Fixed argv via execFile (never a shell). No force flags, no hard reset,
+// no URL arguments, no peer-supplied paths. Every refusal throws a coded
+// error with a fixed user-safe message; returned values are plain JSON.
+
+function isProtectedTrunkName(name) {
+  return (
+    typeof name === "string" &&
+    PROTECTED_TRUNK_NAMES.has(name.toLowerCase())
+  );
+}
+
+function isValidRemoteArg(remote) {
+  return (
+    typeof remote === "string" &&
+    remote.length >= 1 &&
+    remote.length <= 64 &&
+    REMOTE_RE.test(remote) &&
+    !remote.includes("..")
+  );
+}
+
+function isValidTopicArg(branch) {
+  return (
+    typeof branch === "string" &&
+    isValidBranchArg(branch) &&
+    !branch.startsWith("refs/") &&
+    branch !== "HEAD"
+  );
+}
+
+async function ensureRemoteExists(repoPath, remote) {
+  if (!isValidRemoteArg(remote)) {
+    throw gitError("invalid-remote", LANDING_MESSAGES["invalid-remote"]);
+  }
+  let out;
+  try {
+    out = await runGit(repoPath, ["remote"]);
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  const remotes = out
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!remotes.includes(remote)) {
+    throw gitError("invalid-remote", LANDING_MESSAGES["invalid-remote"]);
+  }
+}
+
+/** Resolve a validated ref expression to a full commit sha. */
+async function resolveCommitRef(repoPath, ref) {
+  if (typeof ref !== "string" || !isValidBranchArg(ref)) {
+    throw gitError("invalid-ref", LANDING_MESSAGES["invalid-ref"]);
+  }
+  let out;
+  try {
+    out = await runGit(repoPath, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${ref}^{commit}`,
+    ]);
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("invalid-ref", LANDING_MESSAGES["invalid-ref"]);
+  }
+  const sha = out.trim();
+  if (!FULL_SHA_RE.test(sha)) {
+    throw gitError("invalid-ref", LANDING_MESSAGES["invalid-ref"]);
+  }
+  return sha;
+}
+
+/** True when `ref` resolves to a commit in this repo. Invalid refs read false. */
+async function revParseExists(repoPath, ref) {
+  await validateRepoRootLite(repoPath);
+  if (typeof ref !== "string" || !isValidBranchArg(ref)) return false;
+  try {
+    await runGit(repoPath, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${ref}^{commit}`,
+    ]);
+    return true;
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    return false;
+  }
+}
+
+/** True when `ancestor` is an ancestor of (or equal to) `descendant`. */
+async function isAncestor(repoPath, ancestor, descendant) {
+  await validateRepoRootLite(repoPath);
+  const a = await resolveCommitRef(repoPath, ancestor);
+  const b = await resolveCommitRef(repoPath, descendant);
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["merge-base", "--is-ancestor", a, b],
+      { timeoutMs: MERGE_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  if (result.exitCode === 0) return true;
+  if (result.exitCode === 1) return false;
+  throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+}
+
+/** Parse `git ls-remote --heads` output into [{name, sha}] (refs/heads stripped). */
+function parseRemoteHeads(text) {
+  const branches = [];
+  const seen = new Set();
+  for (const rawLine of String(text || "").split("\n")) {
+    if (branches.length >= MAX_REMOTE_BRANCHES) break;
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line.trim()) continue;
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 2) continue;
+    const [sha, ref] = parts;
+    if (!FULL_SHA_RE.test(sha)) continue;
+    if (!ref.startsWith("refs/heads/")) continue;
+    const name = ref.slice("refs/heads/".length);
+    if (!isValidTopicArg(name)) continue;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    branches.push({ name, sha });
+  }
+  return branches;
+}
+
+async function listRemoteBranches(repoPath, remoteRaw = "origin") {
+  await validateRepoRootLite(repoPath);
+  const remote = remoteRaw === undefined ? "origin" : remoteRaw;
+  await ensureRemoteExists(repoPath, remote);
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["ls-remote", "--heads", remote],
+      { timeoutMs: FETCH_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+  }
+  if (result.exitCode !== 0) {
+    throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+  }
+  return parseRemoteHeads(result.stdout);
+}
+
+async function fetchRefSha(repoPath, remote, branch) {
+  const refspec = `refs/heads/${branch}:refs/remotes/${remote}/${branch}`;
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["fetch", "--quiet", "--no-tags", remote, refspec],
+      { timeoutMs: FETCH_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+  }
+  if (result.exitCode !== 0) {
+    const stderr = result.stderr.toLowerCase();
+    if (
+      stderr.includes("couldn't find remote ref") ||
+      stderr.includes("could not find remote ref") ||
+      stderr.includes("no such remote ref")
+    ) {
+      throw gitError("ref-not-found", LANDING_MESSAGES["ref-not-found"]);
+    }
+    throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+  }
+  const remoteRef = `refs/remotes/${remote}/${branch}`;
+  const sha = await resolveCommitRef(repoPath, remoteRef);
+  return { remote, branch, ref: remoteRef, sha };
+}
+
+/** Fetch one remote topic branch into refs/remotes/<remote>/<branch>. */
+async function fetchRef(repoPath, remote, branch) {
+  await validateRepoRootLite(repoPath);
+  if (!isValidTopicArg(branch)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+  }
+  await ensureRemoteExists(repoPath, remote);
+  return fetchRefSha(repoPath, remote, branch);
+}
+
+/** Classify a failed `git push` stderr without ever exposing it. */
+function classifyPushFailure(stderr, forLand) {
+  const text = String(stderr || "").toLowerCase();
+  if (
+    text.includes("non-fast-forward") ||
+    text.includes("fetch first") ||
+    text.includes("stale info") ||
+    text.includes("updates were rejected")
+  ) {
+    return forLand ? "land-race" : "non-fast-forward";
+  }
+  return "push-rejected";
+}
+
+/**
+ * Push one topic branch (never trunk) to the remote via an explicit
+ * refspec with no force flags. Non-fast-forward pushes are rejected by
+ * git and mapped to coded errors. Returns {remote, topic, head}.
+ */
+async function pushTopic(repoPath, remote, topic) {
+  await validateRepoRootLite(repoPath);
+  if (!isValidTopicArg(topic)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+  }
+  if (isProtectedTrunkName(topic)) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+  }
+  await ensureRemoteExists(repoPath, remote);
+  let localSha;
+  try {
+    localSha = await resolveCommitRef(repoPath, `refs/heads/${topic}`);
+  } catch {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+  }
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      [
+        "push",
+        remote,
+        `refs/heads/${topic}:refs/heads/${topic}`,
+      ],
+      { timeoutMs: PUSH_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("push-failed", LANDING_MESSAGES["push-failed"]);
+  }
+  if (result.exitCode !== 0) {
+    const code = classifyPushFailure(result.stderr, false);
+    throw gitError(code, LANDING_MESSAGES[code]);
+  }
+  return { remote, topic, head: localSha };
+}
+
+/** Parse `git diff --numstat --no-renames` output (names + line counts). */
+function parseDiffNumstat(text) {
+  const files = [];
+  let fileCount = 0;
+  let computedInsertions = 0;
+  let computedDeletions = 0;
+  for (const rawLine of String(text || "").split("\n")) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line) continue;
+    const parts = line.split("\t");
+    if (parts.length < 3) continue;
+    const [addRaw, delRaw, ...pathParts] = parts;
+    const filePath = pathParts.join("\t");
+    if (!filePath) continue;
+    fileCount += 1;
+    const insertions = /^\d+$/.test(addRaw) ? Number(addRaw) : null;
+    const deletions = /^\d+$/.test(delRaw) ? Number(delRaw) : null;
+    if (insertions !== null) computedInsertions += insertions;
+    if (deletions !== null) computedDeletions += deletions;
+    if (files.length < MAX_DIFF_FILES) {
+      files.push({ path: filePath, insertions, deletions });
+    }
+  }
+  return {
+    files,
+    fileCount,
+    filesCapped: fileCount > files.length,
+    insertions: computedInsertions,
+    deletions: computedDeletions,
+  };
+}
+
+function parseShortstat(text) {
+  const summary = String(text || "").trim().slice(0, 200);
+  const m = /^(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(
+    summary,
+  );
+  if (!m) return { summary, insertions: null, deletions: null };
+  return {
+    summary,
+    insertions: m[2] !== undefined ? Number(m[2]) : 0,
+    deletions: m[3] !== undefined ? Number(m[3]) : 0,
+  };
+}
+
+/** Diff stat + capped file list between base...head (resolved locally). */
+async function diffStat(repoPath, base, head) {
+  await validateRepoRootLite(repoPath);
+  const baseSha = await resolveCommitRef(repoPath, base);
+  const headSha = await resolveCommitRef(repoPath, head);
+  const range = `${baseSha}...${headSha}`;
+  let numstatOut;
+  let shortstatOut;
+  try {
+    [numstatOut, shortstatOut] = await Promise.all([
+      runGit(repoPath, ["diff", "--no-renames", "--numstat", range], {
+        timeoutMs: DIFF_TIMEOUT_MS,
+      }),
+      runGit(repoPath, ["diff", "--no-renames", "--shortstat", range], {
+        timeoutMs: DIFF_TIMEOUT_MS,
+      }),
+    ]);
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  const parsed = parseDiffNumstat(numstatOut);
+  const short = parseShortstat(shortstatOut);
+  return {
+    base: baseSha,
+    head: headSha,
+    files: parsed.files,
+    fileCount: parsed.fileCount,
+    filesCapped: parsed.filesCapped,
+    insertions:
+      short.insertions !== null ? short.insertions : parsed.insertions,
+    deletions: short.deletions !== null ? short.deletions : parsed.deletions,
+    summary:
+      short.summary ||
+      `${parsed.fileCount} file${parsed.fileCount === 1 ? "" : "s"} changed`,
+  };
+}
+
+/** Parse `git log --format=%H%x1f%s%x1f%an%x1f%at` output (capped 50). */
+function parseCommitLog(text) {
+  const commits = [];
+  for (const rawLine of String(text || "").split("\n")) {
+    if (commits.length >= MAX_COMMITS) break;
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line) continue;
+    const parts = line.split("\x1f");
+    if (parts.length < 4) continue;
+    const [sha, subject, author, tsRaw] = parts;
+    if (!FULL_SHA_RE.test(sha)) continue;
+    const ts = Number(tsRaw);
+    if (!Number.isFinite(ts)) continue;
+    commits.push({
+      sha,
+      subject: subject.slice(0, 200),
+      author: author.slice(0, 128),
+      ts,
+    });
+  }
+  return commits;
+}
+
+/** Commit list for base..head as [{sha, subject, author, ts}] (cap 50). */
+async function commitRange(repoPath, base, head) {
+  await validateRepoRootLite(repoPath);
+  const baseSha = await resolveCommitRef(repoPath, base);
+  const headSha = await resolveCommitRef(repoPath, head);
+  let out;
+  try {
+    out = await runGit(
+      repoPath,
+      [
+        "log",
+        `--max-count=${MAX_COMMITS}`,
+        "--format=%H%x1f%s%x1f%an%x1f%at",
+        `${baseSha}..${headSha}`,
+      ],
+      { timeoutMs: DIFF_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  return parseCommitLog(out);
+}
+
+/** Parse `git merge-tree --write-tree --name-only -z` output. */
+function parseMergeTreeOutput(text, exitCode) {
+  const parts = String(text || "")
+    .split("\0")
+    .map((part) =>
+      part.replace(/\r/g, "").replace(/^\n+/, "").replace(/\n+$/, ""),
+    )
+    .filter((part) => part.length > 0);
+  const tree = parts.length > 0 ? parts[0].trim() : "";
+  const validTree = FULL_SHA_RE.test(tree) ? tree : "";
+  const conflicts = [];
+  for (const part of parts.slice(1)) {
+    const name = part.replace(/\n+$/, "");
+    if (!name) continue;
+    if (conflicts.includes(name)) continue;
+    if (conflicts.length >= MAX_CONFLICTS) break;
+    conflicts.push(name);
+  }
+  if (exitCode === 0) {
+    return { clean: true, conflicts: [], tree: validTree };
+  }
+  return { clean: false, conflicts, tree: validTree };
+}
+
+/**
+ * Dry-run merge of topic into trunk with `git merge-tree --write-tree`
+ * (git >= 2.38, no worktree/index touched). Resolves
+ * {clean, conflicts, tree}; exit 0 clean, exit 1 conflict paths.
+ * Older git without --write-tree refuses conflict-check-unavailable
+ * (never guesses clean).
+ */
+async function mergeTreeCheck(repoPath, topic, trunk) {
+  await validateRepoRootLite(repoPath);
+  if (!isValidTopicArg(topic) || !isValidTopicArg(trunk)) {
+    throw gitError("invalid-ref", LANDING_MESSAGES["invalid-ref"]);
+  }
+  const trunkSha = await resolveCommitRef(repoPath, trunk);
+  const topicSha = await resolveCommitRef(repoPath, topic);
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      [
+        "merge-tree",
+        "--write-tree",
+        "--no-messages",
+        "--name-only",
+        "-z",
+        trunkSha,
+        topicSha,
+      ],
+      { timeoutMs: MERGE_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  const stderrLower = result.stderr.toLowerCase();
+  const unsupported = () =>
+    /unknown option|usage: git merge-tree|unknown switch|not a git command/.test(
+      stderrLower,
+    );
+  if (result.exitCode !== 0 && result.exitCode !== 1) {
+    if (unsupported()) {
+      throw gitError(
+        "conflict-check-unavailable",
+        LANDING_MESSAGES["conflict-check-unavailable"],
+      );
+    }
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  const parsed = parseMergeTreeOutput(result.stdout, result.exitCode);
+  if (
+    result.exitCode === 1 &&
+    !parsed.tree &&
+    parsed.conflicts.length === 0 &&
+    unsupported()
+  ) {
+    throw gitError(
+      "conflict-check-unavailable",
+      LANDING_MESSAGES["conflict-check-unavailable"],
+    );
+  }
+  return parsed;
+}
+
+function validateScratchName(nameRaw) {
+  if (typeof nameRaw !== "string" || !nameRaw) {
+    throw gitError("invalid-scratch-name", LANDING_MESSAGES["invalid-scratch-name"]);
+  }
+  if (
+    nameRaw.length > 40 ||
+    !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(nameRaw) ||
+    nameRaw.includes("..")
+  ) {
+    throw gitError("invalid-scratch-name", LANDING_MESSAGES["invalid-scratch-name"]);
+  }
+  return nameRaw;
+}
+
+async function tmpRoots() {
+  const roots = new Set();
+  roots.add(path.resolve(os.tmpdir()));
+  try {
+    roots.add(await fs.promises.realpath(os.tmpdir()));
+  } catch {
+    // Best effort.
+  }
+  return [...roots];
+}
+
+async function isScratchDirPath(dir) {
+  if (typeof dir !== "string" || !dir) return false;
+  const abs = path.resolve(dir);
+  const base = path.basename(abs);
+  if (!/^crew-land-[A-Za-z0-9._-]+$/.test(base)) return false;
+  const roots = await tmpRoots();
+  let real = abs;
+  try {
+    real = await fs.promises.realpath(abs);
+  } catch {
+    // Path may already be gone; validate the lexical path.
+  }
+  const inside = (target) =>
+    roots.some((root) => {
+      const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+      return target.startsWith(prefix);
+    });
+  return inside(abs) && inside(real);
+}
+
+/**
+ * Create a detached scratch worktree under os.tmpdir()/crew-land-* at
+ * `ref` (default HEAD). Path is generated main-side only; the name is
+ * validated and a random suffix prevents collisions.
+ */
+async function createScratchWorktree(repoPath, nameRaw, ref = "HEAD") {
+  await validateRepoRootLite(repoPath);
+  const name = validateScratchName(nameRaw);
+  const refArg = ref === undefined || ref === null || ref === "" ? "HEAD" : ref;
+  if (typeof refArg !== "string" || !isValidBranchArg(refArg)) {
+    throw gitError("invalid-ref", LANDING_MESSAGES["invalid-ref"]);
+  }
+  const headSha = await resolveCommitRef(repoPath, refArg);
+  const baseDir = path.resolve(os.tmpdir());
+  let dir = "";
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const suffix = crypto.randomBytes(4).toString("hex");
+    const candidate = path.join(baseDir, `crew-land-${name}-${suffix}`);
+    try {
+      await fs.promises.lstat(candidate);
+    } catch {
+      dir = candidate;
+      break;
+    }
+  }
+  if (!dir) {
+    throw gitError("scratch-failed", LANDING_MESSAGES["scratch-failed"]);
+  }
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["worktree", "add", "--detach", dir, headSha],
+      { timeoutMs: MERGE_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("scratch-failed", LANDING_MESSAGES["scratch-failed"]);
+  }
+  if (result.exitCode !== 0) {
+    throw gitError("scratch-failed", LANDING_MESSAGES["scratch-failed"]);
+  }
+  return { path: dir, head: headSha };
+}
+
+/**
+ * Remove a scratch worktree created by createScratchWorktree. Refuses
+ * any path outside os.tmpdir()/crew-land-*. Best effort prune; always
+ * cleans an existing constrained dir even if git's metadata is stale.
+ */
+async function removeScratchWorktree(repoPath, dir) {
+  await validateRepoRootLite(repoPath);
+  if (!(await isScratchDirPath(dir))) {
+    throw gitError(
+      "invalid-scratch-path",
+      LANDING_MESSAGES["invalid-scratch-path"],
+    );
+  }
+  let removed = false;
+  try {
+    const result = await runGitStatus(
+      repoPath,
+      ["worktree", "remove", "--force", dir],
+      { timeoutMs: MERGE_TIMEOUT_MS },
+    );
+    removed = result.exitCode === 0;
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+  }
+  let stillExists = true;
+  try {
+    await fs.promises.access(dir);
+  } catch {
+    stillExists = false;
+  }
+  if (stillExists) {
+    try {
+      await fs.promises.rm(dir, { recursive: true, force: true });
+      removed = true;
+    } catch {
+      // Reported below via prune/access.
+    }
+  }
+  try {
+    await runGit(repoPath, ["worktree", "prune"]);
+  } catch {
+    // Best effort: removal outcome is checked above.
+  }
+  try {
+    await fs.promises.access(dir);
+    stillExists = true;
+  } catch {
+    stillExists = false;
+  }
+  if (stillExists) {
+    throw gitError(
+      "scratch-remove-failed",
+      LANDING_MESSAGES["scratch-remove-failed"],
+    );
+  }
+  return { removed };
+}
+
+function validateVerifyArgv(argv) {
+  if (!Array.isArray(argv) || argv.length === 0) {
+    throw gitError("invalid-argv", LANDING_MESSAGES["invalid-argv"]);
+  }
+  if (argv.length > VERIFY_MAX_ARGS) {
+    throw gitError("invalid-argv", LANDING_MESSAGES["invalid-argv"]);
+  }
+  const out = [];
+  for (const arg of argv) {
+    if (
+      typeof arg !== "string" ||
+      arg.length === 0 ||
+      arg.length > VERIFY_MAX_ARG_LENGTH ||
+      /[\0\r\n]/.test(arg)
+    ) {
+      throw gitError("invalid-argv", LANDING_MESSAGES["invalid-argv"]);
+    }
+    out.push(arg);
+  }
+  if (!out[0].trim()) {
+    throw gitError("invalid-argv", LANDING_MESSAGES["invalid-argv"]);
+  }
+  return out;
+}
+
+function verifyTimeout(timeoutMs) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return VERIFY_DEFAULT_TIMEOUT_MS;
+  }
+  return Math.max(
+    VERIFY_MIN_TIMEOUT_MS,
+    Math.min(VERIFY_MAX_TIMEOUT_MS, Math.floor(timeoutMs)),
+  );
+}
+
+function scrubVerifyEnv() {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    if (key.startsWith("GIT_")) continue;
+    if (key === "SSH_ASKPASS" || key === "SSH_ASKPASS_REQUIRE") continue;
+    env[key] = value;
+  }
+  env.GIT_TERMINAL_PROMPT = "0";
+  return env;
+}
+
+/**
+ * Run a local verify command in a repo/worktree cwd using execFile argv
+ * only (never a shell). Captures a truncated output tail, exit code,
+ * duration and timedOut flag. Empty/oversized argv refuses invalid-argv.
+ * Timeout is never a pass.
+ */
+async function runVerify(cwd, argvRaw, timeoutMsRaw = VERIFY_DEFAULT_TIMEOUT_MS) {
+  await validateRepoRootLite(cwd);
+  const argv = validateVerifyArgv(argvRaw);
+  const timeoutMs = verifyTimeout(timeoutMsRaw);
+  const started = Date.now();
+  const env = scrubVerifyEnv();
+  return new Promise((resolve) => {
+    execFile(
+      argv[0],
+      argv.slice(1),
+      {
+        cwd,
+        env,
+        timeout: timeoutMs,
+        maxBuffer: VERIFY_MAX_BUFFER,
+        shell: false,
+        windowsHide: true,
+      },
+      (error, stdoutRaw, stderrRaw) => {
+        const durationMs = Date.now() - started;
+        let exitCode = 0;
+        let timedOut = false;
+        let overflow = false;
+        if (error) {
+          if (
+            error.killed &&
+            (error.signal === "SIGTERM" || error.signal === "SIGKILL")
+          ) {
+            timedOut = true;
+            exitCode = null;
+          } else if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+            overflow = true;
+            exitCode = 1;
+          } else if (typeof error.code === "number") {
+            exitCode = error.code;
+          } else {
+            exitCode = null;
+          }
+        }
+        const stdout = String(stdoutRaw || "");
+        const stderr = String(stderrRaw || "");
+        const combined = stdout && stderr
+          ? `${stdout}\n${stderr}`
+          : stdout || stderr;
+        const truncated = overflow || combined.length > VERIFY_OUTPUT_TAIL;
+        const output = truncated
+          ? combined.slice(combined.length - VERIFY_OUTPUT_TAIL)
+          : combined;
+        resolve({
+          ok: !timedOut && !overflow && exitCode === 0,
+          exitCode,
+          timedOut,
+          durationMs,
+          output,
+          truncated,
+        });
+      },
+    );
+  });
+}
+
+/**
+ * Fast-forward-only landing of a fetched topic onto a remote trunk:
+ * fetch topic + trunk explicitly, verify expectedHead (when given),
+ * require trunk to be an ancestor of topic, then push the exact topic
+ * sha to refs/heads/<trunk> with no force flag and no local checkout.
+ * Idempotent when trunk already contains the topic head.
+ */
+async function landTopic(repoPath, remote, topic, trunk, expectedHead) {
+  await validateRepoRootLite(repoPath);
+  if (!isValidTopicArg(topic)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+  }
+  if (!isValidTopicArg(trunk)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+  }
+  if (topic === trunk || isProtectedTrunkName(topic)) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+  }
+  await ensureRemoteExists(repoPath, remote);
+  let expected = null;
+  if (expectedHead !== undefined && expectedHead !== null && expectedHead !== "") {
+    if (typeof expectedHead !== "string" || !REQUESTED_SHA_RE.test(expectedHead.trim())) {
+      throw gitError("invalid-ref", LANDING_MESSAGES["invalid-ref"]);
+    }
+    expected = expectedHead.trim().toLowerCase();
+  }
+  const topicFetched = await fetchRefSha(repoPath, remote, topic);
+  const trunkFetched = await fetchRefSha(repoPath, remote, trunk);
+  const topicSha = topicFetched.sha;
+  const trunkSha = trunkFetched.sha;
+  if (expected !== null && topicSha.toLowerCase() !== expected) {
+    throw gitError("head-mismatch", LANDING_MESSAGES["head-mismatch"]);
+  }
+  if (
+    trunkSha === topicSha ||
+    (await isAncestor(repoPath, topicSha, trunkSha))
+  ) {
+    return {
+      ok: true,
+      alreadyLanded: true,
+      trunk,
+      landedSha: topicSha,
+      previousTrunkSha: trunkSha,
+    };
+  }
+  if (!(await isAncestor(repoPath, trunkSha, topicSha))) {
+    throw gitError("land-behind", LANDING_MESSAGES["land-behind"]);
+  }
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["push", remote, `${topicSha}:refs/heads/${trunk}`],
+      { timeoutMs: PUSH_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("push-failed", LANDING_MESSAGES["push-failed"]);
+  }
+  if (result.exitCode !== 0) {
+    // Race net: re-fetch trunk; if a peer landed the same head or a
+    // descendant, treat it as already landed (never force-retry).
+    try {
+      const afterTrunk = await fetchRefSha(repoPath, remote, trunk);
+      if (
+        afterTrunk.sha === topicSha ||
+        (await isAncestor(repoPath, topicSha, afterTrunk.sha))
+      ) {
+        return {
+          ok: true,
+          alreadyLanded: true,
+          trunk,
+          landedSha: topicSha,
+          previousTrunkSha: afterTrunk.sha,
+        };
+      }
+    } catch {
+      // Fall through to the classified push error.
+    }
+    const code = classifyPushFailure(result.stderr, true);
+    throw gitError(code, LANDING_MESSAGES[code]);
+  }
+  return {
+    ok: true,
+    trunk,
+    landedSha: topicSha,
+    previousTrunkSha: trunkSha,
+  };
+}
+
+async function detectRemoteTrunk(repoPath, remote) {
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["ls-remote", "--symref", remote, "HEAD"],
+      { timeoutMs: FETCH_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+  }
+  if (result.exitCode !== 0) {
+    throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+  }
+  const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD\b/m.exec(result.stdout);
+  if (m && isValidTopicArg(m[1])) return m[1];
+  return "main";
+}
+
+/**
+ * Delete a remote topic branch only when it is already contained in
+ * the remote trunk (ancestor check after explicit fetches). Refuses
+ * trunk/protected names and unmerged topics. Never bundled with land.
+ */
+async function deleteRemoteBranch(repoPath, remote, topic, trunkRaw) {
+  await validateRepoRootLite(repoPath);
+  if (!isValidTopicArg(topic)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+  }
+  if (isProtectedTrunkName(topic)) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+  }
+  await ensureRemoteExists(repoPath, remote);
+  let trunk;
+  if (
+    trunkRaw === undefined ||
+    trunkRaw === null ||
+    trunkRaw === ""
+  ) {
+    trunk = await detectRemoteTrunk(repoPath, remote);
+  } else {
+    if (!isValidTopicArg(trunkRaw)) {
+      throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+    }
+    trunk = trunkRaw;
+  }
+  if (topic === trunk || isProtectedTrunkName(topic)) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+  }
+  const trunkFetched = await fetchRefSha(repoPath, remote, trunk);
+  const topicFetched = await fetchRefSha(repoPath, remote, topic);
+  let contained = false;
+  try {
+    contained = await isAncestor(repoPath, topicFetched.sha, trunkFetched.sha);
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  if (!contained) {
+    throw gitError("not-merged", LANDING_MESSAGES["not-merged"]);
+  }
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["push", remote, "--delete", `refs/heads/${topic}`],
+      { timeoutMs: PUSH_TIMEOUT_MS },
+    );
+  } catch (err) {
+    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    throw gitError("push-failed", LANDING_MESSAGES["push-failed"]);
+  }
+  if (result.exitCode !== 0) {
+    throw gitError("push-rejected", LANDING_MESSAGES["push-rejected"]);
+  }
+  return {
+    remote,
+    topic,
+    trunk,
+    deletedSha: topicFetched.sha,
+    trunkSha: trunkFetched.sha,
+  };
+}
+
 module.exports = {
   introspect,
   parseAheadBehind,
   parseBranch,
   parseBranchList,
   parsePorcelain,
+  parseRemoteHeads,
+  parseDiffNumstat,
+  parseCommitLog,
+  parseMergeTreeOutput,
   detectInProgress,
   decideSync,
   syncRepo,
   listBranches,
   switchBranch,
+  listRemoteBranches,
+  fetchRef,
+  pushTopic,
+  diffStat,
+  commitRange,
+  mergeTreeCheck,
+  createScratchWorktree,
+  removeScratchWorktree,
+  runVerify,
+  landTopic,
+  deleteRemoteBranch,
+  revParseExists,
+  isAncestor,
+  messageForCode,
+  LANDING_MESSAGES,
   BRANCH_RE,
 };

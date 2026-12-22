@@ -54,6 +54,81 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(crewId || ""),
       String(branch || ""),
     ),
+  /** List remote branches of the bound clone (read-only). */
+  listRemoteBranches: (crewId, remote) =>
+    ipcRenderer.invoke(
+      "project:remote-branches",
+      String(crewId || ""),
+      typeof remote === "string" && remote ? remote : "origin",
+    ),
+  /** Fetch one branch into refs/remotes/<remote>/<branch> (explicit refspec). */
+  fetchRef: (crewId, remote, branch) =>
+    ipcRenderer.invoke(
+      "project:fetch-ref",
+      String(crewId || ""),
+      String(remote || ""),
+      String(branch || ""),
+    ),
+  /** Push one topic branch (never trunk; no force). */
+  pushTopic: (crewId, remote, topic) =>
+    ipcRenderer.invoke(
+      "project:push-topic",
+      String(crewId || ""),
+      String(remote || ""),
+      String(topic || ""),
+    ),
+  /** Diff stat + capped file list between base...head. */
+  diffStat: (crewId, base, head) =>
+    ipcRenderer.invoke(
+      "project:diff-stat",
+      String(crewId || ""),
+      String(base || ""),
+      String(head || ""),
+    ),
+  /** Commit list for base..head (capped 50). */
+  commitRange: (crewId, base, head) =>
+    ipcRenderer.invoke(
+      "project:commit-range",
+      String(crewId || ""),
+      String(base || ""),
+      String(head || ""),
+    ),
+  /** Dry-run merge conflict check without touching the worktree. */
+  mergeTreeCheck: (crewId, topic, trunk) =>
+    ipcRenderer.invoke(
+      "project:merge-tree-check",
+      String(crewId || ""),
+      String(topic || ""),
+      String(trunk || ""),
+    ),
+  /** Run a local verify argv (no shell); optional ref runs in a scratch worktree. */
+  runVerify: (crewId, argv, timeoutMs, ref) =>
+    ipcRenderer.invoke(
+      "project:run-verify",
+      String(crewId || ""),
+      Array.isArray(argv) ? argv : null,
+      typeof timeoutMs === "number" ? timeoutMs : null,
+      typeof ref === "string" ? ref : "",
+    ),
+  /** Fast-forward-only land of a topic onto remote trunk (no force). */
+  landTopic: (crewId, remote, topic, trunk, expectedHead) =>
+    ipcRenderer.invoke(
+      "project:land",
+      String(crewId || ""),
+      String(remote || ""),
+      String(topic || ""),
+      String(trunk || ""),
+      typeof expectedHead === "string" ? expectedHead : "",
+    ),
+  /** Delete a merged remote topic branch (ancestor-guarded, never trunk). */
+  deleteRemoteBranch: (crewId, remote, topic, trunk) =>
+    ipcRenderer.invoke(
+      "project:delete-remote-branch",
+      String(crewId || ""),
+      String(remote || ""),
+      String(topic || ""),
+      typeof trunk === "string" ? trunk : "",
+    ),
   /** Pick+serve this device's build folder for a topic slug (native dialog). */
   pickHotBuild: (crewId, slug) =>
     ipcRenderer.invoke("hotload:pick", String(crewId || ""), String(slug || "")),

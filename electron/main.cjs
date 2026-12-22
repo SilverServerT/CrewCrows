@@ -672,6 +672,263 @@ function registerIpc() {
     saveBinds(binds);
     return { ok: true, status: null };
   });
+  // Landing write surface (propose → verify → land): all ops resolve
+  // the bound clone path main-side; the renderer never supplies a path,
+  // URL, or shell command. Failures carry a stable `code` plus fixed
+  // user-safe `error` copy (raw git stderr never escapes).
+  const resolveBoundProject = (crewIdRaw, missingCrewMessage) => {
+    const crewId = validCrewId(crewIdRaw);
+    if (!crewId) {
+      return {
+        ok: false,
+        code: "invalid-crew",
+        error: missingCrewMessage || "Unknown crew for repo action.",
+      };
+    }
+    const repoPath = loadBinds()[crewId];
+    if (!repoPath) {
+      return {
+        ok: false,
+        code: "not-bound",
+        error: gitRunner.messageForCode("not-bound"),
+      };
+    }
+    return { ok: true, repoPath };
+  };
+  const landingFailure = (label, err, fallback) => {
+    const code =
+      typeof err?.code === "string" && err.code ? err.code : "git-failed";
+    console.error(`[${label}] ${code}`);
+    return {
+      ok: false,
+      code,
+      error: gitRunner.messageForCode(code, fallback),
+    };
+  };
+  ipcMain.handle(
+    "project:remote-branches",
+    async (_event, crewIdRaw, remoteRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const remote =
+          remoteRaw === undefined || remoteRaw === null || remoteRaw === ""
+            ? "origin"
+            : remoteRaw;
+        const branches = await gitRunner.listRemoteBranches(
+          bound.repoPath,
+          remote,
+        );
+        return { ok: true, branches };
+      } catch (err) {
+        return landingFailure(
+          "project:remote-branches",
+          err,
+          "Couldn't list remote branches.",
+        );
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:fetch-ref",
+    async (_event, crewIdRaw, remoteRaw, branchRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const result = await gitRunner.fetchRef(
+          bound.repoPath,
+          remoteRaw,
+          branchRaw,
+        );
+        return { ok: true, ...result };
+      } catch (err) {
+        return landingFailure(
+          "project:fetch-ref",
+          err,
+          "Couldn't fetch that branch.",
+        );
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:push-topic",
+    async (_event, crewIdRaw, remoteRaw, topicRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const result = await gitRunner.pushTopic(
+          bound.repoPath,
+          remoteRaw,
+          topicRaw,
+        );
+        return { ok: true, ...result };
+      } catch (err) {
+        return landingFailure(
+          "project:push-topic",
+          err,
+          "Couldn't push the topic branch.",
+        );
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:diff-stat",
+    async (_event, crewIdRaw, baseRaw, headRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const result = await gitRunner.diffStat(
+          bound.repoPath,
+          baseRaw,
+          headRaw,
+        );
+        return { ok: true, ...result };
+      } catch (err) {
+        return landingFailure(
+          "project:diff-stat",
+          err,
+          "Couldn't compute the diff summary.",
+        );
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:commit-range",
+    async (_event, crewIdRaw, baseRaw, headRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const commits = await gitRunner.commitRange(
+          bound.repoPath,
+          baseRaw,
+          headRaw,
+        );
+        return { ok: true, commits };
+      } catch (err) {
+        return landingFailure(
+          "project:commit-range",
+          err,
+          "Couldn't list commits in that range.",
+        );
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:merge-tree-check",
+    async (_event, crewIdRaw, topicRaw, trunkRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const result = await gitRunner.mergeTreeCheck(
+          bound.repoPath,
+          topicRaw,
+          trunkRaw,
+        );
+        return { ok: true, ...result };
+      } catch (err) {
+        return landingFailure(
+          "project:merge-tree-check",
+          err,
+          "Couldn't run the conflict check.",
+        );
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:run-verify",
+    async (_event, crewIdRaw, argvRaw, timeoutMsRaw, refRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      let scratch = null;
+      try {
+        let cwd = bound.repoPath;
+        if (typeof refRaw === "string" && refRaw) {
+          scratch = await gitRunner.createScratchWorktree(
+            bound.repoPath,
+            "verify",
+            refRaw,
+          );
+          cwd = scratch.path;
+        }
+        const result = await gitRunner.runVerify(cwd, argvRaw, timeoutMsRaw);
+        return {
+          ok: true,
+          passed: result.ok,
+          exitCode: result.exitCode,
+          timedOut: result.timedOut,
+          durationMs: result.durationMs,
+          output: result.output,
+          truncated: result.truncated,
+        };
+      } catch (err) {
+        return landingFailure(
+          "project:run-verify",
+          err,
+          "Couldn't run verify.",
+        );
+      } finally {
+        if (scratch) {
+          try {
+            await gitRunner.removeScratchWorktree(bound.repoPath, scratch.path);
+          } catch (err) {
+            const code = typeof err?.code === "string" ? err.code : "unknown";
+            console.error(`[project:run-verify:cleanup] ${code}`);
+          }
+        }
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:land",
+    async (_event, crewIdRaw, remoteRaw, topicRaw, trunkRaw, expectedHeadRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const expectedHead =
+          expectedHeadRaw === undefined ||
+          expectedHeadRaw === null ||
+          expectedHeadRaw === ""
+            ? undefined
+            : expectedHeadRaw;
+        const result = await gitRunner.landTopic(
+          bound.repoPath,
+          remoteRaw,
+          topicRaw,
+          trunkRaw,
+          expectedHead,
+        );
+        return { ...result, ok: true };
+      } catch (err) {
+        return landingFailure("project:land", err, "Landing failed.");
+      }
+    },
+  );
+  ipcMain.handle(
+    "project:delete-remote-branch",
+    async (_event, crewIdRaw, remoteRaw, topicRaw, trunkRaw) => {
+      const bound = resolveBoundProject(crewIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const trunk =
+          trunkRaw === undefined || trunkRaw === null || trunkRaw === ""
+            ? undefined
+            : trunkRaw;
+        const result = await gitRunner.deleteRemoteBranch(
+          bound.repoPath,
+          remoteRaw,
+          topicRaw,
+          trunk,
+        );
+        return { ok: true, ...result };
+      } catch (err) {
+        return landingFailure(
+          "project:delete-remote-branch",
+          err,
+          "Couldn't delete that remote branch.",
+        );
+      }
+    },
+  );
   // Hotload builds v1 (docs/hotload-design.md): this device's main
   // process serves its OWN local copy of a designated build dir on
   // loopback (electron/hotloadServer.cjs). Designated dirs live ONLY
