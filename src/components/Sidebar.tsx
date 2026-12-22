@@ -12,6 +12,7 @@ import { LAYOUT_PRESETS } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
+import { ConnectionsSettings } from "./ConnectionsSettings";
 import type {
   AudioFilters,
   VdoDevice,
@@ -806,6 +807,11 @@ export function Sidebar({
               <span>Pro audio</span>
             </label>
           </div>
+      </div>
+
+      <div className="settings-group">
+        <h2 className="sidebar__label">Connections</h2>
+        <ConnectionsSettings crews={crews} />
       </div>
 
       {canRotate && activeCrew ? (

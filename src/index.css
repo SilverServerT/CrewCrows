@@ -1797,6 +1797,96 @@ button {
   font-size: 0.9rem;
 }
 
+.connections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.connections__hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.connections__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connections__row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-deep);
+}
+
+.connections__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.connections__name {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.connections__kind {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-dim);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.connections__url {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connections__meta {
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}
+
+.connections__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.connections__btn {
+  padding: 0.3rem 0.55rem;
+  font-size: 0.78rem;
+  text-decoration: none;
+}
+
+.connections__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
 .stage-wrap {
   position: relative;
   min-height: 0;
