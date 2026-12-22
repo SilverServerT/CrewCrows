@@ -105,6 +105,56 @@ export async function fileToChatImage(file: File): Promise<string> {
  * capture from Electron's desktopCapturer). The input is re-encoded to
  * JPEG at chat size, so capture resolution never hits the wire as-is.
  */
+/**
+ * Grab the current frame of a MediaStream (e.g. from getDisplayMedia)
+ * as a PNG data URL at native video size. Caller stops the tracks.
+ * Rejects if no frame arrives within 5s (distinguishes a picker that
+ * resolved but has no picture yet from a working source).
+ */
+export async function grabStreamFrame(stream: MediaStream): Promise<string> {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+  try {
+    await video.play();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("No video frame arrived.")),
+        5000,
+      );
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      if (video.readyState >= 2 && video.videoWidth > 0) done();
+      else {
+        video.addEventListener("loadeddata", done, { once: true });
+        video.addEventListener(
+          "error",
+          () => {
+            clearTimeout(timer);
+            reject(new Error("Video element failed to load the stream."));
+          },
+          { once: true },
+        );
+      }
+    });
+    if (!video.videoWidth || !video.videoHeight) {
+      throw new Error("Captured stream has no video dimensions.");
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+  } finally {
+    video.srcObject = null;
+  }
+}
+
 export async function dataUrlToChatImage(dataUrl: string): Promise<string> {
   if (!dataUrl.startsWith("data:image/")) {
     throw new Error("Captured image is not an image.");

@@ -21,7 +21,6 @@ import {
   type CrewUpdateInfo,
   type ProjectBranch,
   type ProjectStatus,
-  type ScreenSource,
 } from "../lib/desktop";
 import { presenceHeadFor } from "../lib/projectBind";
 import {
@@ -38,7 +37,7 @@ import {
 } from "../lib/agentJobs";
 import { AgentExecError, runAgentJob } from "../lib/agentExec";
 import { loadConnections } from "../lib/connections";
-import { dataUrlToChatImage } from "../lib/image";
+import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
 import {
@@ -88,7 +87,6 @@ import {
   type CrewAgentStatus,
 } from "../lib/agentStatus";
 import { ChatPanel } from "./ChatPanel";
-import { ScreenSharePicker } from "./ScreenSharePicker";
 import { CodePanel } from "./CodePanel";
 import {
   clearChatHistory,
@@ -1031,53 +1029,45 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     },
     [appendChat, channel],
   );
-  // Consented screenshot sharing (desktop only): the picker lists
-  // sources after an explicit composer click; capturing happens only
-  // for the picked source, then rides the normal chat-image pipe.
-  const [screenPickerOpen, setScreenPickerOpen] = useState(false);
-  const [screenSources, setScreenSources] = useState<ScreenSource[]>([]);
-  const [screenLoading, setScreenLoading] = useState(false);
-  const [screenError, setScreenError] = useState<string | null>(null);
-
+  // Consented screenshot sharing (desktop only): explicit composer
+  // click → Chromium getDisplayMedia picker (the reliable path on
+  // Linux; desktopCapturer enumeration proved flaky-to-hanging here,
+  // rig-verified) → grab one frame → bounded JPEG → chat-image pipe.
+  // Cancelling the picker is silent, not an error.
   const openScreenShare = useCallback(() => {
     if (!desktop) return;
-    setScreenPickerOpen(true);
-    setScreenLoading(true);
-    setScreenError(null);
-    setScreenSources([]);
-    void desktop
-      .listScreenSources()
-      .then((sources) => {
-        setScreenSources(Array.isArray(sources) ? sources : []);
-      })
-      .catch(() => setScreenError("Couldn't list screens/windows."))
-      .finally(() => setScreenLoading(false));
-  }, [desktop]);
-
-  const pickScreenSource = useCallback(
-    (sourceId: string) => {
-      if (!desktop) return;
-      setScreenPickerOpen(false);
-      void (async () => {
-        try {
-          const captured = await desktop.captureScreen(sourceId);
-          if (!captured) {
-            setMediaNotice("Screenshot failed — that source had no picture.");
-            return;
-          }
-          const dataUrl = await dataUrlToChatImage(captured);
-          const stamp = new Date()
-            .toISOString()
-            .replace(/[:.]/g, "-")
-            .slice(0, 19);
-          sendChatImage(dataUrl, `screenshot-${stamp}.jpg`);
-        } catch {
-          setMediaNotice("Screenshot failed — couldn't encode that capture.");
+    void (async () => {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+      } catch (err) {
+        if (
+          err instanceof DOMException &&
+          (err.name === "AbortError" || err.name === "NotAllowedError")
+        ) {
+          return;
         }
-      })();
-    },
-    [desktop, sendChatImage],
-  );
+        setMediaNotice("Screenshot failed — couldn't open the screen picker.");
+        return;
+      }
+      try {
+        const captured = await grabStreamFrame(stream);
+        const dataUrl = await dataUrlToChatImage(captured);
+        const stamp = new Date()
+          .toISOString()
+          .replace(/[:.]/g, "-")
+          .slice(0, 19);
+        sendChatImage(dataUrl, `screenshot-${stamp}.jpg`);
+      } catch {
+        setMediaNotice("Screenshot failed — that source had no picture.");
+      } finally {
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    })();
+  }, [desktop, sendChatImage]);
 
   const selectedMicRef = useRef<MicSelection | null>(micSelection);
   const appliedMicRef = useRef<string | null>(null);
@@ -2317,15 +2307,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           screenSharing={screenSharing}
         />
       </div>
-      {screenPickerOpen ? (
-        <ScreenSharePicker
-          sources={screenSources}
-          loading={screenLoading}
-          error={screenError}
-          onPick={pickScreenSource}
-          onClose={() => setScreenPickerOpen(false)}
-        />
-      ) : null}
     </div>
   );
 }

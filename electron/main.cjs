@@ -452,23 +452,26 @@ function registerIpc() {
   // the picker renders its empty/error state instead of spinning; a
   // hung underlying call is abandoned, never awaited twice.
   const SCREEN_TIMEOUT_MS = 8000;
-  const getSourcesTimed = (options) =>
+  const getSourcesTimed = (options, timeoutMs = SCREEN_TIMEOUT_MS) =>
     Promise.race([
       desktopCapturer.getSources(options),
       new Promise((_resolve, reject) =>
         setTimeout(
           () => reject(new Error("screen source enumeration timed out")),
-          SCREEN_TIMEOUT_MS,
+          timeoutMs,
         ),
       ),
     ]);
   ipcMain.handle("screen:listSources", async () => {
     try {
-      const sources = await getSourcesTimed({
-        types: ["screen", "window"],
-        thumbnailSize: { width: 320, height: 180 },
-        fetchWindowIcons: false,
-      });
+      const sources = await getSourcesTimed(
+        {
+          types: ["screen", "window"],
+          thumbnailSize: { width: 320, height: 180 },
+          fetchWindowIcons: false,
+        },
+        20_000,
+      );
       return sources.map((s) => ({
         id: s.id,
         name: s.name,
@@ -483,14 +486,32 @@ function registerIpc() {
       if (typeof sourceId !== "string" || !sourceId || sourceId.length > 128) {
         return null;
       }
-      const sources = await getSourcesTimed({
-        types: ["screen", "window"],
-        thumbnailSize: { width: 1600, height: 900 },
-        fetchWindowIcons: false,
-      });
-      const hit = sources.find((s) => s.id === sourceId);
-      if (!hit || hit.thumbnail?.isEmpty()) return null;
-      return hit.thumbnail.toDataURL();
+      // Capture gets a longer budget than listing: on slow portals the
+      // second enumeration can take well over the 8s listing timeout
+      // (rig-verified ~4s per call here, capture raced out at 8s).
+      // Fall back to a smaller thumbnail if the large one never lands.
+      for (const size of [
+        { width: 1600, height: 900 },
+        { width: 640, height: 360 },
+      ]) {
+        try {
+          const sources = await getSourcesTimed(
+            {
+              types: ["screen", "window"],
+              thumbnailSize: size,
+              fetchWindowIcons: false,
+            },
+            20_000,
+          );
+          const hit = sources.find((s) => s.id === sourceId);
+          if (hit && !hit.thumbnail?.isEmpty()) {
+            return hit.thumbnail.toDataURL();
+          }
+        } catch {
+          // Try the smaller size before giving up.
+        }
+      }
+      return null;
     } catch {
       return null;
     }
