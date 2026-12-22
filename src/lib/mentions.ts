@@ -50,3 +50,49 @@ export function replaceMention(
   const insert = `@${name} `;
   return text.slice(0, token.start) + insert + text.slice(end);
 }
+
+export type AgentMentionMatch = {
+  /** Matched agent names (original casing, in order of appearance). */
+  agents: string[];
+  /** Message text with the @mention tokens removed, whitespace collapsed. */
+  prompt: string;
+};
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Find `@Agent Name` mentions for shared agent labels. Labels may contain
+ * spaces or parentheses (connection names, e.g. "Gemini Free (text)");
+ * longest names match first so a short name never swallows a longer one.
+ * A mention token needs a start/whitespace before `@` and a space, end, or
+ * punctuation after the name.
+ */
+export function matchAgentMentions(
+  text: string,
+  agentNames: string[],
+): AgentMentionMatch {
+  const names = [...new Set(agentNames.map((n) => n.trim()).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  let rest = text;
+  const matched: Array<{ name: string; index: number }> = [];
+  for (const name of names) {
+    const re = new RegExp(
+      `(^|\\s)@${escapeRegExp(name)}(?=$|[\\s,.;:!?])`,
+      "gi",
+    );
+    const hit = text.toLowerCase().indexOf("@" + name.toLowerCase());
+    let found = false;
+    rest = rest.replace(re, (_m, lead: string) => {
+      found = true;
+      return lead;
+    });
+    if (found) matched.push({ name, index: hit === -1 ? Number.MAX_SAFE_INTEGER : hit });
+  }
+  matched.sort((a, b) => a.index - b.index);
+  return {
+    agents: matched.map((m) => m.name),
+    prompt: rest.replace(/[ \t]+/g, " ").replace(/\s+/g, " ").trim(),
+  };
+}

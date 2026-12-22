@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   findMentionToken,
+  matchAgentMentions,
   rankMentionCandidates,
   replaceMention,
 } from "./mentions";
@@ -61,5 +62,53 @@ describe("replaceMention", () => {
     expect(replaceMention(text, token, 8, "SilverServerT")).toBe(
       "hey @SilverServerT  you",
     );
+  });
+});
+
+describe("matchAgentMentions", () => {
+  it("matches multi-word agent names and strips the mention from the prompt", () => {
+    expect(
+      matchAgentMentions(
+        "@Gemini Free (text) explain quicksort briefly",
+        ["Gemini Free (text)", "Ollama"],
+      ),
+    ).toEqual({
+      agents: ["Gemini Free (text)"],
+      prompt: "explain quicksort briefly",
+    });
+  });
+
+  it("prefers the longest overlapping name and keeps appearance order", () => {
+    expect(
+      matchAgentMentions("hey @Ollama and @Gemini Free (text): compare notes", [
+        "Gemini",
+        "Gemini Free (text)",
+        "Ollama",
+      ]),
+    ).toEqual({
+      agents: ["Ollama", "Gemini Free (text)"],
+      prompt: "hey and : compare notes",
+    });
+  });
+
+  it("requires a boundary and ignores email-like or substring names", () => {
+    expect(matchAgentMentions("mail me at user@Ollama.dev", ["Ollama"])).toEqual({
+      agents: [],
+      prompt: "mail me at user@Ollama.dev",
+    });
+    expect(matchAgentMentions("@OllamaX hi", ["Ollama"])).toEqual({
+      agents: [],
+      prompt: "@OllamaX hi",
+    });
+  });
+
+  it("is case-insensitive and handles regex characters in names", () => {
+    expect(
+      matchAgentMentions("@my.agent[1] hello", ["my.agent[1]"]),
+    ).toEqual({ agents: ["my.agent[1]"], prompt: "hello" });
+    expect(matchAgentMentions("@ollama hi", ["Ollama"])).toEqual({
+      agents: ["Ollama"],
+      prompt: "hi",
+    });
   });
 });

@@ -44,6 +44,7 @@ import {
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionEnabled, loadConnections } from "../lib/connections";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
+import { matchAgentMentions } from "../lib/mentions";
 import { DEFAULT_GEMINI_IMAGE_MODEL, generateGeminiImage } from "../lib/imageGen";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -990,6 +991,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     ownSharedLabelRef.current = ownSharedLabel;
   }, [ownSharedLabel]);
+  const sharedAgentsRef = useRef<Array<{ agent: string; owner: string }>>([]);
 
   const saveAgentShare = useCallback(
     (settings: AgentShareSettings): string | null => {
@@ -1790,11 +1792,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setActiveHotTab(DEV_HOT_TAB_ID);
   }, [desktop]);
 
-  const sendAgentJob = useCallback(
+  const dispatchAgentJob = useCallback(
     (
       agent: string,
       prompt: string,
       chainStep?: { agent: string; prompt: string },
+      echo = true,
     ) => {
       const job = buildCrewAgentJob({
         jobId: newAgentJobId(),
@@ -1806,7 +1809,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       });
       if (!job) return;
       const channelId = channelIdRef.current;
-      if (channelId) {
+      if (echo && channelId) {
         appendChat(
           {
             text: `[${agent}] ${prompt}`,
@@ -1822,8 +1825,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       } catch {
         setMediaNotice("Couldn't reach the shared agent right now.");
       }
+      // Run locally too when this device owns the shared agent: dedupe
+      // by jobId makes a room-echoed copy harmless, and own agents work
+      // even if VDO doesn't loop sendData back to self.
+      receiveAgentJob(job);
     },
-    [appendChat],
+    [appendChat, receiveAgentJob],
+  );
+
+  const sendAgentJob = useCallback(
+    (
+      agent: string,
+      prompt: string,
+      chainStep?: { agent: string; prompt: string },
+    ) => dispatchAgentJob(agent, prompt, chainStep, true),
+    [dispatchAgentJob],
   );
 
   const sendChat = useCallback(
@@ -1844,8 +1860,25 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // by VDO when the receiving page uses &hidechat (verified live);
       // {action:"sendChat", value} delivers to hidechat guests.
       bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+      // @Agent mentions dispatch shared-agent jobs (connection names are
+      // the agent names; e.g. "@Gemini Free (text) explain X").
+      const shared = sharedAgentsRef.current;
+      if (shared.length > 0) {
+        const mentions = matchAgentMentions(
+          trimmed,
+          shared.map((s) => s.agent),
+        );
+        for (const name of mentions.agents) {
+          dispatchAgentJob(
+            name,
+            mentions.prompt || "Say hi and briefly describe what you can do.",
+            undefined,
+            false,
+          );
+        }
+      }
     },
-    [appendChat, channel],
+    [appendChat, channel, dispatchAgentJob],
   );
 
   const sendChatImage = useCallback(
@@ -3046,6 +3079,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sharedAgents.push({ agent, owner: status.from });
   }
 
+  // Keep the ref used by sendChat (defined earlier) in sync with the
+  // current shared-agent list without reading a ref during render.
+  const sharedAgentsKey = sharedAgents
+    .map((s) => `${s.owner}\u0000${s.agent}`)
+    .join("\u0001");
+  useEffect(() => {
+    sharedAgentsRef.current = sharedAgents;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedAgentsKey]);
+
   // Hotload view models: tabs for the dev server, our published build,
   // and each announced peer build; chat-card states derive from the
   // same locally-verified comparisons (never the builder's claim).
@@ -3305,9 +3348,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   )
                 : chatMessages
             }
-            mentionNames={visiblePeers
-              .map((p) => p.label)
-              .filter((label): label is string => Boolean(label))}
+            mentionNames={[
+              ...visiblePeers
+                .map((p) => p.label)
+                .filter((label): label is string => Boolean(label)),
+              ...sharedAgents.map((s) => s.agent),
+            ]}
             typingLabel={typingLabel}
             onTyping={onTypingActivity}
             onChatWidthChange={handleChatWidthChange}
