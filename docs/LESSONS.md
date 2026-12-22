@@ -1,0 +1,181 @@
+# Lessons Learned — 2026-12-22 marathon session
+
+A running retro for the Crew Crow's / CrewAiCrows build-out: what worked
+visually, how we QA'd it, what failed (and why), and the patterns worth
+keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
+(architecture/contracts).
+
+---
+
+## 1. Visual / UX
+
+### Stage & crow backdrop
+- **Stack is 4 fixed crow slots.** Grid rows are unconditionally
+  `repeat(4, 1fr)`: one live tile occupies the top quarter (crow-1 slot),
+  never stretched full-height. Cover-fit video, full-width holders.
+- **Backdrop gating must count *remote* video, not "any video".** The old
+  "any video visible" flag counted the user's own cam-off disabled-preview
+  stream, so the backdrop hid itself and exposed a blurry placeholder + dark
+  cells while joining. Gate on per-stream video counts (`<= 1` including own
+  preview, or while connecting) instead.
+- **Transparency through an OOPIF does not composite in this Electron.**
+  Native VDO `&transparent` cleared every computed background yet painted
+  **white** on the real display (CDP screenshots also flatten alpha to white,
+  so synthetic captures lied about it). Reverted to opaque guest + overlay
+  backdrop. Always verify alpha with a real display capture (`spectacle`),
+  never CDP alone.
+- **Backdrop image:** bundled copy paints instantly → swapped to the GitHub
+  `assets`-branch copy once loaded (identical image, no blank flash; offline
+  keeps bundled). Canvas color (`#101814`) is matched in the VDO theme so
+  tile gaps blend; light mode keeps the accent token.
+- **`&base64css=` URL budget is real** (~8 KB nginx 414 limit). Per-tile
+  placeholder images must stay tiny WebPs; remote images don't cost URL
+  bytes only when rendered by the parent page, not inside the guest theme.
+
+### Connections & Agents UI
+- **Edit must land on the editable thing.** Clicking Edit on a connection
+  scrolls to optional details/name, leaving the API-key field off-screen —
+  users say "can't edit key". Focus + `scrollIntoView({ block: "center" })`
+  the key input itself. (Scrolling the form container with `block: "start"`
+  did not move the dialog's own scroll container.)
+- **Provider switch should rename untouched names.** Editing a Gemini
+  connection and clicking OpenAI kept "Gemini Free (text)" as the Name; track
+  whether the user typed a custom name (`nameTouchedRef`) and otherwise
+  follow the template label. Also scroll to the provider's URL/auth fields
+  after picking a provider card.
+- **Setup UI wants provider cards, not a giant form.** Grouped cards
+  (On this network / Cloud APIs / Agents / MCP servers / Custom) with a
+  one-line summary + **FREE** badge, numbered steps, inline result banner,
+  discovered MCP tools list, switch toggles, collapsible optional details.
+- **Agents are users.** Roster ("In channel") shows local enabled runnable
+  connections + shared peer agents with `@handle`, **AI** badge, owner
+  ("via X") and live status. Counts include them.
+- **Short handles beat long names.** Auto-derive `@handle` from connection
+  name (`Gemini Free (text)` → `gemini-free`, `OpenRouter` → `openrouter`);
+  allow override; mention autocomplete offers handles; full names still
+  match. Handles travel in `shared:<name> · @<handle> · <model>` announcements.
+- **Chat attribution: owner + AI badge, agent details as meta.** AI replies
+  render `[AI] OwnerName:` with muted `@handle · model` after the name — one
+  bot identity per human, but you can tell which agent spoke. Store the agent
+  metadata on the chat entry (persisted, validated) so history replays
+  consistently.
+- **Agents & models room** (sidebar button → modal panel): edit model live
+  (Fetch models list with FREE/PAID tags + ★ favorites), toggle Enabled,
+  toggle Share with crew, Test, and Ask an agent. One model per agent;
+  duplicate connection for a second model.
+- **Model pickers:** native `<datalist>` is awkward for long lists. Show a
+  compact picker list + **★ favorites quick-pick chips** + a persisted
+  **Free only** filter (hide known paid-only: OpenRouter non-`:free`/priced,
+  Cloudflare paid-only list; local = free; unknown providers stay visible).
+- **Cache fetched model lists** (per connection, 24 h TTL, keyed by
+  URL+template+key-presence). Hydrate on panel open; Fetch models refreshes.
+  Never block the UI on a provider round-trip when a cached list exists.
+
+### Whispers / status
+- Voice Whisper updates are great for async status; keep them 1–2 spoken
+  sentences, no code/links. The beeps we chased were PipeWire link churn +
+  Chromium fake-mic test tones, not whisper audio.
+
+---
+
+## 2. QA — what actually caught bugs
+
+- **Rig-first proof beats reasoning.** Every risky claim got a live check:
+  two/four peer Electron rigs on Xvfb with fake media, isolated `HOME`s,
+  CDP-driven UI, mock HTTP servers (OpenAI/Gemini/MCP) on loopback.
+  Screenshots + DOM text + request logs were captured before believing it.
+- **Test units with mocks, then prove the wiring live.** Pure modules
+  (`mediaCaps`, `connections`, `connectionTemplates`, `agentJobs`,
+  `agentRunner`, `opencodeExec`, `mcp`, `viewTiles`, `hotload`, `modelPrefs`,
+  `sharedAgents`, `mentions`, `timeFormat`) are heavily unit-tested; wiring
+  (AppShell/ChatPanel/Sidebar) is verified via rig CDP flows + screenshots.
+- **Evidence hygiene:** check `git cat-file -t <sha>` and actual test counts;
+  one earlier agent returned a fabricated completion report (nonexistent
+  commits/report). Always verify claims against the tree.
+- **Gates:** Vitest (365 tests) + `npm run test:electron` node:test checks
+  (gitRunner, hotloadServer, mcpStdio) + `npm run lint` (4 known baseline
+  warnings — no new ones allowed) + generic `npm run build` + CI workflow on
+  every push/PR + release workflow running the same checks before publish.
+- **Release gotchas:** CI runners lack git identity (`gitRunner.check.cjs`
+  failed on rebase tests until the test rig set user.name/email and
+  `core.autocrlf=false`); Linux/Windows matrices need CRLF-safe reads.
+- **Rig safety rules:** never touch owner's window (`CDP 9321`, real profile)
+  or 9226/5173; kill by listening-port PID, never `pkill -f electron/main.cjs`
+  in the same command that launches it (matches your own shell → SIGTERM —
+  hit this twice); `--disable-gpu` for multiple Electrons; `CREW_OZONE=x11`
+  only under Xvfb (never real KWin/Wayland); fake mic plays a loud tone —
+  mute rigs; cleanup ports and Xvfb after.
+- **Real display screenshots** (`spectacle`) when transparency/compositing
+  matters; CDP capture can't show alpha.
+
+---
+
+## 3. Failures & pitfalls (and fixes)
+
+| Symptom | Cause | Fix / lesson |
+|---|---|---|
+| 4th camera blocked with only 3 cameras | Cap counted **streams** (audio-only seats + own disabled preview) | Count `videoVisible` streams per group; audio-only seat on deny (mic live) |
+| Mic went live after cam toggle | Deferred audio-seat effect re-fired from stale counts | Arm effect only at join; disarm after first evaluation |
+| Backdrop hidden while joining / own cam off | Overlay keyed on "any video" incl. self preview | Key on video counts (`<=1` + connecting state) |
+| Transparent guest painted white | Electron OOPIF alpha doesn't composite over parent iframe | Opaque guest + overlay backdrop; verify on real display |
+| `@openrouter` didn't work | No group share enabled for it; mentions only matched shared agents | Local enabled runnable connections are mentionable by owner; share allowlist only for peer jobs |
+| Long agent names hard to mention | Full connection names with spaces/parens | Auto `@handle` + override field + mention alias mapping |
+| Cloudflare Workers AI 405 | GET `/ai/v1/models` doesn't exist (405) | Probe+Fetch via `/ai/models/search`; chat via `/ai/v1/chat/completions` (`execPath`) |
+| GitHub Models template dead | GitHub retired GitHub Models Jul 30 2026 | Removed template; GitHub MCP remains |
+| Gemini "free image" assumption | All Gemini image models have **no free API tier** (billing required); `gemini-2.5-flash-image` deprecated (shutdown Mar 2027) | Default to `gemini-3.1-flash-lite-image`; hint says paid only; separate free/billed text connections |
+| Can't edit key / old name stuck / no scroll after provider pick | Edit focused details at bottom; provider switch kept name; field below fold | Focus+center the key input; rename untouched names; scroll to URL field on template pick |
+| LAN probes blocked by CORS | Renderer fetch subject to CORS | Main-process `net:fetch` proxy (GET/POST, header caps, coded errors) |
+| Image response truncated | `net:fetch` cap 1 MB | Raised to 12 MB for base64 image replies |
+| Model list actually fetched every time | Refetched on every panel open | 24 h per-connection cache with URL/template/key signature; explicit refresh |
+| Agent room list annoying for models | Native datalist for long lists | FREE tags + ★ favorites quick-pick chips + Free-only filter |
+| Presence roster duplicates after rejoin | Presence envelope v1 gap (one status per peer, stale rows) | Per-agent announcement map keyed owner+agent; still cleanup debt on peer roster |
+| Rigs silently dead after "close all crew" | `pkill` killed own shell + rigs | Re-launch rigs explicitly; use port-PID kills with `[.]` patterns |
+
+---
+
+## 4. Good stuff — patterns worth keeping
+
+- **Fork-first, rig-verify, mirror to Crew.** Prototype in `CrewAiCrows`,
+  prove it, mirror identical behavior to `crew`, commit both locally; push
+  only on owner go-ahead. `PROJECT.md` is the cold-start handoff; design docs
+  live in `docs/design/`.
+- **Template-driven connections.** One catalog (`ConnectionTemplate`:
+  kind/url/auth/probe/modelsPath/exec/execPath/freeNote/hint) powers setup
+  UI, probe, model fetch, execution dispatch, and free badges. Adding a
+  provider is mostly data + a tiny adapter.
+- **Secrets discipline.** Separate localStorage key for secrets; never in
+  exports/invites/logs; connection entries carry only `templateId`, `shared`,
+  `agentHandle`, etc.
+- **Per-agent sharing + per-connection switch.** `shared`/`enabled` flags +
+  per-agent status announcements (`shared:name · @handle · model`) with
+  freshness/dedupe; owner-device executes; peers only ask.
+- **Short handles everywhere:** roster, chat autocomplete, Agents room,
+  announcements, result metadata.
+- **Mock-server E2E rigs** (OpenAI/Gemini/MCP) prove request bodies, auth
+  headers and UI results without spending real credits or exposing keys.
+- **Release automation:** tag → CI checks → Windows NSIS + Linux AppImage/deb
+  + update feeds; assets branch keeps the crow backdrop served from GitHub
+  with bundled fallback. v1.17.0 published; later work local-only until the
+  next tag.
+- **Subagent swarm with hard file ownership.** Two/three agents in parallel
+  on disjoint files (lib plumbing / UI component / release), then integrator
+  wires + verifies. Always verify SHAs, run full tests/lint/build after merge,
+  and re-rig the wiring.
+
+---
+
+## 5. Open items / cautions
+
+- Gemini image generation is paid-only; free-tier text keys use the
+  OpenAI-compatible Gemini template; image generation is owner-only (local key).
+- Cloudflare Workers AI free allocation (10k neurons/day) is account-based;
+  paid-only model list encoded as heuristics in `modelPrefs.ts` — update when
+  Cloudflare changes it.
+- MCP tools are listed/callable in the client lib, but not yet driven by the
+  shared-agent loop.
+- OpenCode permission prompts are not yet interactive approval cards; jobs
+  error clearly when a permission prompt blocks.
+- Multi-agent sharing discovery relies on periodic status announcements
+  (15s) + 5 min freshness; a peer that leaves shows stale until expiry.
+- Owner window needs a relaunch after `electron/main.cjs` changes (hotload,
+  `net:fetch` caps, MCP stdio IPC).
