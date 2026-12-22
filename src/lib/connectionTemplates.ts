@@ -32,6 +32,8 @@ export type ConnectionTemplate = {
   probe: { method: "GET" | "POST"; path: string };
   modelsPath?: string;
   exec: "ollama" | "openai-compat" | "anthropic" | "opencode" | "mcp" | null;
+  /** Override chat path for openai-compat/agent templates whose base isn't .../v1 (e.g. GitHub Models). */
+  execPath?: string;
   modelHint?: string;
   hint?: string;
 };
@@ -163,6 +165,20 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     hint: "Uses the Gemini API key as a Bearer token. The key stays on this device.",
   },
   {
+    id: "github-models",
+    label: "GitHub Models",
+    group: "cloud",
+    kind: "llm",
+    defaultUrl: "https://models.github.ai",
+    auth: { type: "bearer" },
+    probe: { method: "GET", path: "/catalog/models" },
+    modelsPath: "/catalog/models",
+    exec: "openai-compat",
+    execPath: "/inference/chat/completions",
+    modelHint: "e.g. openai/gpt-4o-mini",
+    hint: "Uses a GitHub personal access token (fine-grained: Models → read). Chat runs on GitHub's OpenAI-compatible inference endpoint; the token stays on this device.",
+  },
+  {
     id: "anthropic",
     label: "Anthropic (Claude)",
     group: "cloud",
@@ -173,7 +189,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     modelsPath: "/v1/models",
     exec: "anthropic",
     modelHint: "e.g. claude-…",
-    hint: "Sent as the x-api-key header (with anthropic-version). The key stays on this device. Probe only for now — runnable in a later update.",
+    hint: "Sent as the x-api-key header (with anthropic-version). The key stays on this device. Usable for shared agents.",
   },
   // --- Agents ------------------------------------------------------------
   {
@@ -186,7 +202,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     auth: { type: "basic", basicUser: "opencode" },
     probe: { method: "GET", path: "/api/info" },
     exec: "opencode",
-    hint: "Basic auth: user “opencode”, password = the server password (OPENCODE_PASSWORD). The server may need --cors for this app to reach it. Probe only for now.",
+    hint: "Basic auth: user “opencode”, password = the server password. Prefer a server you trust — shared-agent jobs run against it on this device.",
   },
   // --- MCP servers (probe-only in P1) ------------------------------------
   {
@@ -198,7 +214,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     auth: { type: "none" },
     probe: { method: "POST", path: "" },
     exec: "mcp",
-    hint: "No key required (an optional key raises limits, not collected here). Probe sends an MCP initialize ping. Tools aren't runnable yet.",
+    hint: "No key required. Test performs an MCP handshake and lists the server's tools.",
   },
   {
     id: "mcp-generic",
@@ -210,7 +226,18 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     auth: { type: "none" },
     probe: { method: "POST", path: "" },
     exec: "mcp",
-    hint: "Probe sends an MCP initialize ping to the URL as-is. Tools aren't runnable yet.",
+    hint: "Test performs an MCP handshake to the URL as-is and lists the server's tools.",
+  },
+  {
+    id: "github-mcp",
+    label: "GitHub (MCP)",
+    group: "mcp",
+    kind: "mcp",
+    defaultUrl: "https://api.githubcopilot.com/mcp/",
+    auth: { type: "bearer" },
+    probe: { method: "POST", path: "" },
+    exec: "mcp",
+    hint: "GitHub's hosted MCP server: issues, pull requests, code search and more. Uses a GitHub personal access token with the scopes your tools need (repo, read:org, …). Test lists the tools.",
   },
   // --- Custom --------------------------------------------------------------
   {

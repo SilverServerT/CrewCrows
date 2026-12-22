@@ -26,8 +26,8 @@ describe("connection template catalog", () => {
     }
   });
 
-  it("covers the P1 catalog (14 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(14);
+  it("covers the catalog (16 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(16);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -43,6 +43,12 @@ describe("connection template catalog", () => {
     );
     expect(byId.get("gemini")?.defaultUrl).toBe(
       "https://generativelanguage.googleapis.com/v1beta/openai",
+    );
+    expect(byId.get("github-models")?.defaultUrl).toBe(
+      "https://models.github.ai",
+    );
+    expect(byId.get("github-mcp")?.defaultUrl).toBe(
+      "https://api.githubcopilot.com/mcp/",
     );
     expect(byId.get("anthropic")?.defaultUrl).toBe(
       "https://api.anthropic.com/v1",
@@ -83,6 +89,17 @@ describe("connection template catalog", () => {
       probe: { method: "POST", path: "" },
     });
     expect(templateById("mcp-generic")?.probe.method).toBe("POST");
+    expect(templateById("github-models")).toMatchObject({
+      auth: { type: "bearer" },
+      exec: "openai-compat",
+      execPath: "/inference/chat/completions",
+      modelsPath: "/catalog/models",
+    });
+    expect(templateById("github-mcp")).toMatchObject({
+      auth: { type: "bearer" },
+      exec: "mcp",
+      probe: { method: "POST", path: "" },
+    });
   });
 
   it("templateById resolves known ids and nulls unknowns", () => {

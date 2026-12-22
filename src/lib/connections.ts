@@ -420,6 +420,8 @@ export type NetFetchResult = {
   status: number;
   bodyText: string;
   truncated?: boolean;
+  /** Safe response-header subset from the main-process proxy. */
+  headers?: Record<string, string>;
 };
 
 export type NetFetchFn = (args: NetFetchArgs) => Promise<NetFetchResult>;

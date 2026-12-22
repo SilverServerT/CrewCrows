@@ -1044,7 +1044,7 @@ function registerIpc() {
       }
     }
     const timeout =
-      Number.isInteger(timeoutMs) && timeoutMs >= 100 && timeoutMs <= 15000
+      Number.isInteger(timeoutMs) && timeoutMs >= 100 && timeoutMs <= 180000
         ? timeoutMs
         : 15000;
     const controller = new AbortController();
@@ -1098,7 +1098,14 @@ function registerIpc() {
           bodyText = text;
         }
       }
-      return { status: res.status, bodyText, truncated };
+      // Safe subset of response headers (MCP needs Mcp-Session-Id;
+      // content-type/location are generally useful). Never cookies.
+      const headerSubset = {};
+      for (const key of ["content-type", "mcp-session-id", "location"]) {
+        const value = res.headers.get(key);
+        if (value) headerSubset[key] = value;
+      }
+      return { status: res.status, bodyText, truncated, headers: headerSubset };
     } catch {
       if (controller.signal.aborted) throw codedError("net:timeout");
       throw codedError("net:network");
