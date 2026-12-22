@@ -196,10 +196,10 @@ export function ConnectionsSettings({ crews }: Props) {
     // API key field when the provider needs one — otherwise editing
     // opened scrolled down at the optional Name/Details section and
     // the key field sat off-screen above.
-    formRef.current?.scrollIntoView({ block: "start" });
     const target =
       template.auth.type !== "none" ? secretInputRef.current : nameInputRef.current;
     target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
   }, [editingId, template.auth.type]);
 
   function persist(next: ConnectionEntry[]) {
