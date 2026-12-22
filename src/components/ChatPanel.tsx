@@ -338,8 +338,18 @@ export function ChatPanel({
       if (!byLower.has(key)) byLower.set(key, trimmed);
     };
     for (const name of mentionNames ?? []) add(name);
+    // Add human speakers from history only. AI/agent rows (new-style with
+    // `agent` meta, legacy "Agent via Owner" senders, or bridge "[Qn
+    // answered]" bot rows) are not people and would duplicate agent handles
+    // in the autocomplete (e.g. "Cloudflare Workers AI via SilverServerT"
+    // next to `cloudflare-workers-ai`).
     for (const message of messages) {
-      if (!message.self) add(message.from);
+      if (message.self || message.agent) continue;
+      const from = message.from?.trim();
+      if (!from) continue;
+      if (/\bvia\b/i.test(from)) continue;
+      if (/^\[\s*Q\d+/i.test(message.text ?? "")) continue;
+      add(from);
     }
     return [...byLower.values()];
   }, [mentionNames, messages]);
