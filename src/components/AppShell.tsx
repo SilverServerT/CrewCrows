@@ -852,7 +852,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const executeAgentJob = useCallback(
-    async (job: CrewAgentJob) => {
+    async function executeAgentJobSelf(job: CrewAgentJob) {
       const settings = agentShareRef.current;
       if (!settings.enabled) return;
       const conn = loadConnections().find(
@@ -908,6 +908,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             bridgeRef.current?.send({ sendData: { crewAgentJob: next } });
           } catch {
             // Chain follow-up is best-effort.
+          }
+          if (next.agent === conn.name) {
+            // Same-owner chain: execute inline instead of relying on
+            // VDO loopback delivery of our own job envelope back to
+            // this client (rig-verified lossy). Dedupe first so the
+            // loopback copy, if it arrives, is ignored.
+            agentJobDedupeRef.current.add(next.jobId);
+            await executeAgentJobSelf(next);
           }
         }
       }
