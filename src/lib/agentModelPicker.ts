@@ -1,17 +1,21 @@
 /**
  * Chat model picker helpers: pick a few relevant installed models
  * (favorites, current, text, image/vision) and render a numbered
- * in-chat menu; parse 1-4 / x replies. Pure + deterministic.
+ * in-chat menu with short purpose descriptions; parse 1-30 / x replies.
+ * Pure + deterministic.
  */
 
-export const MODEL_PICKER_TTL_MS = 2 * 60_000;
+export const MODEL_PICKER_TTL_MS = 5 * 60_000;
 export const MODEL_PICKER_MAX = 4;
+export const MODEL_LIST_MAX = 30;
 
 export type ModelPickerTag = "fav" | "txt" | "img" | "current";
 
 export type ModelPickerOption = {
   model: string;
   tags: ModelPickerTag[];
+  /** Short purpose hint: text chat, image understanding, code, … */
+  description: string;
 };
 
 export type PickerModelInfo = {
@@ -21,11 +25,53 @@ export type PickerModelInfo = {
 
 const IMAGE_NAME_RE =
   /(?:llava|bakllava|moondream|minicpm-v|vision|image|flux|sdxl|stable-diffusion|diffusion|qwen.*vl|llama.*vision)/i;
+const VISION_MODEL_RE = /(?:llava|bakllava|moondream|minicpm-v|vision|\bvl\b|-vl|vision)/i;
 const EMBEDDING_NAME_RE = /(?:embed|bge|e5-|mxbai)/i;
+const CODE_NAME_RE =
+  /(?:coder|code|starcoder|codellama|devstral|deepseek.*code|qwen.*code|codex)/i;
+const CREATIVE_NAME_RE =
+  /(?:writer|story|novel|roleplay|erotic|nsfw|adult|muse|dirty)/i;
+const LONG_CONTEXT_RE = /(?:32k|64k|128k|200k|256k|1m)/i;
+
+function capsOf(capabilities?: string[]): string[] {
+  return Array.isArray(capabilities)
+    ? capabilities
+        .filter((c): c is string => typeof c === "string")
+        .map((c) => c.trim().toLowerCase())
+    : [];
+}
 
 function isEmbeddingModel(id: string, caps: string[]): boolean {
   if (caps.includes("embedding")) return true;
   return caps.length === 0 && EMBEDDING_NAME_RE.test(id);
+}
+
+/** Short human purpose hint for a model (what it is useful for). */
+export function describeModelPurpose(
+  id: string,
+  capabilities?: string[],
+): string {
+  const caps = capsOf(capabilities);
+  if (isEmbeddingModel(id, caps)) {
+    return "embeddings / search (not chat)";
+  }
+  const vision = caps.includes("vision") || IMAGE_NAME_RE.test(id);
+  const code = CODE_NAME_RE.test(id);
+  const creative = CREATIVE_NAME_RE.test(id);
+  let base: string;
+  if (code) base = "code / programming";
+  else if (creative) base = "creative writing / roleplay";
+  else if (vision && VISION_MODEL_RE.test(id)) {
+    base = "image understanding (vision; not image generation)";
+  } else if (vision) base = "text chat + image understanding";
+  else base = "text chat";
+  const extras: string[] = [];
+  if (caps.includes("tools")) extras.push("tools");
+  if (caps.includes("thinking") || caps.includes("reasoning")) {
+    extras.push("reasoning");
+  }
+  if (LONG_CONTEXT_RE.test(id)) extras.push("long context");
+  return extras.length > 0 ? `${base}, ${extras.join(", ")}` : base;
 }
 
 function tagsFor(
@@ -34,14 +80,13 @@ function tagsFor(
   favorite: boolean,
   isCurrent: boolean,
 ): ModelPickerTag[] {
-  const lowerCaps = caps.map((c) => c.toLowerCase());
+  const lowerCaps = capsOf(caps);
   const isImg =
     lowerCaps.includes("vision") ||
-    IMAGE_NAME_RE.test(id) ||
-    (lowerCaps.length === 0 && false);
+    IMAGE_NAME_RE.test(id);
   const hasText =
     lowerCaps.length === 0
-      ? !IMAGE_NAME_RE.test(id) || lowerCaps.includes("completion")
+      ? !IMAGE_NAME_RE.test(id)
       : lowerCaps.includes("completion") ||
         lowerCaps.includes("chat") ||
         lowerCaps.includes("tools") ||
@@ -55,11 +100,24 @@ function tagsFor(
   return tags;
 }
 
+function optionFor(
+  id: string,
+  caps: string[],
+  favorite: boolean,
+  isCurrent: boolean,
+): ModelPickerOption {
+  return {
+    model: id,
+    tags: tagsFor(id, caps, favorite, isCurrent),
+    description: describeModelPurpose(id, caps),
+  };
+}
+
 /**
  * Pick up to `max` relevant models: favorites first, then the current
  * model, then at least one plain-text and one image/vision model if
- * available, then fill with the remaining text/image models. Embedding-
- * only models are hidden unless nothing else exists.
+ * available, then fill/relevance-rank the rest. Embedding-only models
+ * are hidden unless nothing else exists.
  */
 export function pickRelevantModels(
   models: PickerModelInfo[],
@@ -81,11 +139,7 @@ export function pickRelevantModels(
     const key = id.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const caps = Array.isArray(raw.capabilities)
-      ? raw.capabilities
-          .filter((c): c is string => typeof c === "string")
-          .map((c) => c.trim().toLowerCase())
-      : [];
+    const caps = capsOf(raw.capabilities);
     const tags = tagsFor(id, caps, false, false);
     const embedding = isEmbeddingModel(id, caps);
     infos.push({
@@ -113,7 +167,7 @@ export function pickRelevantModels(
     if (info.caps.includes("tools") || info.caps.includes("thinking")) {
       score += 5;
     }
-    if (/llava|bakllava|moondream|vision|vl|minicpm-v/i.test(id)) score += 8;
+    if (VISION_MODEL_RE.test(id)) score += 8;
     if (favSet.has(id.toLowerCase())) score += 100;
     if (id.toLowerCase() === curLower) score += 90;
     return score;
@@ -151,15 +205,70 @@ export function pickRelevantModels(
     add(info);
   }
 
-  return chosen.map((info) => ({
-    model: info.id,
-    tags: tagsFor(
+  return chosen.map((info) =>
+    optionFor(
       info.id,
       info.caps,
       favSet.has(info.id.toLowerCase()),
       curLower === info.id.toLowerCase(),
     ),
-  }));
+  );
+}
+
+/**
+ * Full installed/available list (up to `limit`): favorites in order,
+ * then current, then alphabetical; every entry carries tags + a short
+ * purpose description.
+ */
+export function buildFullModelList(
+  models: PickerModelInfo[],
+  favorites: string[],
+  current: string,
+  limit: number = MODEL_LIST_MAX,
+): ModelPickerOption[] {
+  const infos: Array<{ id: string; caps: string[] }> = [];
+  const seen = new Set<string>();
+  for (const raw of models ?? []) {
+    const id = typeof raw?.id === "string" ? raw.id.trim() : "";
+    if (!id) continue;
+    const key = id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    infos.push({ id, caps: capsOf(raw.capabilities) });
+  }
+  const byLower = new Map(infos.map((i) => [i.id.toLowerCase(), i]));
+  const curLower = (current ?? "").trim().toLowerCase();
+  const favSet = new Set(
+    (favorites ?? []).map((f) => String(f).trim().toLowerCase()),
+  );
+  const ordered: typeof infos = [];
+  const add = (info: (typeof infos)[number] | undefined) => {
+    if (!info || ordered.length >= limit) return;
+    if (ordered.some((o) => o.id.toLowerCase() === info.id.toLowerCase())) return;
+    ordered.push(info);
+  };
+  for (const fav of favorites ?? []) {
+    add(byLower.get(String(fav).trim().toLowerCase()));
+  }
+  add(byLower.get(curLower));
+  for (const info of [...infos].sort((a, b) => a.id.localeCompare(b.id))) {
+    add(info);
+  }
+  return ordered.map((info) =>
+    optionFor(
+      info.id,
+      info.caps,
+      favSet.has(info.id.toLowerCase()),
+      curLower === info.id.toLowerCase(),
+    ),
+  );
+}
+
+function markersFor(option: ModelPickerOption): string {
+  const marks: string[] = [];
+  if (option.tags.includes("fav")) marks.push("★ fav");
+  if (option.tags.includes("current")) marks.push("current");
+  return marks.length > 0 ? ` · ${marks.join(" · ")}` : "";
 }
 
 export function formatModelPickerPrompt(
@@ -171,8 +280,37 @@ export function formatModelPickerPrompt(
     `Pick a model for ${connectionName} — reply ${range} or x to cancel:`,
   ];
   options.forEach((opt, i) => {
-    lines.push(`${i + 1}. ${opt.model} [${opt.tags.join(" · ")}]`);
+    lines.push(
+      `${i + 1}. ${opt.model} — ${opt.description}${markersFor(opt)}`,
+    );
   });
+  return lines.join("\n");
+}
+
+export function formatModelListPrompt(
+  connectionName: string,
+  options: ModelPickerOption[],
+  totalCount: number,
+  handle: string,
+): string {
+  const range = options.length > 1 ? `1-${options.length}` : "1";
+  const countText =
+    totalCount > options.length
+      ? `${options.length} of ${totalCount}`
+      : `${options.length}`;
+  const lines = [
+    `Models for ${connectionName} (${countText}) — reply ${range} or x to cancel:`,
+  ];
+  options.forEach((opt, i) => {
+    lines.push(
+      `${i + 1}. ${opt.model} — ${opt.description}${markersFor(opt)}`,
+    );
+  });
+  if (totalCount > options.length) {
+    lines.push(
+      `… ${totalCount - options.length} more — use @${handle} use <model> for one not shown.`,
+    );
+  }
   return lines.join("\n");
 }
 

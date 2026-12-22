@@ -147,3 +147,13 @@ after 2 minutes and any other chat message dismisses it.
 `models all`, `ls`) returns the provider's complete installed/available model
 list, capped at **30** shown (sorted; `Models (30 of N)` + remaining count
 hint). `@handle models` remains the 4-option interactive picker.
+
+### Numbered list with purpose notes
+
+`@handle list` now returns a numbered list (up to 30, favorites/current
+first, then alphabetical) where every line carries a short purpose hint
+derived from capabilities/name: `text chat`, `image understanding (vision;
+not image generation)`, `code / programming`, `creative writing / roleplay`,
+`embeddings / search`, plus `tools`, `reasoning`, `long context`. The same
+list is the pending picker: reply `1`-`30` to switch/load, or `x` to cancel.
+`@handle models` picker lines use the same descriptions for its 4 options.
