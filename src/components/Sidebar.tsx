@@ -21,6 +21,8 @@ import crowMark from "../assets/brand/crow-mark.webp";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 import { ConnectionsSettings } from "./ConnectionsSettings";
+import { WhisperSettings } from "./WhisperSettings";
+import type { WhisperSettings as WhisperSettingsType } from "../lib/whisper";
 import type {
   AudioFilters,
   VdoDevice,
@@ -60,6 +62,9 @@ type Props = {
   selfName: string;
   onSelectChannel: (channel: Channel) => void;
   onSignOut: () => void;
+  whisperSettings: WhisperSettingsType;
+  whisperToken: string;
+  onSaveWhisper: (settings: WhisperSettingsType, token: string) => string | null;
   /** Active crew display name (sidebar header). */
   crewName: string;
   crews: Crew[];
@@ -121,6 +126,9 @@ export function Sidebar({
   selfName,
   onSelectChannel,
   onSignOut,
+  whisperSettings,
+  whisperToken,
+  onSaveWhisper,
   crewName,
   crews,
   activeCrewId,
@@ -161,6 +169,7 @@ export function Sidebar({
     { id: "video", label: "Video" },
     { id: "audio", label: "Audio" },
     { id: "connections", label: "Connections" },
+    { id: "whisper", label: "Whisper" },
     ...(canRotate && activeCrew
       ? [{ id: "crew", label: "Crew" }]
       : []),
@@ -1005,6 +1014,15 @@ export function Sidebar({
       <div className="settings-group" id="settings-section-connections">
         <h2 className="sidebar__label">Connections</h2>
         <ConnectionsSettings crews={crews} />
+      </div>
+
+      <div className="settings-group" id="settings-section-whisper">
+        <h2 className="sidebar__label">Whisper</h2>
+        <WhisperSettings
+          settings={whisperSettings}
+          token={whisperToken}
+          onSave={onSaveWhisper}
+        />
       </div>
 
       {canRotate && activeCrew ? (

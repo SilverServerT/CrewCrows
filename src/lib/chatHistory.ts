@@ -8,6 +8,8 @@ export type ChatEntry = {
   time: number;
   image?: string;
   imageName?: string;
+  /** Session-only whisper transcript row — never persisted. */
+  whisper?: boolean;
 };
 
 export const CHAT_HISTORY_KEY = "crew.chatHistory.v1";
@@ -99,7 +101,10 @@ export function saveChatHistory(
   try {
     const all = loadAllChatHistory(storage);
     const storable = entries
-      .filter((e) => !e.image || e.image.length <= MAX_STORED_IMAGE_CHARS)
+      .filter(
+        (e) =>
+          !e.whisper && (!e.image || e.image.length <= MAX_STORED_IMAGE_CHARS),
+      )
       .slice(-MAX_STORED_PER_CHANNEL);
     if (storable.length === 0) delete all[channelId];
     else all[channelId] = storable;

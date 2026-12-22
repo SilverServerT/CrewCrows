@@ -382,6 +382,9 @@ export function ChatPanel({
               <CrowAvatar name={message.from || "Peer"} size={24} />
               <span className="chat__time">{formatChatTime(message.time)}</span>
               <span className="chat__from">{message.from}: </span>
+              {message.whisper ? (
+                <span className="chat__whisper-chip">whisper</span>
+              ) : null}
               {message.image ? (
                 <button
                   type="button"

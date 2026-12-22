@@ -44,6 +44,15 @@ import {
   decideMediaPublish,
   type MediaCapReason,
 } from "../lib/mediaCaps";
+import {
+  createWhisperPoller,
+  decodeWhisperAudio,
+  loadWhisperSettings,
+  loadWhisperToken,
+  saveWhisperSettings,
+  saveWhisperToken,
+  type WhisperSettings,
+} from "../lib/whisper";
 import { ChatPanel } from "./ChatPanel";
 import {
   clearChatHistory,
@@ -332,6 +341,104 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const timer = setTimeout(() => setMediaNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [mediaNotice]);
+
+  // Whisper playback (opt-in, device-global): poller state machine in
+  // src/lib/whisper.ts; transcripts here are session-only and never
+  // enter persisted channel history.
+  const [whisperSettings, setWhisperSettings] = useState<WhisperSettings>(() =>
+    loadWhisperSettings(),
+  );
+  const [whisperToken, setWhisperToken] = useState(() => loadWhisperToken());
+  const [whisperLines, setWhisperLines] = useState<ChatEntry[]>([]);
+  const [whisperPlaying, setWhisperPlaying] = useState(false);
+  const whisperAudioRef = useRef<HTMLAudioElement | null>(null);
+  const whisperUrlRef = useRef<string | null>(null);
+  const whisperSeqRef = useRef(0);
+
+  const saveWhisper = useCallback(
+    (settings: WhisperSettings, token: string): string | null => {
+      const saved = saveWhisperSettings(settings);
+      if (!saved.ok) return saved.error;
+      saveWhisperToken(token);
+      setWhisperSettings(saved.value);
+      setWhisperToken(token.trim());
+      return null;
+    },
+    [],
+  );
+
+  const stopWhisperPlayback = useCallback(() => {
+    const audio = whisperAudioRef.current;
+    whisperAudioRef.current = null;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+    }
+    if (whisperUrlRef.current) {
+      URL.revokeObjectURL(whisperUrlRef.current);
+      whisperUrlRef.current = null;
+    }
+    setWhisperPlaying(false);
+  }, []);
+
+  const playWhisper = useCallback(async (job: {
+    whisperId: string;
+    text: string;
+    audioBase64: string;
+  }) => {
+    const blob = decodeWhisperAudio(job.audioBase64);
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    whisperAudioRef.current = audio;
+    whisperUrlRef.current = url;
+    whisperSeqRef.current += 1;
+    const lineId = -whisperSeqRef.current;
+    setWhisperLines((prev) => [
+      ...prev.slice(-49),
+      {
+        id: lineId,
+        text: job.text,
+        from: "Whisper",
+        self: false,
+        time: Date.now(),
+        whisper: true,
+      },
+    ]);
+    setWhisperPlaying(true);
+    const cleanup = () => {
+      URL.revokeObjectURL(url);
+      if (whisperUrlRef.current === url) whisperUrlRef.current = null;
+      if (whisperAudioRef.current === audio) whisperAudioRef.current = null;
+      setWhisperPlaying(false);
+    };
+    audio.onended = cleanup;
+    audio.onerror = cleanup;
+    await audio.play();
+  }, []);
+
+  useEffect(() => {
+    if (!whisperSettings.enabled || !whisperToken) return;
+    const poller = createWhisperPoller({
+      fetchFn: (url, init) => window.fetch(url, init),
+      getConfig: () => ({
+        endpoint: whisperSettings.endpoint,
+        token: whisperToken,
+      }),
+      onJob: playWhisper,
+      onError: () => {},
+    });
+    void poller.start();
+    return () => {
+      poller.stop();
+      stopWhisperPlayback();
+    };
+  }, [whisperSettings.enabled, whisperSettings.endpoint, whisperToken, playWhisper, stopWhisperPlayback]);
+
+  const stopWhisper = useCallback(() => {
+    stopWhisperPlayback();
+    saveWhisper({ ...whisperSettings, enabled: false }, whisperToken);
+  }, [saveWhisper, stopWhisperPlayback, whisperSettings, whisperToken]);
   const channels = useMemo<Channel[]>(
     () => [
       ...crew.channels,
@@ -1331,6 +1438,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         selfName={session.displayName}
         onSelectChannel={joinChannel}
         onSignOut={handleSignOut}
+        whisperSettings={whisperSettings}
+        whisperToken={whisperToken}
+        onSaveWhisper={saveWhisper}
       />
       <div className="shell__main">
         <div
@@ -1340,7 +1450,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           <ChatPanel
             channelName={channel?.name ?? null}
             channelKey={channel ? `${crew.id}:${channel.id}` : null}
-            messages={chatMessages}
+            messages={
+              whisperLines.length > 0
+                ? [...chatMessages, ...whisperLines].sort(
+                    (a, b) => a.time - b.time,
+                  )
+                : chatMessages
+            }
             mentionNames={peers
               .map((p) => p.label)
               .filter((label): label is string => Boolean(label))}
@@ -1366,6 +1482,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             />
           </div>
         </div>
+        {whisperPlaying ? (
+          <div className="whisper-pill" role="status">
+            <span>Whisper playing</span>
+            <button
+              type="button"
+              className="btn btn--ghost media-notice__close"
+              onClick={stopWhisper}
+            >
+              Stop
+            </button>
+          </div>
+        ) : null}
         {mediaNotice ? (
           <div className="media-notice" role="status">
             <span>{mediaNotice}</span>
