@@ -2017,6 +2017,28 @@ button {
   width: auto;
 }
 
+.media-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0 0.75rem 0.5rem;
+  padding: 0.5rem 0.65rem 0.5rem 0.85rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+.media-notice__close {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0.1rem 0.5rem;
+  line-height: 1.2;
+}
+
 .stage-wrap {
   position: relative;
   min-height: 0;

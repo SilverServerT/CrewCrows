@@ -40,6 +40,10 @@ import {
   loadLastChannelId,
   saveLastChannelId,
 } from "../lib/crews";
+import {
+  decideMediaPublish,
+  type MediaCapReason,
+} from "../lib/mediaCaps";
 import { ChatPanel } from "./ChatPanel";
 import {
   clearChatHistory,
@@ -317,6 +321,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const autoJoinScheduledRef = useRef(false);
   const crewRef = useRef(crew);
   crewRef.current = crew;
+  const roomCountsRef = useRef(roomCounts);
+  useEffect(() => {
+    roomCountsRef.current = roomCounts;
+  }, [roomCounts]);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!mediaNotice) return;
+    const timer = setTimeout(() => setMediaNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [mediaNotice]);
   const channels = useMemo<Channel[]>(
     () => [
       ...crew.channels,
@@ -528,6 +543,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     prefsRef.current.camEnabled = false;
   }, [desktop, stagePopped, teardownBridge]);
 
+  function mediaNoticeFor(reason: MediaCapReason): string {
+    switch (reason) {
+      case "video-cam-cap":
+        return "4-camera limit — you're audio-only here.";
+      case "video-publisher-cap":
+        return "6-publisher limit reached — mic stays off.";
+      case "voice-cam-cap":
+        return "12-camera limit — you're audio-only here.";
+      case "voice-publisher-cap":
+        return "24-publisher limit reached — mic stays off.";
+      default:
+        return "Media limit reached — you stay audio-only here.";
+    }
+  }
+
   const joinChannel = useCallback(
     (next: Channel) => {
       teardownBridge();
@@ -554,6 +584,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       prefsRef.current.camEnabled = false;
       setChannel(next);
       saveLastChannelId(crew.id, next.id);
+      // Per-channel media caps: if this channel is already at its
+      // camera cap, say so now (joins always start audio-only anyway).
+      const joinDecision = decideMediaPublish({
+        mode: next.mode,
+        presenceCount: roomCountsRef.current?.[next.id] ?? null,
+        selfPublishing: false,
+      });
+      if (joinDecision.reason === "video-cam-cap") {
+        setMediaNotice("4-camera limit — you joined audio-only.");
+      } else if (!joinDecision.allowMic) {
+        setMediaNotice(mediaNoticeFor(joinDecision.reason));
+      }
     },
     [crew.id, desktop, stagePopped, teardownBridge],
   );
@@ -1047,6 +1089,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const toggleMic = () => {
     if (!micEnabled) {
+      // Per-channel publisher cap (see mediaCaps): never become the
+      // publisher that exceeds the channel's hard bound.
+      if (channel) {
+        const decision = decideMediaPublish({
+          mode: channel.mode,
+          presenceCount: roomCountsRef.current?.[channel.id] ?? null,
+          selfPublishing: micEnabled || camEnabled,
+        });
+        if (!decision.allowMic) {
+          setMediaNotice(mediaNoticeFor(decision.reason));
+          return;
+        }
+      }
       // First enable publishes the mic (iframe reloads via derived src,
       // or the popped stage is rebuilt with the new URL).
       setMicEnabled(true);
@@ -1065,6 +1120,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // Camera can be toggled in video and voice channels; idle stays off.
     if (!channel || channel.mode === "idle") return;
     const next = !camEnabled;
+    if (next) {
+      // Per-channel camera cap: at the cap, stay audio-only (the
+      // existing videodevice=0 path) with a clear notice.
+      const decision = decideMediaPublish({
+        mode: channel.mode,
+        presenceCount: roomCountsRef.current?.[channel.id] ?? null,
+        selfPublishing: micEnabled || camEnabled,
+      });
+      if (!decision.allowCam) {
+        setMediaNotice(mediaNoticeFor(decision.reason));
+        return;
+      }
+    }
     setCamEnabled(next);
     prefsRef.current.camEnabled = next;
     // Inline reload via derived iframeSrc applies videodevice on/off;
@@ -1298,6 +1366,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             />
           </div>
         </div>
+        {mediaNotice ? (
+          <div className="media-notice" role="status">
+            <span>{mediaNotice}</span>
+            <button
+              type="button"
+              className="btn btn--ghost media-notice__close"
+              aria-label="Dismiss notice"
+              onClick={() => setMediaNotice(null)}
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
         <ControlBar
           channel={channel}
           micMuted={micMuted}
