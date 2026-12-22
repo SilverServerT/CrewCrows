@@ -162,6 +162,7 @@ export function ConnectionsSettings({ crews }: Props) {
   const [enabledFlag, setEnabledFlag] = useState(true);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const secretInputRef = useRef<HTMLInputElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const focusOnEditRef = useRef(false);
 
@@ -274,6 +275,11 @@ export function ConnectionsSettings({ crews }: Props) {
       setName(resolved.label);
       prefillNameRef.current = resolved.label;
     }
+    // Bring the provider's fields (URL, auth, model) into view instead of
+    // leaving the user on the chooser grid after picking a provider.
+    window.requestAnimationFrame(() => {
+      urlInputRef.current?.scrollIntoView({ block: "center" });
+    });
   }
 
   /** Secret for the current form values: typed wins, else the saved one (unless clearing). */
@@ -962,6 +968,7 @@ export function ConnectionsSettings({ crews }: Props) {
                 <label className="field">
                   <span>Command line (runs locally, no shell)</span>
                   <input
+                    ref={urlInputRef}
                     value={stdioInputValue(url)}
                     onChange={(e) =>
                       setUrl(
@@ -988,6 +995,7 @@ export function ConnectionsSettings({ crews }: Props) {
                 <label className="field">
                   <span>URL</span>
                   <input
+                    ref={urlInputRef}
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder={template.urlPlaceholder ?? "https://…"}
