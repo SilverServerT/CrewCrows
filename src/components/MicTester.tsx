@@ -84,6 +84,30 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
         },
       });
     } catch (err) {
+      // Device IDs are origin-scoped: the selected id comes from VDO's
+      // enumeration and may not match this frame's top-level getUserMedia
+      // (rig-verified Overconstrained). Fall back to the system default
+      // device and label the result honestly from the actual track.
+      const name0 = err instanceof DOMException ? err.name : "";
+      if (name0 === "OverconstrainedError" || name0 === "NotFoundError") {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            },
+          });
+        } catch (err2) {
+          return failStart(err2);
+        }
+      } else {
+        return failStart(err);
+      }
+    }
+    return useStream(stream);
+
+    function failStart(err: unknown): void {
       const name = err instanceof DOMException ? err.name : "";
       setState({
         phase: "error",
@@ -94,40 +118,41 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
               ? "That microphone isn't available right now — pick another in the list above."
               : "Couldn't open the microphone.",
       });
-      return;
     }
 
-    streamRef.current = stream;
-    const trackLabel =
-      stream.getAudioTracks()[0]?.label || deviceLabel || "System default";
-    try {
-      const ctx = new AudioContext();
-      ctxRef.current = ctx;
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      ctx.createMediaStreamSource(stream).connect(analyser);
-      const data = new Uint8Array(analyser.fftSize);
-      const tick = () => {
-        analyser.getByteTimeDomainData(data);
-        const instant = computePeakLevel(data);
-        levelRef.current = decayPeak(levelRef.current, instant);
-        const pct = Math.min(100, Math.round(levelRef.current * 100));
-        if (barRef.current) {
-          barRef.current.style.width = `${pct}%`;
-          barRef.current.classList.toggle(
-            "mictest__bar--speaking",
-            isSpeakingLevel(levelRef.current),
-          );
-        }
-        if (peakRef.current) peakRef.current.textContent = `${pct}%`;
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      tick();
-    } catch {
-      // Analyser setup failed — the stream itself may still be usable
-      // for record/playback; the bar simply stays at zero.
+    async function useStream(stream: MediaStream) {
+      streamRef.current = stream;
+      const trackLabel =
+        stream.getAudioTracks()[0]?.label || deviceLabel || "System default";
+      try {
+        const ctx = new AudioContext();
+        ctxRef.current = ctx;
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const data = new Uint8Array(analyser.fftSize);
+        const tick = () => {
+          analyser.getByteTimeDomainData(data);
+          const instant = computePeakLevel(data);
+          levelRef.current = decayPeak(levelRef.current, instant);
+          const pct = Math.min(100, Math.round(levelRef.current * 100));
+          if (barRef.current) {
+            barRef.current.style.width = `${pct}%`;
+            barRef.current.classList.toggle(
+              "mictest__bar--speaking",
+              isSpeakingLevel(levelRef.current),
+            );
+          }
+          if (peakRef.current) peakRef.current.textContent = `${pct}%`;
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch {
+        // Analyser setup failed — the stream itself may still be usable
+        // for record/playback; the bar simply stays at zero.
+      }
+      setState({ phase: "live", deviceLabel: trackLabel });
     }
-    setState({ phase: "live", deviceLabel: trackLabel });
   };
 
   const stop = () => {
