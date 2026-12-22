@@ -94,12 +94,38 @@ function shaEqual(a: unknown, b: unknown): boolean {
   );
 }
 
+function stripControlChars(value: string, replacement: string): string {
+  let out = "";
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    out += code <= 0x1f || code === 0x7f ? replacement : ch;
+  }
+  return out;
+}
+
+function stripExcerptControls(value: string): string {
+  let out = "";
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code === 0x0a || code === 0x09) {
+      out += ch;
+    } else if (code > 0x1f && code !== 0x7f) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+const ANSI_ESCAPE_RE = new RegExp(
+  `${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`,
+  "g",
+);
+
 function sanitizeConflicts(conflicts: string[]): string[] {
   const out: string[] = [];
   for (const raw of conflicts) {
     if (typeof raw !== "string") continue;
-    const name = raw
-      .replace(/[\u0000-\u001f\u007f]/g, " ")
+    const name = stripControlChars(raw, " ")
       .trim()
       .slice(0, MAX_CONFLICT_PATH);
     if (!name) continue;
@@ -376,18 +402,15 @@ export function refusalCodeToMessage(code: string | null | undefined): string {
 }
 
 function cleanInline(value: unknown, max: number): string {
-  return String(value ?? "")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
+  return stripControlChars(String(value ?? ""), " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, max);
 }
 
 function cleanExcerpt(value: unknown, max = MAX_LANDING_EXCERPT): string {
-  return String(value ?? "")
-    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+  const withoutAnsi = String(value ?? "").replace(ANSI_ESCAPE_RE, "");
+  return stripExcerptControls(withoutAnsi.replace(/\r\n?/g, "\n"))
     .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, max);
