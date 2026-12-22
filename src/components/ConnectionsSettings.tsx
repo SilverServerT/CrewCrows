@@ -161,6 +161,7 @@ export function ConnectionsSettings({ crews }: Props) {
   const [tagsText, setTagsText] = useState("");
   const [enabledFlag, setEnabledFlag] = useState(true);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const secretInputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const focusOnEditRef = useRef(false);
 
@@ -189,15 +190,17 @@ export function ConnectionsSettings({ crews }: Props) {
   const isStdioField = template.id === "mcp-stdio" || isStdioUrl(url);
 
   useEffect(() => {
-    if (editingId && detailsOpen && focusOnEditRef.current) {
-      focusOnEditRef.current = false;
-      nameInputRef.current?.focus();
-    }
-  }, [editingId, detailsOpen]);
-
-  useEffect(() => {
-    if (editingId) formRef.current?.scrollIntoView({ block: "nearest" });
-  }, [editingId]);
+    if (!editingId || !focusOnEditRef.current) return;
+    focusOnEditRef.current = false;
+    // Show the top of the form (provider + URL + auth) and focus the
+    // API key field when the provider needs one — otherwise editing
+    // opened scrolled down at the optional Name/Details section and
+    // the key field sat off-screen above.
+    formRef.current?.scrollIntoView({ block: "start" });
+    const target =
+      template.auth.type !== "none" ? secretInputRef.current : nameInputRef.current;
+    target?.focus({ preventScroll: true });
+  }, [editingId, template.auth.type]);
 
   function persist(next: ConnectionEntry[]) {
     setConnections(next);
@@ -1041,6 +1044,7 @@ export function ConnectionsSettings({ crews }: Props) {
                     </label>
                     <div className="connections__secret">
                       <input
+                        ref={secretInputRef}
                         id="connections-secret"
                         type={showSecret ? "text" : "password"}
                         value={secretInput}
