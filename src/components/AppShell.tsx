@@ -46,10 +46,12 @@ import {
 import { getSecret } from "../lib/connectionSecrets";
 import {
   fetchModels,
+  fetchOllamaModelInfo,
   isConnectionEnabled,
   loadConnections,
   saveConnections,
   updateConnection,
+  warmOllamaModel,
   type ConnectionEntry,
 } from "../lib/connections";
 import { templateById } from "../lib/connectionTemplates";
@@ -57,6 +59,15 @@ import {
   parseModelChatCommand,
   type ConnectionModelCommand,
 } from "../lib/agentModelCommand";
+import { loadModelFavorites } from "../lib/modelPrefs";
+import {
+  formatModelPickerPrompt,
+  MODEL_PICKER_TTL_MS,
+  parseModelPickerReply,
+  pickRelevantModels,
+  type ModelPickerOption,
+  type ModelPickerReply,
+} from "../lib/agentModelPicker";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import {
   AGENT_FOLLOWUP_WINDOW_MS,
@@ -1000,6 +1011,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const lastAgentAnswerRef = useRef<
     Record<string, { agent: string; owner?: string; ts: number }>
   >({});
+  const modelPickerRef = useRef<{
+    channelId: string;
+    connectionId: string;
+    connectionName: string;
+    handle: string;
+    options: ModelPickerOption[];
+    ts: number;
+  } | null>(null);
   useEffect(() => {
     channelIdRef.current = channel?.id ?? null;
   }, [channel]);
@@ -1998,27 +2017,192 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [appendChat, receiveAgentJob],
   );
 
-  // Chat-driven local model switching: "@ollama use qwen3:8b",
-  // "@ollama models". Local-only admin command (not broadcast to the room);
-  // the confirmation renders locally with the agent's AI attribution.
+  const appendLocalAgentReply = useCallback(
+    (
+      channelId: string,
+      name: string,
+      handle: string,
+      model: string | undefined,
+      text: string,
+    ) => {
+      appendChat(
+        {
+          text,
+          from: sessionRef.current.displayName,
+          agent: {
+            name,
+            handle,
+            ...(model ? { model } : {}),
+          },
+          self: false,
+          time: Date.now(),
+        },
+        channelId,
+      );
+    },
+    [appendChat],
+  );
+
+  const switchLocalAgentModel = useCallback(
+    async (
+      connectionId: string,
+      connectionName: string,
+      handle: string,
+      nextModelRaw: string,
+      channelId: string,
+    ) => {
+      const all = loadConnections();
+      const conn = all.find((c) => c.id === connectionId);
+      if (!conn) {
+        appendLocalAgentReply(
+          channelId,
+          connectionName,
+          handle,
+          undefined,
+          "That agent connection is no longer available on this device.",
+        );
+        return;
+      }
+      const nextModel = nextModelRaw.trim();
+      const updated = updateConnection(all, conn.id, {
+        name: conn.name,
+        kind: conn.kind,
+        url: conn.url,
+        note: conn.note,
+        crewId: conn.crewId,
+        model: nextModel,
+        tags: conn.tags,
+        templateId: conn.templateId,
+        enabled: isConnectionEnabled(conn),
+        agentHandle: conn.agentHandle,
+        shared: conn.shared,
+      });
+      if (!updated.ok) {
+        appendLocalAgentReply(
+          channelId,
+          conn.name,
+          handle,
+          undefined,
+          `Couldn't switch model: ${updated.error}`,
+        );
+        return;
+      }
+      saveConnections(updated.connections);
+      refreshConnections();
+      lastAgentAnswerRef.current[channelId] = {
+        agent: conn.name,
+        owner: sessionRef.current.displayName,
+        ts: Date.now(),
+      };
+      if (conn.templateId === "ollama") {
+        appendLocalAgentReply(
+          channelId,
+          conn.name,
+          handle,
+          nextModel,
+          `Switching to ${nextModel} — loading…`,
+        );
+        const template = templateById(conn.templateId ?? undefined) ?? undefined;
+        const secret = getSecret(conn.id);
+        const loaded = await warmOllamaModel(conn, nextModel, {
+          template,
+          secret: secret?.secret,
+          username: secret?.username,
+        });
+        if (loaded.ok) {
+          appendLocalAgentReply(
+            channelId,
+            conn.name,
+            handle,
+            nextModel,
+            `Switched to ${nextModel} — loaded and ready.`,
+          );
+        } else {
+          appendLocalAgentReply(
+            channelId,
+            conn.name,
+            handle,
+            nextModel,
+            `Switched to ${nextModel}, but loading failed: ${loaded.error}`,
+          );
+        }
+        return;
+      }
+      appendLocalAgentReply(
+        channelId,
+        conn.name,
+        handle,
+        nextModel,
+        `Model set to ${nextModel}.`,
+      );
+    },
+    [appendLocalAgentReply, refreshConnections],
+  );
+
+  const handleModelPickerReply = useCallback(
+    async (
+      picker: {
+        channelId: string;
+        connectionId: string;
+        connectionName: string;
+        handle: string;
+        options: ModelPickerOption[];
+        ts: number;
+      },
+      reply: ModelPickerReply,
+    ) => {
+      if (reply.kind === "cancel") {
+        modelPickerRef.current = null;
+        const conn = loadConnections().find((c) => c.id === picker.connectionId);
+        appendLocalAgentReply(
+          picker.channelId,
+          picker.connectionName,
+          picker.handle,
+          conn?.model,
+          `Cancelled — keeping ${conn?.model || "the current model"}.`,
+        );
+        return;
+      }
+      const option = picker.options[reply.index - 1];
+      if (!option) {
+        const range =
+          picker.options.length > 1 ? `1-${picker.options.length}` : "1";
+        appendLocalAgentReply(
+          picker.channelId,
+          picker.connectionName,
+          picker.handle,
+          undefined,
+          `Pick ${range} or x to cancel.`,
+        );
+        picker.ts = Date.now();
+        return;
+      }
+      modelPickerRef.current = null;
+      await switchLocalAgentModel(
+        picker.connectionId,
+        picker.connectionName,
+        picker.handle,
+        option.model,
+        picker.channelId,
+      );
+    },
+    [appendLocalAgentReply, switchLocalAgentModel],
+  );
+
+  // Chat-driven local model switching: "@ollama models" shows a small
+  // numbered picker (favorites/current/text/image), "@ollama use <model>"
+  // switches directly. Local-only admin: never broadcast to the room.
   const runModelChatCommand = useCallback(
     async (cmd: ConnectionModelCommand) => {
       const channelId = channelIdRef.current;
+      if (!channelId) return;
       const reply = (text: string, model?: string) => {
-        if (!channelId) return;
-        appendChat(
-          {
-            text,
-            from: sessionRef.current.displayName,
-            agent: {
-              name: cmd.connectionName,
-              handle: cmd.handle,
-              ...(model ? { model } : {}),
-            },
-            self: false,
-            time: Date.now(),
-          },
+        appendLocalAgentReply(
           channelId,
+          cmd.connectionName,
+          cmd.handle,
+          model,
+          text,
         );
       };
       const all = loadConnections();
@@ -2035,25 +2219,47 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         username: secret?.username,
       };
       if (cmd.kind === "list") {
-        const result = await fetchModels(conn, fetchDeps);
-        if (!result.ok) {
-          reply(`Couldn't list models: ${result.error}`);
-          return;
+        let infos: Array<{ id: string; capabilities?: string[] }>;
+        if (conn.templateId === "ollama") {
+          const listed = await fetchOllamaModelInfo(conn, fetchDeps);
+          if (!listed.ok) {
+            reply(`Couldn't list models: ${listed.error}`);
+            return;
+          }
+          infos = listed.models.map((m) => ({
+            id: m.id,
+            capabilities: m.capabilities,
+          }));
+        } else {
+          const listed = await fetchModels(conn, fetchDeps);
+          if (!listed.ok) {
+            reply(`Couldn't list models: ${listed.error}`);
+            return;
+          }
+          infos = listed.models.map((id) => ({ id }));
         }
-        if (result.models.length === 0) {
+        if (infos.length === 0) {
           reply("The provider returned no models.");
           return;
         }
-        const shown = result.models.slice(0, 40).join(", ");
-        reply(
-          `Models: ${shown}${
-            result.models.length > 40
-              ? ` … (+${result.models.length - 40} more)`
-              : ""
-          }`,
-        );
+        const favorites = loadModelFavorites()[conn.id] ?? [];
+        const options = pickRelevantModels(infos, favorites, conn.model ?? "");
+        if (options.length === 0) {
+          reply("The provider returned no models.");
+          return;
+        }
+        modelPickerRef.current = {
+          channelId,
+          connectionId: conn.id,
+          connectionName: conn.name,
+          handle: cmd.handle,
+          options,
+          ts: Date.now(),
+        };
+        reply(formatModelPickerPrompt(conn.name, options));
         return;
       }
+      modelPickerRef.current = null;
       let nextModel = cmd.model.trim();
       if (conn.templateId === "ollama") {
         const listed = await fetchModels(conn, fetchDeps);
@@ -2072,35 +2278,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
         nextModel = match;
       }
-      const updated = updateConnection(all, conn.id, {
-        name: conn.name,
-        kind: conn.kind,
-        url: conn.url,
-        note: conn.note,
-        crewId: conn.crewId,
-        model: nextModel,
-        tags: conn.tags,
-        templateId: conn.templateId,
-        enabled: isConnectionEnabled(conn),
-        agentHandle: conn.agentHandle,
-        shared: conn.shared,
-      });
-      if (!updated.ok) {
-        reply(`Couldn't switch model: ${updated.error}`);
-        return;
-      }
-      saveConnections(updated.connections);
-      refreshConnections();
-      if (channelId) {
-        lastAgentAnswerRef.current[channelId] = {
-          agent: conn.name,
-          owner: sessionRef.current.displayName,
-          ts: Date.now(),
-        };
-      }
-      reply(`Model set to ${nextModel}.`, nextModel);
+      await switchLocalAgentModel(
+        conn.id,
+        conn.name,
+        cmd.handle,
+        nextModel,
+        channelId,
+      );
     },
-    [appendChat, refreshConnections],
+    [appendLocalAgentReply, switchLocalAgentModel],
   );
 
   const sendAgentJob = useCallback(
@@ -2126,6 +2312,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         channel.id,
       );
       lastSentChatRef.current = { text: trimmed, ts: Date.now() };
+      // Pending in-chat model picker: numeric/x replies are local-only.
+      const pendingPicker = modelPickerRef.current;
+      if (pendingPicker) {
+        if (
+          pendingPicker.channelId === channel.id &&
+          Date.now() - pendingPicker.ts <= MODEL_PICKER_TTL_MS
+        ) {
+          const pickerReply = parseModelPickerReply(trimmed);
+          if (pickerReply) {
+            void handleModelPickerReply(pendingPicker, pickerReply);
+            return;
+          }
+        }
+        modelPickerRef.current = null;
+      }
       // Local model-admin command in chat: handled locally (not broadcast).
       const modelCommand = parseModelChatCommand(trimmed, loadConnections());
       if (modelCommand) {
@@ -2211,7 +2412,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         );
       }
     },
-    [appendChat, channel, dispatchAgentJob, runModelChatCommand],
+    [
+      appendChat,
+      channel,
+      dispatchAgentJob,
+      handleModelPickerReply,
+      runModelChatCommand,
+    ],
   );
 
   const sendChatImage = useCallback(

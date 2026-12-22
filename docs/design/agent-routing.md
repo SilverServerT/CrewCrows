@@ -128,3 +128,15 @@ rendered locally with the agent's AI attribution):
 Ollama switches validate against the installed `/api/tags` list and report a
 clear error with the `models` hint if the name isn't installed. Handles stay
 stable (connection `agentHandle`), and the chosen model persists locally.
+
+### Interactive chat model picker
+
+`@handle models` now renders a compact numbered picker (max 4) chosen for
+relevance: favorites (`fav`), the current model (`current`), plus at least one
+plain-text (`txt`) and one image/vision-capable (`img`) model when available;
+embedding-only models are hidden. Ollama capabilities come from
+`/api/tags`. Replying `1`-`4` locally selects that model and loads it
+(`warmOllamaModel` → `/api/generate` empty prompt + keep_alive), announcing
+`Switching to … — loading…` and then `Switched to … — loaded and ready.`;
+`x` cancels. These replies are local-only (never broadcast); the picker expires
+after 2 minutes and any other chat message dismisses it.

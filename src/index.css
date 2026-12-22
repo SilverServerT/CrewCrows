@@ -4522,3 +4522,7 @@ button {
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
+
+.chat__text {
+  white-space: pre-wrap;
+}

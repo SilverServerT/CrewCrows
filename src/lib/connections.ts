@@ -1048,3 +1048,149 @@ export async function fetchModels(
   if (!result.ok) return result;
   return { ok: true, models: result.models.map((m) => m.id) };
 }
+
+export type OllamaModelInfo = {
+  id: string;
+  capabilities: string[];
+};
+
+export type FetchOllamaModelInfoResult =
+  | { ok: true; models: OllamaModelInfo[] }
+  | { ok: false; error: string };
+
+/** Parse Ollama `/api/tags` including each model's capabilities (vision, …). */
+export function parseOllamaModelInfo(
+  bodyText: string,
+): OllamaModelInfo[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const models = (parsed as { models?: unknown }).models;
+  if (!Array.isArray(models)) return null;
+  const out: OllamaModelInfo[] = [];
+  const seen = new Set<string>();
+  for (const item of models) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id =
+      typeof rec.name === "string" && rec.name.trim()
+        ? rec.name.trim()
+        : typeof rec.model === "string" && rec.model.trim()
+          ? rec.model.trim()
+          : "";
+    if (!id || seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
+    const rawCaps = rec.capabilities;
+    const capabilities = Array.isArray(rawCaps)
+      ? rawCaps
+          .filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+          .map((c) => c.trim().toLowerCase())
+      : [];
+    out.push({ id, capabilities });
+    if (out.length >= FETCH_MODELS_CAP) break;
+  }
+  return out;
+}
+
+/** Fetch Ollama `/api/tags` with capabilities (vision etc.) for the picker. */
+export async function fetchOllamaModelInfo(
+  entry: Pick<ConnectionEntry, "url" | "templateId">,
+  deps: ProbeConnectionDeps & { modelsPath?: string } = {},
+): Promise<FetchOllamaModelInfoResult> {
+  const template = resolveTemplate(entry, deps);
+  const modelsPath = deps.modelsPath ?? template?.modelsPath ?? "/api/tags";
+  const url = joinUrlPath(entry.url, modelsPath);
+  const headers = template
+    ? connectionAuthHeaders(template, deps.secret, deps.username)
+    : undefined;
+  const timeoutMs = deps.timeoutMs ?? FETCH_MODELS_TIMEOUT_MS;
+  let res: RawResponse;
+  try {
+    res = await timedRequest(url, "GET", headers, undefined, timeoutMs, deps);
+  } catch (err) {
+    if (isAbortError(err)) {
+      return { ok: false, error: "timeout — no answer within 15s." };
+    }
+    return {
+      ok: false,
+      error: "network — couldn't reach the server (DNS, connection, or CORS).",
+    };
+  }
+  if (res.status === 401 || res.status === 403) {
+    return {
+      ok: false,
+      error: `auth rejected (HTTP ${res.status}) — check the credential.`,
+    };
+  }
+  if (res.status < 200 || res.status >= 300) {
+    return { ok: false, error: `server answered HTTP ${res.status}.` };
+  }
+  const models = parseOllamaModelInfo(res.bodyText);
+  if (!models) {
+    return {
+      ok: false,
+      error: "bad shape — couldn't read a model list from that response.",
+    };
+  }
+  return { ok: true, models };
+}
+
+export const OLLAMA_LOAD_TIMEOUT_MS = 180_000;
+
+export type WarmOllamaResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Load an Ollama model into memory (POST /api/generate with an empty
+ * prompt + keep_alive) so the next chat reply doesn't hit a cold start.
+ */
+export async function warmOllamaModel(
+  entry: Pick<ConnectionEntry, "url" | "templateId">,
+  model: string,
+  deps: ProbeConnectionDeps = {},
+): Promise<WarmOllamaResult> {
+  const name = (model ?? "").trim();
+  if (!name) return { ok: false, error: "No model selected." };
+  const url = joinUrlPath(entry.url, "/api/generate");
+  const timeoutMs = deps.timeoutMs ?? OLLAMA_LOAD_TIMEOUT_MS;
+  let res: RawResponse;
+  try {
+    res = await timedRequest(
+      url,
+      "POST",
+      { "content-type": "application/json" },
+      JSON.stringify({
+        model: name,
+        prompt: "",
+        stream: false,
+        keep_alive: "10m",
+      }),
+      timeoutMs,
+      deps,
+    );
+  } catch (err) {
+    if (isAbortError(err)) {
+      return { ok: false, error: "timeout — model still loading." };
+    }
+    return { ok: false, error: "network — couldn't reach Ollama." };
+  }
+  if (res.status < 200 || res.status >= 300) {
+    let detail = "";
+    try {
+      const parsed = JSON.parse(res.bodyText) as { error?: unknown };
+      if (typeof parsed.error === "string") detail = parsed.error.trim();
+    } catch {
+      // ignore non-JSON body
+    }
+    return {
+      ok: false,
+      error: detail
+        ? `Ollama: ${detail.slice(0, 200)}`
+        : `Ollama answered HTTP ${res.status}.`,
+    };
+  }
+  return { ok: true };
+}

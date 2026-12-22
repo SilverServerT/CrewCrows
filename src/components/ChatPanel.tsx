@@ -541,7 +541,7 @@ export function ChatPanel({
                   </button>
                 </span>
               ) : message.text ? (
-                <span>
+                <span className="chat__text">
                   {(chunksById.get(message.id) ?? []).map((chunk, i) =>
                     chunk.type === "link" ? (
                       <a
