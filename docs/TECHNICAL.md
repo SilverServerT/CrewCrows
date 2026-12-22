@@ -1,8 +1,15 @@
 # Crew Crow's — Technical Handoff
 
-Last updated: 2026-12-21 · HEAD: see `git log --oneline -5` · Installers in `release/` are **paused** (see §9)
+Last updated: 2026-12-22 · HEAD: see `git log --oneline -5` · Installers in `release/` are **paused** (see §9)
 
 Read this first when resuming. Companion design doc: `docs/passkey-lobby-plan.md` (per-user passkey lobby + Python guardian spike results + rate limits).
+
+## Where we are now (2026-12-22)
+
+- **Live window is on the current build and verified in place:** General connected solo (cam/mic off), 4callers empty-room background showing, emoji toggle live in the composer. If placeholders ever “disappear”, check the loaded bundle hash first (§16) — that exact false alarm happened today.
+- **Done and committed:** app-owned layout presets (Stack/Grid/Row), per-slot `4callers` tile placeholders, empty-room 4callers background + black self-preview hide, in-field emoji toggle. 94 unit tests passing.
+- **Paused:** installers. On-disk `release/` artifacts are 1.12.0 and predate layout presets, slot placeholders, and the emoji toggle. Cook only when the owner says so (§9).
+- **Next, in order:** two-peer cam-off placeholder screenshot · cook on owner word · passkey implementation decisions (Q1–Q12) · video-quality stats spike (§12/§13).
 
 ---
 
@@ -26,7 +33,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/components/Sidebar.tsx` | Crews list, channels, members, Settings popup (video crop / mic / audio filters / crew settings incl. rotate) |
 | `src/components/Stage.tsx` | Video stage idle state (welcome card + banner backdrop), iframe |
 | `src/components/ControlBar.tsx` | Mic/Cam icon-only crow-badge buttons with tooltips, Pop out/Pin/Leave |
-| `src/components/ChatPanel.tsx` | Chat (left of stage), linkification, images, emoji picker, typing crow, resizable via drag handle |
+| `src/components/ChatPanel.tsx` | Chat (left of stage), linkification, images, emoji picker (in-field 🙂 toggle), typing crow, resizable via drag handle |
 | `src/components/PresenceObserver.tsx` | Hidden `&director` iframe polling `getDetails` for per-channel counts |
 | `src/components/CrowBadge.tsx` | Status crow badges (voice/afk/typing/muted/online/offline/camOn/camOff/unmuted/silent/active) |
 | `src/components/CrowAvatar.tsx` | Random-but-deterministic profile crows (see §7) |
@@ -44,8 +51,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/fonts.css` | Generated `@font-face` for UI fonts |
 | `scripts/extract_brand_assets.py` | Reproducible asset extraction (Pillow; asserts source sizes) |
 | `electron/main.cjs` | Windows, pin, tray, pop-out stage IPC, downloads, media permissions, external-link handler |
-| `electron/preload.cjs` | `window.crewDesktop` bridge |
-| `electron/vdoThemePreload.cjs` | Injected into **every frame**; fetches theme CSS via sync IPC and appends `<style id="crew-theme">` (see §8) |
+| `electron/preload.cjs` | `window.crewDesktop` bridge (theme injection preload was tried and removed — see §8) |
 | `electron/stage.html`, `stage-preload.cjs`, `stage.js` | Pop-out stage window hosting the VDO iframe |
 | `docs/passkey-lobby-plan.md` | Passkey lobby design + guardian spike + rate limits (not yet implemented) |
 | `docs/TECHNICAL.md` | This file |
@@ -126,7 +132,7 @@ Rejected placements (tried 2026-12-22, each corrected by the owner — do not re
 
 ## 9. Builds (PAUSED — do not cook until owner says so)
 
-Artifacts land in `release/` (gitignored). Current on-disk installers predate: settings popup, avatars, icon-only buttons, inverse badges, lighter palette, accent spectrum, fonts, in-app theme, voice-cam toggle. They **do** include: Crew Crow's branding, clickable links, gradient tiles/counters, cam-off CSS silhouette, online/cam-on badges.
+Artifacts land in `release/` (gitignored). Current on-disk installers (1.12.0) predate: app-owned layout presets, per-slot/empty-room 4callers placeholders, in-field emoji toggle, and the `#videosource` cam-off fix (plus everything listed in older notes: settings popup, avatars, icon-only buttons, inverse badges, accent spectrum, fonts). They **do** include: Crew Crow's branding, clickable links, gradient tiles/counters, cam-off CSS silhouette, online/cam-on badges, video quality caps.
 
 - **Windows generic (friend builds):** build with env cleared so nothing is baked in, then `electron-builder --win nsis portable`:
   `VITE_VDO_ROOM= VITE_VDO_PASSWORD= VITE_INVITE_HASHES= VITE_GUEST_PASSWORD_HASH= npm run build`
@@ -137,7 +143,7 @@ Artifacts land in `release/` (gitignored). Current on-disk installers predate: s
 
 ## 10. Testing
 
-- `npm test` (Vitest, 91 tests at last run), `npm run lint` (oxlint; one pre-existing react-refs warning in AppShell is expected), `npm run build`.
+- `npm test` (Vitest, 94 tests at last run), `npm run lint` (oxlint; one pre-existing react-refs warning in AppShell is expected), `npm run build`.
 - No React/DOM component tests; visual QA is via CDP against Electron instances.
 - **Rig recipe (isolated, safe):** separate `HOME=/tmp/opencode/crewtest-home` (A), `crewtest2-home` (B), `crewtest3-home` (C); Xvfb `:99` (`CREW_OZONE=x11` for lean GPU-off runs); vite dev on **5199** with generic env (`VITE_VDO_ROOM=` etc. + `--bypass-lock`); Electron with `--remote-debugging-port=9231/9234/9236`, `--mute-audio` on any instance that might hear a peer (**fake mic is a loud test tone — always mute rigs that can hear it**), `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream` for fake cameras. **Never** touch ports 9226/5173 (the owner’s live app), the real camera, or the owner’s profile. Helper CDP scripts live in `/tmp/opencode/cdp-*.mjs` (may not persist — recreate from patterns in git history shell logs if gone). Known hazard: 3 simultaneous rig Electrons OOM/slow under machine load — prefer 1–2 peers, sequential joins, and check `uptime` first.
 - The owner’s live instance (CDP 9226) may be in a call — **never reload/restart it without checking**; idle-state reloads for screenshots have been acceptable so far.
@@ -153,9 +159,9 @@ Full plan: `docs/passkey-lobby-plan.md`. Short version:
 - **Broadcast mode (deferred research B1–B6 in plan):** possible scaling path beyond ~6 video users (one broadcaster PC). All specifics unverified.
 - Open owner questions Q1–Q12 in plan §7 (owner-offline acceptance, soft-vs-hard ban default, copy-link for passkey crews, builtin crews in v1, label collisions, co-owners, hashes-only vs plaintext backup, expiry, limits surface, slow-mode collateral, cap numbers, alerting).
 
-## 12. Video quality (researched, not implemented)
+## 12. Video quality (caps implemented; stats spike pending)
 
-Current: `quality=0` (1080p capture, 4000 kbps target) — likely already throttled in practice. Verified params (docs.vdo.ninja): capture `quality`/`width`/`height`/`maxframerate` (join-time only; prefer `quality=1` 720p + `maxframerate=30` over strict width/height), publisher ceilings `ovb`/`mvb`/`rbr`, viewer total budget `trb` (split across visible feeds; a connected director’s `trb` may override guests — **our hidden presence director has no `trb` and may pin everyone to the 500 kbps default: verify first in spike, likely fix is `&trb=` on `buildPresenceUrl`**). Runtime receiver-side `{bitrate}`/`{scale}` commands adjust without reload; capture changes need republish. Recommended ladder: 720p30 capture for all; per-feed 1500 kbps @2 people → 1000 @3–4 → 700 @5–6, `trb = perFeed×(N−1)`. Measure via `{getStats:true}` replies (`stats.outbound[viewer].resolution` etc. — dump raw once, key names drift) and assert “Quality limited by ≠ cpu”. SPIKE BEFORE ANY DEFAULT CHANGE, on a free machine.
+Implemented (`buildVdoUrl`): capture `quality=1` (720p) + `maxframerate=30`, publisher ceilings `ovb=1000`/`mvb=1200`/`rbr=1000`, viewer total `trb=3000`, receiver `scale=60`; the hidden presence director also pins `trb=3000` (`buildPresenceUrl`). Still unverified: the *achieved* bitrate/resolution under these caps, and whether asserting the ladder in the research below holds in practice. Measure via `{getStats:true}` replies (`stats.outbound[viewer].resolution` etc. — dump raw once, key names drift) and assert “Quality limited by ≠ cpu”. Runtime receiver-side `{bitrate}`/`{scale}` commands adjust without reload; capture changes need republish. SPIKE BEFORE ANY FURTHER DEFAULT CHANGE, on a free machine.
 
 ## 13. Pending / next steps (in order)
 
@@ -176,7 +182,15 @@ Current: `quality=0` (1080p capture, 4000 kbps target) — likely already thrott
 ## 15. Recent git history (newest first)
 
 ```
-24c7b30 Inject VDO theme in-app instead of base64css URL
+c15dff9 Emoji toggle as in-field icon button
+b08245c Docs: empty-room background rig-verified
+c29e88f 4callers stage background when no cameras; hide black self-preview
+7f5c286 Per-slot crow placeholders under video tiles
+6c08553 App-owned mixer layout presets; drop solo stage overlay
+48fd6f1 Hide brand lockup in-channel; tighten solo banner overlay
+2c470cc Right-size published/received video for small tiles
+75a648d Drop rows param; default mixer stacks in narrow stage
+24c7b30 Inject VDO theme in-app instead of base64css URL (later reverted — see §8)
 c389896 Icon button tooltips + speaking badge swap; scrollable gate
 0082d30 Settings popup menu; hidden scrollbars; wider default chat
 4fa5373 Random crow profile pictures, assigned by display name
@@ -192,3 +206,18 @@ bae954a Fix tile counters/tints for grid layout; prettier cam-off avatar
 60ada69 Crews: generic binary with create/join start screen and server switching
 530ab5a Simplify joining: invite is the credential, no lobby code
 ```
+
+## 16. Lessons learned (hard-won, 2026-12-22 placeholder saga)
+
+Written after the `4callers` placeholder work looped through several wrong placements before settling (§8). Each lesson cost a correction cycle; all are cheap to apply up front:
+
+1. **The running bundle is the product.** “They’re gone again” turned out to be the live window still executing the pre-fix `dist/` JS (verified by loaded `script[src]`, a missing `.stage__slots-bg` in the DOM, and the iframe theme lacking `#videosource`). Before debugging code, prove *which build is running*: loaded asset hash, DOM markers, decoded iframe URL. `dist/` on disk ≠ window in memory.
+2. **Cross-origin iframes admit exactly one proven styling channel.** Preload, `insertCSS`, protocol rewrite, and CDP auto-attach all failed to reach VDO's OOPIF; `&base64css=` works. Its budget is nested base64 (CSS containing data-URIs, then base64-encoded again for the URL) under nginx's ~8k header limit (414 otherwise) — measured by a guard test, not vibes.
+3. **Computed style ≠ pixels.** The slot background was correctly computed while the tile rendered black: a disabled-but-live video track paints opaque frames over any background. Probe the media layer too (track `enabled`/`readyState`, `videoWidth`, readyState) before concluding CSS is broken. Conversely, CSS *can* win when targeted precisely (`#videosource{display:none}` for the self-preview).
+4. **Undocumented VDO behaviour is a hypothesis, not an API.** `&rows=` broke tile creation; `&videodevice=0` still yields a black self-preview; `&requireapproval` needs an undocumented eval path and fails open without a director. Probe live (CDP attributes/tracks/stats) and prefer app-owned mechanisms (CSS grid layout presets over mixer params) where the choice exists.
+5. **Placement is semantics.** The same image in the idle stage, crew list, a solo overlay, and under room tiles are four different features; each wrong guess cost a full revert cycle. Name the surface (“in-room background when no cameras connected”) before building, and screenshot-verify in that exact surface.
+6. **Commit working states immediately.** The first correct placeholder look existed only as an uncommitted working tree + rig screenshots and had to be reconstructed. Screenshots in `/tmp/opencode` do not survive; commits do.
+7. **Design around the signals that actually exist.** Bridge peer events carry view/push + label only; presence `getDetails` gives per-group stream counts. There is no per-peer “camera on” flag, so the empty-room background keys off presence count ≤ 1 — an approximation, documented as such, rather than a synthesized peer state (same rule as remote mute/AFK badges in §7).
+8. **Legacy VDO paths often work where modern ones don’t.** `{action:"sendChat"}` reaches `&hidechat` receivers; `{sendChat}` is suppressed. Verify against the receiver’s actual URL config before “modernizing” transport code.
+9. **Verification ladder: unit → DOM/computed probe → screenshot.** Each rung caught a different failure class in this saga (length guard, black track, placement). Tests passing while the tile was black is the standing warning against stopping at rung one.
+10. **Rig discipline protects the live window and the evidence.** Fake devices only, `--mute-audio` anywhere a fake mic could be heard, separate `HOME`/ports (never 9226/5173, never the real camera/mic/profile), check `uptime` first — under load, rigs OOM and produce misleading empty results (§10).
