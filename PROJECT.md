@@ -51,7 +51,8 @@ cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
 docs are copied into `docs/design/` in the repo:
 `connections-design.md` (provider catalog + phased plan),
 `hotload-design.md`, `merge-master-design.md`, `git-landing-ux.md`,
-`cam-crash-report.md`, `viewlinks-spike-REPORT.md`.
+`cam-crash-report.md`, `viewlinks-spike-REPORT.md`. Retrospective:
+`docs/LESSONS.md` (visual, QA, failures, good patterns).
 
 ## 3. Stack & architecture (one screen)
 
