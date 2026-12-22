@@ -92,10 +92,18 @@ docs are copied into `docs/design/` in the repo:
 
 Done and committed (verify via `git log` in each repo; recent first):
 
-- **Connections P1+:** provider templates with prefilled forms, separate
-  secrets storage (`crew.connections.secrets.v1`, never exported),
-  template-aware probe, fetch-models, main-process fetch proxy (CORS).
-  Execution today is still Ollama-shaped only — see roadmap.
+- **Connections (full):** provider templates with prefilled forms + redesigned
+  setup UI (provider cards, numbered steps, result banner, MCP tools list),
+  separate secrets storage (`crew.connections.secrets.v1`, never exported),
+  template-aware probe, fetch-models, main-process fetch proxy (CORS-proof).
+  Shared-agent exec adapters: Ollama, OpenAI-compatible (LM Studio, llama.cpp,
+  vLLM, OpenAI, Groq, OpenRouter, Together, Gemini-compat, GitHub Models),
+  Anthropic, OpenCode (v2, reused sessions; permission prompts not yet
+  interactive). MCP client: streamable HTTP + stdio (`stdio://…`), handshake +
+  tools/list (+ callMcpTool helper); GitHub MCP + GitHub Models templates.
+  **Gemini image generation** (owner-only, local key): `image` connection kind +
+  template, chat composer “AI image” → native generateContent → bounded JPEG
+  shared in chat. MVP: local-only; MCP tools not yet driven by the agent loop.
 - **Camera cap done right:** counts *actual cameras* via director
   `videoVisible` (not raw streams), 4-cam cap per video channel; at cap,
   cam is denied and the peer gets a **live audio-only seat** (mic on)
