@@ -590,3 +590,443 @@ describe("dispatcher rejections and runnable helpers", () => {
     );
   });
 });
+
+function stdioMcpConnection(): ConnectionEntry {
+  return {
+    id: "mcp-1",
+    name: "Mock MCP",
+    kind: "mcp",
+    url: "stdio://mock mcp server",
+    templateId: "mcp-stdio",
+  };
+}
+
+function toolMcpDeps(tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>, onCall: (name: string, args: Record<string, unknown>) => Promise<{ ok: true; text: string } | { ok: false; error: string }>) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  return {
+    calls,
+    deps: {
+      stdioToolsFn: async () => ({ ok: true as const, tools }),
+      stdioCallFn: async (args: {
+        command: string;
+        name: string;
+        arguments?: Record<string, unknown>;
+        timeoutMs?: number;
+      }) => {
+        const callArgs = args.arguments ?? {};
+        calls.push({ name: args.name, args: callArgs });
+        return onCall(args.name, callArgs);
+      },
+    },
+  };
+}
+
+describe("runAgentJobForConnection: MCP tool-use loop (OpenAI-compatible)", () => {
+  it("executes tool_calls, sends tool results back, and returns the final answer", async () => {
+    const responses = [
+      jsonResponse(200, {
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {
+                  id: "call_1",
+                  type: "function",
+                  function: { name: "search", arguments: '{"q":"cats"}' },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      jsonResponse(200, {
+        choices: [{ message: { role: "assistant", content: "Found cats" } }],
+      }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const mcp = toolMcpDeps(
+      [
+        {
+          name: "search",
+          description: "Search docs",
+          inputSchema: { type: "object", properties: { q: { type: "string" } } },
+        },
+      ],
+      async (_name, args) => ({ ok: true, text: `result for ${String(args.q)}` }),
+    );
+
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "openai",
+          url: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          templateId: "openai",
+        }),
+        secret: { secret: "sk-test" },
+        prompt: "find cats",
+      },
+      {
+        fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
+    );
+
+    expect(text).toBe("Found cats");
+    expect(calls).toHaveLength(2);
+    expect(mcp.calls).toEqual([
+      { name: "search", args: { q: "cats" } },
+    ]);
+
+    const firstBody = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
+    expect(firstBody.tool_choice).toBe("auto");
+    expect(firstBody.tools).toEqual([
+      {
+        type: "function",
+        function: {
+          name: "search",
+          description: "Search docs",
+          parameters: { type: "object", properties: { q: { type: "string" } } },
+        },
+      },
+    ]);
+    const firstMessages = firstBody.messages as Array<Record<string, unknown>>;
+    expect(firstMessages[0]?.role).toBe("system");
+    expect(firstMessages[1]).toEqual({ role: "user", content: "find cats" });
+
+    const secondBody = JSON.parse(String(calls[1]?.body)) as Record<string, unknown>;
+    const secondMessages = secondBody.messages as Array<Record<string, unknown>>;
+    expect(secondMessages.map((m) => m.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "tool",
+    ]);
+    const assistant = secondMessages[2] as {
+      tool_calls: Array<{ id: string }>;
+    };
+    expect(assistant.tool_calls[0]?.id).toBe("call_1");
+    expect(secondMessages[3]).toEqual({
+      role: "tool",
+      tool_call_id: "call_1",
+      content: "result for cats",
+    });
+  });
+
+  it("tolerates empty/invalid JSON arguments as {}", async () => {
+    const responses = [
+      jsonResponse(200, {
+        choices: [
+          {
+            message: {
+              content: "",
+              tool_calls: [
+                {
+                  id: "bad_args",
+                  type: "function",
+                  function: { name: "search", arguments: "{not json" },
+                },
+                {
+                  id: "empty_args",
+                  type: "function",
+                  function: { name: "search", arguments: "" },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      jsonResponse(200, {
+        choices: [{ message: { content: "done" } }],
+      }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const mcp = toolMcpDeps([{ name: "search" }], async () => ({
+      ok: true,
+      text: "ok",
+    }));
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "https://api.openai.com/v1",
+          model: "m",
+          templateId: "openai",
+        }),
+        prompt: "hi",
+      },
+      {
+        fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
+    );
+    expect(text).toBe("done");
+    expect(mcp.calls).toEqual([
+      { name: "search", args: {} },
+      { name: "search", args: {} },
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("returns tool errors as tool-result text and still finishes the job", async () => {
+    const responses = [
+      jsonResponse(200, {
+        choices: [
+          {
+            message: {
+              tool_calls: [
+                {
+                  id: "call_err",
+                  type: "function",
+                  function: { name: "search", arguments: "{}" },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      jsonResponse(200, {
+        choices: [{ message: { content: "sorry, tool failed" } }],
+      }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const mcp = toolMcpDeps([{ name: "search" }], async () => ({
+      ok: false,
+      error: "tool exploded",
+    }));
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "https://api.openai.com/v1",
+          model: "m",
+          templateId: "openai",
+        }),
+        prompt: "hi",
+      },
+      {
+        fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
+    );
+    expect(text).toBe("sorry, tool failed");
+    const secondBody = JSON.parse(String(calls[1]?.body)) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    const toolMessage = secondBody.messages.find((m) => m.role === "tool");
+    expect(String(toolMessage?.content)).toContain("Error:");
+    expect(String(toolMessage?.content)).toContain("tool exploded");
+  });
+
+  it("caps the loop at 5 iterations and 8 total tool calls", async () => {
+    let requestCount = 0;
+    const { fetchFn, calls } = makeFetch(() => {
+      const n = requestCount++;
+      return jsonResponse(200, {
+        choices: [
+          {
+            message: {
+              content: "",
+              tool_calls: [
+                {
+                  id: `call_${n}_a`,
+                  type: "function",
+                  function: { name: "ping", arguments: "{}" },
+                },
+                {
+                  id: `call_${n}_b`,
+                  type: "function",
+                  function: { name: "ping", arguments: "{}" },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+    const mcp = toolMcpDeps([{ name: "ping" }], async () => ({
+      ok: true,
+      text: "pong",
+    }));
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.openai.com/v1",
+            model: "m",
+            templateId: "openai",
+          }),
+          prompt: "loop forever",
+        },
+        {
+          fetchFn,
+          mcpConnections: [{ connection: stdioMcpConnection() }],
+          mcpToolDeps: mcp.deps,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "empty" });
+    expect(calls).toHaveLength(5);
+    expect(mcp.calls).toHaveLength(8);
+  });
+
+  it("keeps the no-tools request unchanged when collection yields zero tools", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, { choices: [{ message: { content: "plain" } }] }),
+    );
+    const mcp = toolMcpDeps([], async () => ({ ok: true, text: "never" }));
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "https://api.openai.com/v1",
+          model: "m",
+          templateId: "openai",
+        }),
+        prompt: "hi",
+      },
+      {
+        fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
+    );
+    expect(text).toBe("plain");
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({
+      model: "m",
+      messages: [{ role: "user", content: "hi" }],
+      stream: false,
+    });
+  });
+});
+
+describe("runAgentJobForConnection: MCP tool-use loop (Anthropic)", () => {
+  it("executes tool_use blocks, sends tool_result back, and returns final text", async () => {
+    const toolUseBlocks = [
+      { type: "text", text: "Let me check." },
+      {
+        type: "tool_use",
+        id: "toolu_1",
+        name: "search",
+        input: { q: "dogs" },
+      },
+    ];
+    const responses = [
+      jsonResponse(200, { content: toolUseBlocks }),
+      jsonResponse(200, { content: [{ type: "text", text: "Found dogs" }] }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const mcp = toolMcpDeps(
+      [
+        {
+          name: "search",
+          description: "Search docs",
+          inputSchema: { type: "object", properties: { q: { type: "string" } } },
+        },
+      ],
+      async (_name, args) => ({ ok: true, text: `result for ${String(args.q)}` }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "anthropic",
+          url: "https://api.anthropic.com/v1",
+          model: "claude-3-5-sonnet",
+          templateId: "anthropic",
+        }),
+        secret: { secret: "sk-ant-key" },
+        prompt: "find dogs",
+      },
+      {
+        fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
+    );
+    expect(text).toBe("Found dogs");
+    expect(calls).toHaveLength(2);
+    expect(mcp.calls).toEqual([{ name: "search", args: { q: "dogs" } }]);
+
+    const firstBody = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
+    expect(firstBody.tools).toEqual([
+      {
+        name: "search",
+        description: "Search docs",
+        input_schema: { type: "object", properties: { q: { type: "string" } } },
+      },
+    ]);
+    expect(firstBody.max_tokens).toBe(2048);
+
+    const secondBody = JSON.parse(String(calls[1]?.body)) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    expect(secondBody.messages).toHaveLength(3);
+    expect(secondBody.messages[0]).toEqual({ role: "user", content: "find dogs" });
+    expect(secondBody.messages[1]).toEqual({
+      role: "assistant",
+      content: toolUseBlocks,
+    });
+    expect(secondBody.messages[2]).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_1",
+          content: "result for dogs",
+        },
+      ],
+    });
+  });
+
+  it("tolerates non-object tool input and caps iterations/tool calls", async () => {
+    let requestCount = 0;
+    const { fetchFn, calls } = makeFetch(() => {
+      const n = requestCount++;
+      return jsonResponse(200, {
+        content: [
+          { type: "tool_use", id: `toolu_${n}_a`, name: "ping", input: "bad" },
+          { type: "tool_use", id: `toolu_${n}_b`, name: "ping", input: {} },
+        ],
+      });
+    });
+    const mcp = toolMcpDeps([{ name: "ping" }], async () => ({
+      ok: true,
+      text: "pong",
+    }));
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "https://api.anthropic.com/v1",
+            model: "claude",
+            templateId: "anthropic",
+          }),
+          prompt: "loop",
+        },
+        {
+          fetchFn,
+          mcpConnections: [{ connection: stdioMcpConnection() }],
+          mcpToolDeps: mcp.deps,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "empty" });
+    expect(calls).toHaveLength(5);
+    expect(mcp.calls).toHaveLength(8);
+    for (const call of mcp.calls) {
+      expect(call.args).toEqual({});
+    }
+  });
+});
