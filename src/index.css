@@ -3600,3 +3600,11 @@ button {
   align-items: center;
   gap: 0.45rem;
 }
+
+.chat__genbar .chat__genconn {
+  width: auto;
+  flex: 0 1 auto;
+  max-width: 38%;
+  padding: 0.45rem 0.55rem;
+  font-size: 0.8rem;
+}

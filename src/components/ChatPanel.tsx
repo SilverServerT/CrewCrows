@@ -48,7 +48,12 @@ type Props = {
   /** Desktop-only consented screenshot flow; omitted in browser dev. */
   onShareScreen?: () => void;
   /** Owner-only local Gemini image generation; omitted in browser dev. */
-  onGenerateImage?: (prompt: string) => Promise<{ ok: boolean; error?: string }>;
+  onGenerateImage?: (
+    prompt: string,
+    connectionId?: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  /** Enabled image connections with saved keys, read fresh when the bar opens. */
+  getImageConnections?: () => Array<{ id: string; name: string }>;
   /** Open a hotload card's build (starts/verifies the local replica). */
   onOpenHotBuild?: (entry: ChatEntry) => void;
   /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
@@ -79,6 +84,7 @@ export function ChatPanel({
   onSendImage,
   onShareScreen,
   onGenerateImage,
+  getImageConnections,
   onOpenHotBuild,
   hotBuildState,
 }: Props) {
@@ -89,6 +95,8 @@ export function ChatPanel({
   const [genPrompt, setGenPrompt] = useState("");
   const [genBusy, setGenBusy] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [genConns, setGenConns] = useState<Array<{ id: string; name: string }>>([]);
+  const [genConnId, setGenConnId] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
@@ -266,7 +274,7 @@ export function ChatPanel({
     setGenBusy(true);
     setGenError(null);
     try {
-      const result = await onGenerateImage(prompt);
+      const result = await onGenerateImage(prompt, genConnId || undefined);
       if (result.ok) {
         setGenPrompt("");
         setGenOpen(false);
@@ -532,6 +540,21 @@ export function ChatPanel({
             maxLength={600}
             autoComplete="off"
           />
+          {genConns.length > 1 ? (
+            <select
+              className="mic-select chat__genconn"
+              aria-label="Image connection"
+              value={genConnId}
+              onChange={(e) => setGenConnId(e.target.value)}
+              disabled={genBusy}
+            >
+              {genConns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <button
             type="submit"
             className="btn btn--primary chat__genbtn"
@@ -663,7 +686,16 @@ export function ChatPanel({
             className="btn btn--ghost chat__imgpick"
             disabled={!canChat || busy || genBusy}
             onClick={() => {
-              setGenOpen((v) => !v);
+              setGenOpen((v) => {
+                if (!v) {
+                  const conns = getImageConnections?.() ?? [];
+                  setGenConns(conns);
+                  setGenConnId((cur) =>
+                    conns.some((c) => c.id === cur) ? cur : (conns[0]?.id ?? ""),
+                  );
+                }
+                return !v;
+              });
               setGenError(null);
             }}
             title="Generate an image with your Gemini connection (owner only — runs on this device with your key)"

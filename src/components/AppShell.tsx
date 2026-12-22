@@ -1877,18 +1877,30 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Owner-only Gemini image generation: uses a local image connection
   // and its saved key on THIS device (never shared with the crew).
   const generateChatImage = useCallback(
-    async (prompt: string): Promise<{ ok: boolean; error?: string }> => {
-      const conn = loadConnections().find(
-        (c) =>
-          c.kind === "image" &&
-          isConnectionEnabled(c) &&
-          Boolean(getSecret(c.id)?.secret),
-      );
-      if (!conn) {
+    async (
+      prompt: string,
+      connectionId?: string,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const all = loadConnections();
+      const conn = connectionId
+        ? all.find((c) => c.id === connectionId && c.kind === "image")
+        : all.find(
+            (c) =>
+              c.kind === "image" &&
+              isConnectionEnabled(c) &&
+              Boolean(getSecret(c.id)?.secret),
+          );
+      if (!conn || !isConnectionEnabled(conn)) {
         return {
           ok: false,
           error:
             "Add a Gemini image connection in Settings → Connections first (owner-only — uses your key on this device).",
+        };
+      }
+      if (conn.templateId !== "gemini-image") {
+        return {
+          ok: false,
+          error: "This image connection provider isn't supported in chat yet.",
         };
       }
       const secret = getSecret(conn.id);
@@ -3303,6 +3315,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onSend={sendChat}
             onSendImage={sendChatImage}
             onGenerateImage={desktop ? generateChatImage : undefined}
+            getImageConnections={
+              desktop
+                ? () =>
+                    loadConnections()
+                      .filter(
+                        (c) =>
+                          c.kind === "image" &&
+                          isConnectionEnabled(c) &&
+                          Boolean(getSecret(c.id)?.secret),
+                      )
+                      .map((c) => ({ id: c.id, name: c.name }))
+                : undefined
+            }
             time24h={time24h}
             onShareScreen={desktop ? openScreenShare : undefined}
             onOpenHotBuild={
