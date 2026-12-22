@@ -24,6 +24,7 @@ import { ConnectionsSettings } from "./ConnectionsSettings";
 import { WhisperSettings } from "./WhisperSettings";
 import type { WhisperSettings as WhisperSettingsType } from "../lib/whisper";
 import { AgentShareSettings } from "./AgentShareSettings";
+import { MicTester } from "./MicTester";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type {
   AudioFilters,
@@ -1020,6 +1021,13 @@ export function Sidebar({
               </option>
             ))}
         </select>
+        <MicTester
+          deviceId={selectedMicId}
+          deviceLabel={
+            micDevices.find((d) => d.deviceId === selectedMicId)?.label ??
+            null
+          }
+        />
         <h3 className="sidebar__label">Audio filters</h3>
           <div className="audio-filters">
             {(
@@ -1184,7 +1192,13 @@ export function Sidebar({
                     ) : null}
                   </span>
                   <LevelMeter
-                    level={peer.streamID ? (levels[peer.streamID] ?? 0) : null}
+                    level={
+                      peer.streamID || peer.label
+                        ? (levels[peer.streamID ?? ""] ??
+                          (peer.label ? levels[peer.label] : undefined) ??
+                          0)
+                        : null
+                    }
                   />
                 </li>
               );

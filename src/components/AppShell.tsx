@@ -259,6 +259,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Used to prune `levels` when peers leave / the self streamID rotates on
   // an iframe reload, instead of merging forever.
   const peerStreamIdsRef = useRef<Set<string>>(new Set());
+  // Loudness keys may be peer LABELS instead of streamIDs (VDO build
+  // dependent, rig-verified): track visible labels alongside IDs so
+  // label-keyed loudness isn't mistaken for the self stream.
+  const peerLabelsRef = useRef<Set<string>>(new Set());
   const selfLevelStreamIdRef = useRef<string | null>(null);
 
   const [channel, setChannel] = useState<Channel | null>(null);
@@ -1584,10 +1588,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Hide our own presence-director observer from the member list.
         const visible = next.filter((p) => p.label !== "CrewPresence");
         const nextIds = new Set<string>();
+        const nextLabels = new Set<string>();
         for (const p of visible) {
           if (p.streamID) nextIds.add(p.streamID);
+          if (p.label) nextLabels.add(p.label);
         }
         peerStreamIdsRef.current = nextIds;
+        peerLabelsRef.current = nextLabels;
         // Prune loudness for departed peers (and stale unmatched keys from
         // before an iframe reload rotated the self streamID): merging on
         // loudness alone would keep dead streamIDs forever, and a second
@@ -1598,7 +1605,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           let changed = false;
           const pruned: Record<string, number> = {};
           for (const [id, level] of Object.entries(prev)) {
-            if (nextIds.has(id) || id === selfId) {
+            if (nextIds.has(id) || nextLabels.has(id) || id === selfId) {
               pruned[id] = level;
             } else {
               changed = true;
@@ -1616,7 +1623,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // matching no visible peer), so onPeers pruning can keep it while
         // dropping pre-reload stale keys once the ID rotates.
         const unmatched = Object.keys(next).filter(
-          (id) => !peerStreamIdsRef.current.has(id),
+          (id) =>
+            !peerStreamIdsRef.current.has(id) &&
+            !peerLabelsRef.current.has(id),
         );
         if (unmatched.length === 1) {
           selfLevelStreamIdRef.current = unmatched[0] ?? null;
@@ -1937,9 +1946,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         })
       : null;
 
-  // Self is the one loudness streamID that matches no peer (when unambiguous).
+  // Self is the one loudness key matching no peer by streamID OR label
+  // (VDO may key loudness by label for labeled peers; when unambiguous).
   const unmatchedLevels = Object.keys(levels).filter(
-    (id) => !visiblePeers.some((p) => p.streamID === id),
+    (id) =>
+      !visiblePeers.some((p) => p.streamID === id || p.label === id),
   );
   const selfLevel =
     unmatchedLevels.length === 1

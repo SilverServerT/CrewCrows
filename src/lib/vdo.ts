@@ -627,7 +627,11 @@ export class VdoPeerTracker {
       const levels: Record<string, number> = {};
       for (const [streamID, value] of Object.entries(raw)) {
         const level = Number(value);
-        if (Number.isFinite(level)) levels[streamID] = level;
+        // VDO builds differ in loudness scale (0..1 floats vs 0..100
+        // percents, rig-verified 2026-12-22): normalize percents down.
+        if (Number.isFinite(level)) {
+          levels[streamID] = level > 1 ? level / 100 : level;
+        }
       }
       if (Object.keys(levels).length > 0) {
         this.handlers.onLevels?.(levels);

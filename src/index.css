@@ -1547,6 +1547,43 @@ button {
   background: var(--accent);
 }
 
+/* Mic tester (Settings → Audio): direct-device live level bar. */
+.mictest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+.mictest__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.mictest__head .sidebar__label {
+  margin: 0;
+}
+.mictest__peak {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+.mictest__track {
+  height: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.mictest__bar {
+  height: 100%;
+  width: 0%;
+  background: #6b7f76;
+  transition: width 0.06s linear;
+}
+.mictest__bar--speaking {
+  background: var(--accent);
+}
+
 .mic-select {
   width: 100%;
   padding: 0.55rem 0.65rem;
