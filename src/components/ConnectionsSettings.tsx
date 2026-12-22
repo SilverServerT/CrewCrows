@@ -5,6 +5,7 @@ import {
   connectionScheme,
   connectionToBridgeJson,
   fetchModels,
+  isConnectionEnabled,
   isStdioUrl,
   loadConnections,
   probeConnection,
@@ -158,6 +159,7 @@ export function ConnectionsSettings({ crews }: Props) {
   const [model, setModel] = useState("");
   const [crewId, setCrewId] = useState("");
   const [tagsText, setTagsText] = useState("");
+  const [enabledFlag, setEnabledFlag] = useState(true);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const focusOnEditRef = useRef(false);
@@ -202,6 +204,15 @@ export function ConnectionsSettings({ crews }: Props) {
     saveConnections(next);
   }
 
+  function toggleConnectionEnabled(conn: ConnectionEntry) {
+    const nextEnabled = !isConnectionEnabled(conn);
+    persist(
+      connections.map((c) =>
+        c.id === conn.id ? { ...c, enabled: nextEnabled } : c,
+      ),
+    );
+  }
+
   function resetForm() {
     setEditingId(null);
     setName("");
@@ -211,6 +222,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setModel("");
     setCrewId("");
     setTagsText("");
+    setEnabledFlag(true);
     setError(null);
     setTemplateId(CUSTOM_TEMPLATE_ID);
     setSecretInput("");
@@ -277,6 +289,7 @@ export function ConnectionsSettings({ crews }: Props) {
     const input: ConnectionInput = {
       name,
       kind,
+      enabled: enabledFlag,
       url: resolveFormUrl(template, url),
       note: note || undefined,
       crewId: crewId || undefined,
@@ -331,6 +344,7 @@ export function ConnectionsSettings({ crews }: Props) {
     setModel(conn.model ?? "");
     setCrewId(conn.crewId ?? "");
     setTagsText((conn.tags ?? []).join(", "));
+    setEnabledFlag(isConnectionEnabled(conn));
     setError(null);
     setConfirmDeleteId(null);
     setOpenActionsId(null);
@@ -592,7 +606,7 @@ export function ConnectionsSettings({ crews }: Props) {
                   key={conn.id}
                   className={`connections__row${
                     editingId === conn.id ? " connections__row--editing" : ""
-                  }`}
+                  }${isConnectionEnabled(conn) ? "" : " connections__row--disabled"}`}
                 >
                   <div className="connections__row-head">
                     <div className="connections__row-title">
@@ -604,6 +618,21 @@ export function ConnectionsSettings({ crews }: Props) {
                       <span className="connections__name">{conn.name}</span>
                     </div>
                     <div className="connections__row-actions">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isConnectionEnabled(conn)}
+                        aria-label={`${isConnectionEnabled(conn) ? "Turn off" : "Turn on"} ${conn.name}`}
+                        title={
+                          isConnectionEnabled(conn)
+                            ? "On — available to shared agents and image generation"
+                            : "Off — paused (not used by agents or image generation)"
+                        }
+                        className={`connections__switch${isConnectionEnabled(conn) ? " connections__switch--on" : ""}`}
+                        onClick={() => toggleConnectionEnabled(conn)}
+                      >
+                        <span className="connections__switch-knob" aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         className="btn btn--primary connections__btn"
@@ -642,6 +671,11 @@ export function ConnectionsSettings({ crews }: Props) {
                     <span className="connections__chip">
                       {KIND_LABELS[conn.kind]}
                     </span>
+                    {!isConnectionEnabled(conn) ? (
+                      <span className="connections__chip connections__chip--off">
+                        Paused
+                      </span>
+                    ) : null}
                     {rowTemplate && rowTemplate.auth.type !== "none" ? (
                       <span
                         className={`connections__chip${
@@ -899,6 +933,14 @@ export function ConnectionsSettings({ crews }: Props) {
                               <span className="connections__provider-desc">
                                 {t.summary}
                               </span>
+                              {t.freeNote ? (
+                                <span
+                                  className="connections__free-badge"
+                                  title={t.freeNote}
+                                >
+                                  FREE
+                                </span>
+                              ) : null}
                             </label>
                           );
                         })}
@@ -949,6 +991,12 @@ export function ConnectionsSettings({ crews }: Props) {
               )}
               {template.hint ? (
                 <p className="connections__note">{template.hint}</p>
+              ) : null}
+              {template.freeNote ? (
+                <p className="connections__note connections__note--free">
+                  <span className="connections__free-badge">FREE</span>{" "}
+                  {template.freeNote}
+                </p>
               ) : null}
             </div>
           </section>
@@ -1176,6 +1224,16 @@ export function ConnectionsSettings({ crews }: Props) {
                   </select>
                 </label>
               </div>
+              <label className="audio-filter">
+                <input
+                  type="checkbox"
+                  checked={enabledFlag}
+                  onChange={(e) => setEnabledFlag(e.target.checked)}
+                />
+                <span>
+                  Enabled — available to shared agents and image generation
+                </span>
+              </label>
               <label className="field">
                 <span>Crew link (optional)</span>
                 <select

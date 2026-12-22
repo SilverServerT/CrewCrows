@@ -42,7 +42,7 @@ import {
   runAgentJobForConnection,
 } from "../lib/agentRunner";
 import { getSecret } from "../lib/connectionSecrets";
-import { loadConnections } from "../lib/connections";
+import { isConnectionEnabled, loadConnections } from "../lib/connections";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import { DEFAULT_GEMINI_IMAGE_MODEL, generateGeminiImage } from "../lib/imageGen";
 import type { Session } from "../lib/invite";
@@ -1060,6 +1060,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         (c) => c.id === settings.connectionId,
       );
       if (!conn || (conn.kind !== "llm" && conn.kind !== "agent")) return;
+      if (!isConnectionEnabled(conn)) return;
       if (conn.name !== job.agent) return;
       if (settings.crewId && settings.crewId !== crewRef.current.id) return;
 
@@ -1878,7 +1879,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const generateChatImage = useCallback(
     async (prompt: string): Promise<{ ok: boolean; error?: string }> => {
       const conn = loadConnections().find(
-        (c) => c.kind === "image" && Boolean(getSecret(c.id)?.secret),
+        (c) =>
+          c.kind === "image" &&
+          isConnectionEnabled(c) &&
+          Boolean(getSecret(c.id)?.secret),
       );
       if (!conn) {
         return {

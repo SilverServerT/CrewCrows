@@ -27,8 +27,8 @@ describe("connection template catalog", () => {
     }
   });
 
-  it("covers the catalog (18 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(18);
+  it("covers the catalog (19 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(19);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -45,8 +45,9 @@ describe("connection template catalog", () => {
     expect(byId.get("gemini")?.defaultUrl).toBe(
       "https://generativelanguage.googleapis.com/v1beta/openai",
     );
-    expect(byId.get("github-models")?.defaultUrl).toBe(
-      "https://models.github.ai",
+    expect(byId.get("mistral")?.defaultUrl).toBe("https://api.mistral.ai/v1");
+    expect(byId.get("cloudflare-ai")?.defaultUrl).toContain(
+      "api.cloudflare.com/client/v4/accounts/",
     );
     expect(byId.get("github-mcp")?.defaultUrl).toBe(
       "https://api.githubcopilot.com/mcp/",
@@ -96,12 +97,20 @@ describe("connection template catalog", () => {
       probe: { method: "POST", path: "" },
     });
     expect(templateById("mcp-generic")?.probe.method).toBe("POST");
-    expect(templateById("github-models")).toMatchObject({
+    expect(templateById("mistral")).toMatchObject({
       auth: { type: "bearer" },
       exec: "openai-compat",
-      execPath: "/inference/chat/completions",
-      modelsPath: "/catalog/models",
+      modelsPath: "/v1/models",
     });
+    expect(templateById("cloudflare-ai")).toMatchObject({
+      auth: { type: "bearer" },
+      exec: "openai-compat",
+    });
+    expect(templateById("github-models")).toBeNull();
+    expect(templateById("groq")?.freeNote).toBeTruthy();
+    expect(templateById("openrouter")?.freeNote).toBeTruthy();
+    expect(templateById("mistral")?.freeNote).toBeTruthy();
+    expect(templateById("ollama")?.freeNote).toBeTruthy();
     expect(templateById("github-mcp")).toMatchObject({
       auth: { type: "bearer" },
       exec: "mcp",

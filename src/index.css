@@ -3535,3 +3535,68 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.connections__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-panel) 80%, #000);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.connections__switch--on {
+  background: color-mix(in srgb, var(--accent) 65%, var(--bg-panel));
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+.connections__switch-knob {
+  position: absolute;
+  top: 50%;
+  left: 0.15rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: #e8f2ed;
+  transform: translateY(-50%);
+  transition: left 0.15s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.connections__switch--on .connections__switch-knob {
+  left: calc(100% - 1.1rem);
+}
+.connections__row--disabled {
+  opacity: 0.62;
+}
+.connections__chip--off {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  color: var(--danger);
+}
+.connections__free-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #0f231b;
+  background: var(--accent);
+  width: fit-content;
+}
+.connections__provider {
+  position: relative;
+}
+.connections__provider .connections__free-badge {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+}
+.connections__note--free {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}

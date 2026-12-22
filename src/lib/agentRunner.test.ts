@@ -6,7 +6,7 @@ import {
   openAiCompatChatUrl,
   runAgentJobForConnection,
 } from "./agentRunner";
-import { templateById } from "./connectionTemplates";
+import { templateById, type ConnectionTemplate } from "./connectionTemplates";
 import type { ConnectionEntry } from "./connections";
 
 type Call = {
@@ -68,6 +68,18 @@ function conn(overrides: Partial<ConnectionEntry> = {}): ConnectionEntry {
   };
 }
 
+const execPathTemplate: ConnectionTemplate = {
+  id: "custom-openai",
+  label: "Custom OpenAI-compatible",
+  summary: "Custom",
+  group: "cloud",
+  kind: "llm",
+  auth: { type: "bearer" },
+  probe: { method: "GET", path: "" },
+  exec: "openai-compat",
+  execPath: "/inference/chat/completions",
+};
+
 describe("adapter URL builders", () => {
   it("builds OpenAI-compatible chat URLs without doubling /v1 or /openai", () => {
     expect(
@@ -92,13 +104,10 @@ describe("adapter URL builders", () => {
     ).toBe("https://example.test/api/v1/chat/completions");
   });
 
-  it("honours template.execPath (GitHub Models base has no /v1 segment)", () => {
+  it("honours template.execPath for bases without a /v1 segment", () => {
     expect(
-      openAiCompatChatUrl(
-        "https://models.github.ai/",
-        templateById("github-models"),
-      ),
-    ).toBe("https://models.github.ai/inference/chat/completions");
+      openAiCompatChatUrl("https://example.test/", execPathTemplate),
+    ).toBe("https://example.test/inference/chat/completions");
   });
 
   it("builds Anthropic messages URLs with or without /v1 in the base", () => {
@@ -145,7 +154,7 @@ describe("runAgentJobForConnection: OpenAI-compatible", () => {
     });
   });
 
-  it("uses execPath for GitHub Models and parses array content parts", async () => {
+  it("uses template.execPath and parses array content parts", async () => {
     const { fetchFn, calls } = makeFetch(() =>
       jsonResponse(200, {
         choices: [
@@ -164,18 +173,17 @@ describe("runAgentJobForConnection: OpenAI-compatible", () => {
       {
         connection: conn({
           id: "gh",
-          url: "https://models.github.ai/",
+          url: "https://example.test/",
           model: "openai/gpt-4o-mini",
-          templateId: "github-models",
         }),
         secret: { secret: "ghp_token" },
         prompt: "hi",
       },
-      { fetchFn },
+      { fetchFn, template: execPathTemplate },
     );
     expect(text).toBe("Hello GitHub");
     expect(calls[0]?.url).toBe(
-      "https://models.github.ai/inference/chat/completions",
+      "https://example.test/inference/chat/completions",
     );
     expect(calls[0]?.headers.Authorization).toBe("Bearer ghp_token");
   });

@@ -42,6 +42,8 @@ export type ConnectionEntry = {
   tags?: string[];
   /** Chosen provider template id (src/lib/connectionTemplates.ts). Non-secret; never exported. */
   templateId?: string;
+  /** On/off switch. false = paused (excluded from shared agents / image gen); absent = on. */
+  enabled?: boolean;
 };
 
 export type ConnectionInput = {
@@ -53,6 +55,7 @@ export type ConnectionInput = {
   model?: string;
   tags?: string[];
   templateId?: string;
+  enabled?: boolean;
 };
 
 export type ConnectionValidation =
@@ -203,6 +206,11 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     }
   }
 
+  if (input.enabled !== undefined && typeof input.enabled !== "boolean") {
+    return { ok: false, error: "Enabled flag is invalid." };
+  }
+  const enabledOff = input.enabled === false;
+
   let tags: string[] | undefined;
   if (input.tags !== undefined) {
     if (!Array.isArray(input.tags)) {
@@ -239,8 +247,16 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(model.value ? { model: model.value } : {}),
       ...(tags ? { tags } : {}),
       ...(templateId ? { templateId } : {}),
+      ...(enabledOff ? { enabled: false } : {}),
     },
   };
+}
+
+/** On/off switch helper: absent enabled means on. */
+export function isConnectionEnabled(
+  conn: Pick<ConnectionEntry, "enabled">,
+): boolean {
+  return conn.enabled !== false;
 }
 
 function duplicateKey(entry: {
@@ -271,6 +287,7 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
     model: c.model as string | undefined,
     tags: Array.isArray(c.tags) ? (c.tags as string[]) : undefined,
     templateId: storedTemplateId,
+    enabled: typeof c.enabled === "boolean" ? c.enabled : undefined,
   });
   if (!checked.ok) return null;
   return { id: c.id, ...checked.value };

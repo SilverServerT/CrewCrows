@@ -5,6 +5,7 @@ import {
   connectionToBridgeExport,
   connectionToBridgeJson,
   fetchModels,
+  isConnectionEnabled,
   isStdioUrl,
   joinUrlPath,
   loadConnections,
@@ -809,7 +810,7 @@ describe("fetchModels", () => {
     if (!rBad.ok) expect(rBad.error).toContain("bad shape");
   });
 
-  it("parses GitHub Models' top-level array catalog shape", async () => {
+  it("parses top-level array catalog shapes (id/name/bare strings)", async () => {
     const { calls, fetchFn } = captureFetch({
       status: 200,
       text: async () =>
@@ -822,16 +823,16 @@ describe("fetchModels", () => {
         ]),
     });
     const result = await fetchModels(
-      { url: "https://models.github.ai", templateId: "github-models" },
-      { fetchFn, secret: "ghp_pat", now: () => 0 },
+      { url: "https://catalog.example.test" },
+      { fetchFn, template: null, modelsPath: "/catalog/models", now: () => 0 },
     );
     expect(result).toEqual({
       ok: true,
       models: ["openai/gpt-4o", "meta/llama-3.1", "bare/model"],
     });
-    expect(calls[0]?.url).toBe("https://models.github.ai/catalog/models");
+    expect(calls[0]?.url).toBe("https://catalog.example.test/catalog/models");
     const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>;
-    expect(headers.Authorization).toBe("Bearer ghp_pat");
+    expect(headers.Authorization).toBeUndefined();
     expect(parseModelList(JSON.stringify([{ id: "a" }, { name: "b" }]))).toEqual([
       "a",
       "b",
@@ -860,5 +861,36 @@ describe("fetchModels", () => {
     );
     expect(noPath.ok).toBe(false);
     expect(templateById("opencode")?.modelsPath).toBeUndefined();
+  });
+});
+
+describe("connection on/off switch", () => {
+  it("round-trips enabled=false, defaults to on, and never exports the flag", () => {
+    const off = addConnection([], {
+      name: "Paused",
+      kind: "llm",
+      url: "https://paused.example/v1",
+      enabled: false,
+    });
+    expect(off.ok).toBe(true);
+    if (!off.ok) return;
+    expect(off.connection.enabled).toBe(false);
+    expect(isConnectionEnabled(off.connection)).toBe(false);
+    const store = fakeStorage();
+    saveConnections(off.connections, store);
+    const loaded = loadConnections(store);
+    expect(loaded[0]?.enabled).toBe(false);
+    expect(connectionToBridgeExport(loaded[0]!) as Record<string, unknown>)
+      .not.toHaveProperty("enabled");
+
+    const on = addConnection([], {
+      name: "Active",
+      kind: "llm",
+      url: "https://active.example/v1",
+    });
+    expect(on.ok).toBe(true);
+    if (!on.ok) return;
+    expect(on.connection.enabled).toBeUndefined();
+    expect(isConnectionEnabled(on.connection)).toBe(true);
   });
 });

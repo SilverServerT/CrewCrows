@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
+  isConnectionEnabled,
   loadConnections,
   probeConnection,
   probeSummary,
@@ -42,7 +43,9 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
     null,
   );
 
-  const runnable = connections.filter(isRunnable);
+  const runnable = connections.filter(
+    (c) => isConnectionEnabled(c) && isRunnable(c),
+  );
   const selected = runnable.find((c) => c.id === connectionId) ?? null;
 
   const handleTestSelected = () => {
