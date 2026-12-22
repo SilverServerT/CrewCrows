@@ -350,7 +350,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const [whisperToken, setWhisperToken] = useState(() => loadWhisperToken());
   const [whisperLines, setWhisperLines] = useState<ChatEntry[]>([]);
-  const [whisperPlaying, setWhisperPlaying] = useState(false);
+  // Pill lifecycle: idle → playing (animated bars) → done (persists
+  // until dismissed, so a short whisper isn't missed).
+  const [whisperUi, setWhisperUi] = useState<"idle" | "playing" | "done">(
+    "idle",
+  );
   const whisperAudioRef = useRef<HTMLAudioElement | null>(null);
   const whisperUrlRef = useRef<string | null>(null);
   const whisperSeqRef = useRef(0);
@@ -379,7 +383,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       URL.revokeObjectURL(whisperUrlRef.current);
       whisperUrlRef.current = null;
     }
-    setWhisperPlaying(false);
+    setWhisperUi("idle");
   }, []);
 
   const playWhisper = useCallback(async (job: {
@@ -405,12 +409,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         whisper: true,
       },
     ]);
-    setWhisperPlaying(true);
+    setWhisperUi("playing");
     const cleanup = () => {
       URL.revokeObjectURL(url);
       if (whisperUrlRef.current === url) whisperUrlRef.current = null;
-      if (whisperAudioRef.current === audio) whisperAudioRef.current = null;
-      setWhisperPlaying(false);
+      if (whisperAudioRef.current === audio) {
+        whisperAudioRef.current = null;
+        setWhisperUi("done");
+      }
     };
     audio.onended = cleanup;
     audio.onerror = cleanup;
@@ -1482,16 +1488,41 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             />
           </div>
         </div>
-        {whisperPlaying ? (
-          <div className="whisper-pill" role="status">
-            <span>Whisper playing</span>
-            <button
-              type="button"
-              className="btn btn--ghost media-notice__close"
-              onClick={stopWhisper}
-            >
-              Stop
-            </button>
+        {whisperUi !== "idle" ? (
+          <div
+            className={`whisper-pill${
+              whisperUi === "playing" ? " whisper-pill--playing" : ""
+            }`}
+            role="status"
+          >
+            <span className="whisper-pill__bars" aria-hidden>
+              <span />
+              <span />
+              <span />
+            </span>
+            <span>
+              {whisperUi === "playing"
+                ? "Whisper playing"
+                : "Whisper finished"}
+            </span>
+            {whisperUi === "playing" ? (
+              <button
+                type="button"
+                className="btn btn--ghost media-notice__close"
+                onClick={stopWhisper}
+              >
+                Stop
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--ghost media-notice__close"
+                aria-label="Dismiss whisper notice"
+                onClick={() => setWhisperUi("idle")}
+              >
+                Dismiss
+              </button>
+            )}
           </div>
         ) : null}
         {mediaNotice ? (

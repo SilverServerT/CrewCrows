@@ -1103,6 +1103,10 @@ button {
     transform: none;
   }
 
+  .whisper-pill--playing .whisper-pill__bars span {
+    animation: none;
+  }
+
   .btn,
   .member__meter > i,
   .volmeter > i {
@@ -2230,6 +2234,48 @@ button {
   color: var(--text);
   font-size: 0.88rem;
   font-weight: 600;
+}
+
+.whisper-pill__bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+
+.whisper-pill__bars span {
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform-origin: center;
+}
+
+.whisper-pill--playing .whisper-pill__bars span {
+  animation: whisper-bars 0.9s ease-in-out infinite;
+}
+
+.whisper-pill--playing .whisper-pill__bars span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.whisper-pill--playing .whisper-pill__bars span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.whisper-pill:not(.whisper-pill--playing) .whisper-pill__bars span {
+  opacity: 0.55;
+}
+
+@keyframes whisper-bars {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+
+  50% {
+    transform: scaleY(1);
+  }
 }
 
 .stage-wrap {
