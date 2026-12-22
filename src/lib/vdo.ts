@@ -3,7 +3,7 @@ import slot1 from "../assets/brand/slot-1.webp?inline";
 import slot2 from "../assets/brand/slot-2.webp?inline";
 import slot3 from "../assets/brand/slot-3.webp?inline";
 import slot4 from "../assets/brand/slot-4.webp?inline";
-import { accentPreset, backgroundVarsFor } from "./accent";
+import { accentPreset } from "./accent";
 import {
   parseCrewLivePresence,
   type CrewLivePresence,
@@ -113,8 +113,8 @@ export type VdoDevice = {
  * `video[data-speaking]`. Palette matches src/index.css.
  */
 export const VDO_THEME_CSS = `
-body{background:#14211c!important}
-#main,.main,#videos,.videoContainer{background:#14211c!important}
+body{background:transparent!important}
+#main,.main,#videos,.videoContainer{background:transparent!important}
 #videos,#gridlayout{counter-reset:crew-tile}
 .holder{position:relative;counter-increment:crew-tile;border-radius:14px;box-shadow:0 8px 24px #00000059;background:#0f1e18 url("${slot1}") center/cover no-repeat!important}
 .container_holder_video:nth-child(4n+2) .holder{background-image:url("${slot2}")!important}
@@ -306,7 +306,9 @@ function layoutThemeCss(layoutId: string | undefined): string {
  */
 export function buildVdoThemeCss(
   accentId = "green",
-  light = false,
+  // Kept for caller compat: the guest background is transparent in both
+  // modes now, so light no longer selects a background.
+  _light = false,
   layoutId?: string,
   hideSelfPreview = false,
 ): string {
@@ -315,14 +317,9 @@ export function buildVdoThemeCss(
     .replaceAll("#4fd39f", p.light)
     .replaceAll("#2f9a74", p.strong)
     .replaceAll("#3dba8c", p.accent);
-  // Dark guest background matches the premade crow-backdrop canvas
-  // (#101814) exactly, so tile gaps/empty slots read as one continuous
-  // frame with the backdrop behind/around the cameras. Light mode
-  // keeps the token-derived background.
-  const pageBg = light
-    ? backgroundVarsFor(p, "light")["--bg-deep"]
-    : "#101814";
-  if (pageBg) themed = themed.replaceAll("#14211c", pageBg);
+  // Guest background stays transparent (native &transparent param) so the
+  // parent-app backdrop shows through empty areas; the theme must never
+  // paint a hex background over VDO's own transparent inline styles.
   // With the camera off, VDO still paints a black disabled self-preview
   // track over the tile; hide it so the slot placeholder crow shows.
   const selfPreviewCss = hideSelfPreview
@@ -345,6 +342,9 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   // Boolean flags: empty value is enough for VDO.Ninja
   url.searchParams.set("groupmode", "");
   url.searchParams.set("cleanoutput", "");
+  // Native VDO transparency: guest page/canvas stays rgba(0,0,0,0) so the
+  // parent backdrop shows through; the theme likewise paints no hex bg.
+  url.searchParams.set("transparent", "");
   url.searchParams.set("autostart", "");
   url.searchParams.set("hidechat", "");
   // Right-size publish/receive for small tiles (docs: bitrate params):

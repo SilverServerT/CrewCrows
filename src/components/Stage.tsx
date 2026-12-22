@@ -18,12 +18,16 @@ type Props = {
    * stranded session. The element is also remounted per channel id.
    */
   frameKey?: string | number;
-  /** No cameras connected: show the 4callers stack as the stage background. */
+  /**
+   * Kept for caller compat; no longer gates the backdrop. The 4-crow
+   * stack always sits behind the transparent guest when not popped —
+   * empty/holder areas reveal it, real video tiles cover their own.
+   */
   showSlotsBg?: boolean;
 };
 
 export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
-  { channel, iframeSrc, popped = false, showSlotsBg = false, frameKey },
+  { channel, iframeSrc, popped = false, frameKey },
   ref,
 ) {
   const [bgSrc, setBgSrc] = useState(CROWS_BG_REMOTE);
@@ -75,7 +79,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           />
           {/* Backdrop always behind the (transparent) guest: empty
               slots/rows reveal the crow bands; tiles cover their own. */}
-          {showSlotsBg && !popped ? (
+          {!popped ? (
             <img
               className="stage__slots-bg"
               src={bgSrc}
