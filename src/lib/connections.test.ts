@@ -4,7 +4,10 @@ import {
   connectionScheme,
   connectionToBridgeExport,
   connectionToBridgeJson,
+  fetchModels,
+  joinUrlPath,
   loadConnections,
+  probeSummary,
   removeConnection,
   saveConnections,
   updateConnection,
@@ -12,7 +15,9 @@ import {
   probeConnection,
   type ConnectionEntry,
   type ConnectionInput,
+  type NetFetchArgs,
 } from "./connections";
+import { templateById } from "./connectionTemplates";
 import type { CrewStorage } from "./crews";
 import { version as CREW_VERSION } from "../../package.json";
 
@@ -313,5 +318,341 @@ describe("probeConnection", () => {
       reason: "network",
       latencyMs: 0,
     });
+  });
+});
+
+describe("templateId validation and storage", () => {
+  it("accepts + preserves a valid templateId, rejects malformed ones", () => {
+    const ok = validateConnection({ ...baseInput, templateId: "openai" });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value.templateId).toBe("openai");
+    expect(
+      validateConnection({ ...baseInput, templateId: "Bad Slug!" }).ok,
+    ).toBe(false);
+    expect(
+      validateConnection({ ...baseInput, templateId: "x".repeat(33) }).ok,
+    ).toBe(false);
+  });
+
+  it("round-trips templateId through storage", () => {
+    const storage = fakeStorage();
+    const added = addConnection([], { ...baseInput, templateId: "ollama" });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    saveConnections(added.connections, storage);
+    expect(loadConnections(storage)).toEqual(added.connections);
+  });
+
+  it("loads entries stored without templateId (back-compat)", () => {
+    const legacy: ConnectionEntry = {
+      id: "conn-legacy",
+      name: "Local API",
+      kind: "api",
+      url: "https://api.example.com/v1",
+    };
+    const storage = fakeStorage({
+      "crew.connections.v1": JSON.stringify([legacy]),
+    });
+    expect(loadConnections(storage)).toEqual([legacy]);
+  });
+
+  it("drops a malformed stored templateId but keeps the entry", () => {
+    const storage = fakeStorage({
+      "crew.connections.v1": JSON.stringify([
+        {
+          id: "conn-a",
+          name: "Local API",
+          kind: "api",
+          url: "https://api.example.com/v1",
+          templateId: "BAD SLUG!!",
+        },
+      ]),
+    });
+    const loaded = loadConnections(storage);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.templateId).toBeUndefined();
+  });
+});
+
+function captureFetch(response: { status: number; text?: () => Promise<string> }) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return response as Response;
+  }) as typeof fetch;
+  return { calls, fetchFn };
+}
+
+describe("joinUrlPath", () => {
+  it("joins base + probe path without duplicating the /v1 prefix", () => {
+    expect(joinUrlPath("http://localhost:1234/v1", "/v1/models")).toBe(
+      "http://localhost:1234/v1/models",
+    );
+    expect(joinUrlPath("https://api.openai.com/v1", "/v1/models")).toBe(
+      "https://api.openai.com/v1/models",
+    );
+    expect(joinUrlPath("https://api.groq.com/openai/v1", "/v1/models")).toBe(
+      "https://api.groq.com/openai/v1/models",
+    );
+    expect(
+      joinUrlPath(
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "/v1beta/openai/models",
+      ),
+    ).toBe("https://generativelanguage.googleapis.com/v1beta/openai/models");
+    expect(joinUrlPath("http://localhost:11434", "/api/tags")).toBe(
+      "http://localhost:11434/api/tags",
+    );
+  });
+
+  it("handles origin-only bases and empty (MCP) paths", () => {
+    expect(joinUrlPath("http://localhost:1234", "/v1/models")).toBe(
+      "http://localhost:1234/v1/models",
+    );
+    expect(joinUrlPath("https://mcp.context7.com/mcp", "")).toBe(
+      "https://mcp.context7.com/mcp",
+    );
+    expect(joinUrlPath("http://localhost:11434/", "/api/tags")).toBe(
+      "http://localhost:11434/api/tags",
+    );
+  });
+});
+
+describe("template-aware probeConnection", () => {
+  it("sends Bearer auth for bearer templates", async () => {
+    const { calls, fetchFn } = captureFetch({ status: 200 });
+    const result = await probeConnection(
+      { url: "https://api.openai.com/v1", templateId: "openai" },
+      { fetchFn, secret: "sk-x", now: () => 0 },
+    );
+    expect(result.reachable).toBe(true);
+    expect(calls[0]?.url).toBe("https://api.openai.com/v1/models");
+    const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer sk-x");
+  });
+
+  it("sends x-api-key + anthropic-version for Anthropic", async () => {
+    const { calls, fetchFn } = captureFetch({ status: 200 });
+    await probeConnection(
+      { url: "https://api.anthropic.com/v1", templateId: "anthropic" },
+      { fetchFn, secret: "sk-ant", now: () => 0 },
+    );
+    const headers = calls[0]?.init?.headers as Record<string, string>;
+    expect(headers["x-api-key"]).toBe("sk-ant");
+    expect(headers["anthropic-version"]).toBe("2023-06-01");
+    expect(calls[0]?.url).toBe("https://api.anthropic.com/v1/models");
+  });
+
+  it("sends Basic opencode:<secret> by default, honouring a username override", async () => {
+    const first = captureFetch({ status: 200 });
+    await probeConnection(
+      { url: "http://localhost:4096", templateId: "opencode" },
+      { fetchFn: first.fetchFn, secret: "pw", now: () => 0 },
+    );
+    expect(first.calls[0]?.url).toBe("http://localhost:4096/api/info");
+    expect(
+      ((first.calls[0]?.init?.headers ?? {}) as Record<string, string>)
+        .Authorization,
+    ).toBe(`Basic ${btoa("opencode:pw")}`);
+
+    const second = captureFetch({ status: 200 });
+    await probeConnection(
+      { url: "http://localhost:4096", templateId: "opencode" },
+      { fetchFn: second.fetchFn, secret: "pw", username: "custom", now: () => 0 },
+    );
+    expect(
+      ((second.calls[0]?.init?.headers ?? {}) as Record<string, string>)
+        .Authorization,
+    ).toBe(`Basic ${btoa("custom:pw")}`);
+  });
+
+  it("probes MCP templates with a POST initialize ping to the URL as-is", async () => {
+    const { calls, fetchFn } = captureFetch({ status: 200 });
+    await probeConnection(
+      { url: "https://mcp.context7.com/mcp", templateId: "context7" },
+      { fetchFn, now: () => 0 },
+    );
+    expect(calls[0]?.url).toBe("https://mcp.context7.com/mcp");
+    expect(calls[0]?.init?.method).toBe("POST");
+    const body = JSON.parse(String(calls[0]?.init?.body)) as {
+      jsonrpc: string;
+      method: string;
+    };
+    expect(body.jsonrpc).toBe("2.0");
+    expect(body.method).toBe("initialize");
+  });
+
+  it("preserves legacy behaviour with no template: plain GET to the URL, no headers", async () => {
+    const { calls, fetchFn } = captureFetch({ status: 200 });
+    await probeConnection(
+      { url: "http://localhost:11434/api/tags" },
+      { fetchFn, secret: "ignored", now: () => 0 },
+    );
+    expect(calls[0]?.url).toBe("http://localhost:11434/api/tags");
+    expect(calls[0]?.init?.method).toBe("GET");
+    expect(calls[0]?.init?.headers).toBeUndefined();
+  });
+
+  it("routes through netFetchFn when injected (desktop proxy path)", async () => {
+    const seen: NetFetchArgs[] = [];
+    const result = await probeConnection(
+      { url: "https://api.openai.com/v1", templateId: "openai" },
+      {
+        secret: "sk-x",
+        now: () => 0,
+        netFetchFn: async (args) => {
+          seen.push(args);
+          return { status: 401, bodyText: "" };
+        },
+      },
+    );
+    expect(result).toEqual({ reachable: true, status: 401, latencyMs: 0 });
+    expect(seen[0]?.url).toBe("https://api.openai.com/v1/models");
+    expect(seen[0]?.headers?.Authorization).toBe("Bearer sk-x");
+  });
+
+  it("classifies proxy timeout/network errors honestly", async () => {
+    const timedOut = await probeConnection(
+      { url: "http://localhost:11434", templateId: "ollama" },
+      {
+        now: () => 0,
+        netFetchFn: async () => {
+          throw new Error("net:timeout");
+        },
+      },
+    );
+    expect(timedOut).toEqual({ reachable: false, reason: "timeout", latencyMs: 0 });
+    const failed = await probeConnection(
+      { url: "http://localhost:11434", templateId: "ollama" },
+      {
+        now: () => 0,
+        netFetchFn: async () => {
+          throw new Error("net:network");
+        },
+      },
+    );
+    expect(failed).toEqual({ reachable: false, reason: "network", latencyMs: 0 });
+  });
+});
+
+describe("probeSummary", () => {
+  it("renders honest statuses", () => {
+    expect(
+      probeSummary({ reachable: true, status: 200, latencyMs: 12 }),
+    ).toContain("HTTP 200");
+    expect(
+      probeSummary({ reachable: true, status: 401, latencyMs: 12 }),
+    ).toContain("auth rejected");
+    expect(
+      probeSummary({ reachable: true, status: 404, latencyMs: 12 }),
+    ).toContain("HTTP 404");
+    expect(
+      probeSummary({ reachable: false, reason: "timeout", latencyMs: 6000 }),
+    ).toContain("timed out");
+    expect(
+      probeSummary({ reachable: false, reason: "network", latencyMs: 5 }),
+    ).toContain("Couldn't reach");
+  });
+});
+
+describe("fetchModels", () => {
+  it("parses the Ollama /api/tags shape", async () => {
+    const { calls, fetchFn } = captureFetch({
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          models: [{ name: "qwen3:8b" }, { name: "llama3.2" }, { name: "qwen3:8b" }],
+        }),
+    });
+    const result = await fetchModels(
+      { url: "http://localhost:11434", templateId: "ollama" },
+      { fetchFn, now: () => 0 },
+    );
+    expect(result).toEqual({ ok: true, models: ["qwen3:8b", "llama3.2"] });
+    expect(calls[0]?.url).toBe("http://localhost:11434/api/tags");
+  });
+
+  it("parses the OpenAI-compat /v1/models shape (and sends auth)", async () => {
+    const { calls, fetchFn } = captureFetch({
+      status: 200,
+      text: async () =>
+        JSON.stringify({ data: [{ id: "gpt-a" }, { id: "gpt-b" }] }),
+    });
+    const result = await fetchModels(
+      { url: "https://api.openai.com/v1", templateId: "openai" },
+      { fetchFn, secret: "sk-x", now: () => 0 },
+    );
+    expect(result).toEqual({ ok: true, models: ["gpt-a", "gpt-b"] });
+    const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer sk-x");
+  });
+
+  it("parses Anthropic's data[].id shape", async () => {
+    const { fetchFn } = captureFetch({
+      status: 200,
+      text: async () => JSON.stringify({ data: [{ id: "claude-x" }] }),
+    });
+    const result = await fetchModels(
+      { url: "https://api.anthropic.com/v1", templateId: "anthropic" },
+      { fetchFn, secret: "sk-ant", now: () => 0 },
+    );
+    expect(result).toEqual({ ok: true, models: ["claude-x"] });
+  });
+
+  it("classifies 401 as auth rejected, network failures, and bad shapes", async () => {
+    const unauthorized = captureFetch({ status: 401, text: async () => "{}" });
+    const r401 = await fetchModels(
+      { url: "https://api.openai.com/v1", templateId: "openai" },
+      { fetchFn: unauthorized.fetchFn, secret: "bad", now: () => 0 },
+    );
+    expect(r401.ok).toBe(false);
+    if (!r401.ok) expect(r401.error).toContain("auth rejected");
+
+    const rNetwork = await fetchModels(
+      { url: "http://localhost:11434", templateId: "ollama" },
+      {
+        now: () => 0,
+        fetchFn: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      },
+    );
+    expect(rNetwork.ok).toBe(false);
+    if (!rNetwork.ok) expect(rNetwork.error).toContain("network");
+
+    const badShape = captureFetch({
+      status: 200,
+      text: async () => "<html>not json</html>",
+    });
+    const rBad = await fetchModels(
+      { url: "http://localhost:11434", templateId: "ollama" },
+      { fetchFn: badShape.fetchFn, now: () => 0 },
+    );
+    expect(rBad.ok).toBe(false);
+    if (!rBad.ok) expect(rBad.error).toContain("bad shape");
+  });
+
+  it("works through netFetchFn and rejects templates without a models path", async () => {
+    const viaProxy = await fetchModels(
+      { url: "http://localhost:1234/v1", templateId: "lm-studio" },
+      {
+        now: () => 0,
+        netFetchFn: async (args) => {
+          expect(args.url).toBe("http://localhost:1234/v1/models");
+          return {
+            status: 200,
+            bodyText: JSON.stringify({ data: [{ id: "local-1" }] }),
+          };
+        },
+      },
+    );
+    expect(viaProxy).toEqual({ ok: true, models: ["local-1"] });
+
+    const noPath = await fetchModels(
+      { url: "http://localhost:4096", templateId: "opencode" },
+      { now: () => 0, fetchFn: captureFetch({ status: 200 }).fetchFn },
+    );
+    expect(noPath.ok).toBe(false);
+    expect(templateById("opencode")?.modelsPath).toBeUndefined();
   });
 });

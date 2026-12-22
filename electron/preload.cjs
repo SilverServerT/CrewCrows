@@ -54,4 +54,6 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(crewId || ""),
       String(branch || ""),
     ),
+  /** CORS-proof fetch via the main process (connection probe/model list only). */
+  netFetch: (args) => ipcRenderer.invoke("net:fetch", args),
 });

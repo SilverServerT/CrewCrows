@@ -752,6 +752,132 @@ function registerIpc() {
       sendToWindow(mainWindow, "stage:event", payload);
     }
   });
+
+  // CORS-proof fetch proxy for connection probes / model lists: the
+  // renderer fetch is CORS-bound against LAN servers (LM Studio,
+  // OpenCode), the main process is not. Explicit-click only (Settings
+  // Test / Fetch models) — never called on load or by timers. Strict
+  // validation, fixed coded errors only (never a stack or upstream
+  // body detail) so nothing sensitive crosses back to the renderer.
+  const NET_FETCH_MAX_BODY = 256 * 1024;
+  const NET_FETCH_MAX_RESPONSE = 1024 * 1024;
+  const NET_FETCH_MAX_HEADERS = 32;
+  const NET_FETCH_HEADER_NAME = /^[A-Za-z0-9-]+$/;
+  ipcMain.handle("net:fetch", async (_event, args) => {
+    const codedError = (code) => {
+      const err = new Error(code);
+      err.code = code;
+      return err;
+    };
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+      throw codedError("net:bad-args");
+    }
+    const { url, method, headers, body, timeoutMs } = args;
+    if (typeof url !== "string" || !url || url.length > 2048) {
+      throw codedError("net:bad-url");
+    }
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw codedError("net:bad-url");
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw codedError("net:bad-url");
+    }
+    if (method !== "GET" && method !== "POST") {
+      throw codedError("net:bad-method");
+    }
+    const cleanHeaders = {};
+    if (headers !== undefined) {
+      if (!headers || typeof headers !== "object" || Array.isArray(headers)) {
+        throw codedError("net:bad-headers");
+      }
+      const entries = Object.entries(headers);
+      if (entries.length > NET_FETCH_MAX_HEADERS) {
+        throw codedError("net:bad-headers");
+      }
+      for (const [key, value] of entries) {
+        if (
+          key.length > 64 ||
+          !NET_FETCH_HEADER_NAME.test(key) ||
+          typeof value !== "string" ||
+          value.length > 512 ||
+          /[\r\n]/.test(value)
+        ) {
+          throw codedError("net:bad-headers");
+        }
+        cleanHeaders[key] = value;
+      }
+    }
+    if (body !== undefined) {
+      if (typeof body !== "string" || body.length > NET_FETCH_MAX_BODY) {
+        throw codedError("net:body-too-large");
+      }
+    }
+    const timeout =
+      Number.isInteger(timeoutMs) && timeoutMs >= 100 && timeoutMs <= 15000
+        ? timeoutMs
+        : 15000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const { net } = require("electron");
+      const res = await net.fetch(parsed.href, {
+        method,
+        headers: cleanHeaders,
+        ...(method === "POST" && typeof body === "string" ? { body } : {}),
+        signal: controller.signal,
+      });
+      let bodyText = "";
+      let truncated = false;
+      if (res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (total + value.byteLength > NET_FETCH_MAX_RESPONSE) {
+            const room = NET_FETCH_MAX_RESPONSE - total;
+            if (room > 0) chunks.push(value.slice(0, room));
+            truncated = true;
+            try {
+              await reader.cancel();
+            } catch {
+              // Reader already closed; the capped body is what we return.
+            }
+            break;
+          }
+          chunks.push(value);
+          total += value.byteLength;
+        }
+        const all = new Uint8Array(
+          chunks.reduce((sum, c) => sum + c.byteLength, 0),
+        );
+        let offset = 0;
+        for (const chunk of chunks) {
+          all.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        bodyText = new TextDecoder().decode(all);
+      } else {
+        const text = await res.text();
+        if (text.length > NET_FETCH_MAX_RESPONSE) {
+          bodyText = text.slice(0, NET_FETCH_MAX_RESPONSE);
+          truncated = true;
+        } else {
+          bodyText = text;
+        }
+      }
+      return { status: res.status, bodyText, truncated };
+    } catch {
+      if (controller.signal.aborted) throw codedError("net:timeout");
+      throw codedError("net:network");
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------

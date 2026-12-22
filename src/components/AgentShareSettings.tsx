@@ -2,9 +2,12 @@ import { useState, type FormEvent } from "react";
 import {
   loadConnections,
   probeConnection,
+  probeSummary,
   type ConnectionEntry,
   type ConnectionProbe,
 } from "../lib/connections";
+import { templateById } from "../lib/connectionTemplates";
+import { getSecret } from "../lib/connectionSecrets";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type { Crew } from "../lib/crews";
 
@@ -44,7 +47,13 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
   const handleTestSelected = () => {
     if (!selected) return;
     setProbe("pending");
-    void probeConnection(selected).then(setProbe);
+    const template = templateById(selected.templateId ?? undefined);
+    const saved = getSecret(selected.id);
+    void probeConnection(selected, {
+      template: template ?? undefined,
+      secret: saved?.secret,
+      username: saved?.username,
+    }).then(setProbe);
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -112,13 +121,7 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
             {probe === "pending" ? "Testing…" : "Test endpoint"}
           </button>
           {probe && probe !== "pending" ? (
-            <span className="connections__meta">
-              {probe.reachable
-                ? `Reachable · HTTP ${probe.status} · ${probe.latencyMs}ms`
-                : probe.reason === "timeout"
-                  ? "No answer within 6s (timed out)"
-                  : "Couldn't reach — network, DNS, or CORS blocked the probe"}
-            </span>
+            <span className="connections__meta">{probeSummary(probe)}</span>
           ) : null}
         </div>
       ) : null}

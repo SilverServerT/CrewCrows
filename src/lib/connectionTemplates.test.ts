@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import {
+  CONNECTION_TEMPLATES,
+  CUSTOM_TEMPLATE_ID,
+  templateById,
+} from "./connectionTemplates";
+import { CONNECTION_KINDS } from "./connections";
+
+describe("connection template catalog", () => {
+  it("has unique slug ids and sane probe definitions", () => {
+    const ids = CONNECTION_TEMPLATES.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const t of CONNECTION_TEMPLATES) {
+      expect(t.id).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+      expect(t.label.trim()).not.toBe("");
+      expect(CONNECTION_KINDS).toContain(t.kind);
+      expect(["GET", "POST"]).toContain(t.probe.method);
+      expect(t.probe.path === "" || t.probe.path.startsWith("/")).toBe(true);
+      expect(["none", "bearer", "apiKey", "basic"]).toContain(t.auth.type);
+      expect(
+        t.exec === null ||
+          ["ollama", "openai-compat", "anthropic", "opencode", "mcp"].includes(
+            t.exec,
+          ),
+      ).toBe(true);
+    }
+  });
+
+  it("covers the P1 catalog (14 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(14);
+    const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
+    expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
+    expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
+    expect(byId.get("llama-cpp")?.defaultUrl).toBe("http://localhost:8080/v1");
+    expect(byId.get("vllm")?.defaultUrl).toBe("http://localhost:8000/v1");
+    expect(byId.get("openai")?.defaultUrl).toBe("https://api.openai.com/v1");
+    expect(byId.get("groq")?.defaultUrl).toBe("https://api.groq.com/openai/v1");
+    expect(byId.get("openrouter")?.defaultUrl).toBe(
+      "https://openrouter.ai/api/v1",
+    );
+    expect(byId.get("together")?.defaultUrl).toBe(
+      "https://api.together.xyz/v1",
+    );
+    expect(byId.get("gemini")?.defaultUrl).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/openai",
+    );
+    expect(byId.get("anthropic")?.defaultUrl).toBe(
+      "https://api.anthropic.com/v1",
+    );
+    expect(byId.get("opencode")?.defaultUrl).toBe("http://localhost:4096");
+    expect(byId.get("opencode")?.kind).toBe("agent");
+    expect(byId.get("context7")?.defaultUrl).toBe(
+      "https://mcp.context7.com/mcp",
+    );
+    expect(byId.get("mcp-generic")?.defaultUrl).toBe(
+      "http://localhost:8080/mcp",
+    );
+    expect(byId.get(CUSTOM_TEMPLATE_ID)?.exec).toBeNull();
+  });
+
+  it("assigns the expected auth + exec per provider", () => {
+    expect(templateById("ollama")).toMatchObject({
+      auth: { type: "none" },
+      exec: "ollama",
+      modelsPath: "/api/tags",
+    });
+    expect(templateById("openai")).toMatchObject({
+      auth: { type: "bearer" },
+      exec: "openai-compat",
+    });
+    expect(templateById("anthropic")).toMatchObject({
+      auth: { type: "apiKey" },
+      exec: "anthropic",
+    });
+    expect(templateById("opencode")).toMatchObject({
+      auth: { type: "basic", basicUser: "opencode" },
+      exec: "opencode",
+    });
+    // Context7 needs no key; its probe is a POST initialize ping.
+    expect(templateById("context7")).toMatchObject({
+      auth: { type: "none" },
+      exec: "mcp",
+      probe: { method: "POST", path: "" },
+    });
+    expect(templateById("mcp-generic")?.probe.method).toBe("POST");
+  });
+
+  it("templateById resolves known ids and nulls unknowns", () => {
+    expect(templateById("ollama")?.label).toBe("Ollama");
+    expect(templateById("nope")).toBeNull();
+    expect(templateById(undefined)).toBeNull();
+    expect(templateById(null)).toBeNull();
+    expect(templateById("")).toBeNull();
+  });
+});

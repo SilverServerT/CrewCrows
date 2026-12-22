@@ -3,8 +3,10 @@ import {
   addConnection,
   CONNECTION_KINDS,
   connectionToBridgeJson,
+  fetchModels,
   loadConnections,
   probeConnection,
+  probeSummary,
   removeConnection,
   saveConnections,
   updateConnection,
@@ -13,6 +15,19 @@ import {
   type ConnectionKind,
   type ConnectionProbe,
 } from "../lib/connections";
+import {
+  CONNECTION_TEMPLATES,
+  CUSTOM_TEMPLATE_ID,
+  TEMPLATE_GROUPS,
+  templateById,
+} from "../lib/connectionTemplates";
+import {
+  deleteSecret,
+  getSecret,
+  hasSecret,
+  setSecret,
+  type ConnectionSecret,
+} from "../lib/connectionSecrets";
 import type { Crew } from "../lib/crews";
 
 type Props = {
@@ -28,15 +43,6 @@ const KIND_LABELS: Record<ConnectionKind, string> = {
   agent: "Agent host",
   mcp: "MCP",
 };
-
-function probeSummary(probe: ConnectionProbe): string {
-  if (probe.reachable) {
-    return `Reachable · HTTP ${probe.status} · ${probe.latencyMs}ms`;
-  }
-  return probe.reason === "timeout"
-    ? "No answer within 6s (timed out)"
-    : "Couldn't reach — network, DNS, or CORS blocked the probe";
-}
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -81,6 +87,27 @@ export function ConnectionsSettings({ crews }: Props) {
   const [tagsText, setTagsText] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
 
+  // Provider template + auth state. The secret is held only in this
+  // form state and written to connectionSecrets on explicit Save —
+  // Test/Fetch-models use it in-memory and never persist it.
+  const [templateId, setTemplateId] = useState(CUSTOM_TEMPLATE_ID);
+  const [secretInput, setSecretInput] = useState("");
+  const [basicUsername, setBasicUsername] = useState("");
+  const [secretSaved, setSecretSaved] = useState(false);
+  const [clearSecret, setClearSecret] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [modelsStatus, setModelsStatus] = useState<string | null>(null);
+  const [modelsPending, setModelsPending] = useState(false);
+  const [formProbe, setFormProbe] = useState<
+    ConnectionProbe | "pending" | null
+  >(null);
+  // Last name auto-filled from a template, so switching providers
+  // only renames a name the user hasn't customised.
+  const prefillNameRef = useRef("");
+
+  const template =
+    templateById(templateId) ?? templateById(CUSTOM_TEMPLATE_ID)!;
+
   function persist(next: ConnectionEntry[]) {
     setConnections(next);
     saveConnections(next);
@@ -96,6 +123,47 @@ export function ConnectionsSettings({ crews }: Props) {
     setCrewId("");
     setTagsText("");
     setError(null);
+    setTemplateId(CUSTOM_TEMPLATE_ID);
+    setSecretInput("");
+    setBasicUsername("");
+    setSecretSaved(false);
+    setClearSecret(false);
+    setFetchedModels([]);
+    setModelsStatus(null);
+    setFormProbe(null);
+    prefillNameRef.current = "";
+  }
+
+  function applyTemplate(nextId: string) {
+    const next = templateById(nextId);
+    setTemplateId(next ? next.id : CUSTOM_TEMPLATE_ID);
+    setSecretInput("");
+    setFetchedModels([]);
+    setModelsStatus(null);
+    setFormProbe(null);
+    if (!next || next.id === CUSTOM_TEMPLATE_ID) return;
+    setKind(next.kind);
+    if (next.defaultUrl) setUrl(next.defaultUrl);
+    setBasicUsername(next.auth.basicUser ?? "");
+    if (!name || name === prefillNameRef.current) {
+      setName(next.label);
+      prefillNameRef.current = next.label;
+    }
+  }
+
+  /** Secret for the current form values: typed wins, else the saved one (unless clearing). */
+  function formSecret(): ConnectionSecret | undefined {
+    const typed = secretInput.trim();
+    if (typed) {
+      return {
+        secret: typed,
+        ...(template.auth.type === "basic" && basicUsername.trim()
+          ? { username: basicUsername.trim() }
+          : {}),
+      };
+    }
+    if (editingId && !clearSecret) return getSecret(editingId);
+    return undefined;
   }
 
   function onSubmit(e: FormEvent) {
@@ -111,6 +179,8 @@ export function ConnectionsSettings({ crews }: Props) {
         .split(",")
         .map((t) => t.trim())
         .filter(Boolean),
+      templateId:
+        template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id,
     };
     const result = editingId
       ? updateConnection(connections, editingId, input)
@@ -120,6 +190,28 @@ export function ConnectionsSettings({ crews }: Props) {
       return;
     }
     persist(result.connections);
+    // Secret persistence (separate key) happens only on explicit Save:
+    // blank keeps any saved secret; "Remove saved key" purges it; a
+    // username-only edit on a Basic connection updates the username.
+    const savedId = result.connection.id;
+    if (clearSecret) {
+      deleteSecret(savedId);
+    } else if (secretInput.trim()) {
+      setSecret(savedId, {
+        secret: secretInput.trim(),
+        ...(template.auth.type === "basic" && basicUsername.trim()
+          ? { username: basicUsername.trim() }
+          : {}),
+      });
+    } else if (editingId) {
+      const existing = getSecret(savedId);
+      if (existing && template.auth.type === "basic") {
+        setSecret(savedId, {
+          secret: existing.secret,
+          username: basicUsername.trim() || undefined,
+        });
+      }
+    }
     resetForm();
   }
 
@@ -134,6 +226,17 @@ export function ConnectionsSettings({ crews }: Props) {
     setTagsText((conn.tags ?? []).join(", "));
     setError(null);
     setConfirmDeleteId(null);
+    const found = templateById(conn.templateId ?? undefined);
+    setTemplateId(found ? found.id : CUSTOM_TEMPLATE_ID);
+    const saved = getSecret(conn.id);
+    setSecretSaved(Boolean(saved?.secret));
+    setBasicUsername(saved?.username ?? found?.auth.basicUser ?? "");
+    setSecretInput("");
+    setClearSecret(false);
+    setFetchedModels([]);
+    setModelsStatus(null);
+    setFormProbe(null);
+    prefillNameRef.current = "";
     // The form sits below the list; move focus into it so keyboard users
     // land at the start of the edit instead of hunting for the form.
     nameInputRef.current?.focus();
@@ -141,8 +244,47 @@ export function ConnectionsSettings({ crews }: Props) {
 
   async function handleTest(conn: ConnectionEntry) {
     setProbes((prev) => ({ ...prev, [conn.id]: "pending" }));
-    const result = await probeConnection(conn);
+    const found = templateById(conn.templateId ?? undefined);
+    const saved = getSecret(conn.id);
+    const result = await probeConnection(conn, {
+      template: found ?? undefined,
+      secret: saved?.secret,
+      username: saved?.username,
+    });
     setProbes((prev) => ({ ...prev, [conn.id]: result }));
+  }
+
+  async function handleFormTest() {
+    if (!url.trim()) return;
+    setFormProbe("pending");
+    const secret = formSecret();
+    const result = await probeConnection(
+      { url, templateId: template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id },
+      { template, secret: secret?.secret, username: secret?.username },
+    );
+    setFormProbe(result);
+  }
+
+  async function handleFetchModels() {
+    setModelsPending(true);
+    setModelsStatus(null);
+    const secret = formSecret();
+    const result = await fetchModels(
+      { url, templateId: template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id },
+      { template, secret: secret?.secret, username: secret?.username },
+    );
+    setModelsPending(false);
+    if (result.ok) {
+      setFetchedModels(result.models);
+      setModelsStatus(
+        result.models.length > 0
+          ? `Fetched ${result.models.length} models — pick one or keep typing.`
+          : "The server returned no models — type the model name.",
+      );
+    } else {
+      setFetchedModels([]);
+      setModelsStatus(result.error);
+    }
   }
 
   async function handleCopy(text: string, key: string) {
@@ -160,6 +302,13 @@ export function ConnectionsSettings({ crews }: Props) {
   const crewNameFor = (id?: string) =>
     id ? (crews.find((c) => c.id === id)?.name ?? "Unknown crew") : null;
 
+  const secretFieldLabel =
+    template.auth.type === "basic"
+      ? "Password"
+      : template.auth.type === "apiKey"
+        ? "API key"
+        : "API key / token";
+
   return (
     <div className="connections">
       <p className="connections__hint">
@@ -170,7 +319,9 @@ export function ConnectionsSettings({ crews }: Props) {
 
       {connections.length > 0 ? (
         <ul className="connections__list">
-          {connections.map((conn) => (
+          {connections.map((conn) => {
+            const rowTemplate = templateById(conn.templateId ?? undefined);
+            return (
             <li key={conn.id} className="connections__row">
               <div className="connections__main">
                 <span className="connections__name">
@@ -182,6 +333,12 @@ export function ConnectionsSettings({ crews }: Props) {
                 <span className="connections__url" title={conn.url}>
                   {conn.url}
                 </span>
+                {rowTemplate ? (
+                  <span className="connections__meta">
+                    {rowTemplate.label} ·{" "}
+                    {hasSecret(conn.id) ? "Key saved" : "No key"}
+                  </span>
+                ) : null}
                 {crewNameFor(conn.crewId) ? (
                   <span className="connections__meta">
                     Crew: {crewNameFor(conn.crewId)}
@@ -265,6 +422,7 @@ export function ConnectionsSettings({ crews }: Props) {
                     className="btn btn--danger connections__btn"
                     aria-label={`Confirm delete ${conn.name}`}
                     onClick={() => {
+                      deleteSecret(conn.id);
                       persist(removeConnection(connections, conn.id));
                       if (editingId === conn.id) resetForm();
                       setConfirmDeleteId(null);
@@ -284,13 +442,36 @@ export function ConnectionsSettings({ crews }: Props) {
                 )}
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : (
         <p className="connections__hint">No connections saved yet.</p>
       )}
 
       <form className="connections__form" onSubmit={onSubmit}>
+        <label className="field">
+          <span>Provider</span>
+          <select
+            className="mic-select"
+            value={templateId}
+            onChange={(e) => applyTemplate(e.target.value)}
+            aria-label="Provider"
+          >
+            {TEMPLATE_GROUPS.map((group) => (
+              <optgroup key={group.id} label={group.label}>
+                {CONNECTION_TEMPLATES.filter((t) => t.group === group.id).map(
+                  (t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ),
+                )}
+              </optgroup>
+            ))}
+            <option value={CUSTOM_TEMPLATE_ID}>Custom / other</option>
+          </select>
+        </label>
         <label className="field">
           <span>Name</span>
           <input
@@ -321,22 +502,91 @@ export function ConnectionsSettings({ crews }: Props) {
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://…"
+            placeholder={template.urlPlaceholder ?? "https://…"}
             aria-describedby={error ? "connections-form-error" : undefined}
             autoComplete="off"
             spellCheck={false}
           />
+          {template.hint ? (
+            <span className="connections__meta">{template.hint}</span>
+          ) : null}
         </label>
         <label className="field">
           <span>Model (optional, for export)</span>
           <input
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder="e.g. qwen3:8b"
+            placeholder={template.modelHint ?? "e.g. qwen3:8b"}
+            list="connection-models"
             autoComplete="off"
             spellCheck={false}
           />
         </label>
+        <datalist id="connection-models">
+          {fetchedModels.slice(0, 200).map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        {template.modelsPath ? (
+          <div className="room-create__row">
+            <button
+              type="button"
+              className="btn btn--ghost room-create__btn"
+              onClick={() => void handleFetchModels()}
+              disabled={modelsPending}
+            >
+              {modelsPending ? "Fetching…" : "Fetch models"}
+            </button>
+            {modelsStatus ? (
+              <span className="connections__meta">{modelsStatus}</span>
+            ) : null}
+          </div>
+        ) : null}
+        {template.auth.type !== "none" ? (
+          <>
+            {template.auth.type === "basic" ? (
+              <label className="field">
+                <span>Username</span>
+                <input
+                  value={basicUsername}
+                  onChange={(e) => setBasicUsername(e.target.value)}
+                  placeholder="opencode"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+            ) : null}
+            <label className="field">
+              <span>{secretFieldLabel}</span>
+              <input
+                type="password"
+                value={secretInput}
+                onChange={(e) => setSecretInput(e.target.value)}
+                placeholder={
+                  editingId && secretSaved
+                    ? "•••••••• saved on this device — leave blank to keep"
+                    : undefined
+                }
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            {editingId && secretSaved ? (
+              <label className="audio-filter">
+                <input
+                  type="checkbox"
+                  checked={clearSecret}
+                  onChange={(e) => setClearSecret(e.target.checked)}
+                />
+                <span>Remove saved key</span>
+              </label>
+            ) : null}
+            <span className="connections__meta">
+              Stored only on this device. Never included in exports or
+              invites.
+            </span>
+          </>
+        ) : null}
         <label className="field">
           <span>Crew link (optional)</span>
           <select
@@ -377,6 +627,14 @@ export function ConnectionsSettings({ crews }: Props) {
           </p>
         ) : null}
         <div className="room-create__row">
+          <button
+            type="button"
+            className="btn btn--ghost room-create__btn"
+            onClick={() => void handleFormTest()}
+            disabled={formProbe === "pending"}
+          >
+            {formProbe === "pending" ? "Testing…" : "Test"}
+          </button>
           <button type="submit" className="btn btn--primary room-create__btn">
             {editingId ? "Save connection" : "Add connection"}
           </button>
@@ -390,6 +648,11 @@ export function ConnectionsSettings({ crews }: Props) {
             </button>
           ) : null}
         </div>
+        {formProbe === "pending" ? (
+          <p className="connections__meta">Testing…</p>
+        ) : formProbe ? (
+          <p className="connections__meta">{probeSummary(formProbe)}</p>
+        ) : null}
       </form>
     </div>
   );
