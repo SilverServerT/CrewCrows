@@ -11,6 +11,11 @@ import {
 import { fileToChatImage } from "../lib/image";
 import { insertAtCursor } from "../lib/insertText";
 import { tokenizeMessageLinks, type MessageChunk } from "../lib/links";
+import {
+  findMentionToken,
+  rankMentionCandidates,
+  replaceMention,
+} from "../lib/mentions";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 
@@ -21,6 +26,8 @@ export type { ChatEntry } from "../lib/chatHistory";
 type Props = {
   channelName: string | null;
   messages: ChatEntry[];
+  /** Display names currently in the channel (for @mention autocomplete). */
+  mentionNames?: string[];
   onChatWidthChange?: (width: number) => void;
   onChatWidthCommit?: (width: number) => void;
   typingLabel: string | null;
@@ -49,6 +56,7 @@ function formatChatTime(ts: number): string {
 export function ChatPanel({
   channelName,
   messages,
+  mentionNames,
   onChatWidthChange,
   onChatWidthCommit,
   typingLabel,
@@ -62,6 +70,9 @@ export function ChatPanel({
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [dismissedMention, setDismissedMention] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -80,6 +91,9 @@ export function ChatPanel({
       prevChannelRef.current = channelName;
       atBottomRef.current = true;
       setShowJump(false);
+      setCursor(null);
+      setMentionIndex(0);
+      setDismissedMention(null);
       el.scrollTop = el.scrollHeight;
       return;
     }
@@ -145,6 +159,7 @@ export function ChatPanel({
 
   function onDraftChange(e: ChangeEvent<HTMLInputElement>) {
     setDraft(e.target.value);
+    setCursor(e.target.selectionStart);
     onTyping?.();
   }
 
@@ -207,6 +222,66 @@ export function ChatPanel({
     }
     return map;
   }, [messages]);
+
+  // @mention autocomplete: candidates are current peers plus anyone who
+  // has spoken in this channel's history (excluding our own messages).
+  const mentionCandidates = useMemo(() => {
+    const byLower = new Map<string, string>();
+    const add = (name: string | null | undefined) => {
+      const trimmed = name?.trim();
+      if (!trimmed || trimmed === "Peer") return;
+      const key = trimmed.toLowerCase();
+      if (!byLower.has(key)) byLower.set(key, trimmed);
+    };
+    for (const name of mentionNames ?? []) add(name);
+    for (const message of messages) {
+      if (!message.self) add(message.from);
+    }
+    return [...byLower.values()];
+  }, [mentionNames, messages]);
+
+  const mentionToken =
+    cursor !== null ? findMentionToken(draft, cursor) : null;
+  const mentionSuggestions = mentionToken
+    ? rankMentionCandidates(mentionCandidates, mentionToken.query)
+    : [];
+  const mentionSig = mentionToken
+    ? `${mentionToken.start}:${mentionToken.query}`
+    : null;
+  const showMentions = Boolean(
+    mentionToken &&
+      mentionSuggestions.length > 0 &&
+      dismissedMention !== mentionSig,
+  );
+  const activeMentionIndex =
+    mentionSuggestions.length > 0
+      ? Math.min(mentionIndex, mentionSuggestions.length - 1)
+      : 0;
+
+  // Reset the highlighted suggestion whenever the token changes
+  // (adjust-state-during-render pattern; no effect needed).
+  const [prevMentionSig, setPrevMentionSig] = useState(mentionSig);
+  if (mentionSig !== prevMentionSig) {
+    setPrevMentionSig(mentionSig);
+    setMentionIndex(0);
+  }
+
+  function acceptMention(name: string) {
+    if (!mentionToken || cursor === null) return;
+    const next = replaceMention(draft, mentionToken, cursor, name);
+    setDraft(next);
+    setMentionIndex(0);
+    setDismissedMention(null);
+    onTyping?.();
+    const pos = mentionToken.start + name.length + 2;
+    requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(pos, pos);
+      setCursor(pos);
+    });
+  }
 
   return (
     <section
@@ -316,13 +391,70 @@ export function ChatPanel({
             ))}
           </div>
         ) : null}
+        {showMentions && mentionToken ? (
+          <div
+            className="mention-suggestions"
+            role="listbox"
+            aria-label="Mention suggestions"
+          >
+            {mentionSuggestions.map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                role="option"
+                aria-selected={i === activeMentionIndex}
+                className={`mention-suggestion${
+                  i === activeMentionIndex ? " mention-suggestion--active" : ""
+                }`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  acceptMention(name);
+                }}
+                onMouseEnter={() => setMentionIndex(i)}
+              >
+                <CrowAvatar name={name} size={22} />
+                <span className="mention-suggestion__name">{name}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="chat__input-wrap">
           <input
             ref={inputRef}
             value={draft}
             onFocus={() => setShowEmoji(false)}
             onChange={onDraftChange}
+            onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
             onKeyDown={(e) => {
+              if (showMentions && mentionSuggestions.length > 0) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMentionIndex(
+                    (i) => (i + 1) % mentionSuggestions.length,
+                  );
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex(
+                    (i) =>
+                      (i - 1 + mentionSuggestions.length) %
+                      mentionSuggestions.length,
+                  );
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  const name = mentionSuggestions[activeMentionIndex];
+                  if (name) acceptMention(name);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setDismissedMention(mentionSig);
+                  return;
+                }
+              }
               if (e.key === "Enter") {
                 e.preventDefault();
                 sendDraft();

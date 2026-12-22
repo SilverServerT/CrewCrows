@@ -84,7 +84,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 
 **Stage:** inline iframe by default; desktop pop-out is a separate frameless always-on-top window hosting the same VDO iframe on a local page, commands/events forwarded over IPC (`stage:command`/`stage:event`). Closing it re-docks. Pin toggle persists (`window.json` in userData) and uses `setAlwaysOnTop('screen-saver')`.
 
-**Chat transport (verified live, do not "modernize"):** native VDO chat via legacy `{action:"sendChat", value}` — the modern `{sendChat}` form is suppressed by `&hidechat` receivers. Images ride `sendData {crewChatImage}` as downscaled JPEG data URLs (cap 262144 chars). Typing rides `sendData {crewTyping}`. History persists last 100/channel (images ≤60000 chars stored).
+**Chat transport (verified live, do not "modernize"):** native VDO chat via legacy `{action:"sendChat", value}` — the modern `{sendChat}` form is suppressed by `&hidechat` receivers. Images ride `sendData {crewChatImage}` as downscaled JPEG data URLs (cap 262144 chars). Typing rides `sendData {crewTyping}`. History persists last 100/channel (images ≤60000 chars stored). Composer has `@mention` autocomplete (`src/lib/mentions.ts`): candidates are current peer labels plus non-self senders from channel history; ↑/↓ + Enter/Tab accept, Esc dismisses.
 
 **Presence counts:** hidden director iframe (`&director=<room>`, label `CrewPresence`, `&pauseinvisible`) polls `getDetails` every 8s + on guest events; per-stream `group` arrays → per-channel counts. The director also receives lobby guests' chat (basis of the old lobby flow and the future passkey design).
 

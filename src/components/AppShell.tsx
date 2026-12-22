@@ -1057,6 +1057,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           <ChatPanel
             channelName={channel?.name ?? null}
             messages={chatMessages}
+            mentionNames={peers
+              .map((p) => p.label)
+              .filter((label): label is string => Boolean(label))}
             typingLabel={typingLabel}
             onTyping={onTypingActivity}
             onChatWidthChange={handleChatWidthChange}
