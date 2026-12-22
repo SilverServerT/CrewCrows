@@ -2,10 +2,13 @@ import { useEffect, useRef } from "react";
 import { config } from "../config";
 import {
   parsePresenceAgentGroups,
+  parsePresenceCameraVideoCounts,
   parsePresenceCounts,
+  parsePresenceScreenStreams,
   parsePresenceStreamGroups,
   parsePresenceStreamVideo,
   parsePresenceVideoCounts,
+  type PresenceScreenStream,
   type PresenceStreamGroups,
 } from "../lib/vdo";
 
@@ -18,6 +21,10 @@ type Props = {
   onAgentGroups?: (groups: Record<string, string[]>) => void;
   /** Per-stream videoVisible map (tiles layout slot on/off). */
   onStreamVideo?: (video: Record<string, boolean>) => void;
+  /** Per-group visible *camera* counts (screen shares excluded). */
+  onCameraVideoCounts?: (counts: Record<string, number>) => void;
+  /** Screen-share streams in the room (metadata/backdrop). */
+  onScreenStreams?: (streams: Record<string, PresenceScreenStream>) => void;
 };
 
 /**
@@ -25,13 +32,15 @@ type Props = {
  * counts. Renders a 2px offscreen iframe; `&pauseinvisible` on the URL
  * pauses director-side media decoding.
  */
-export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts, onStreamVideo, onAgentGroups }: Props) {
+export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts, onStreamVideo, onAgentGroups, onCameraVideoCounts, onScreenStreams }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const onCountsRef = useRef(onCounts);
   const onStreamGroupsRef = useRef(onStreamGroups);
   const onVideoCountsRef = useRef(onVideoCounts);
   const onStreamVideoRef = useRef(onStreamVideo);
   const onAgentGroupsRef = useRef(onAgentGroups);
+  const onCameraVideoCountsRef = useRef(onCameraVideoCounts);
+  const onScreenStreamsRef = useRef(onScreenStreams);
   useEffect(() => {
     onCountsRef.current = onCounts;
   }, [onCounts]);
@@ -47,6 +56,12 @@ export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts,
   useEffect(() => {
     onAgentGroupsRef.current = onAgentGroups;
   }, [onAgentGroups]);
+  useEffect(() => {
+    onCameraVideoCountsRef.current = onCameraVideoCounts;
+  }, [onCameraVideoCounts]);
+  useEffect(() => {
+    onScreenStreamsRef.current = onScreenStreams;
+  }, [onScreenStreams]);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -75,6 +90,8 @@ export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts,
         onVideoCountsRef.current?.(parsePresenceVideoCounts(payload));
         onStreamVideoRef.current?.(parsePresenceStreamVideo(payload));
         onAgentGroupsRef.current?.(parsePresenceAgentGroups(payload));
+        onCameraVideoCountsRef.current?.(parsePresenceCameraVideoCounts(payload));
+        onScreenStreamsRef.current?.(parsePresenceScreenStreams(payload));
       } else if (String(payload.action ?? "").includes("guest")) {
         schedule();
       }

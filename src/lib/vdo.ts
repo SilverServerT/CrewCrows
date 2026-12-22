@@ -530,6 +530,51 @@ export function buildStandaloneVdoLink(opts: {
   return url.toString();
 }
 
+/** Deterministic dedicated screen-share guest label for a display name. */
+export function screenShareLabel(displayName: string): string {
+  const base = (displayName ?? "").trim() || "Guest";
+  return `${base} (screen)`;
+}
+
+/** True for the dedicated second-guest screen publisher label. */
+export function isScreenShareLabel(label?: string): boolean {
+  return /\(screen\)\s*$/i.test((label ?? "").trim());
+}
+
+/**
+ * Minimal hidden-iframe URL for the second VDO guest that publishes only
+ * the screen while the main guest stays on camera/mic/chat. No theme CSS
+ * (keeps the URL short), no audio, screen video only.
+ */
+export function buildScreenShareUrl(opts: {
+  displayName: string;
+  channel: Channel;
+  room?: string;
+  password?: string;
+}): string {
+  const url = new URL(config.vdoOrigin + "/");
+  url.searchParams.set("room", opts.room ?? config.vdoRoom);
+  url.searchParams.set("password", opts.password ?? config.vdoPassword);
+  url.searchParams.set("label", screenShareLabel(opts.displayName));
+  url.searchParams.set("group", opts.channel.id);
+  url.searchParams.set("groupmode", "");
+  url.searchParams.set("cleanoutput", "");
+  url.searchParams.set("autostart", "");
+  url.searchParams.set("hidechat", "");
+  url.searchParams.set("push", "");
+  url.searchParams.set("screenshare", "");
+  url.searchParams.set("audiodevice", "0");
+  url.searchParams.set("screensharevideoonly", "");
+  url.searchParams.set("trb", "3000");
+  if (
+    typeof window !== "undefined" &&
+    window.location.origin.startsWith("http")
+  ) {
+    url.searchParams.set("iframetarget", window.location.origin);
+  }
+  return url.toString();
+}
+
 /**
  * Hidden director-observer URL for room presence counts. A director
  * receives getDetails with per-stream `group` fields for every guest in
@@ -604,6 +649,83 @@ export function parsePresenceAgentGroups(
   return groupsOut;
 }
 
+function detailMisc(detail: object): Record<string, unknown> | null {
+  const misc = (detail as { miscellaneous?: unknown }).miscellaneous;
+  return misc && typeof misc === "object" && !Array.isArray(misc)
+    ? (misc as Record<string, unknown>)
+    : null;
+}
+
+/** Dedicated second-guest screen stream (screen-suffixed label / split feed). */
+function isDedicatedScreenDetail(streamID: string, detail: object): boolean {
+  if (isScreenShareLabel(detailLabel(detail))) return true;
+  return /:s$/i.test(streamID);
+}
+
+/** Any screen share stream (dedicated guest or legacy main-guest screen). */
+function isScreenStreamDetail(streamID: string, detail: object): boolean {
+  if (isDedicatedScreenDetail(streamID, detail)) return true;
+  const rec = detail as {
+    screenShareState?: unknown;
+    screenshare_url?: unknown;
+  };
+  const misc = detailMisc(detail);
+  return (
+    rec.screenShareState === true ||
+    rec.screenshare_url === true ||
+    misc?.screenShareState === true ||
+    misc?.screenshare_url === true
+  );
+}
+
+export type PresenceScreenStream = {
+  label?: string;
+  /** Active screen publishing flag from VDO (`screenShareState`). */
+  active: boolean;
+  /** Joined in screenshare URL mode (`screenshare_url`). */
+  screenshareUrl: boolean;
+  groups: string[];
+};
+
+/** Screen-share streams currently in each group (for backdrop/cancel/tiles). */
+export function parsePresenceScreenStreams(
+  details: Record<string, unknown>,
+): Record<string, PresenceScreenStream> {
+  const out: Record<string, PresenceScreenStream> = {};
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if (isAgentGuestDetail(streamID, detail)) continue;
+    if (!isScreenStreamDetail(streamID, detail)) continue;
+    const rec = detail as {
+      screenShareState?: unknown;
+      screenshare_url?: unknown;
+      group?: unknown;
+      label?: unknown;
+    };
+    const misc = detailMisc(detail);
+    const active =
+      rec.screenShareState === true || misc?.screenShareState === true;
+    const screenshareUrl =
+      rec.screenshare_url === true || misc?.screenshare_url === true;
+    const groups = Array.isArray(rec.group)
+      ? rec.group.filter(
+          (g): g is string => typeof g === "string" && g.length > 0,
+        )
+      : [];
+    const label =
+      typeof rec.label === "string" && rec.label.trim()
+        ? rec.label.trim()
+        : undefined;
+    out[streamID] = {
+      ...(label ? { label } : {}),
+      active,
+      screenshareUrl,
+      groups,
+    };
+  }
+  return out;
+}
+
 export type PresenceStreamGroups = {
   byStream: Record<string, string[]>;
   /** Lowercased display label → groups (fallback when streamID unseen). */
@@ -646,6 +768,9 @@ export function parsePresenceCounts(
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
     if (isAgentGuestDetail(streamID, detail)) continue;
+    // Dedicated screen guests are not people; a legacy main guest sharing
+    // its screen stays counted once via its own stream.
+    if (isDedicatedScreenDetail(streamID, detail)) continue;
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
     for (const g of groups) {
@@ -668,6 +793,29 @@ export function parsePresenceVideoCounts(
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
     if (isAgentGuestDetail(streamID, detail)) continue;
+    if ((detail as { videoVisible?: unknown }).videoVisible !== true) continue;
+    const groups = (detail as { group?: unknown }).group;
+    if (!Array.isArray(groups)) continue;
+    for (const g of groups) {
+      if (typeof g === "string" && g) counts[g] = (counts[g] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * Per-group count of visible *cameras* (director `videoVisible`), excluding
+ * screen-share streams (dedicated second guests and legacy main-guest
+ * screen shares) so a shared screen never consumes a 4-camera slot.
+ */
+export function parsePresenceCameraVideoCounts(
+  details: Record<string, unknown>,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if (isAgentGuestDetail(streamID, detail)) continue;
+    if (isScreenStreamDetail(streamID, detail)) continue;
     if ((detail as { videoVisible?: unknown }).videoVisible !== true) continue;
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
@@ -747,6 +895,8 @@ export type VdoBridgeHandlers = {
   onHotBuild?: (build: CrewHotBuild) => void;
   /** A peer is viewing a builder's build (crewHotViewing pipe, display only). */
   onHotViewing?: (viewing: CrewHotViewing) => void;
+  /** VDO screen-share-state event (active + streamID). */
+  onScreenShareState?: (active: boolean, streamID?: string) => void;
 };
 
 export function parseChatLabel(label: unknown): string | undefined {
@@ -892,6 +1042,13 @@ export class VdoPeerTracker {
 
     if (action === "joined-room-complete") {
       this.handlers.onJoinedRoom?.();
+      return;
+    }
+
+    if (action === "screen-share-state") {
+      const streamID =
+        typeof payload.streamID === "string" ? payload.streamID : undefined;
+      this.handlers.onScreenShareState?.(payload.value === true, streamID);
       return;
     }
 

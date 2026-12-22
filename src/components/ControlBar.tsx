@@ -184,7 +184,7 @@ export function ControlBar({
             aria-pressed={screenSharing}
             title={
               screenSharing
-                ? "You announced a screen share — stop the capture from the browser/OS share bar"
+                ? "Stop sharing your screen (ends the screen-share guest)"
                 : "Share a screen or window live into this channel (you pick the source)"
             }
           >

@@ -8,8 +8,13 @@ import {
   buildVdoThemeCss,
   buildVdoUrl,
   parsePresenceAgentGroups,
+  parsePresenceCameraVideoCounts,
   parsePresenceCounts,
+  parsePresenceScreenStreams,
   isAgentGuest,
+  isScreenShareLabel,
+  screenShareLabel,
+  buildScreenShareUrl,
   parsePresenceStreamGroups,
   parsePresenceStreamVideo,
   parsePresenceVideoCounts,
@@ -862,5 +867,88 @@ describe("agent guests are not people", () => {
       firstflight: ["ollama"],
     });
     expect(parsePresenceAgentGroups({})).toEqual({});
+  });
+});
+
+describe("dedicated screen-share guest", () => {
+  it("labels and builds a minimal second-guest screenshare URL", () => {
+    expect(screenShareLabel("Sam")).toBe("Sam (screen)");
+    expect(isScreenShareLabel("Sam (screen)")).toBe(true);
+    expect(isScreenShareLabel("Sam")).toBe(false);
+    const url = new URL(
+      buildScreenShareUrl({
+        displayName: "Sam",
+        channel: video,
+        room: "crew-test-room",
+        password: "pw",
+      }),
+    );
+    expect(url.searchParams.get("label")).toBe("Sam (screen)");
+    expect(url.searchParams.get("group")).toBe("general");
+    expect(url.searchParams.has("screenshare")).toBe(true);
+    expect(url.searchParams.has("push")).toBe(true);
+    expect(url.searchParams.get("audiodevice")).toBe("0");
+    expect(url.searchParams.has("screensharevideoonly")).toBe(true);
+    expect(url.searchParams.has("webcam")).toBe(false);
+    expect(url.searchParams.has("videodevice")).toBe(false);
+    expect(url.searchParams.has("base64css")).toBe(false);
+    expect(url.toString().length).toBeLessThan(1500);
+  });
+
+  it("detects screen streams and excludes them from people + camera counts", () => {
+    const details = {
+      cib: "crew-presence",
+      main: { group: ["general"], label: "Sam", videoVisible: true },
+      screen: {
+        group: ["general"],
+        label: "Sam (screen)",
+        videoVisible: true,
+      },
+      legacy: {
+        group: ["general"],
+        label: "Alex",
+        videoVisible: true,
+        screenshare_url: true,
+        miscellaneous: { screenShareState: true },
+      },
+      cam: { group: ["general"], label: "Bob", videoVisible: true },
+    };
+    // People: dedicated screen guest excluded; legacy main stays once.
+    expect(parsePresenceCounts(details)).toEqual({ general: 3 });
+    // Cameras: both screen streams excluded; main Sam + Bob remain.
+    expect(parsePresenceCameraVideoCounts(details)).toEqual({ general: 2 });
+    // Video visibility (tiles/backdrop) still includes screens.
+    expect(parsePresenceVideoCounts(details)).toEqual({ general: 4 });
+    const screens = parsePresenceScreenStreams(details);
+    expect(screens.screen).toMatchObject({
+      label: "Sam (screen)",
+      active: false,
+      screenshareUrl: false,
+      groups: ["general"],
+    });
+    expect(screens.legacy).toMatchObject({
+      label: "Alex",
+      active: true,
+      screenshareUrl: true,
+      groups: ["general"],
+    });
+    expect(screens.main).toBeUndefined();
+  });
+
+  it("relays VDO screen-share-state events without a UUID", () => {
+    const states: Array<[boolean, string | undefined]> = [];
+    const tracker = new VdoPeerTracker({
+      onScreenShareState: (active, streamID) => states.push([active, streamID]),
+    });
+    tracker.handle({
+      action: "screen-share-state",
+      value: true,
+      streamID: "abc123",
+    });
+    tracker.handle({ action: "screen-share-state", value: false });
+    expect(states).toEqual([
+      [true, "abc123"],
+      [false, undefined],
+    ]);
   });
 });
