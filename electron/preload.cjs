@@ -20,4 +20,8 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   onStageClosed: (handler) => on("stage:closed", handler),
   sendStageCommand: (message) => ipcRenderer.send("stage:command", message),
   onStageEvent: (handler) => on("stage:event", handler),
+  onUpdateEvent: (handler) => on("crew-update", handler),
+  downloadUpdate: () => ipcRenderer.invoke("update:download"),
+  quitAndInstallUpdate: () => ipcRenderer.invoke("update:quitAndInstall"),
+  openReleases: () => ipcRenderer.invoke("update:openReleases"),
 });

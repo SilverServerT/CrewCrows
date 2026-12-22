@@ -16,7 +16,7 @@ import {
   type ResolvedTheme,
   type ThemeMode,
 } from "../lib/theme";
-import { getDesktop } from "../lib/desktop";
+import { getDesktop, type CrewUpdateInfo } from "../lib/desktop";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
 import {
@@ -208,6 +208,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [micEnabled, setMicEnabled] = useState(false);
   const [camEnabled, setCamEnabled] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<CrewUpdateInfo | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+
+  useEffect(() => {
+    if (!desktop) return;
+    return desktop.onUpdateEvent((info) => {
+      setUpdateInfo(info);
+      if (info.type === "available") setUpdateBusy(false);
+    });
+  }, [desktop]);
   const [peers, setPeers] = useState<VdoPeer[]>([]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
@@ -984,6 +994,61 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         url={buildPresenceUrl({ room: crew.room, password: crew.password })}
         onCounts={setRoomCounts}
       />
+      {updateInfo ? (
+        <div className="update-banner" role="status">
+          <span>
+            Crew Crow’s v{updateInfo.version}{" "}
+            {updateInfo.type === "downloaded"
+              ? "is ready to install."
+              : "is available."}
+          </span>
+          {updateInfo.type === "downloaded" ? (
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => void desktop?.quitAndInstallUpdate()}
+            >
+              Restart to update
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={updateBusy}
+                onClick={async () => {
+                  setUpdateBusy(true);
+                  const result = await desktop?.downloadUpdate();
+                  if (result && !result.ok) {
+                    setUpdateInfo(null);
+                    setUpdateBusy(false);
+                  }
+                }}
+              >
+                {updateBusy ? "Downloading…" : "Download"}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => {
+                  setUpdateInfo(null);
+                  void desktop?.openReleases();
+                }}
+              >
+                Release page
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn--ghost"
+            aria-label="Dismiss update notice"
+            onClick={() => setUpdateInfo(null)}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleSidebar={toggleSidebar}

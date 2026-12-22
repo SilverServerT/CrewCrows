@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
+const { autoUpdater } = require("electron-updater");
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
@@ -329,6 +330,23 @@ function registerIpc() {
       // Notifications are best-effort.
     }
   });
+  ipcMain.handle("update:download", async () => {
+    try {
+      await autoUpdater.downloadUpdate();
+      return { ok: true };
+    } catch {
+      // Unsupported self-update target (deb/portable): send the user to
+      // the GitHub release page instead of failing silently.
+      await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
+      return { ok: false };
+    }
+  });
+  ipcMain.handle("update:openReleases", async () => {
+    await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
+  });
+  ipcMain.handle("update:quitAndInstall", () => {
+    if (updateDownloadedVersion) autoUpdater.quitAndInstall();
+  });
   ipcMain.handle("window:isPinned", () => mainPinned);
   ipcMain.handle("window:setPinned", (_event, pinned) => setMainPinned(pinned));
 
@@ -419,6 +437,40 @@ function createTray() {
 }
 
 // ---------------------------------------------------------------------------
+// Auto-updates (GitHub Releases via electron-updater; packaged builds only)
+// ---------------------------------------------------------------------------
+const UPDATE_RELEASES_URL =
+  "https://github.com/SilverServerT/crew-crows/releases/latest";
+let updateDownloadedVersion = null;
+
+function broadcastUpdate(payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send("crew-update", payload);
+  }
+}
+
+function setupAutoUpdates() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.on("update-available", (info) => {
+    broadcastUpdate({ type: "available", version: info.version });
+  });
+  autoUpdater.on("update-downloaded", (info) => {
+    updateDownloadedVersion = info.version;
+    broadcastUpdate({ type: "downloaded", version: info.version });
+  });
+  // Silent by design: offline, dev feeds, and the pre-first-release
+  // window (no GitHub release yet) must never surface an error.
+  autoUpdater.on("error", () => {});
+  const check = () => {
+    void autoUpdater.checkForUpdates().catch(() => {});
+  };
+  setTimeout(check, 8000).unref?.();
+  setInterval(check, 60 * 60 * 1000).unref?.();
+}
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 const hasLock = app.requestSingleInstanceLock();
@@ -440,6 +492,7 @@ if (!hasLock) {
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);
     createTray();
+    setupAutoUpdates();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

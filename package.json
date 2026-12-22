@@ -23,6 +23,7 @@
     "dist:generic": "node scripts/build-generic.mjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -41,6 +42,12 @@
   "build": {
     "appId": "app.crew.desktop",
     "productName": "Crew Crows",
+    "publish": {
+      "provider": "github",
+      "owner": "SilverServerT",
+      "repo": "crew-crows",
+      "releaseType": "release"
+    },
     "files": [
       "dist/**",
       "electron/**",

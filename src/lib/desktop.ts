@@ -24,6 +24,19 @@ export type CrewDesktop = {
   onStageEvent: (
     handler: (payload: Record<string, unknown>) => void,
   ) => () => void;
+  /** Subscribe to auto-update events from the main process. */
+  onUpdateEvent: (handler: (info: CrewUpdateInfo) => void) => () => void;
+  /** Download a pending update (falls back to the releases page). */
+  downloadUpdate: () => Promise<{ ok: boolean }>;
+  /** Restart into a downloaded update. */
+  quitAndInstallUpdate: () => Promise<void>;
+  /** Open the GitHub releases page in the system browser. */
+  openReleases: () => Promise<void>;
+};
+
+export type CrewUpdateInfo = {
+  type: "available" | "downloaded";
+  version: string;
 };
 
 declare global {
