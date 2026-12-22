@@ -150,6 +150,7 @@ export function ControlBar({
             className="ctrl"
             onClick={onToggleStage}
             disabled={!channel}
+            aria-pressed={stagePopped ?? false}
             title={
               stagePopped
                 ? "Dock the stage back into this window"

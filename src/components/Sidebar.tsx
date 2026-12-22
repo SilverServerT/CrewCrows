@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Channel, ChannelMode } from "../config";
 import {
@@ -161,9 +168,49 @@ export function Sidebar({
 
   function scrollToSettingsSection(id: string) {
     setSettingsSection(id);
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     document
       .getElementById(`settings-section-${id}`)
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      ?.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+  }
+
+  // Radiogroup keyboard pattern: only the checked option is a tab stop;
+  // arrow/Home/End keys move focus and selection together (wraps).
+  function onRadioGroupKeyDown(
+    e: ReactKeyboardEvent<HTMLDivElement>,
+    ids: readonly string[],
+    select: (id: string) => void,
+  ) {
+    const keys = [
+      "ArrowRight",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowUp",
+      "Home",
+      "End",
+    ];
+    if (!keys.includes(e.key)) return;
+    const radios = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    );
+    const current = radios.indexOf(e.target as HTMLButtonElement);
+    if (current < 0) return;
+    e.preventDefault();
+    let next: number;
+    if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = radios.length - 1;
+    else if (e.key === "ArrowRight" || e.key === "ArrowDown")
+      next = (current + 1) % radios.length;
+    else next = (current - 1 + radios.length) % radios.length;
+    const id = ids[next];
+    if (id === undefined) return;
+    select(id);
+    radios[next]?.focus();
   }
 
   function onSettingsScroll() {
@@ -183,6 +230,35 @@ export function Sidebar({
       if (e.key === "Escape") {
         setSettingsOpen(false);
         settingsBtnRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // Basic modal trap: keep Tab inside the dialog (aria-modal).
+      const popup = settingsPopupRef.current;
+      if (!popup) return;
+      const focusable = Array.from(
+        popup.querySelectorAll<HTMLElement>(
+          "a[href]:not([tabindex='-1']), button:not(:disabled):not([tabindex='-1']), input:not(:disabled):not([tabindex='-1']), select:not(:disabled):not([tabindex='-1']), textarea:not(:disabled):not([tabindex='-1']), [tabindex]:not([tabindex='-1'])",
+        ),
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === popup || active === first || !popup.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (
+        active === last ||
+        !popup.contains(active)
+      ) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -327,6 +403,7 @@ export function Sidebar({
               className={`rail-btn rail-btn--crew${c.id === activeCrewId ? " rail-btn--active" : ""}`}
               title={c.name}
               aria-label={c.name}
+              aria-current={c.id === activeCrewId ? "true" : undefined}
               onClick={() => onSwitchCrew(c.id)}
             >
               {c.name.trim().charAt(0).toUpperCase() || "C"}
@@ -341,7 +418,8 @@ export function Sidebar({
               type="button"
               className={`rail-btn${channel.id === activeChannelId ? " rail-btn--active" : ""}`}
               title={`${channel.name} (${roomCounts ? (roomCounts[channel.id] ?? 0) : "…"} people)`}
-              aria-label={channel.name}
+              aria-label={`${channel.name} (${roomCounts ? (roomCounts[channel.id] ?? 0) : "…"} people)`}
+              aria-current={channel.id === activeChannelId ? "true" : undefined}
               onClick={() => onSelectChannel(channel)}
             >
               {channel.mode === "voice" ? (
@@ -440,6 +518,7 @@ export function Sidebar({
                 type="button"
                 className={`crew-btn${c.id === activeCrewId ? " crew-btn--active" : ""}`}
                 onClick={() => onSwitchCrew(c.id)}
+                aria-current={c.id === activeCrewId ? "true" : undefined}
                 title={c.id === activeCrewId ? `${c.name} (current)` : `Switch to ${c.name}`}
               >
                 <span className="crew-btn__avatar" aria-hidden>
@@ -469,6 +548,8 @@ export function Sidebar({
               maxLength={40}
               autoFocus
               aria-label="New crew name"
+              aria-invalid={crewFormError ? true : undefined}
+              aria-describedby={crewFormError ? "crew-form-error" : undefined}
             />
             <div className="room-create__row">
               <button
@@ -500,6 +581,8 @@ export function Sidebar({
               rows={3}
               autoFocus
               aria-label="Crew invite code or link"
+              aria-invalid={crewFormError ? true : undefined}
+              aria-describedby={crewFormError ? "crew-form-error" : undefined}
             />
             <div className="room-create__row">
               <button
@@ -548,7 +631,7 @@ export function Sidebar({
           </div>
         )}
         {crewFormError ? (
-          <p className="gate__hint" role="alert">
+          <p className="gate__hint" role="alert" id="crew-form-error">
             {crewFormError}
           </p>
         ) : null}
@@ -565,6 +648,7 @@ export function Sidebar({
                 <button
                   type="button"
                   className={`channel ${active ? "channel--active" : ""}`}
+                  aria-current={active ? "true" : undefined}
                   onClick={() => onSelectChannel(channel)}
                 >
                   <span className="channel__glyph" aria-hidden>
@@ -664,7 +748,7 @@ export function Sidebar({
           aria-expanded={settingsOpen}
           aria-haspopup="dialog"
         >
-          {"\u2699\uFE0F"} Settings
+          <span aria-hidden>{"\u2699\uFE0F"}</span> Settings
         </button>
         {settingsOpen
           ? createPortal(
@@ -726,13 +810,23 @@ export function Sidebar({
               >
       <div className="settings-group" id="settings-section-appearance">
         <h2 className="sidebar__label">Accent color</h2>
-        <div className="theme-mode-row" role="radiogroup" aria-label="Theme mode">
+        <div
+          className="theme-mode-row"
+          role="radiogroup"
+          aria-label="Theme mode"
+          onKeyDown={(e) =>
+            onRadioGroupKeyDown(e, THEME_MODES, (id) =>
+              onSelectThemeMode(id as ThemeMode),
+            )
+          }
+        >
           {THEME_MODES.map((m) => (
             <button
               key={m}
               type="button"
               role="radio"
               aria-checked={themeMode === m}
+              tabIndex={themeMode === m ? 0 : -1}
               className={`theme-mode-btn${themeMode === m ? " theme-mode-btn--active" : ""}`}
               onClick={() => onSelectThemeMode(m)}
             >
@@ -740,13 +834,25 @@ export function Sidebar({
             </button>
           ))}
         </div>
-        <div className="accent-row" role="radiogroup" aria-label="Accent color">
+        <div
+          className="accent-row"
+          role="radiogroup"
+          aria-label="Accent color"
+          onKeyDown={(e) =>
+            onRadioGroupKeyDown(
+              e,
+              ACCENTS.map((a) => a.id),
+              onSelectAccent,
+            )
+          }
+        >
           {ACCENTS.map((a) => (
             <button
               key={a.id}
               type="button"
               role="radio"
               aria-checked={a.id === accent}
+              tabIndex={a.id === accent ? 0 : -1}
               aria-label={a.label}
               title={a.label}
               className={`accent-swatch${a.id === accent ? " accent-swatch--active" : ""}`}
@@ -796,13 +902,25 @@ export function Sidebar({
             <option value="square">Square 1:1</option>
             <option value="portrait">Portrait 9:16</option>
           </select>
-          <div className="theme-mode-row" role="radiogroup" aria-label="Mixer layout">
+          <div
+            className="theme-mode-row"
+            role="radiogroup"
+            aria-label="Mixer layout"
+            onKeyDown={(e) =>
+              onRadioGroupKeyDown(
+                e,
+                LAYOUT_PRESETS.map((p) => p.id),
+                onSelectLayoutPreset,
+              )
+            }
+          >
             {LAYOUT_PRESETS.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 role="radio"
                 aria-checked={layoutPreset === p.id}
+                tabIndex={layoutPreset === p.id ? 0 : -1}
                 className={`theme-mode-btn${layoutPreset === p.id ? " theme-mode-btn--active" : ""}`}
                 onClick={() => onSelectLayoutPreset(p.id)}
               >
@@ -892,12 +1010,13 @@ export function Sidebar({
             <div
               className="rotate-confirm"
               role="alertdialog"
-              aria-label={`Rotate room key and password for ${activeCrew.name}`}
+              aria-labelledby="rotate-confirm-title"
+              aria-describedby="rotate-confirm-body"
             >
-              <p className="rotate-confirm__title">
+              <p className="rotate-confirm__title" id="rotate-confirm-title">
                 Rotate room key &amp; password?
               </p>
-              <p className="rotate-confirm__body">
+              <p className="rotate-confirm__body" id="rotate-confirm-body">
                 This gives <strong>{activeCrew.name}</strong> a brand-new
                 room and password. Old invite codes and links stop
                 working immediately —{" "}
@@ -908,6 +1027,7 @@ export function Sidebar({
                 <input
                   type="checkbox"
                   checked={rotateAck}
+                  autoFocus
                   onChange={(e) => setRotateAck(e.target.checked)}
                 />
                 <span>Yes — my crew will need new invites</span>
@@ -998,7 +1118,7 @@ export function Sidebar({
           type="button"
           className="btn btn--ghost invite-copy"
           onClick={() => void copyCrewInvite()}
-          disabled={copiedInvite || !activeCrew}
+          disabled={!activeCrew}
           title="Copy this crew's invite code — friends paste it under “Join a crew”. Contains the room password, DM only"
         >
           {copiedInvite ? "Copied!" : "Copy invite"}
@@ -1007,7 +1127,6 @@ export function Sidebar({
           type="button"
           className="btn btn--ghost invite-copy"
           onClick={() => void copyText(copyLink)}
-          disabled={copied}
           title="Copy a direct vdo.ninja link for this channel (no app needed) — contains the room password, DM only"
         >
           {copied ? "Copied!" : "Copy link"}

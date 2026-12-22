@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   addConnection,
   CONNECTION_KINDS,
@@ -61,6 +61,7 @@ export function ConnectionsSettings({ crews }: Props) {
   const [model, setModel] = useState("");
   const [crewId, setCrewId] = useState("");
   const [tagsText, setTagsText] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   function persist(next: ConnectionEntry[]) {
     setConnections(next);
@@ -115,6 +116,9 @@ export function ConnectionsSettings({ crews }: Props) {
     setTagsText((conn.tags ?? []).join(", "));
     setError(null);
     setConfirmDeleteId(null);
+    // The form sits below the list; move focus into it so keyboard users
+    // land at the start of the edit instead of hunting for the form.
+    nameInputRef.current?.focus();
   }
 
   async function handleCopy(text: string, key: string) {
@@ -172,12 +176,18 @@ export function ConnectionsSettings({ crews }: Props) {
                   href={conn.url}
                   target="_blank"
                   rel="noopener noreferrer"
+                  aria-label={`Open ${conn.name} in a new tab`}
                 >
                   Open
                 </a>
                 <button
                   type="button"
                   className="btn btn--ghost connections__btn"
+                  aria-label={
+                    copied === `${conn.id}-url`
+                      ? `Copied! URL for ${conn.name}`
+                      : `Copy URL for ${conn.name}`
+                  }
                   onClick={() => void handleCopy(conn.url, `${conn.id}-url`)}
                 >
                   {copied === `${conn.id}-url` ? "Copied!" : "Copy URL"}
@@ -185,6 +195,11 @@ export function ConnectionsSettings({ crews }: Props) {
                 <button
                   type="button"
                   className="btn btn--ghost connections__btn"
+                  aria-label={
+                    copied === `${conn.id}-json`
+                      ? `Copied! bridge JSON for ${conn.name}`
+                      : `Copy bridge JSON for ${conn.name}`
+                  }
                   onClick={() =>
                     void handleCopy(
                       connectionToBridgeJson(conn),
@@ -199,6 +214,7 @@ export function ConnectionsSettings({ crews }: Props) {
                 <button
                   type="button"
                   className="btn btn--ghost connections__btn"
+                  aria-label={`Edit ${conn.name}`}
                   onClick={() => startEdit(conn)}
                 >
                   Edit
@@ -207,6 +223,7 @@ export function ConnectionsSettings({ crews }: Props) {
                   <button
                     type="button"
                     className="btn btn--danger connections__btn"
+                    aria-label={`Confirm delete ${conn.name}`}
                     onClick={() => {
                       persist(removeConnection(connections, conn.id));
                       if (editingId === conn.id) resetForm();
@@ -219,6 +236,7 @@ export function ConnectionsSettings({ crews }: Props) {
                   <button
                     type="button"
                     className="btn btn--ghost connections__btn"
+                    aria-label={`Delete ${conn.name}`}
                     onClick={() => setConfirmDeleteId(conn.id)}
                   >
                     Delete
@@ -236,11 +254,12 @@ export function ConnectionsSettings({ crews }: Props) {
         <label className="field">
           <span>Name</span>
           <input
+            ref={nameInputRef}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Local API"
             maxLength={60}
-            aria-label="Connection name"
+            aria-describedby={error ? "connections-form-error" : undefined}
           />
         </label>
         <label className="field">
@@ -249,7 +268,6 @@ export function ConnectionsSettings({ crews }: Props) {
             className="mic-select"
             value={kind}
             onChange={(e) => setKind(e.target.value as ConnectionKind)}
-            aria-label="Connection kind"
           >
             {CONNECTION_KINDS.map((k) => (
               <option key={k} value={k}>
@@ -264,7 +282,7 @@ export function ConnectionsSettings({ crews }: Props) {
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://…"
-            aria-label="Connection URL"
+            aria-describedby={error ? "connections-form-error" : undefined}
             autoComplete="off"
             spellCheck={false}
           />
@@ -275,7 +293,6 @@ export function ConnectionsSettings({ crews }: Props) {
             value={model}
             onChange={(e) => setModel(e.target.value)}
             placeholder="e.g. qwen3:8b"
-            aria-label="Connection model"
             autoComplete="off"
             spellCheck={false}
           />
@@ -286,7 +303,6 @@ export function ConnectionsSettings({ crews }: Props) {
             className="mic-select"
             value={crewId}
             onChange={(e) => setCrewId(e.target.value)}
-            aria-label="Linked crew"
           >
             <option value="">No crew link</option>
             {crews.map((crew) => (
@@ -302,7 +318,6 @@ export function ConnectionsSettings({ crews }: Props) {
             value={tagsText}
             onChange={(e) => setTagsText(e.target.value)}
             placeholder="local, tts"
-            aria-label="Connection tags"
             autoComplete="off"
             spellCheck={false}
           />
@@ -314,11 +329,10 @@ export function ConnectionsSettings({ crews }: Props) {
             onChange={(e) => setNote(e.target.value)}
             placeholder="Anything worth remembering"
             maxLength={280}
-            aria-label="Connection note"
           />
         </label>
         {error ? (
-          <p className="gate__error" role="alert">
+          <p className="gate__error" role="alert" id="connections-form-error">
             {error}
           </p>
         ) : null}

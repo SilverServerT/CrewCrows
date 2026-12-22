@@ -209,6 +209,19 @@ button {
   cursor: pointer;
 }
 
+/* Visible keyboard focus for custom buttons/links. Inputs/selects keep
+   their own :focus ring below (their outline:none rules win on
+   specificity), so this only adds outlines where none existed. */
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  outline-offset: 2px;
+}
+
+/* Programmatically focused dialog container must not show a ring. */
+.settings-popup:focus {
+  outline: none;
+}
+
 .boot {
   min-height: 100%;
   display: grid;
@@ -316,7 +329,7 @@ button {
 
 .field input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .gate__error {
@@ -351,7 +364,7 @@ button {
 .gate-mode__btn--active {
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
   border-color: transparent;
-  color: #042218;
+  color: var(--btn-text, #042218);
   font-weight: 600;
 }
 
@@ -917,6 +930,28 @@ button {
   .accent-swatch {
     transition: none;
   }
+
+  .accent-swatch:hover {
+    transform: none;
+  }
+
+  /* Speaking badge still swaps image; drop the scale pop. */
+  .ctrl--speaking .crow-badge {
+    transform: none;
+  }
+
+  .btn,
+  .member__meter > i,
+  .volmeter > i {
+    transition: none;
+  }
+
+  .gate__glow,
+  .gate__panel,
+  .stage__idle,
+  .controls__live[data-on='true'] {
+    animation: none;
+  }
 }
 
 .crow-avatar {
@@ -995,6 +1030,11 @@ button {
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+.theme-mode-btn:hover:not(.theme-mode-btn--active) {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .theme-mode-btn--active {
@@ -1269,7 +1309,7 @@ button {
 
 .start-join-input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .channel__glyph {
@@ -1332,7 +1372,7 @@ button {
 
 .mic-select:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .mic-select:disabled {
@@ -1389,7 +1429,7 @@ button {
 
 .name-edit input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .name-edit__btn {
@@ -1498,7 +1538,7 @@ button {
 
 .controls__live[data-on='true'] {
   background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent);
   animation: pulse 2s ease infinite;
 }
 
@@ -1545,7 +1585,7 @@ button {
 }
 
 .ctrl--pinned {
-  color: #042218;
+  color: var(--btn-text, #042218);
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
   border-color: transparent;
   font-weight: 600;
@@ -1574,7 +1614,7 @@ button {
 
 .volmeter--speaking {
   border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .volmeter--speaking > i {
@@ -1814,7 +1854,7 @@ button {
 
 .chat__form input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .chat__form input:disabled {
@@ -1978,6 +2018,11 @@ button {
   gap: 0.55rem;
 }
 
+/* .btn--ghost is width:100% (sidebar rows); hug content in the wide pane. */
+.connections__form .room-create__btn {
+  width: auto;
+}
+
 .stage-wrap {
   position: relative;
   min-height: 0;
@@ -2113,7 +2158,7 @@ button {
 .channel__count--on {
   background: var(--accent);
   border-color: transparent;
-  color: #042218;
+  color: var(--btn-text, #042218);
 }
 
 .presence-frame {
