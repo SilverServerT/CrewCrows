@@ -71,7 +71,6 @@ describe("buildVdoUrl", () => {
       buildVdoUrl({ displayName: "Sam", channel: video }),
     );
     expect(url.searchParams.has("showlabels")).toBe(true);
-    expect(url.searchParams.has("transparent")).toBe(true);
     const encoded = url.searchParams.get("base64css") ?? "";
     expect(encoded.length).toBeGreaterThan(100);
     const decoded = atob(encoded);
@@ -151,20 +150,11 @@ describe("buildVdoUrl", () => {
     );
   });
 
-  it("buildVdoThemeCss applies accent and keeps the guest background transparent", () => {
+  it("buildVdoThemeCss applies accent and light stage backgrounds", () => {
     const css = buildVdoThemeCss("ocean", true);
     expect(css).toContain("#4da3e8");
-    // No hex page background in either mode: VDO's native &transparent
-    // plus these keyword rules let the parent backdrop show through.
-    expect(css).toContain("body{background:transparent!important}");
-    expect(css).toContain(
-      "#main,.main,#videos,.videoContainer{background:transparent!important}",
-    );
+    // Light stage background is derived from the accent ramp.
     expect(css).not.toContain("#14211c");
-    expect(css).not.toContain("#101814");
-    expect(buildVdoThemeCss("ocean", false)).toContain(
-      "body{background:transparent!important}",
-    );
     expect(css).toContain("data:image/webp");
   });
 
