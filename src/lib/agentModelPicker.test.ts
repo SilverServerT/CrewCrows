@@ -44,6 +44,28 @@ describe("pickRelevantModels", () => {
     expect(picked.some((o) => o.tags.includes("current"))).toBe(true);
   });
 
+  it("prefers short official names over long hf.co paths and includes an img pick", () => {
+    const picked = pickRelevantModels(
+      [
+        {
+          id: "hf.co/someone/very-long-custom-model-name-GGUF:Q4_K_M",
+          capabilities: ["completion"],
+        },
+        { id: "qwen3.5:9b", capabilities: ["completion", "vision"] },
+        { id: "llama3.1:latest", capabilities: ["completion", "tools"] },
+        { id: "llava:latest", capabilities: ["completion", "vision"] },
+        { id: "story-writer:latest", capabilities: ["completion"] },
+      ],
+      ["qwen3.5:9b"],
+      "qwen3.5:9b",
+    );
+    expect(picked.map((o) => o.model)).toContain("llava:latest");
+    expect(picked.map((o) => o.model)).toContain("llama3.1:latest");
+    expect(picked.map((o) => o.model)).not.toContain(
+      "hf.co/someone/very-long-custom-model-name-GGUF:Q4_K_M",
+    );
+  });
+
   it("tags plain text and vision models and handles empty input", () => {
     const picked = pickRelevantModels(
       [

@@ -100,6 +100,28 @@ export function pickRelevantModels(
   const nonEmbedding = infos.filter((i) => !i.embedding);
   const pool = nonEmbedding.length > 0 ? nonEmbedding : infos;
   const byLower = new Map(pool.map((i) => [i.id.toLowerCase(), i]));
+  const curLower = (current ?? "").trim().toLowerCase();
+  const favSet = new Set(
+    (favorites ?? []).map((f) => String(f).trim().toLowerCase()),
+  );
+  const relevance = (info: (typeof pool)[number]): number => {
+    const id = info.id;
+    let score = 0;
+    if (id.includes("/")) score -= 20;
+    if (/^hf\.co\//i.test(id)) score -= 15;
+    score -= Math.min(id.length, 80) * 0.2;
+    if (info.caps.includes("tools") || info.caps.includes("thinking")) {
+      score += 5;
+    }
+    if (/llava|bakllava|moondream|vision|vl|minicpm-v/i.test(id)) score += 8;
+    if (favSet.has(id.toLowerCase())) score += 100;
+    if (id.toLowerCase() === curLower) score += 90;
+    return score;
+  };
+  const ranked = [...pool].sort((a, b) => {
+    const diff = relevance(b) - relevance(a);
+    return diff !== 0 ? diff : a.id.localeCompare(b.id);
+  });
   const chosen: typeof pool = [];
   const add = (info: (typeof pool)[number] | undefined) => {
     if (!info || chosen.length >= max) return;
@@ -110,24 +132,25 @@ export function pickRelevantModels(
   for (const fav of favorites ?? []) {
     add(byLower.get(String(fav).trim().toLowerCase()));
   }
-  const currentInfo = byLower.get((current ?? "").trim().toLowerCase());
+  const currentInfo = byLower.get(curLower);
   add(currentInfo);
   if (chosen.length >= max && currentInfo && !chosen.includes(currentInfo)) {
     chosen[chosen.length - 1] = currentInfo;
   }
-  const plainText = pool.filter((i) => i.text && !i.img);
-  const imageCapable = pool.filter((i) => i.img);
-  const textCapable = pool.filter((i) => i.text);
+  const plainText = ranked.filter((i) => i.text && !i.img);
+  const imageCapable = ranked.filter((i) => i.img);
   if (!chosen.some((c) => c.text && !c.img)) add(plainText[0]);
+  if (!chosen.some((c) => c.img && c.id.toLowerCase() !== curLower)) {
+    add(
+      imageCapable.find((i) => i.id.toLowerCase() !== curLower) ??
+        imageCapable[0],
+    );
+  }
   if (!chosen.some((c) => c.img)) add(imageCapable[0]);
-  for (const info of [...plainText, ...textCapable, ...imageCapable, ...pool]) {
+  for (const info of ranked) {
     add(info);
   }
 
-  const favSet = new Set(
-    (favorites ?? []).map((f) => String(f).trim().toLowerCase()),
-  );
-  const curLower = (current ?? "").trim().toLowerCase();
   return chosen.map((info) => ({
     model: info.id,
     tags: tagsFor(
