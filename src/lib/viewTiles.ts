@@ -75,6 +75,28 @@ export function buildTileUrl(opts: {
   return url.toString();
 }
 
+/**
+ * Full-resolution silent view URL for the dedicated screenshare feed
+ * (chat preview / pop-out window): no labels, no audio, full receive scale.
+ */
+export function buildScreenFeedUrl(opts: {
+  room?: string;
+  password?: string;
+  streamID: string;
+  scale?: number;
+}): string {
+  const url = new URL(config.vdoOrigin + "/");
+  url.searchParams.set("room", opts.room ?? config.vdoRoom);
+  url.searchParams.set("view", opts.streamID);
+  url.searchParams.set("password", opts.password ?? config.vdoPassword);
+  url.searchParams.set("viewonly", "");
+  url.searchParams.set("cleanoutput", "");
+  url.searchParams.set("volume", "0");
+  url.searchParams.set("videoonly", "");
+  if (opts.scale !== undefined) url.searchParams.set("scale", String(opts.scale));
+  return url.toString();
+}
+
 /** A tile iframe mounts only while the peer is present with video on. */
 export function tileShouldMount(slot: TileSlot): boolean {
   return slot.videoOn && slot.present;

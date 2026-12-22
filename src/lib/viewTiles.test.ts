@@ -5,14 +5,7 @@ import {
   loadLayoutPreset,
   saveLayoutPreset,
 } from "./vdo";
-import {
-  TILE_ABSENT_GRACE_MS,
-  TILE_SLOT_CAP,
-  buildTileUrl,
-  reconcileTileSlots,
-  tileShouldMount,
-  type TileSlot,
-} from "./viewTiles";
+import { TILE_ABSENT_GRACE_MS, TILE_SLOT_CAP, buildTileUrl, reconcileTileSlots, tileShouldMount, type TileSlot, buildScreenFeedUrl } from "./viewTiles";
 
 const peer = (streamID: string, label?: string) => ({ streamID, label });
 
@@ -284,5 +277,26 @@ describe("reconcileTileSlots", () => {
       now: 2000 + TILE_ABSENT_GRACE_MS + 1,
     });
     expect(freed.map((s) => s.streamID)).toEqual(["s2", "s3", "s4", "s5"]);
+  });
+});
+
+describe("buildScreenFeedUrl", () => {
+  it("builds a full-res silent screen feed view URL", () => {
+    const url = new URL(
+      buildScreenFeedUrl({
+        room: "crew-test-room",
+        password: "pw",
+        streamID: "abc123",
+      }),
+    );
+    expect(url.origin).toBe("https://vdo.ninja");
+    expect(url.searchParams.get("room")).toBe("crew-test-room");
+    expect(url.searchParams.get("view")).toBe("abc123");
+    expect(url.searchParams.has("viewonly")).toBe(true);
+    expect(url.searchParams.has("cleanoutput")).toBe(true);
+    expect(url.searchParams.get("volume")).toBe("0");
+    expect(url.searchParams.has("videoonly")).toBe(true);
+    expect(url.searchParams.has("showlabels")).toBe(false);
+    expect(url.searchParams.has("scale")).toBe(false);
   });
 });

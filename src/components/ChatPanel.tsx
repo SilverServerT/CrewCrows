@@ -60,6 +60,10 @@ type Props = {
   onOpenHotBuild?: (entry: ChatEntry) => void;
   /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
   hotBuildState?: Record<string, string>;
+  /** Compact live preview of the active channel screen share (own/remote). */
+  screenSharePreview?: { label: string; url: string; own: boolean } | null;
+  /** Open the screen share feed in its own bigger window. */
+  onPopOutScreen?: (() => void) | null;
 };
 
 const EMOJIS = [
@@ -90,6 +94,8 @@ export function ChatPanel({
   onWarmImageConnections,
   onOpenHotBuild,
   hotBuildState,
+  screenSharePreview,
+  onPopOutScreen,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -415,6 +421,35 @@ export function ChatPanel({
       <h2 className="sidebar__label chat__title">
         Chat{channelName ? ` · ${channelName}` : ""}
       </h2>
+      {screenSharePreview ? (
+        <div className="chat__screenshare" aria-label="Screen share preview">
+          <div className="chat__screenshare-head">
+            <span className="chat__screenshare-title">
+              Screen share · {screenSharePreview.label}
+              {screenSharePreview.own ? " (you)" : ""}
+            </span>
+            {onPopOutScreen ? (
+              <button
+                type="button"
+                className="btn btn--ghost chat__screenshare-popout"
+                onClick={onPopOutScreen}
+                title="Open this screen share in its own larger window"
+              >
+                Pop out
+              </button>
+            ) : null}
+          </div>
+          <div className="chat__screenshare-frame-wrap">
+            <iframe
+              key={screenSharePreview.url}
+              className="chat__screenshare-frame"
+              src={screenSharePreview.url}
+              title={`Screen share · ${screenSharePreview.label}`}
+              allow="autoplay;fullscreen"
+            />
+          </div>
+        </div>
+      ) : null}
       <div className="chat__messages" ref={scrollRef} onScroll={onListScroll}>
         {showJump ? (
           <button

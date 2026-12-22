@@ -1016,20 +1016,16 @@ export function Sidebar({
           >
             <option value="default">System default</option>
             {videoDevices
-              .filter((d) => d.deviceId !== "default")
+              .filter(
+                (d) =>
+                  d.deviceId !== "default" && !isObsVirtualCamera(d.label),
+              )
               .map((device, index) => (
                 <option key={`${device.deviceId}-${index}`} value={device.deviceId}>
                   {device.label || `Camera ${index + 1}`}
                 </option>
               ))}
           </select>
-          {videoDevices.some((d) => isObsVirtualCamera(d.label)) ? (
-            <p className="sidebar__hint">
-              OBS Virtual Camera detected — use “Share via OBS” in the control
-              bar to publish a captured window as a separate screen tile
-              without changing your camera.
-            </p>
-          ) : null}
           <select
             className="mic-select"
             aria-label="Camera quality"

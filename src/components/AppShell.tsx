@@ -139,7 +139,7 @@ import {
   type MediaCapReason,
 } from "../lib/mediaCaps";
 import {
-  buildTileUrl,
+  buildScreenFeedUrl,
   reconcileTileSlots,
   TILE_ABSENT_GRACE_MS,
   type TileSlot,
@@ -2944,36 +2944,43 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     );
   }, [channel, screenSharing, presenceScreenStreams]);
 
-  // Stream ID for the active screen share (own or remote) to pop out big.
-  const activeScreenStreamId = useMemo(() => {
+  // Active screen share (own or remote) → label + stream ID for the
+  // compact chat preview and the dedicated pop-out feed window.
+  const activeScreenShare = useMemo(() => {
     if (!channel) return null;
-    const ownLabel = screenShareLabel(session.displayName).toLowerCase();
+    const ownLabel = screenShareLabel(session.displayName);
+    const ownLower = ownLabel.toLowerCase();
     const inChannel = Object.entries(presenceScreenStreams)
       .filter(([, s]) => s.groups.includes(channel.id))
       .map(([id, s]) => ({ id, ...s }));
-    const ownFromPresence = inChannel.find(
-      (s) => (s.label ?? "").toLowerCase() === ownLabel,
-    )?.id;
-    const ownFromPeer = visiblePeers.find(
-      (p) =>
-        p.streamID && (p.label ?? "").toLowerCase() === ownLabel,
-    )?.streamID;
-    const ownScreen = ownFromPresence ?? ownFromPeer ?? null;
-    if (screenSharing) return ownScreen;
-    const remote = inChannel.find(
-      (s) =>
-        (s.label ?? "").toLowerCase() !== ownLabel &&
-        (s.active || s.screenshareUrl || isScreenShareLabel(s.label)),
-    )?.id;
-    if (remote) return remote;
-    return (
-      visiblePeers.find(
-        (p) =>
-          p.streamID &&
-          isScreenShareLabel(p.label) &&
-          (p.label ?? "").toLowerCase() !== ownLabel,
-      )?.streamID ?? null
+    const ownPresence = inChannel.find(
+      (s) => (s.label ?? "").toLowerCase() === ownLower,
     );
+    const ownPeer = visiblePeers.find(
+      (p) => p.streamID && (p.label ?? "").toLowerCase() === ownLower,
+    );
+    const ownId = ownPresence?.id ?? ownPeer?.streamID ?? null;
+    if (screenSharing) {
+      return ownId ? { streamID: ownId, label: ownLabel, own: true } : null;
+    }
+    const remotePresence = inChannel.find(
+      (s) =>
+        (s.label ?? "").toLowerCase() !== ownLower &&
+        (s.active || s.screenshareUrl || isScreenShareLabel(s.label)),
+    );
+    const remotePeer = visiblePeers.find(
+      (p) =>
+        p.streamID &&
+        isScreenShareLabel(p.label) &&
+        (p.label ?? "").toLowerCase() !== ownLower,
+    );
+    const remoteId = remotePresence?.id ?? remotePeer?.streamID ?? null;
+    if (!remoteId) return null;
+    return {
+      streamID: remoteId,
+      label: remotePresence?.label ?? remotePeer?.label ?? "Screen",
+      own: false,
+    };
   }, [
     channel,
     presenceScreenStreams,
@@ -2982,18 +2989,32 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     session.displayName,
   ]);
 
+  const screenSharePreview = useMemo(() => {
+    if (!activeScreenShare) return null;
+    return {
+      label: activeScreenShare.label,
+      own: activeScreenShare.own,
+      url: buildScreenFeedUrl({
+        room: crew.room,
+        password: crew.password,
+        streamID: activeScreenShare.streamID,
+        scale: 60,
+      }),
+    };
+  }, [activeScreenShare, crew.room, crew.password]);
+
   const openScreenPopout = useCallback(() => {
-    if (!desktop || !channel || !activeScreenStreamId) return;
-    const url = buildTileUrl({
+    if (!desktop || !channel || !activeScreenShare) return;
+    const url = buildScreenFeedUrl({
       room: crew.room,
       password: crew.password,
-      streamID: activeScreenStreamId,
+      streamID: activeScreenShare.streamID,
     });
     void desktop.openScreenWindow({
       url,
       title: `Crew screen · ${channel.name}`,
     });
-  }, [desktop, channel, activeScreenStreamId, crew.room, crew.password]);
+  }, [desktop, channel, activeScreenShare, crew.room, crew.password]);
 
   const joinChannel = useCallback(
     (next: Channel) => {
@@ -4391,6 +4412,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             }
             time24h={time24h}
             onShareScreen={desktop ? openScreenShare : undefined}
+            screenSharePreview={screenSharePreview}
+            onPopOutScreen={desktop && activeScreenShare ? openScreenPopout : null}
             onOpenHotBuild={
               desktop
                 ? (entry) => {
@@ -4583,7 +4606,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           screenSharing={screenSharing}
           onToggleObsShare={toggleObsScreenShare}
           obsCamSharing={obsCamSharing}
-          onPopOutScreen={desktop && activeScreenStreamId ? openScreenPopout : null}
         />
       </div>
       <AgentsRoom
