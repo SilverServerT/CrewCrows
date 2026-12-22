@@ -113,8 +113,8 @@ export type VdoDevice = {
  * `video[data-speaking]`. Palette matches src/index.css.
  */
 export const VDO_THEME_CSS = `
-body{background:transparent!important}
-#main,.main,#videos,.videoContainer{background:transparent!important}
+body{background:#14211c!important}
+#main,.main,#videos,.videoContainer{background:#14211c!important}
 #videos,#gridlayout{counter-reset:crew-tile}
 .holder{position:relative;counter-increment:crew-tile;border-radius:14px;box-shadow:0 8px 24px #00000059;background:#0f1e18 url("${slot1}") center/cover no-repeat!important}
 .container_holder_video:nth-child(4n+2) .holder{background-image:url("${slot2}")!important}
@@ -294,8 +294,9 @@ function layoutThemeCss(layoutId: string | undefined): string {
     (isStack
       ? `#gridlayout{grid-auto-rows:minmax(0,1fr)}` +
         // Stable slots at 3+: rows lock to 4 so an exit leaves the
-        // 4th row empty (parent crow backdrop shows through the
-        // transparent guest) and survivors keep their positions.
+        // 4th row empty (dark) and survivors keep their positions.
+        // (Transparent-guest crow-on-exit was tried: Electron paints
+        // the iframe backdrop white here — reverted to opaque guest.)
         `#gridlayout:has(>*:nth-child(3)){grid-template-rows:repeat(4,minmax(0,1fr))}` +
         `.container_holder_video{height:100%!important}` +
         `.holder{height:100%!important;aspect-ratio:auto!important}` +

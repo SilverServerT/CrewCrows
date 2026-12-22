@@ -20,7 +20,7 @@ type Props = {
 };
 
 export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
-  { channel, iframeSrc, popped = false, showSlotsBg: _showSlotsBg = false, frameKey },
+  { channel, iframeSrc, popped = false, showSlotsBg = false, frameKey },
   ref,
 ) {
   return (
@@ -71,7 +71,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           />
           {/* Backdrop always behind the (transparent) guest: empty
               slots/rows reveal the crow bands; tiles cover their own. */}
-          {!popped ? (
+          {showSlotsBg && !popped ? (
             <img
               className="stage__slots-bg"
               src={camSlotsBackdrop}

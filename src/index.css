@@ -1718,16 +1718,12 @@ button {
 }
 
 .stage__frame {
-  position: relative;
-  z-index: 1;
   width: 100%;
   height: 100%;
   min-height: 420px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  /* Transparent: the premade crow backdrop behind the guest shows
-     through empty slots/rows (guest body is transparent via theme). */
-  background: transparent;
+  background: #000;
 }
 
 .stage__slots-bg {
