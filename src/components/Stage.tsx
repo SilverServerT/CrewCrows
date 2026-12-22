@@ -1,4 +1,4 @@
-import { forwardRef, useState } from "react";
+import { forwardRef, useEffect, useState } from "react";
 import type { Channel } from "../config";
 import camOffBanner from "../assets/brand/cam-off-banner.webp";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp";
@@ -26,7 +26,15 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
   { channel, iframeSrc, popped = false, showSlotsBg = false, frameKey },
   ref,
 ) {
-  const [bgSrc, setBgSrc] = useState(CROWS_BG_REMOTE);
+  // Paint the bundled backdrop instantly (no blank flash while the
+  // guest/cam is still loading), then swap to the GitHub copy once it
+  // arrives — identical image, invisible swap. Offline keeps bundled.
+  const [bgSrc, setBgSrc] = useState(camSlotsBackdrop);
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => setBgSrc(CROWS_BG_REMOTE);
+    img.src = CROWS_BG_REMOTE;
+  }, []);
   return (
     <section className="stage">
       {!channel || !iframeSrc ? (
