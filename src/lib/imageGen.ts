@@ -478,3 +478,466 @@ export async function generateCloudflareImage(
   }
   return parseCloudflareImageResponse(bodyText);
 }
+
+// ---------------------------------------------------------------------------
+// ComfyUI local image generation (/prompt -> /history -> /view)
+// ---------------------------------------------------------------------------
+
+export const COMFYUI_GEN_TIMEOUT_MS = 180_000;
+export const COMFYUI_POLL_INTERVAL_MS = 750;
+export const COMFYUI_DEFAULT_WIDTH = 1024;
+export const COMFYUI_DEFAULT_HEIGHT = 1024;
+
+export type GenerateComfyImageInput = {
+  baseUrl: string;
+  /** Checkpoint filename; blank = first installed from /models/checkpoints. */
+  model?: string;
+  apiKey?: string;
+  prompt: string;
+  negativePrompt?: string;
+  width?: number;
+  height?: number;
+  seed?: number;
+  steps?: number;
+  cfg?: number;
+};
+
+export type GenerateComfyImageDeps = GenerateGeminiImageDeps & {
+  pollIntervalMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+};
+
+export type GenerateComfyImageResult =
+  | { ok: true; dataUrl: string; model?: string }
+  | { ok: false; error: string };
+
+/** Build a standard SDXL/checkpoint txt2img ComfyUI API workflow. */
+export function buildComfyWorkflow(input: {
+  model: string;
+  prompt: string;
+  negativePrompt?: string;
+  width?: number;
+  height?: number;
+  seed?: number;
+  steps?: number;
+  cfg?: number;
+}): Record<string, unknown> {
+  const seed =
+    typeof input.seed === "number" && Number.isFinite(input.seed)
+      ? Math.max(0, Math.floor(input.seed))
+      : Math.floor(Math.random() * 2_000_000_000);
+  return {
+    "1": {
+      class_type: "CheckpointLoaderSimple",
+      inputs: { ckpt_name: input.model },
+    },
+    "2": {
+      class_type: "CLIPTextEncode",
+      inputs: { text: input.prompt, clip: ["1", 1] },
+    },
+    "3": {
+      class_type: "CLIPTextEncode",
+      inputs: {
+        text:
+          input.negativePrompt ??
+          "low quality, blurry, deformed, watermark, text",
+        clip: ["1", 1],
+      },
+    },
+    "4": {
+      class_type: "EmptyLatentImage",
+      inputs: {
+        width: input.width ?? COMFYUI_DEFAULT_WIDTH,
+        height: input.height ?? COMFYUI_DEFAULT_HEIGHT,
+        batch_size: 1,
+      },
+    },
+    "5": {
+      class_type: "KSampler",
+      inputs: {
+        seed,
+        steps: input.steps ?? 28,
+        cfg: input.cfg ?? 6.5,
+        sampler_name: "dpmpp_2m",
+        scheduler: "karras",
+        denoise: 1,
+        model: ["1", 0],
+        positive: ["2", 0],
+        negative: ["3", 0],
+        latent_image: ["4", 0],
+      },
+    },
+    "6": {
+      class_type: "VAEDecode",
+      inputs: { samples: ["5", 0], vae: ["1", 2] },
+    },
+    "7": {
+      class_type: "SaveImage",
+      inputs: { filename_prefix: "CrewAI", images: ["6", 0] },
+    },
+  };
+}
+
+type ComfyRaw = {
+  ok: true;
+  status: number;
+  bodyText: string;
+  bodyBase64?: string;
+  truncated?: boolean;
+};
+type ComfyRawResult = ComfyRaw | { ok: false; error: string };
+
+function comfyBase(baseUrl: string): string {
+  return baseUrl.trim().replace(/\/+$/, "");
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function comfyRequest(
+  url: string,
+  opts: {
+    method: "GET" | "POST";
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs: number;
+    responseType?: "text" | "base64";
+  },
+  deps: GenerateComfyImageDeps,
+): Promise<ComfyRawResult> {
+  const netFetchFn =
+    deps.netFetchFn ?? (!deps.fetchFn ? bridgeNetFetch() : undefined);
+  const responseType = opts.responseType ?? "text";
+  const timeoutMs = Math.max(1000, opts.timeoutMs);
+  if (netFetchFn) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const res = await Promise.race([
+        netFetchFn({
+          url,
+          method: opts.method,
+          ...(opts.headers ? { headers: opts.headers } : {}),
+          ...(opts.body !== undefined ? { body: opts.body } : {}),
+          timeoutMs,
+          ...(responseType === "base64" ? { responseType } : {}),
+        }),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new DOMException("aborted", "AbortError")),
+            timeoutMs,
+          );
+        }),
+      ]);
+      return {
+        ok: true,
+        status: res.status,
+        bodyText: typeof res.bodyText === "string" ? res.bodyText : "",
+        ...(typeof res.bodyBase64 === "string"
+          ? { bodyBase64: res.bodyBase64 }
+          : {}),
+        truncated: Boolean(res.truncated),
+      };
+    } catch (err) {
+      if (isAbortError(err)) {
+        return { ok: false, error: "timeout — ComfyUI didn't answer in time." };
+      }
+      return { ok: false, error: "network — couldn't reach ComfyUI." };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  const fetchFn = deps.fetchFn ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(url, {
+      method: opts.method,
+      ...(opts.headers ? { headers: opts.headers } : {}),
+      ...(opts.body !== undefined ? { body: opts.body } : {}),
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    if (responseType === "base64") {
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return { ok: true, status: res.status, bodyText: "", bodyBase64: bytesToBase64(bytes) };
+    }
+    let bodyText = "";
+    try {
+      bodyText = await res.text();
+    } catch {
+      bodyText = "";
+    }
+    return { ok: true, status: res.status, bodyText };
+  } catch (err) {
+    if (isAbortError(err)) {
+      return { ok: false, error: "timeout — ComfyUI didn't answer in time." };
+    }
+    return { ok: false, error: "network — couldn't reach ComfyUI." };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function comfyErrorDetail(bodyText: string): string {
+  try {
+    const parsed = JSON.parse(bodyText) as unknown;
+    if (parsed && typeof parsed === "object") {
+      const err = (parsed as { error?: unknown }).error;
+      if (typeof err === "string" && err.trim()) return err.trim();
+      if (err && typeof err === "object") {
+        const msg = (err as { message?: unknown }).message;
+        if (typeof msg === "string" && msg.trim()) return msg.trim();
+      }
+      const nodeErrors = (parsed as { node_errors?: unknown }).node_errors;
+      if (nodeErrors && typeof nodeErrors === "object") {
+        const first = Object.values(nodeErrors as Record<string, unknown>)[0];
+        if (first && typeof first === "object") {
+          const errs = (first as { errors?: unknown }).errors;
+          if (Array.isArray(errs) && errs[0] && typeof errs[0] === "object") {
+            const m = (errs[0] as { message?: unknown }).message;
+            if (typeof m === "string" && m.trim()) return m.trim();
+          }
+        }
+      }
+    }
+  } catch {
+    // non-JSON body
+  }
+  return bodyText.trim().slice(0, 200);
+}
+
+type ComfyImageRef = { filename: string; subfolder?: string; type?: string };
+
+function extractComfyImages(outputs: unknown): ComfyImageRef[] {
+  if (!outputs || typeof outputs !== "object") return [];
+  const out: ComfyImageRef[] = [];
+  for (const value of Object.values(outputs as Record<string, unknown>)) {
+    if (!value || typeof value !== "object") continue;
+    const images = (value as { images?: unknown }).images;
+    if (!Array.isArray(images)) continue;
+    for (const item of images) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const filename =
+        typeof rec.filename === "string" ? rec.filename.trim() : "";
+      if (!filename) continue;
+      out.push({
+        filename,
+        ...(typeof rec.subfolder === "string"
+          ? { subfolder: rec.subfolder }
+          : {}),
+        ...(typeof rec.type === "string" ? { type: rec.type } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+function comfyMime(filename: string): string {
+  const ext = filename.toLowerCase().split(".").pop() ?? "";
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "webp") return "image/webp";
+  return "image/png";
+}
+
+/**
+ * Generate an image through a local ComfyUI server: POST a standard
+ * txt2img workflow to /prompt, poll /history/<id>, then download the
+ * output via /view (binary via netFetch responseType base64).
+ */
+export async function generateComfyImage(
+  input: GenerateComfyImageInput,
+  deps: GenerateComfyImageDeps = {},
+): Promise<GenerateComfyImageResult> {
+  const prompt = input.prompt.trim();
+  if (!prompt) return { ok: false, error: "Describe the image you want first." };
+  const base = comfyBase(input.baseUrl);
+  if (!/^https?:\/\//i.test(base)) {
+    return { ok: false, error: "ComfyUI URL must start with http:// or https://." };
+  }
+  const totalTimeout = deps.timeoutMs ?? COMFYUI_GEN_TIMEOUT_MS;
+  const now = deps.now ?? (() => Date.now());
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const pollMs = deps.pollIntervalMs ?? COMFYUI_POLL_INTERVAL_MS;
+  const startedAt = now();
+
+  let model = (input.model ?? "").trim();
+  if (!model) {
+    const listed = await comfyRequest(
+      `${base}/models/checkpoints`,
+      { method: "GET", timeoutMs: Math.min(totalTimeout, 30_000) },
+      deps,
+    );
+    if (!listed.ok) return { ok: false, error: listed.error };
+    if (listed.status < 200 || listed.status >= 300) {
+      return {
+        ok: false,
+        error: `ComfyUI answered HTTP ${listed.status} while listing checkpoints.`,
+      };
+    }
+    try {
+      const arr = JSON.parse(listed.bodyText) as unknown;
+      if (Array.isArray(arr)) {
+        const first = arr.find(
+          (x): x is string => typeof x === "string" && x.trim().length > 0,
+        );
+        if (first) model = first.trim();
+      }
+    } catch {
+      // ignore bad list body
+    }
+    if (!model) {
+      return {
+        ok: false,
+        error: "No ComfyUI checkpoints found — set Model to an installed checkpoint.",
+      };
+    }
+  }
+
+  const workflow = buildComfyWorkflow({
+    model,
+    prompt,
+    negativePrompt: input.negativePrompt,
+    width: input.width ?? COMFYUI_DEFAULT_WIDTH,
+    height: input.height ?? COMFYUI_DEFAULT_HEIGHT,
+    seed: input.seed,
+    steps: input.steps ?? 28,
+    cfg: input.cfg ?? 6.5,
+  });
+  const apiKey = (input.apiKey ?? "").trim();
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+  };
+  const queued = await comfyRequest(
+    `${base}/prompt`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        prompt: workflow,
+        client_id: `crewai-${now()}-${Math.floor(Math.random() * 1_000_000)}`,
+      }),
+      timeoutMs: Math.min(totalTimeout, 30_000),
+    },
+    deps,
+  );
+  if (!queued.ok) return { ok: false, error: queued.error };
+  if (queued.status < 200 || queued.status >= 300) {
+    const detail = comfyErrorDetail(queued.bodyText);
+    return {
+      ok: false,
+      error: `ComfyUI rejected the workflow${
+        detail ? `: ${detail}` : ""
+      } (HTTP ${queued.status}).`,
+    };
+  }
+  let promptId = "";
+  try {
+    const parsed = JSON.parse(queued.bodyText) as { prompt_id?: unknown };
+    if (typeof parsed.prompt_id === "string") promptId = parsed.prompt_id.trim();
+  } catch {
+    // handled below
+  }
+  if (!promptId) {
+    const detail = comfyErrorDetail(queued.bodyText);
+    return {
+      ok: false,
+      error: `ComfyUI didn't return a prompt id${
+        detail ? `: ${detail}` : " — check the checkpoint/workflow."
+      }`,
+    };
+  }
+
+  for (;;) {
+    const elapsed = now() - startedAt;
+    const remaining = totalTimeout - elapsed;
+    if (remaining <= 0) {
+      return {
+        ok: false,
+        error: "timeout — ComfyUI didn't finish the image in time.",
+      };
+    }
+    const poll = await comfyRequest(
+      `${base}/history/${encodeURIComponent(promptId)}`,
+      { method: "GET", timeoutMs: Math.min(remaining, 30_000) },
+      deps,
+    );
+    if (!poll.ok) return { ok: false, error: poll.error };
+    if (poll.status >= 200 && poll.status < 300 && poll.bodyText.trim()) {
+      let entry:
+        | {
+            outputs?: unknown;
+            status?: { status_str?: unknown; completed?: unknown };
+          }
+        | undefined;
+      try {
+        const parsed = JSON.parse(poll.bodyText) as Record<string, unknown>;
+        if (parsed && typeof parsed === "object") {
+          entry = parsed[promptId] as typeof entry;
+        }
+      } catch {
+        // keep polling
+      }
+      if (entry) {
+        const statusStr = entry.status?.status_str;
+        if (statusStr === "error") {
+          return {
+            ok: false,
+            error:
+              "ComfyUI failed to generate the image — check its console for the workflow error.",
+          };
+        }
+        const images = extractComfyImages(entry.outputs);
+        if (images.length > 0) {
+          const img = images[0];
+          const params = new URLSearchParams({
+            filename: img.filename,
+            subfolder: img.subfolder ?? "",
+            type: img.type ?? "output",
+          });
+          const view = await comfyRequest(
+            `${base}/view?${params.toString()}`,
+            {
+              method: "GET",
+              timeoutMs: Math.min(
+                Math.max(totalTimeout - (now() - startedAt), 1000),
+                60_000,
+              ),
+              responseType: "base64",
+            },
+            deps,
+          );
+          if (!view.ok) return { ok: false, error: view.error };
+          if (view.status < 200 || view.status >= 300 || !view.bodyBase64) {
+            return {
+              ok: false,
+              error: `ComfyUI couldn't return the image (HTTP ${view.status}).`,
+            };
+          }
+          return {
+            ok: true,
+            dataUrl: `data:${comfyMime(img.filename)};base64,${view.bodyBase64}`,
+            model,
+          };
+        }
+        if (statusStr === "success" || entry.status?.completed === true) {
+          return {
+            ok: false,
+            error:
+              "ComfyUI finished without returning an image — check the SaveImage node.",
+          };
+        }
+      }
+    }
+    await sleep(pollMs);
+  }
+}

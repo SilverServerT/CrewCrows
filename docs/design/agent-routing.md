@@ -157,3 +157,13 @@ not image generation)`, `code / programming`, `creative writing / roleplay`,
 `embeddings / search`, plus `tools`, `reasoning`, `long context`. The same
 list is the pending picker: reply `1`-`30` to switch/load, or `x` to cancel.
 `@handle models` picker lines use the same descriptions for its 4 options.
+
+## ComfyUI image generation (local)
+
+New `comfyui-image` connection template (network group, no key, free):
+default `http://127.0.0.1:8188`, probe `/system_stats`, Fetch models lists
+`/models/checkpoints`, model = checkpoint filename (blank = first installed).
+`generateComfyImage` posts a standard txt2img workflow to `/prompt`, polls
+`/history/<id>`, downloads `/view` (binary through the main fetch proxy with
+`responseType: "base64"`), and returns a data URL to the chat AI image flow.
+Shown in the AI image selector alongside Gemini and Cloudflare.

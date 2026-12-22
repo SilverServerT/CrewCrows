@@ -92,6 +92,7 @@ import {
   DEFAULT_CLOUDFLARE_IMAGE_MODEL,
   DEFAULT_GEMINI_IMAGE_MODEL,
   generateCloudflareImage,
+  generateComfyImage,
   generateGeminiImage,
 } from "../lib/imageGen";
 import type { Session } from "../lib/invite";
@@ -184,6 +185,17 @@ import { PresenceObserver } from "./PresenceObserver";
 import { Stage } from "./Stage";
 
 type StartResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Image connections usable in the chat AI-image bar: enabled, and either
+ * a no-auth local provider (ComfyUI) or one with a saved key.
+ */
+function isImageConnectionReady(c: ConnectionEntry): boolean {
+  if (c.kind !== "image" || !isConnectionEnabled(c)) return false;
+  const template = templateById(c.templateId ?? undefined);
+  if (template?.auth.type === "none") return true;
+  return Boolean(getSecret(c.id)?.secret);
+}
 
 type Props = {
   session: Session;
@@ -2540,30 +2552,28 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const all = loadConnections();
       const conn = connectionId
         ? all.find((c) => c.id === connectionId && c.kind === "image")
-        : all.find(
-            (c) =>
-              c.kind === "image" &&
-              isConnectionEnabled(c) &&
-              Boolean(getSecret(c.id)?.secret),
-          );
+        : all.find(isImageConnectionReady);
       if (!conn || !isConnectionEnabled(conn)) {
         return {
           ok: false,
           error:
-            "Add an image connection in Settings → Connections first (owner-only — uses your key on this device).",
+            "Add an image connection in Settings → Connections first (owner-only — runs on this device).",
         };
       }
       if (
         conn.templateId !== "gemini-image" &&
-        conn.templateId !== "cloudflare-image"
+        conn.templateId !== "cloudflare-image" &&
+        conn.templateId !== "comfyui-image"
       ) {
         return {
           ok: false,
           error: "This image connection provider isn't supported in chat yet.",
         };
       }
+      const template = templateById(conn.templateId ?? undefined);
+      const needsSecret = template ? template.auth.type !== "none" : true;
       const secret = getSecret(conn.id);
-      if (!secret?.secret) {
+      if (needsSecret && !secret?.secret) {
         return {
           ok: false,
           error:
@@ -2571,23 +2581,38 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         };
       }
       const isCloudflare = conn.templateId === "cloudflare-image";
-      const model = isCloudflare
-        ? conn.model || DEFAULT_CLOUDFLARE_IMAGE_MODEL
-        : conn.model || DEFAULT_GEMINI_IMAGE_MODEL;
-      const result = isCloudflare
-        ? await generateCloudflareImage({
+      const isComfy = conn.templateId === "comfyui-image";
+      const model = isComfy
+        ? conn.model || ""
+        : isCloudflare
+          ? conn.model || DEFAULT_CLOUDFLARE_IMAGE_MODEL
+          : conn.model || DEFAULT_GEMINI_IMAGE_MODEL;
+      const result = isComfy
+        ? await generateComfyImage({
             baseUrl: conn.url,
-            model,
-            apiKey: secret.secret,
+            model: model || undefined,
+            apiKey: secret?.secret,
             prompt,
           })
-        : await generateGeminiImage({
-            baseUrl: conn.url,
-            model,
-            apiKey: secret.secret,
-            prompt,
-          });
+        : isCloudflare
+          ? await generateCloudflareImage({
+              baseUrl: conn.url,
+              model,
+              apiKey: secret?.secret ?? "",
+              prompt,
+            })
+          : await generateGeminiImage({
+              baseUrl: conn.url,
+              model,
+              apiKey: secret?.secret ?? "",
+              prompt,
+            });
       if (!result.ok) return { ok: false, error: result.error };
+      const metaModel = isComfy
+        ? ("model" in result ? result.model : undefined) ||
+          model ||
+          "default checkpoint"
+        : model;
       try {
         const dataUrl = await dataUrlToChatImage(result.dataUrl);
         const stamp = new Date()
@@ -2596,8 +2621,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           .slice(0, 19);
         sendChatImage(
           dataUrl,
-          `${isCloudflare ? "cloudflare" : "gemini"}-${stamp}.jpg`,
-          { prompt: prompt.trim(), connection: conn.name, model },
+          `${isComfy ? "comfyui" : isCloudflare ? "cloudflare" : "gemini"}-${stamp}.jpg`,
+          { prompt: prompt.trim(), connection: conn.name, model: metaModel },
         );
         return { ok: true };
       } catch {
@@ -4144,13 +4169,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               desktop
                 ? () =>
                     loadConnections()
-                      .filter(
-                        (c) =>
-                          c.kind === "image" &&
-                          isConnectionEnabled(c) &&
-                          Boolean(getSecret(c.id)?.secret),
-                      )
-                      .map((c) => ({ id: c.id, name: c.name }))
+                    .filter(isImageConnectionReady)
+                    .map((c) => ({ id: c.id, name: c.name }))
                 : undefined
             }
             time24h={time24h}

@@ -518,11 +518,15 @@ export type NetFetchArgs = {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  /** "base64" returns binary bodies as bodyBase64 (ComfyUI image view). */
+  responseType?: "text" | "base64";
 };
 
 export type NetFetchResult = {
   status: number;
   bodyText: string;
+  /** Base64-encoded body when responseType === "base64". */
+  bodyBase64?: string;
   truncated?: boolean;
   /** Safe response-header subset from the main-process proxy. */
   headers?: Record<string, string>;

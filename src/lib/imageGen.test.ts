@@ -8,6 +8,8 @@ import {
   geminiImageEndpoint,
   generateGeminiImage,
   parseGeminiImageResponse,
+  buildComfyWorkflow,
+  generateComfyImage,
 } from "./imageGen";
 import type { NetFetchArgs } from "./connections";
 
@@ -304,5 +306,116 @@ describe("generateCloudflareImage", () => {
       )).ok,
     ).toBe(false);
     expect(called).toBe(false);
+  });
+});
+
+describe("ComfyUI image generation", () => {
+  it("builds a standard txt2img workflow", () => {
+    const wf = buildComfyWorkflow({
+      model: "jug.safetensors",
+      prompt: "a clever crow",
+      seed: 42,
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    expect(wf["1"]?.class_type).toBe("CheckpointLoaderSimple");
+    expect(wf["1"]?.inputs.ckpt_name).toBe("jug.safetensors");
+    expect(wf["2"]?.inputs.text).toBe("a clever crow");
+    expect(wf["4"]?.inputs).toMatchObject({ width: 1024, height: 1024, batch_size: 1 });
+    expect(wf["5"]?.inputs).toMatchObject({
+      seed: 42,
+      sampler_name: "dpmpp_2m",
+      scheduler: "karras",
+      model: ["1", 0],
+      positive: ["2", 0],
+      negative: ["3", 0],
+      latent_image: ["4", 0],
+    });
+    expect(wf["7"]?.class_type).toBe("SaveImage");
+  });
+
+  it("queues, polls history, and fetches the image as base64", async () => {
+    const urls: string[] = [];
+    const queuedBodies: Record<string, unknown>[] = [];
+    const netFetchFn = async (args: NetFetchArgs) => {
+      urls.push(args.url);
+      if (args.url.endsWith("/models/checkpoints")) {
+        return { status: 200, bodyText: JSON.stringify(["jug.safetensors", "other.safetensors"]) };
+      }
+      if (args.url.endsWith("/prompt")) {
+        queuedBodies.push(JSON.parse(args.body || "{}") as Record<string, unknown>);
+        return { status: 200, bodyText: JSON.stringify({ prompt_id: "p1" }) };
+      }
+      if (args.url.includes("/history/p1")) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            p1: {
+              outputs: { "7": { images: [{ filename: "out.png", subfolder: "", type: "output" }] } },
+              status: { status_str: "success", completed: true },
+            },
+          }),
+        };
+      }
+      if (args.url.includes("/view?")) {
+        expect(args.responseType).toBe("base64");
+        return { status: 200, bodyText: "", bodyBase64: tinyPng };
+      }
+      throw new Error("unexpected url " + args.url);
+    };
+    const res = await generateComfyImage(
+      { baseUrl: "http://127.0.0.1:8188", prompt: "a clever crow" },
+      { netFetchFn, now: () => 0, sleep: async () => {} },
+    );
+    expect(res).toEqual({
+      ok: true,
+      dataUrl: `data:image/png;base64,${tinyPng}`,
+      model: "jug.safetensors",
+    });
+    expect(urls[0]).toContain("/models/checkpoints");
+    const wf = queuedBodies[0]?.prompt as Record<string, { inputs: Record<string, unknown> }>;
+    expect(wf["1"]?.inputs.ckpt_name).toBe("jug.safetensors");
+    expect(urls.at(-1)).toContain("/view?filename=out.png");
+  });
+
+  it("reports workflow rejection and timeouts honestly", async () => {
+    const bad = await generateComfyImage(
+      { baseUrl: "http://127.0.0.1:8188", model: "jug.safetensors", prompt: "x" },
+      {
+        netFetchFn: async (args) => {
+          if (args.url.endsWith("/prompt")) {
+            return {
+              status: 400,
+              bodyText: JSON.stringify({ error: { message: "Checkpoint not found" } }),
+            };
+          }
+          throw new Error("unexpected");
+        },
+      },
+    );
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error).toContain("Checkpoint not found");
+
+    let clock = 0;
+    const slow = await generateComfyImage(
+      { baseUrl: "http://127.0.0.1:8188", model: "jug.safetensors", prompt: "x" },
+      {
+        timeoutMs: 1500,
+        pollIntervalMs: 750,
+        now: () => clock,
+        sleep: async (ms) => {
+          clock += ms;
+        },
+        netFetchFn: async (args) => {
+          if (args.url.endsWith("/prompt")) {
+            return { status: 200, bodyText: JSON.stringify({ prompt_id: "p2" }) };
+          }
+          if (args.url.includes("/history/p2")) {
+            return { status: 200, bodyText: "{}" };
+          }
+          throw new Error("unexpected");
+        },
+      },
+    );
+    expect(slow.ok).toBe(false);
+    if (!slow.ok) expect(slow.error).toContain("timeout");
   });
 });

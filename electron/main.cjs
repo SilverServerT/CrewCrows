@@ -1260,6 +1260,7 @@ function registerIpc() {
       throw codedError("net:bad-args");
     }
     const { url, method, headers, body, timeoutMs } = args;
+    const responseType = args.responseType === "base64" ? "base64" : "text";
     if (typeof url !== "string" || !url || url.length > 2048) {
       throw codedError("net:bad-url");
     }
@@ -1317,6 +1318,7 @@ function registerIpc() {
         signal: controller.signal,
       });
       let bodyText = "";
+      let bodyBase64;
       let truncated = false;
       if (res.body && typeof res.body.getReader === "function") {
         const reader = res.body.getReader();
@@ -1347,7 +1349,19 @@ function registerIpc() {
           all.set(chunk, offset);
           offset += chunk.byteLength;
         }
-        bodyText = new TextDecoder().decode(all);
+        if (responseType === "base64") {
+          bodyBase64 = Buffer.from(all).toString("base64");
+        } else {
+          bodyText = new TextDecoder().decode(all);
+        }
+      } else if (responseType === "base64") {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.byteLength > NET_FETCH_MAX_RESPONSE) {
+          bodyBase64 = buf.subarray(0, NET_FETCH_MAX_RESPONSE).toString("base64");
+          truncated = true;
+        } else {
+          bodyBase64 = buf.toString("base64");
+        }
       } else {
         const text = await res.text();
         if (text.length > NET_FETCH_MAX_RESPONSE) {
@@ -1364,7 +1378,13 @@ function registerIpc() {
         const value = res.headers.get(key);
         if (value) headerSubset[key] = value;
       }
-      return { status: res.status, bodyText, truncated, headers: headerSubset };
+      return {
+        status: res.status,
+        bodyText,
+        ...(bodyBase64 !== undefined ? { bodyBase64 } : {}),
+        truncated,
+        headers: headerSubset,
+      };
     } catch {
       if (controller.signal.aborted) throw codedError("net:timeout");
       throw codedError("net:network");

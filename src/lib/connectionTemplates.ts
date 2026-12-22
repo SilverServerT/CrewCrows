@@ -118,6 +118,21 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     exec: "openai-compat",
     modelHint: "e.g. the served model name",
   },
+  {
+    id: "comfyui-image",
+    label: "ComfyUI image generation",
+    summary: "Generate images in chat with local ComfyUI (owner only, free)",
+    freeNote: "Free — runs on your own hardware",
+    group: "network",
+    kind: "image",
+    defaultUrl: "http://127.0.0.1:8188",
+    auth: { type: "none" },
+    probe: { method: "GET", path: "/system_stats" },
+    modelsPath: "/models/checkpoints",
+    exec: null,
+    modelHint: "checkpoint filename (blank = first installed)",
+    hint: "Local ComfyUI (default http://127.0.0.1:8188). Free — runs on your own hardware. After saving, use “AI image” in chat. Model = checkpoint filename; leave blank to use the first installed checkpoint (Fetch models lists /models/checkpoints). Uses a standard SDXL/checkpoint txt2img workflow (1024×1024, 28 steps). Owner-only: runs on this device and is never shared with the crew.",
+  },
   // --- Cloud APIs --------------------------------------------------------
   {
     id: "openai",

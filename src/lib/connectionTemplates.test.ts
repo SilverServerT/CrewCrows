@@ -27,8 +27,8 @@ describe("connection template catalog", () => {
     }
   });
 
-  it("covers the catalog (20 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(20);
+  it("covers the catalog (21 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(21);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -57,6 +57,9 @@ describe("connection template catalog", () => {
     );
     expect(byId.get("cloudflare-image")?.defaultUrl).toContain(
       "api.cloudflare.com/client/v4/accounts/",
+    );
+    expect(byId.get("comfyui-image")?.defaultUrl).toBe(
+      "http://127.0.0.1:8188",
     );
     expect(byId.get("anthropic")?.defaultUrl).toBe(
       "https://api.anthropic.com/v1",
@@ -124,6 +127,15 @@ describe("connection template catalog", () => {
     expect(templateById("cloudflare-image")?.modelHint).toContain(
       "@cf/black-forest-labs/flux-1-schnell",
     );
+    expect(templateById("comfyui-image")).toMatchObject({
+      auth: { type: "none" },
+      kind: "image",
+      group: "network",
+      exec: null,
+      modelsPath: "/models/checkpoints",
+      probe: { method: "GET", path: "/system_stats" },
+    });
+    expect(templateById("comfyui-image")?.freeNote).toBeTruthy();
     expect(templateById("github-models")).toBeNull();
     expect(templateById("groq")?.freeNote).toBeTruthy();
     expect(templateById("openrouter")?.freeNote).toBeTruthy();
