@@ -11,6 +11,12 @@ export type ChatAgentMeta = {
   model?: string;
 };
 
+export type ChatAiImageMeta = {
+  prompt?: string;
+  connection?: string;
+  model?: string;
+};
+
 export type ChatEntry = {
   id: number;
   text: string;
@@ -19,6 +25,8 @@ export type ChatEntry = {
   time: number;
   image?: string;
   imageName?: string;
+  /** AI-generated image attribution (owner name stays in `from`). */
+  aiImage?: ChatAiImageMeta;
   /** Session-only whisper transcript row — never persisted. */
   whisper?: boolean;
   /**
@@ -61,6 +69,13 @@ function isValidEntry(value: unknown): value is ChatEntry {
     typeof e.time === "number" &&
     (e.image === undefined || typeof e.image === "string") &&
     (e.imageName === undefined || typeof e.imageName === "string") &&
+    (e.aiImage === undefined ||
+      (Boolean(e.aiImage) &&
+        typeof e.aiImage === "object" &&
+        (["prompt", "connection", "model"] as const).every((k) => {
+          const v = (e.aiImage as Record<string, unknown>)[k];
+          return v === undefined || typeof v === "string";
+        }))) &&
     (e.hotBuild === undefined || isValidHotBuildCard(e.hotBuild)) &&
     (e.agent === undefined ||
       (Boolean(e.agent) &&

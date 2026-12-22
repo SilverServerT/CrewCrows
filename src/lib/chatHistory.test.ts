@@ -91,3 +91,31 @@ describe("chat history storage", () => {
     expect(loadChatHistory("general", s)).toEqual([entry(5)]);
   });
 });
+
+describe("AI image metadata", () => {
+  it("round-trips aiImage attribution on persisted chat entries", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    const entry: ChatEntry = {
+      id: 1,
+      text: "",
+      from: "Owner",
+      self: true,
+      time: 1000,
+      image: "data:image/jpeg;base64,AAAA",
+      imageName: "cloudflare-1.jpg",
+      aiImage: {
+        prompt: "a clever crow",
+        connection: "Cloudflare Free (image)",
+        model: "@cf/black-forest-labs/flux-1-schnell",
+      },
+    };
+    saveChatHistory("ch1", [entry], storage);
+    const loaded = loadChatHistory("ch1", storage);
+    expect(loaded[0]?.aiImage).toEqual(entry.aiImage);
+  });
+});

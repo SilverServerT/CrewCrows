@@ -441,6 +441,18 @@ export function ChatPanel({
                   AI
                 </span>
               ) : null}
+              {message.aiImage ? (
+                <span
+                  className="chat__ai-badge chat__ai-badge--image"
+                  title={
+                    message.aiImage.prompt
+                      ? `AI-generated image — prompt: ${message.aiImage.prompt}`
+                      : "AI-generated image"
+                  }
+                >
+                  AI image
+                </span>
+              ) : null}
               <span className="chat__from">{message.from}: </span>
               {message.agent ? (
                 <span
@@ -451,6 +463,19 @@ export function ChatPanel({
                     ? `@${message.agent.handle}`
                     : message.agent.name}
                   {message.agent.model ? ` · ${message.agent.model}` : ""}
+                </span>
+              ) : null}
+              {message.aiImage ? (
+                <span
+                  className="chat__agent-meta"
+                  title={
+                    message.aiImage.prompt
+                      ? `Prompt: ${message.aiImage.prompt}`
+                      : "AI-generated image"
+                  }
+                >
+                  {message.aiImage.connection || "AI image"}
+                  {message.aiImage.model ? ` · ${message.aiImage.model}` : ""}
                 </span>
               ) : null}
               {message.whisper ? (

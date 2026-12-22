@@ -153,6 +153,7 @@ import {
   loadChatHistory,
   saveChatHistory,
   MAX_STORED_PER_CHANNEL,
+  type ChatAiImageMeta,
   type ChatEntry,
 } from "../lib/chatHistory";
 import { ControlBar } from "./ControlBar";
@@ -2095,8 +2096,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const sendChatImage = useCallback(
-    (dataUrl: string, name: string) => {
+    (dataUrl: string, name: string, aiImage?: ChatAiImageMeta) => {
       if (!channel) return;
+      const meta = aiImage
+        ? {
+            ...(aiImage.prompt ? { prompt: aiImage.prompt } : {}),
+            ...(aiImage.connection
+              ? { connection: aiImage.connection }
+              : {}),
+            ...(aiImage.model ? { model: aiImage.model } : {}),
+          }
+        : undefined;
+      const hasMeta = Boolean(meta && Object.keys(meta).length > 0);
       appendChat(
         {
           text: "",
@@ -2105,6 +2116,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           time: Date.now(),
           image: dataUrl,
           imageName: name,
+          ...(hasMeta ? { aiImage: meta } : {}),
         },
         channel.id,
       );
@@ -2114,6 +2126,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             dataUrl,
             from: sessionRef.current.displayName,
             name,
+            ...(hasMeta ? { aiImage: meta } : {}),
           },
         },
       });
@@ -2161,16 +2174,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         };
       }
       const isCloudflare = conn.templateId === "cloudflare-image";
+      const model = isCloudflare
+        ? conn.model || DEFAULT_CLOUDFLARE_IMAGE_MODEL
+        : conn.model || DEFAULT_GEMINI_IMAGE_MODEL;
       const result = isCloudflare
         ? await generateCloudflareImage({
             baseUrl: conn.url,
-            model: conn.model || DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+            model,
             apiKey: secret.secret,
             prompt,
           })
         : await generateGeminiImage({
             baseUrl: conn.url,
-            model: conn.model || DEFAULT_GEMINI_IMAGE_MODEL,
+            model,
             apiKey: secret.secret,
             prompt,
           });
@@ -2184,6 +2200,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         sendChatImage(
           dataUrl,
           `${isCloudflare ? "cloudflare" : "gemini"}-${stamp}.jpg`,
+          { prompt: prompt.trim(), connection: conn.name, model },
         );
         return { ok: true };
       } catch {
@@ -2911,6 +2928,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             time: msg.time,
             image: msg.image,
             imageName: msg.imageName,
+            ...(msg.aiImage ? { aiImage: msg.aiImage } : {}),
           },
           channel.id,
         );

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Channel } from "../config";
 import {
   VdoPeerTracker,
+  type VdoChatMessage,
   buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoThemeCss,
@@ -687,6 +688,42 @@ describe("VdoPeerTracker", () => {
       dataReceived: { crewChatImage: { dataUrl: "data:text/html;base64,AAAA" } },
     });
     expect(seen).toHaveLength(1);
+  });
+
+  it("carries AI image attribution on crewChatImage and drops junk meta", () => {
+    const seen: VdoChatMessage[] = [];
+    const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
+    tracker.handle({
+      dataReceived: {
+        crewChatImage: {
+          dataUrl: "data:image/jpeg;base64,AAAA",
+          from: "Owner",
+          name: "cloudflare-1.jpg",
+          aiImage: {
+            prompt: "a clever crow",
+            connection: "Cloudflare Free (image)",
+            model: "@cf/black-forest-labs/flux-1-schnell",
+          },
+        },
+      },
+      UUID: "u-ai-1",
+    });
+    expect(seen[0]?.aiImage).toEqual({
+      prompt: "a clever crow",
+      connection: "Cloudflare Free (image)",
+      model: "@cf/black-forest-labs/flux-1-schnell",
+    });
+    seen.length = 0;
+    tracker.handle({
+      dataReceived: {
+        crewChatImage: {
+          dataUrl: "data:image/jpeg;base64,AAAA",
+          aiImage: "junk",
+        },
+      },
+      UUID: "u-ai-2",
+    });
+    expect(seen[0]?.aiImage).toBeUndefined();
   });
 
   it("parses crewTyping pipe messages", () => {
