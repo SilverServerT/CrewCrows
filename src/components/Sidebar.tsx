@@ -94,6 +94,8 @@ type Props = {
   onSelectAccent: (id: string) => void;
   themeMode: ThemeMode;
   onSelectThemeMode: (mode: ThemeMode) => void;
+  time24h: boolean;
+  onToggleTime24h: (enabled: boolean) => void;
   layoutPreset: string;
   onSelectLayoutPreset: (id: string) => void;
 };
@@ -169,6 +171,8 @@ export function Sidebar({
   onSelectAccent,
   themeMode,
   onSelectThemeMode,
+  time24h,
+  onToggleTime24h,
   layoutPreset,
   onSelectLayoutPreset,
 }: Props) {
@@ -929,6 +933,16 @@ export function Sidebar({
               onClick={() => onSelectAccent(a.id)}
             />
           ))}
+        </div>
+        <div className="audio-filters">
+          <label className="audio-filter">
+            <input
+              type="checkbox"
+              checked={time24h}
+              onChange={(e) => onToggleTime24h(e.target.checked)}
+            />
+            <span>24-hour time</span>
+          </label>
         </div>
       </div>
 

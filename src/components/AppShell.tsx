@@ -22,6 +22,7 @@ import {
   type ProjectBranch,
   type ProjectStatus,
 } from "../lib/desktop";
+import { loadTime24h, saveTime24h } from "../lib/timeFormat";
 import { presenceHeadFor } from "../lib/projectBind";
 import {
   buildCrewAgentJob,
@@ -242,6 +243,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     saveVideoQuality(videoQuality);
   }, [videoQuality]);
+  // Chat timestamps default to 24-hour; the Settings toggle switches
+  // back to 12-hour. Persisted best-effort (crew.time24h.v1).
+  const [time24h, setTime24h] = useState<boolean>(loadTime24h);
+  useEffect(() => {
+    saveTime24h(time24h);
+  }, [time24h]);
   const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme(loadThemeMode()),
@@ -2151,6 +2158,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onSelectLayoutPreset={setLayoutPreset}
         themeMode={themeMode}
         onSelectThemeMode={setThemeMode}
+        time24h={time24h}
+        onToggleTime24h={setTime24h}
         onRotateCrew={() => {
           // Old room stops existing for us: hang up (closes pop-out too)
           // before App swaps in the rotated credentials.
@@ -2224,6 +2233,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onChatWidthCommit={handleChatWidthCommit}
             onSend={sendChat}
             onSendImage={sendChatImage}
+            time24h={time24h}
             onShareScreen={desktop ? openScreenShare : undefined}
           />
           <div className="stage-wrap">

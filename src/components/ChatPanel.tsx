@@ -16,6 +16,7 @@ import {
   rankMentionCandidates,
   replaceMention,
 } from "../lib/mentions";
+import { formatChatTime } from "../lib/timeFormat";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 
@@ -35,6 +36,8 @@ type Props = {
   messages: ChatEntry[];
   /** Display names currently in the channel (for @mention autocomplete). */
   mentionNames?: string[];
+  /** 24-hour chat timestamps (default true); false switches to 12-hour. */
+  time24h?: boolean;
   onChatWidthChange?: (width: number) => void;
   onChatWidthCommit?: (width: number) => void;
   typingLabel: string | null;
@@ -55,18 +58,12 @@ const EMOJIS = [
   "👌", "🤘", "🙂", "😉", "🙃", "😇", "🤠", "🥺",
 ];
 
-function formatChatTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export function ChatPanel({
   channelName,
   channelKey,
   messages,
   mentionNames,
+  time24h = true,
   onChatWidthChange,
   onChatWidthCommit,
   typingLabel,
@@ -383,7 +380,9 @@ export function ChatPanel({
               className={`chat__msg${message.self ? " chat__msg--self" : ""}`}
             >
               <CrowAvatar name={message.from || "Peer"} size={24} />
-              <span className="chat__time">{formatChatTime(message.time)}</span>
+              <span className="chat__time">
+                {formatChatTime(message.time, time24h)}
+              </span>
               <span className="chat__from">{message.from}: </span>
               {message.whisper ? (
                 <span className="chat__whisper-chip">whisper</span>
