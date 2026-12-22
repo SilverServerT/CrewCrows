@@ -75,7 +75,7 @@ export function peerAnnouncementAvailability(
     !Number.isFinite(now) ||
     now - ts > freshMs
   ) {
-    return { online: false, reason: "Offline — no recent announcement" };
+    return { online: false, reason: "Offline — owner not available" };
   }
   return { online: true };
 }

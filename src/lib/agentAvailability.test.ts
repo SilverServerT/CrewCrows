@@ -196,7 +196,7 @@ describe("peerAnnouncementAvailability", () => {
       peerAnnouncementAvailability(now - SHARED_AGENT_FRESH_MS - 1, now),
     ).toEqual({
       online: false,
-      reason: "Offline — no recent announcement",
+      reason: "Offline — owner not available",
     });
   });
 
@@ -206,11 +206,11 @@ describe("peerAnnouncementAvailability", () => {
     });
     expect(peerAnnouncementAvailability(now - 1001, now, 1000)).toEqual({
       online: false,
-      reason: "Offline — no recent announcement",
+      reason: "Offline — owner not available",
     });
     expect(peerAnnouncementAvailability(Number.NaN, now)).toEqual({
       online: false,
-      reason: "Offline — no recent announcement",
+      reason: "Offline — owner not available",
     });
   });
 });
@@ -251,7 +251,7 @@ describe("knownPeerAgents", () => {
         owner: "Bob",
         handle: "oa",
         online: false,
-        reason: "Offline — no recent announcement",
+        reason: "Offline — owner not available",
       },
     ]);
   });

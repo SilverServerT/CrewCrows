@@ -601,6 +601,14 @@ function AgentsRoomPanel({
                             <span className="member__agent member__agent--ai">
                               AI
                             </span>
+                            {shared && enabled && runnable ? (
+                              <span
+                                className="member__agent member__agent--shared"
+                                title="Shared with crew — others can @mention or ask this agent; it runs on this device with your key"
+                              >
+                                Shared
+                              </span>
+                            ) : null}
                             <span className="connections__provider-badge">
                               {templateLabel}
                             </span>
@@ -933,7 +941,7 @@ function AgentsRoomPanel({
                 const handle = s.handle || defaultAgentHandle(s.agent);
                 const offline = s.online === false;
                 const offlineReason =
-                  s.offlineReason ?? "Offline — no recent announcement";
+                  s.offlineReason ?? "Offline — owner not available";
                 return (
                   <li
                     key={`${s.owner}\u0000${s.agent}\u0000${idx}`}
@@ -957,6 +965,12 @@ function AgentsRoomPanel({
                       <div className="agents-room__namecol">
                         <div className="agents-room__name-line">
                           <span className="agents-room__name">{s.agent}</span>
+                          <span
+                            className="member__agent member__agent--shared"
+                            title={`Shared by ${s.owner} — runs on their device with their key`}
+                          >
+                            Shared
+                          </span>
                           {s.model ? (
                             <span
                               className="connections__chip agents-room__model-chip"

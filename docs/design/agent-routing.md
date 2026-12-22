@@ -104,3 +104,13 @@ reply, so Crew now classifies them (`AGENT_GUEST_LABELS` / `isAgentGuest` in
 Anyone can still run their own Crew-native agents (local connections + shared
 agents) — those are real roster members with `@handle` and AI badge, and their
 availability marks the active room AI as before.
+
+## Shared agent visual indicator (no visible announcements)
+
+Sharing a connection is background presence only — it never posts a chat
+notice or an "agent thinking · shared:…" status badge. Peers get a clean
+visual indicator instead: a **Shared** pill on the agent in the roster and
+in the Agents & models room, plus the existing AI pill / `via Owner` line
+and online/offline state. The underlying `crewAgentStatus` envelope is
+transport-only metadata; receiving clients treat any `shared:` detail as
+presence and never render it as a status.

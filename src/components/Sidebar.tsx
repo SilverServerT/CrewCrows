@@ -54,6 +54,8 @@ type Props = {
     status?: CrewAgentStatus;
     online?: boolean;
     offlineReason?: string;
+    /** True when the agent is shared with the crew (own or peer share). */
+    shared?: boolean;
   }>;
   /** Per-stream loudness levels (streamID -> 0..1). */
   levels: Record<string, number>;
@@ -1275,7 +1277,9 @@ export function Sidebar({
                     <span className="member__name">
                       {peer.label || peer.streamID || "Peer"}
                     </span>
-                    {status && isAgentStatusFresh(status) ? (
+                    {status &&
+                    isAgentStatusFresh(status) &&
+                    !status.detail.startsWith("shared:") ? (
                       <span className="member__agent">
                         {agentStatusBadge(status)}
                       </span>
@@ -1326,7 +1330,21 @@ export function Sidebar({
                       </span>
                     ) : null}
                     <span className="member__agent member__agent--ai">AI</span>
-                    {agent.status && isAgentStatusFresh(agent.status) ? (
+                    {agent.shared ? (
+                      <span
+                        className="member__agent member__agent--shared"
+                        title={
+                          agent.owner
+                            ? `Shared by ${agent.owner} — runs on their device with their key`
+                            : "Shared with the crew — others can ask this agent; runs on this device with your key"
+                        }
+                      >
+                        Shared
+                      </span>
+                    ) : null}
+                    {agent.status &&
+                    isAgentStatusFresh(agent.status) &&
+                    !agent.status.detail.startsWith("shared:") ? (
                       <span className="member__agent">
                         {agentStatusBadge(agent.status)}
                       </span>

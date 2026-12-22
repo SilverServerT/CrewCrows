@@ -3033,12 +3033,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onAgentStatus: (status: CrewAgentStatus) => {
         if (status.from === sessionRef.current.displayName) return;
         if (status.detail.startsWith("shared:")) {
+          // Shared-agent presence is background metadata only: it feeds
+          // the roster/room visual indicator, never a visible status or
+          // chat notice.
           const parsed = parseSharedAgentDetail(status.detail);
           const key = `${status.from}\u0000${parsed?.agent ?? status.detail}`;
           setPeerSharedAnnouncements((prev) => ({
             ...prev,
             [key]: { owner: status.from, detail: status.detail, ts: status.ts },
           }));
+          return;
         }
         setAgentStatusByFrom((prev) => {
           const now = Date.now();
@@ -3369,6 +3373,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     status?: CrewAgentStatus;
     online?: boolean;
     offlineReason?: string;
+    shared?: boolean;
   }> = [];
   const seenSidebarAgents = new Set<string>();
   for (const conn of localAgentConnections) {
@@ -3383,6 +3388,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       name: conn.name,
       handle: agentHandleFor(conn),
       online: availability.online,
+      shared:
+        (conn as ConnectionEntry & { shared?: boolean }).shared === true &&
+        isConnectionEnabled(conn) &&
+        isConnectionRunnable(conn),
       ...(availability.reason ? { offlineReason: availability.reason } : {}),
     });
   }
@@ -3390,18 +3399,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const key = shared.agent.toLowerCase();
     if (seenSidebarAgents.has(key)) continue;
     seenSidebarAgents.add(key);
-    const status = agentStatusByFrom[shared.owner];
-    const statusForAgent =
-      status &&
-      isAgentStatusFresh(status) &&
-      status.detail.startsWith(`shared:${shared.agent}`)
-        ? status
-        : undefined;
     sidebarAgents.push({
       name: shared.agent,
       handle: shared.handle,
       owner: shared.owner,
-      status: statusForAgent,
+      shared: true,
       online: shared.online,
       ...(shared.reason ? { offlineReason: shared.reason } : {}),
     });
