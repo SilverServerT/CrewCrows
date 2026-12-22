@@ -37,6 +37,7 @@ import {
   isAgentStatusFresh,
   type CrewAgentStatus,
 } from "../lib/agentStatus";
+import { isObsVirtualCamera } from "../lib/obsCamera";
 
 type Props = {
   collapsed: boolean;
@@ -1022,6 +1023,16 @@ export function Sidebar({
                 </option>
               ))}
           </select>
+          {isObsVirtualCamera(
+            videoDevices.find((d) => d.deviceId === selectedCamId)?.label ??
+              "",
+          ) ? (
+            <p className="sidebar__hint">
+              OBS Virtual Camera selected — capture a window in OBS, start
+              Virtual Camera, and keep Camera on. It shows as your camera
+              tile; use 1080p for sharp text.
+            </p>
+          ) : null}
           <select
             className="mic-select"
             aria-label="Camera quality"

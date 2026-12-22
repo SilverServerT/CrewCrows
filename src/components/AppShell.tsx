@@ -55,6 +55,7 @@ import {
   type ConnectionEntry,
 } from "../lib/connections";
 import { templateById } from "../lib/connectionTemplates";
+import { isObsVirtualCamera } from "../lib/obsCamera";
 import {
   parseModelChatCommand,
   type ConnectionModelCommand,
@@ -2743,6 +2744,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const appliedMicRef = useRef<string | null>(null);
   const selectedCamRef = useRef<MicSelection | null>(camSelection);
   const appliedCamRef = useRef<string | null>(null);
+  // Previous physical camera restored when stopping OBS screen sharing.
+  const preObsCamRef = useRef<MicSelection | null>(null);
   const lastTypingSentRef = useRef(0);
 
   const selectMic = useCallback((deviceId: string | null, label: string | null) => {
@@ -3125,7 +3128,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
   const repopStage = useCallback(
-    async (overrides: { micEnabled?: boolean; camEnabled?: boolean }) => {
+    async (overrides: {
+      micEnabled?: boolean;
+      camEnabled?: boolean;
+      videoDevice?: string | null;
+    }) => {
       if (!desktop || !channel || !stagePopped) return;
       bridgeRef.current?.hangup();
       const url = buildVdoUrl({
@@ -3137,7 +3144,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         light: resolvedTheme === "light",
         layout: layoutPreset,
         audioDevice: micSelection?.deviceId ?? undefined,
-        videoDevice: camSelection?.deviceId ?? undefined,
+        videoDevice:
+          overrides.videoDevice === undefined
+            ? (camSelection?.deviceId ?? undefined)
+            : (overrides.videoDevice ?? undefined),
         micEnabled: overrides.micEnabled ?? micEnabled,
         camEnabled: overrides.camEnabled ?? camEnabled,
         audioFilters,
@@ -3735,6 +3745,79 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // Inline reload via derived iframeSrc applies videodevice on/off;
     // the popped stage is rebuilt with the new URL instead.
     if (stagePopped) void repopStage({ camEnabled: next });
+  };
+
+  const obsCamDevice = useMemo(
+    () => videoDevices.find((d) => isObsVirtualCamera(d.label)),
+    [videoDevices],
+  );
+  const obsCamSharing = Boolean(
+    isObsVirtualCamera(camSelection?.label) && camEnabled,
+  );
+
+  // OBS Virtual Camera fallback: use OBS as a camera source to publish a
+  // captured window when native screen capture isn't available/working.
+  const toggleObsScreenShare = () => {
+    if (!channel || channel.mode === "idle") {
+      setMediaNotice("OBS screen sharing needs a voice or video channel.");
+      return;
+    }
+    if (!obsCamDevice) {
+      setMediaNotice(
+        "OBS Virtual Camera not found — in OBS start Virtual Camera, then try again.",
+      );
+      return;
+    }
+    if (obsCamSharing) {
+      const prev = preObsCamRef.current;
+      preObsCamRef.current = null;
+      setCamEnabled(false);
+      prefsRef.current.camEnabled = false;
+      if (stagePopped) {
+        void repopStage({
+          camEnabled: false,
+          videoDevice: prev?.deviceId ?? null,
+        });
+      }
+      if (prev && !isObsVirtualCamera(prev.label)) {
+        selectCam(prev.deviceId, prev.label);
+      } else {
+        selectCam(null, null);
+      }
+      setMediaNotice("Stopped OBS screen share.");
+      return;
+    }
+    if (!camEnabled) {
+      const decision = decideMediaPublish({
+        mode: channel.mode,
+        presenceCount: roomCountsRef.current?.[channel.id] ?? null,
+        otherVideoCount: otherVideoCountFor(channel.id),
+        selfPublishing: micEnabled || camEnabled,
+      });
+      if (!decision.allowCam) {
+        setMediaNotice(mediaNoticeFor(decision.reason));
+        return;
+      }
+    }
+    if (!isObsVirtualCamera(camSelection?.label)) {
+      preObsCamRef.current = camSelection;
+    }
+    if (camSelection?.deviceId !== obsCamDevice.deviceId) {
+      selectCam(obsCamDevice.deviceId, obsCamDevice.label);
+    }
+    if (!camEnabled) {
+      setCamEnabled(true);
+      prefsRef.current.camEnabled = true;
+    }
+    if (stagePopped) {
+      void repopStage({
+        camEnabled: true,
+        videoDevice: obsCamDevice.deviceId,
+      });
+    }
+    setMediaNotice(
+      "OBS Virtual Camera on — capture a window in OBS and start Virtual Camera.",
+    );
   };
 
   const renameName = (name: string) => {
@@ -4443,6 +4526,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onToggleStage={desktop ? toggleStage : null}
           onShareWindow={toggleShareWindow}
           screenSharing={screenSharing}
+          onToggleObsShare={toggleObsScreenShare}
+          obsCamSharing={obsCamSharing}
         />
       </div>
       <AgentsRoom

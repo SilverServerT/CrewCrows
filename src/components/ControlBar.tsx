@@ -20,10 +20,14 @@ type Props = {
   /** Desktop app only: null hides the pop-out button. */
   stagePopped: boolean | null;
   onToggleStage: (() => void) | null;
-  /** Share a screen/window into the channel (VDO publishScreen); null hides. */
+  /** Share a screen/window into the channel (VDO screenshare guest); null hides. */
   onShareWindow: (() => void) | null;
   /** Whether we believe our screen/window share is currently announced. */
   screenSharing: boolean;
+  /** OBS Virtual Camera fallback (publishes a captured window as camera). */
+  onToggleObsShare?: (() => void) | null;
+  /** True while camera is publishing the OBS Virtual Camera. */
+  obsCamSharing?: boolean;
 };
 
 export function ControlBar({
@@ -42,6 +46,8 @@ export function ControlBar({
   onToggleStage,
   onShareWindow,
   screenSharing,
+  onToggleObsShare,
+  obsCamSharing = false,
 }: Props) {
   const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
   const volPct =
@@ -189,6 +195,22 @@ export function ControlBar({
             }
           >
             {screenSharing ? "Sharing screen" : "Share window"}
+          </button>
+        ) : null}
+        {onToggleObsShare ? (
+          <button
+            type="button"
+            className={`ctrl ${obsCamSharing ? "ctrl--pinned" : ""}`}
+            onClick={onToggleObsShare}
+            disabled={!channel}
+            aria-pressed={obsCamSharing}
+            title={
+              obsCamSharing
+                ? "Stop OBS screen share (turns camera off and restores your camera)"
+                : "Share a screen via OBS Virtual Camera fallback — in OBS add Window Capture and Start Virtual Camera, then pick OBS Virtual Camera here"
+            }
+          >
+            {obsCamSharing ? "OBS sharing" : "Share via OBS"}
           </button>
         ) : null}
         {onTogglePin ? (
