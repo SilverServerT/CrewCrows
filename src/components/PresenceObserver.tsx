@@ -1,10 +1,15 @@
 import { useEffect, useRef } from "react";
 import { config } from "../config";
-import { parsePresenceCounts } from "../lib/vdo";
+import {
+  parsePresenceCounts,
+  parsePresenceStreamGroups,
+  type PresenceStreamGroups,
+} from "../lib/vdo";
 
 type Props = {
   url: string;
   onCounts: (counts: Record<string, number>) => void;
+  onStreamGroups?: (groups: PresenceStreamGroups) => void;
 };
 
 /**
@@ -12,12 +17,16 @@ type Props = {
  * counts. Renders a 2px offscreen iframe; `&pauseinvisible` on the URL
  * pauses director-side media decoding.
  */
-export function PresenceObserver({ url, onCounts }: Props) {
+export function PresenceObserver({ url, onCounts, onStreamGroups }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const onCountsRef = useRef(onCounts);
+  const onStreamGroupsRef = useRef(onStreamGroups);
   useEffect(() => {
     onCountsRef.current = onCounts;
   }, [onCounts]);
+  useEffect(() => {
+    onStreamGroupsRef.current = onStreamGroups;
+  }, [onStreamGroups]);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -42,6 +51,7 @@ export function PresenceObserver({ url, onCounts }: Props) {
       const payload = data as Record<string, unknown>;
       if (payload.cib === "crew-presence") {
         onCountsRef.current(parsePresenceCounts(payload));
+        onStreamGroupsRef.current?.(parsePresenceStreamGroups(payload));
       } else if (String(payload.action ?? "").includes("guest")) {
         schedule();
       }

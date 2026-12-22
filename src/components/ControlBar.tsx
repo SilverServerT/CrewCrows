@@ -19,6 +19,10 @@ type Props = {
   /** Desktop app only: null hides the pop-out button. */
   stagePopped: boolean | null;
   onToggleStage: (() => void) | null;
+  /** Share a screen/window into the channel (VDO publishScreen); null hides. */
+  onShareWindow: (() => void) | null;
+  /** Whether we believe our screen/window share is currently announced. */
+  screenSharing: boolean;
 };
 
 export function ControlBar({
@@ -35,6 +39,8 @@ export function ControlBar({
   onTogglePin,
   stagePopped,
   onToggleStage,
+  onShareWindow,
+  screenSharing,
 }: Props) {
   const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
   const volPct =
@@ -158,6 +164,22 @@ export function ControlBar({
             }
           >
             {stagePopped ? "Dock stage" : "Pop out"}
+          </button>
+        ) : null}
+        {onShareWindow ? (
+          <button
+            type="button"
+            className={`ctrl ${screenSharing ? "ctrl--pinned" : ""}`}
+            onClick={onShareWindow}
+            disabled={!channel}
+            aria-pressed={screenSharing}
+            title={
+              screenSharing
+                ? "You announced a screen share — stop the capture from the browser/OS share bar"
+                : "Share a screen or window live into this channel (you pick the source)"
+            }
+          >
+            {screenSharing ? "Sharing screen" : "Share window"}
           </button>
         ) : null}
         {onTogglePin ? (

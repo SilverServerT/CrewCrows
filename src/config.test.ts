@@ -33,6 +33,12 @@ describe("parseChannels", () => {
     ]);
   });
 
+  it("parses code mode for live-preview channels", () => {
+    expect(parseChannels("code:Code:code")).toEqual([
+      { id: "code", name: "Code", mode: "code" },
+    ]);
+  });
+
   it("defaults unknown modes to video and missing names to the id", () => {
     expect(parseChannels("lounge")).toEqual([
       { id: "lounge", name: "lounge", mode: "video" },

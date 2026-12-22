@@ -4,12 +4,14 @@ import {
   CONNECTION_KINDS,
   connectionToBridgeJson,
   loadConnections,
+  probeConnection,
   removeConnection,
   saveConnections,
   updateConnection,
   type ConnectionEntry,
   type ConnectionInput,
   type ConnectionKind,
+  type ConnectionProbe,
 } from "../lib/connections";
 import type { Crew } from "../lib/crews";
 
@@ -22,7 +24,19 @@ const KIND_LABELS: Record<ConnectionKind, string> = {
   api: "API",
   ws: "WebSocket",
   bot: "Bot",
+  llm: "LLM",
+  agent: "Agent host",
+  mcp: "MCP",
 };
+
+function probeSummary(probe: ConnectionProbe): string {
+  if (probe.reachable) {
+    return `Reachable · HTTP ${probe.status} · ${probe.latencyMs}ms`;
+  }
+  return probe.reason === "timeout"
+    ? "No answer within 6s (timed out)"
+    : "Couldn't reach — network, DNS, or CORS blocked the probe";
+}
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -53,6 +67,10 @@ export function ConnectionsSettings({ crews }: Props) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  // Manual probe results keyed by connection id ("pending" while in flight).
+  const [probes, setProbes] = useState<
+    Record<string, ConnectionProbe | "pending">
+  >({});
 
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ConnectionKind>("api");
@@ -121,6 +139,12 @@ export function ConnectionsSettings({ crews }: Props) {
     nameInputRef.current?.focus();
   }
 
+  async function handleTest(conn: ConnectionEntry) {
+    setProbes((prev) => ({ ...prev, [conn.id]: "pending" }));
+    const result = await probeConnection(conn);
+    setProbes((prev) => ({ ...prev, [conn.id]: result }));
+  }
+
   async function handleCopy(text: string, key: string) {
     const ok = await copyText(text);
     if (!ok) {
@@ -140,8 +164,8 @@ export function ConnectionsSettings({ crews }: Props) {
     <div className="connections">
       <p className="connections__hint">
         Saved service endpoints on this device. Nothing is contacted
-        automatically — use <em>Copy bridge JSON</em> to hand one to
-        external tooling by hand.
+        automatically — <em>Test</em> probes only when you click it, and{" "}
+        <em>Copy bridge JSON</em> hands one to external tooling by hand.
       </p>
 
       {connections.length > 0 ? (
@@ -168,6 +192,13 @@ export function ConnectionsSettings({ crews }: Props) {
                 ) : null}
                 {conn.note ? (
                   <span className="connections__meta">{conn.note}</span>
+                ) : null}
+                {probes[conn.id] === "pending" ? (
+                  <span className="connections__meta">Testing…</span>
+                ) : probes[conn.id] ? (
+                  <span className="connections__meta">
+                    {probeSummary(probes[conn.id] as ConnectionProbe)}
+                  </span>
                 ) : null}
               </div>
               <div className="connections__actions">
@@ -210,6 +241,15 @@ export function ConnectionsSettings({ crews }: Props) {
                   {copied === `${conn.id}-json`
                     ? "Copied!"
                     : "Copy bridge JSON"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost connections__btn"
+                  aria-label={`Test ${conn.name} reachability`}
+                  disabled={probes[conn.id] === "pending"}
+                  onClick={() => void handleTest(conn)}
+                >
+                  {probes[conn.id] === "pending" ? "Testing…" : "Test"}
                 </button>
                 <button
                   type="button"

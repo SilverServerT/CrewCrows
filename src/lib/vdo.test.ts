@@ -7,6 +7,7 @@ import {
   buildVdoThemeCss,
   buildVdoUrl,
   parsePresenceCounts,
+  parsePresenceStreamGroups,
   createVdoBridgeForTransport,
   type VdoPeer,
 } from "./vdo";
@@ -128,6 +129,24 @@ describe("buildVdoUrl", () => {
     // Light stage background is derived from the accent ramp.
     expect(css).not.toContain("#14211c");
     expect(css).toContain("data:image/webp");
+  });
+
+  it("screenshare join carries the autostart param instead of webcam", () => {
+    const url = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: video,
+        camEnabled: false,
+        screenshare: true,
+      }),
+    );
+    expect(url.searchParams.has("screenshare")).toBe(true);
+    expect(url.searchParams.has("push")).toBe(true);
+    // Not forced into the cam-off videodevice=0 webcam path.
+    expect(url.searchParams.has("videodevice")).toBe(false);
+
+    const plain = new URL(buildVdoUrl({ displayName: "Sam", channel: video }));
+    expect(plain.searchParams.has("screenshare")).toBe(false);
   });
 
   it("sets audiodevice only for a specific microphone", () => {
@@ -408,6 +427,35 @@ describe("lobby joins", () => {
       }),
     ).toEqual({ general: 2, afk: 1 });
   });
+
+  it("maps streams and labels to groups from getDetails", () => {
+    expect(
+      parsePresenceStreamGroups({
+        cib: "crew-presence",
+        s1: { group: ["general"], label: "Sam" },
+        s2: { group: ["ai-chat"], label: "Bot" },
+        s3: { group: ["general", "ai-chat"], label: "Multi" },
+        s4: { label: "no group" },
+        s5: "junk",
+        s6: { group: "general", label: "NotArray" },
+      }),
+    ).toEqual({
+      byStream: {
+        s1: ["general"],
+        s2: ["ai-chat"],
+        s3: ["general", "ai-chat"],
+      },
+      byLabel: {
+        sam: ["general"],
+        bot: ["ai-chat"],
+        multi: ["general", "ai-chat"],
+      },
+    });
+    expect(parsePresenceStreamGroups({})).toEqual({
+      byStream: {},
+      byLabel: {},
+    });
+  });
 });
 
 describe("per-crew room/password", () => {
@@ -588,6 +636,69 @@ describe("VdoPeerTracker", () => {
     });
     tracker.handle({ dataReceived: { crewTyping: {} } });
     expect(seen).toEqual(["Peer2"]);
+  });
+
+  it("parses crewLivePresence pipe messages and drops invalid ones", () => {
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({
+      onLivePresence: (p) => seen.push(p),
+    });
+    tracker.handle({
+      dataReceived: {
+        crewLivePresence: {
+          from: "Peer2",
+          topic: "feat/ui",
+          head: "abc123",
+          state: "paused-conflict",
+        },
+      },
+      UUID: "u-9",
+    });
+    // Invalid envelopes (no sender, non-slug topic) are dropped, not
+    // forwarded as chat.
+    tracker.handle({
+      dataReceived: { crewLivePresence: { topic: "feat/ui" } },
+    });
+    tracker.handle({
+      dataReceived: {
+        crewLivePresence: { from: "Peer3", topic: "Bad Topic!" },
+      },
+    });
+    expect(seen).toEqual([
+      {
+        from: "Peer2",
+        topic: "feat/ui",
+        head: "abc123",
+        state: "paused-conflict",
+      },
+    ]);
+  });
+
+  it("parses crewAgentStatus pipe messages and drops invalid ones", () => {
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({
+      onAgentStatus: (s) => seen.push(s),
+    });
+    tracker.handle({
+      dataReceived: {
+        crewAgentStatus: {
+          from: "Peer2",
+          kind: "tool",
+          detail: "running tests",
+          ts: 99,
+        },
+      },
+      UUID: "u-9",
+    });
+    tracker.handle({
+      dataReceived: { crewAgentStatus: { from: "Peer3", kind: "evil" } },
+    });
+    tracker.handle({
+      dataReceived: { crewAgentStatus: { kind: "working" } },
+    });
+    expect(seen).toEqual([
+      { from: "Peer2", kind: "tool", detail: "running tests", ts: 99 },
+    ]);
   });
 
   it("ignores payloads without an action or UUID", () => {

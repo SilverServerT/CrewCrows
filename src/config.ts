@@ -1,4 +1,4 @@
-export type ChannelMode = "video" | "voice" | "idle";
+export type ChannelMode = "video" | "voice" | "idle" | "code";
 
 export type Channel = {
   id: string;
@@ -28,7 +28,10 @@ export function parseChannels(raw: string | undefined): Channel[] {
       return {
         id,
         name: name || id,
-        mode: mode === "voice" || mode === "idle" ? mode : "video",
+        mode:
+          mode === "voice" || mode === "idle" || mode === "code"
+            ? mode
+            : "video",
       } satisfies Channel;
     })
     .filter((c): c is Channel => c !== null);

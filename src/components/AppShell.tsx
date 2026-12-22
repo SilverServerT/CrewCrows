@@ -16,7 +16,14 @@ import {
   type ResolvedTheme,
   type ThemeMode,
 } from "../lib/theme";
-import { getDesktop, type CrewUpdateInfo } from "../lib/desktop";
+import {
+  getDesktop,
+  type CrewUpdateInfo,
+  type ProjectStatus,
+  type ScreenSource,
+} from "../lib/desktop";
+import { presenceHeadFor } from "../lib/projectBind";
+import { dataUrlToChatImage } from "../lib/image";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
 import {
@@ -33,6 +40,7 @@ import {
   type VdoChatMessage,
   type VdoDevice,
   type VdoPeer,
+  type PresenceStreamGroups,
 } from "../lib/vdo";
 import type { Crew } from "../lib/crews";
 import {
@@ -53,7 +61,20 @@ import {
   saveWhisperToken,
   type WhisperSettings,
 } from "../lib/whisper";
+import {
+  buildCrewLivePresence,
+  loadLivePreviewSettings,
+  saveLivePreviewSettings,
+  type CrewLivePresence,
+  type LivePreviewSettings,
+} from "../lib/livePreview";
+import {
+  isAgentStatusFresh,
+  type CrewAgentStatus,
+} from "../lib/agentStatus";
 import { ChatPanel } from "./ChatPanel";
+import { ScreenSharePicker } from "./ScreenSharePicker";
+import { CodePanel } from "./CodePanel";
 import {
   clearChatHistory,
   loadChatHistory,
@@ -251,6 +272,31 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     });
   }, [desktop]);
   const [peers, setPeers] = useState<VdoPeer[]>([]);
+  const [presenceGroups, setPresenceGroups] = useState<PresenceStreamGroups>({
+    byStream: {},
+    byLabel: {},
+  });
+
+  // VDO peer events are room-wide: guests in other channels signal too.
+  // Filter to the current channel's group via the director's per-stream
+  // group map (fail-open for peers the director hasn't mapped yet).
+  const visiblePeers = useMemo(() => {
+    if (!channel) return [];
+    const { byStream, byLabel } = presenceGroups;
+    if (
+      Object.keys(byStream).length === 0 &&
+      Object.keys(byLabel).length === 0
+    ) {
+      return peers;
+    }
+    return peers.filter((p) => {
+      const byId = p.streamID ? byStream[p.streamID] : undefined;
+      if (byId) return byId.includes(channel.id);
+      const byName = p.label ? byLabel[p.label.toLowerCase()] : undefined;
+      if (byName) return byName.includes(channel.id);
+      return true;
+    });
+  }, [peers, presenceGroups, channel]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
@@ -349,6 +395,178 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     loadWhisperSettings(),
   );
   const [whisperToken, setWhisperToken] = useState(() => loadWhisperToken());
+
+  // Live preview (`code` channels): preview URL + topic persist locally
+  // (crew.livepreview.v1); the settings form lives inside CodePanel.
+  // Sending is wired below; receiving goes through the tracker's
+  // onLivePresence hook (vdo.ts), upserted by sender below. Presence is
+  // ephemeral UI state only — never persisted to channel history.
+  const [previewSettings, setPreviewSettings] =
+    useState<LivePreviewSettings>(() => loadLivePreviewSettings());
+  const previewSettingsRef = useRef(previewSettings);
+  useEffect(() => {
+    previewSettingsRef.current = previewSettings;
+  }, [previewSettings]);
+  // Peers' presence lands here via the tracker's onLivePresence hook,
+  // upserted by sender; our own chip is derived in render below instead
+  // of stored, so clearing/changing the topic updates it automatically.
+  const [crewLivePresence, setCrewLivePresence] = useState<CrewLivePresence[]>(
+    [],
+  );
+  // (Stale rows are cleared synchronously in joinChannel/leaveChannel.)
+  // Peers' agent activity (crewAgentStatus pipe), keyed by sender
+  // display name; ephemeral roster badges only, never history.
+  const [agentStatusByFrom, setAgentStatusByFrom] = useState<
+    Record<string, CrewAgentStatus>
+  >({});
+
+  // Screen/window live share (VDO publishScreen) + watching a peer's
+  // share inside a code channel. `screenSharing` is what we announce in
+  // presence; publishScreen opens the OS/browser picker, so it is only
+  // ever started by the explicit ControlBar click.
+  const [screenSharing, setScreenSharing] = useState(false);
+  const screenSharingRef = useRef(false);
+  // True while the guest iframe URL carries &screenshare (join-as-screen
+  // -publisher). Toggling rebuilds the URL, which reloads the guest —
+  // the same mechanism mic/cam toggles use. See BuildVdoUrlOptions.
+  const [shareJoin, setShareJoin] = useState(false);
+  const shareJoinRef = useRef(false);
+  const [watchSharedScreen, setWatchSharedScreen] = useState(false);
+
+  // Bound local repo (desktop only, read-only P1): main process holds
+  // the path; renderer sees display status. Bound HEAD wins over the
+  // manual head label in presence announcements.
+  const [projectStatus, setProjectStatus] = useState<ProjectStatus | null>(
+    null,
+  );
+  const projectStatusRef = useRef<ProjectStatus | null>(null);
+  useEffect(() => {
+    projectStatusRef.current = projectStatus;
+  }, [projectStatus]);
+
+  const refreshProjectStatus = useCallback(() => {
+    if (!desktop) return;
+    void desktop
+      .getProjectStatus(crew.id)
+      .then((result) => {
+        if (result.ok) setProjectStatus(result.status);
+        else setMediaNotice(result.error);
+      })
+      .catch(() => setMediaNotice("Couldn't read the bound repo."));
+  }, [crew.id, desktop]);
+
+  useEffect(() => {
+    if (!desktop || channel?.mode !== "code") return;
+    refreshProjectStatus();
+  }, [desktop, channel?.mode, refreshProjectStatus]);
+
+  const pickProjectRepo = useCallback(() => {
+    if (!desktop) return;
+    void desktop
+      .pickProjectRepo(crew.id)
+      .then((result) => {
+        if (result.ok) setProjectStatus(result.status);
+        else setMediaNotice(result.error);
+      })
+      .catch(() => setMediaNotice("Couldn't open the repo picker."));
+  }, [crew.id, desktop]);
+
+  const [syncingRepo, setSyncingRepo] = useState(false);
+  const syncProjectRepo = useCallback(() => {
+    if (!desktop || syncingRepo) return;
+    setSyncingRepo(true);
+    void desktop
+      .syncProject(crew.id)
+      .then((result) => {
+        if (!result.ok) {
+          setMediaNotice(result.error);
+          return;
+        }
+        if (result.status) setProjectStatus(result.status);
+        if (result.outcome === "conflict") {
+          setMediaNotice(
+            "Sync stopped on a conflict and was rolled back — resolve it in your clone, then sync again.",
+          );
+        }
+      })
+      .catch(() => setMediaNotice("Sync failed — nothing was overwritten."))
+      .finally(() => setSyncingRepo(false));
+  }, [crew.id, desktop, syncingRepo]);
+
+  const unbindProjectRepo = useCallback(() => {
+    if (!desktop) return;
+    void desktop
+      .unbindProject(crew.id)
+      .then((result) => {
+        if (result.ok) setProjectStatus(null);
+        else setMediaNotice(result.error);
+      })
+      .catch(() => setMediaNotice("Couldn't unbind the repo."));
+  }, [crew.id, desktop]);
+
+  const savePreview = useCallback(
+    (url: string, topic: string, head: string): string | null => {
+      const saved = saveLivePreviewSettings({ url, topic, head });
+      if (!saved.ok) return saved.error;
+      previewSettingsRef.current = saved.value;
+      setPreviewSettings(saved.value);
+      return null;
+    },
+    [],
+  );
+
+  const toggleShareWindow = useCallback(() => {
+    if (!channel) return;
+    if (channel.mode === "idle") {
+      setMediaNotice("Screen sharing needs a voice or video channel.");
+      return;
+    }
+    if (shareJoinRef.current) {
+      // Rejoin as a normal webcam guest — the reload ends the capture.
+      shareJoinRef.current = false;
+      setShareJoin(false);
+      screenSharingRef.current = false;
+      setScreenSharing(false);
+      return;
+    }
+    // NOTE: the iframe-API {function:"publishScreen"} command silently
+    // no-ops after VDO's webcam autostart latches its activatedStream
+    // flag (verified live in VDO lib.js). Joining with &screenshare
+    // instead publishes from load, picker included. The guest reloads
+    // briefly — same as a mic/cam toggle.
+    shareJoinRef.current = true;
+    setShareJoin(true);
+    screenSharingRef.current = true;
+    setScreenSharing(true);
+  }, [channel]);
+
+  // Announce our own presence when topic/head/sharing/channel changes
+  // (send is best-effort via the bridge; also re-sent on joined-room).
+  useEffect(() => {
+    if (channel?.mode !== "code") return;
+    const selfPresence = buildCrewLivePresence({
+      from: session.displayName,
+      topic: previewSettings.topic,
+      head: presenceHeadFor(projectStatus, previewSettings.head),
+      state: "current",
+      sharing: screenSharing,
+    });
+    if (!selfPresence) return;
+    try {
+      bridgeRef.current?.send({
+        sendData: { crewLivePresence: selfPresence },
+      });
+    } catch {
+      // Transport not ready yet; re-sent when the room joins.
+    }
+  }, [
+    channel?.mode,
+    previewSettings.topic,
+    previewSettings.head,
+    projectStatus,
+    screenSharing,
+    session.displayName,
+  ]);
   const [whisperLines, setWhisperLines] = useState<ChatEntry[]>([]);
   // Pill lifecycle: idle → playing (animated bars) → done (persists
   // until dismissed, so a short whisper isn't missed).
@@ -525,6 +743,54 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     },
     [appendChat, channel],
   );
+  // Consented screenshot sharing (desktop only): the picker lists
+  // sources after an explicit composer click; capturing happens only
+  // for the picked source, then rides the normal chat-image pipe.
+  const [screenPickerOpen, setScreenPickerOpen] = useState(false);
+  const [screenSources, setScreenSources] = useState<ScreenSource[]>([]);
+  const [screenLoading, setScreenLoading] = useState(false);
+  const [screenError, setScreenError] = useState<string | null>(null);
+
+  const openScreenShare = useCallback(() => {
+    if (!desktop) return;
+    setScreenPickerOpen(true);
+    setScreenLoading(true);
+    setScreenError(null);
+    setScreenSources([]);
+    void desktop
+      .listScreenSources()
+      .then((sources) => {
+        setScreenSources(Array.isArray(sources) ? sources : []);
+      })
+      .catch(() => setScreenError("Couldn't list screens/windows."))
+      .finally(() => setScreenLoading(false));
+  }, [desktop]);
+
+  const pickScreenSource = useCallback(
+    (sourceId: string) => {
+      if (!desktop) return;
+      setScreenPickerOpen(false);
+      void (async () => {
+        try {
+          const captured = await desktop.captureScreen(sourceId);
+          if (!captured) {
+            setMediaNotice("Screenshot failed — that source had no picture.");
+            return;
+          }
+          const dataUrl = await dataUrlToChatImage(captured);
+          const stamp = new Date()
+            .toISOString()
+            .replace(/[:.]/g, "-")
+            .slice(0, 19);
+          sendChatImage(dataUrl, `screenshot-${stamp}.jpg`);
+        } catch {
+          setMediaNotice("Screenshot failed — couldn't encode that capture.");
+        }
+      })();
+    },
+    [desktop, sendChatImage],
+  );
+
   const selectedMicRef = useRef<MicSelection | null>(micSelection);
   const appliedMicRef = useRef<string | null>(null);
   const selectedCamRef = useRef<MicSelection | null>(camSelection);
@@ -647,6 +913,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // no channel, so showing its history (or a stale "typing…") is wrong.
     setChatMessages([]);
     setTypingUsers({});
+    setCrewLivePresence([]);
+    setAgentStatusByFrom({});
+    screenSharingRef.current = false;
+    setScreenSharing(false);
+    setWatchSharedScreen(false);
+    shareJoinRef.current = false;
+    setShareJoin(false);
     lastSentChatRef.current = null;
     lastTypingSentRef.current = 0;
     setMicMuted(true);
@@ -684,6 +957,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       peerStreamIdsRef.current = new Set();
       selfLevelStreamIdRef.current = null;
       setTypingUsers({});
+      setCrewLivePresence([]);
+    setAgentStatusByFrom({});
+    screenSharingRef.current = false;
+    setScreenSharing(false);
+    setWatchSharedScreen(false);
+    shareJoinRef.current = false;
+    setShareJoin(false);
       const history = loadChatHistory(`${crew.id}:${next.id}`);
       chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
       setChatMessages(history);
@@ -816,6 +1096,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       audioFilters,
       aspectRatio: videoAspect ?? undefined,
       faceCrop,
+      screenshare: shareJoin,
     });
     void desktop.openStage({ url, title: channel.name }).then((opened) => {
       if (opened) {
@@ -832,7 +1113,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setInlineReloadNonce((n) => n + 1);
       }
     });
-  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, stagePopped, videoAspect]);
+  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, shareJoin, stagePopped, videoAspect]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -855,6 +1136,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         audioFilters,
         aspectRatio: videoAspect ?? undefined,
         faceCrop,
+        screenshare: shareJoin,
       });
       await desktop.closeStage();
       const opened = await desktop.openStage({ url, title: channel.name });
@@ -881,6 +1163,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       micEnabled,
       micSelection,
       session.displayName,
+      shareJoin,
       stagePopped,
       videoAspect],
   );
@@ -929,12 +1212,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       announcedPeerIdsRef.current.clear();
       peerBaselineRef.current = false;
     }
+    // Until the director's first group map lands, visiblePeers still
+    // contains cross-group peers (fail-open for the member list) —
+    // announcing now would print join rows for guests in other
+    // channels. Wait for the map; baseline then sets from the
+    // filtered list.
+    if (
+      Object.keys(presenceGroups.byStream).length === 0 &&
+      Object.keys(presenceGroups.byLabel).length === 0
+    ) {
+      return;
+    }
     if (!peerBaselineRef.current) {
-      peers.forEach((p) => announcedPeerIdsRef.current.add(p.uuid));
+      visiblePeers.forEach((p) => announcedPeerIdsRef.current.add(p.uuid));
       peerBaselineRef.current = true;
       return;
     }
-    const fresh = peers.filter(
+    const fresh = visiblePeers.filter(
       (p) => p.connected && p.label && !announcedPeerIdsRef.current.has(p.uuid),
     );
     if (fresh.length === 0) return;
@@ -956,7 +1250,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       `${fresh[0]?.label} joined ${channel.name}`,
       fresh.length > 1 ? `+${fresh.length - 1} more` : undefined,
     );
-  }, [appendChat, peers, channel, notify]);
+  }, [appendChat, visiblePeers, channel, notify, presenceGroups]);
 
   // Notify when occupancy grows in a room we're not sitting in.
   const prevCountsRef = useRef<Record<string, number> | null>(null);
@@ -1161,13 +1455,63 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         if (from === sessionRef.current.displayName) return;
         setTypingUsers((prev) => ({ ...prev, [from]: Date.now() + 3000 }));
       },
+      onLivePresence: (presence: CrewLivePresence) => {
+        if (presence.from === sessionRef.current.displayName) return;
+        setCrewLivePresence((prev) => [
+          ...prev.filter((p) => p.from !== presence.from),
+          presence,
+        ]);
+      },
+      onAgentStatus: (status: CrewAgentStatus) => {
+        if (status.from === sessionRef.current.displayName) return;
+        setAgentStatusByFrom((prev) => {
+          const now = Date.now();
+          const next: Record<string, CrewAgentStatus> = {};
+          for (const [from, entry] of Object.entries(prev)) {
+            if (isAgentStatusFresh(entry, now)) next[from] = entry;
+          }
+          next[status.from] = status;
+          return next;
+        });
+      },
       onJoinedRoom: () => {
         setConnected(true);
+        // Re-announce live presence on (re)join for code channels.
+        if (channel.mode === "code") {
+          const selfPresence = buildCrewLivePresence({
+            from: sessionRef.current.displayName,
+            topic: previewSettingsRef.current.topic,
+            head: presenceHeadFor(
+              projectStatusRef.current,
+              previewSettingsRef.current.head,
+            ),
+            state: "current",
+            sharing: screenSharingRef.current,
+          });
+          if (selfPresence) {
+            try {
+              bridgeRef.current?.send({
+                sendData: { crewLivePresence: selfPresence },
+              });
+            } catch {
+              // Presence send is best-effort.
+            }
+          }
+        }
         bridgeRef.current?.send({ getLoudness: true });
         bridgeRef.current?.send({ getDeviceList: true, cib: "crew-devices" });
         // Re-apply preferences in case the connection reloaded internally.
         bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
-        if (channel.mode === "video" && !prefsRef.current.camEnabled) {
+        // Guard: on a screenshare-publisher rejoin, {camera:false} lands
+        // on the &screenshare guest and disables its screen track before
+        // any peer subscribes — peers then never render the share
+        // (rig-isolated 2026-12-22, see docs/spikes-2026-12-22.md).
+        // Non-sharing cam-off guests keep the original behavior.
+        if (
+          channel.mode === "video" &&
+          !prefsRef.current.camEnabled &&
+          !shareJoinRef.current
+        ) {
           bridgeRef.current?.setCamera(false);
         }
       },
@@ -1281,12 +1625,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           audioFilters,
           aspectRatio: videoAspect ?? undefined,
           faceCrop,
+          screenshare: shareJoin,
         })
       : null;
 
   // Self is the one loudness streamID that matches no peer (when unambiguous).
   const unmatchedLevels = Object.keys(levels).filter(
-    (id) => !peers.some((p) => p.streamID === id),
+    (id) => !visiblePeers.some((p) => p.streamID === id),
   );
   const selfLevel =
     unmatchedLevels.length === 1
@@ -1303,12 +1648,35 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         ? `${typingNames[0]} is typing…`
         : `${typingNames[0]} and ${typingNames.length - 1} more typing…`;
 
+  // Own presence chip derived from current settings (no stored sync);
+  // peers (once receivable) come from crewLivePresence state.
+  const selfLivePresence =
+    channel?.mode === "code"
+      ? buildCrewLivePresence({
+          from: session.displayName,
+          topic: previewSettings.topic,
+          head: presenceHeadFor(projectStatus, previewSettings.head),
+          state: "current",
+          sharing: screenSharing,
+        })
+      : null;
+  const codePresence = selfLivePresence
+    ? [
+        selfLivePresence,
+        ...crewLivePresence.filter(
+          (p) =>
+            !(p.from === selfLivePresence.from && p.topic === selfLivePresence.topic),
+        ),
+      ]
+    : crewLivePresence;
+
   return (
     <div className={`shell${sidebarCollapsed ? " shell--collapsed" : ""}`}>
       <PresenceObserver
         key={crew.id}
         url={buildPresenceUrl({ room: crew.room, password: crew.password })}
         onCounts={setRoomCounts}
+        onStreamGroups={setPresenceGroups}
       />
       {updateInfo ? (
         <div className="update-banner" role="status">
@@ -1414,7 +1782,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onCreateRoom={createRoom}
         onDeleteRoom={deleteRoom}
         activeChannelId={channel?.id ?? null}
-        peers={peers}
+        peers={visiblePeers}
+        agentStatusByFrom={agentStatusByFrom}
         levels={levels}
         selfLevel={selfLevel}
         micDevices={micDevices}
@@ -1463,7 +1832,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   )
                 : chatMessages
             }
-            mentionNames={peers
+            mentionNames={visiblePeers
               .map((p) => p.label)
               .filter((label): label is string => Boolean(label))}
             typingLabel={typingLabel}
@@ -1472,20 +1841,69 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onChatWidthCommit={handleChatWidthCommit}
             onSend={sendChat}
             onSendImage={sendChatImage}
+            onShareScreen={desktop ? openScreenShare : undefined}
           />
           <div className="stage-wrap">
-            <Stage
-              ref={iframeRef}
-              channel={channel}
-              iframeSrc={iframeSrc}
-              popped={stagePopped}
-              frameKey={inlineReloadNonce}
-              showSlotsBg={Boolean(
-                channel &&
-                  !camEnabled &&
-                  (roomCounts?.[channel.id] ?? 1) <= 1,
-              )}
-            />
+            {channel?.mode === "code" ? (
+              <>
+                {/* Limitation: pop-out still opens the VDO stage window
+                    (existing toggleStage behaviour); CodePanel itself
+                    has no pop-out. Stage stays mounted offscreen only
+                    as the bridge transport — without its guest iframe
+                    the bridge effect bails (iframeRef null) and chat /
+                    presence sending would have no connection. */}
+                <div
+                  className={`codepanel__transport${
+                    watchSharedScreen ? " codepanel__transport--visible" : ""
+                  }`}
+                  aria-hidden={!watchSharedScreen}
+                >
+                  <Stage
+                    ref={iframeRef}
+                    channel={channel}
+                    iframeSrc={iframeSrc}
+                    popped={stagePopped}
+                    frameKey={inlineReloadNonce}
+                    showSlotsBg={Boolean(
+                      channel &&
+                        !camEnabled &&
+                        (roomCounts?.[channel.id] ?? 1) <= 1,
+                    )}
+                  />
+                </div>
+                <CodePanel
+                  previewUrl={previewSettings.url}
+                  topic={previewSettings.topic}
+                  head={presenceHeadFor(projectStatus, previewSettings.head)}
+                  presence={codePresence}
+                  selfName={session.displayName}
+                  projectStatus={desktop ? projectStatus : undefined}
+                  onPickRepo={desktop ? pickProjectRepo : undefined}
+                  onRefreshRepo={desktop ? refreshProjectStatus : undefined}
+                  onUnbindRepo={desktop ? unbindProjectRepo : undefined}
+                  onSyncRepo={desktop ? syncProjectRepo : undefined}
+                  syncingRepo={syncingRepo}
+                  onSavePreview={savePreview}
+                  watchShared={watchSharedScreen}
+                  onToggleWatchShared={() =>
+                    setWatchSharedScreen((v) => !v)
+                  }
+                />
+              </>
+            ) : (
+              <Stage
+                ref={iframeRef}
+                channel={channel}
+                iframeSrc={iframeSrc}
+                popped={stagePopped}
+                frameKey={inlineReloadNonce}
+                showSlotsBg={Boolean(
+                  channel &&
+                    !camEnabled &&
+                    (roomCounts?.[channel.id] ?? 1) <= 1,
+                )}
+              />
+            )}
           </div>
         </div>
         {whisperUi !== "idle" ? (
@@ -1552,8 +1970,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onTogglePin={desktop ? togglePin : null}
           stagePopped={desktop ? stagePopped : null}
           onToggleStage={desktop ? toggleStage : null}
+          onShareWindow={toggleShareWindow}
+          screenSharing={screenSharing}
         />
       </div>
+      {screenPickerOpen ? (
+        <ScreenSharePicker
+          sources={screenSources}
+          loading={screenLoading}
+          error={screenError}
+          onPick={pickScreenSource}
+          onClose={() => setScreenPickerOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -41,6 +41,8 @@ type Props = {
   onTyping?: () => void;
   onSend: (text: string) => void;
   onSendImage: (dataUrl: string, name: string) => void;
+  /** Desktop-only consented screenshot flow; omitted in browser dev. */
+  onShareScreen?: () => void;
 };
 
 const EMOJIS = [
@@ -71,6 +73,7 @@ export function ChatPanel({
   onTyping,
   onSend,
   onSendImage,
+  onShareScreen,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -549,6 +552,17 @@ export function ChatPanel({
         >
           {busy ? "…" : "Image"}
         </button>
+        {onShareScreen ? (
+          <button
+            type="button"
+            className="btn btn--ghost chat__imgpick"
+            disabled={!canChat || busy}
+            onClick={onShareScreen}
+            title="Share a screenshot — you pick the screen or window"
+          >
+            Screen
+          </button>
+        ) : null}
         <input
           ref={fileRef}
           type="file"

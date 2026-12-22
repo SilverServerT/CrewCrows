@@ -4,6 +4,14 @@ import slot2 from "../assets/brand/slot-2.webp?inline";
 import slot3 from "../assets/brand/slot-3.webp?inline";
 import slot4 from "../assets/brand/slot-4.webp?inline";
 import { accentPreset, backgroundVarsFor } from "./accent";
+import {
+  parseCrewLivePresence,
+  type CrewLivePresence,
+} from "./livePreview";
+import {
+  parseCrewAgentStatus,
+  type CrewAgentStatus,
+} from "./agentStatus";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -67,6 +75,15 @@ export type BuildVdoUrlOptions = {
   light?: boolean;
   /** Mixer layout preset id (see LAYOUT_PRESETS); app-side CSS grid. */
   layout?: string;
+  /**
+   * Join as a screen-share publisher (&screenshare autostart) instead of
+   * the webcam autostart. Required because VDO's previewWebcam latches
+   * its internal activatedStream flag with no reset, after which the
+   * publishScreen iframe command silently no-ops (verified in VDO's
+   * live lib.js during the CrewAiCrows share spike). Screenshare mode
+   * publishes the display track from page load instead.
+   */
+  screenshare?: boolean;
 };
 
 export type VdoDevice = {
@@ -286,7 +303,14 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   }
 
   const micOn = opts.micEnabled !== false;
-  if (opts.channel.mode === "idle") {
+  if (opts.screenshare) {
+    // Screen-share join: autostart publishes the display instead of the
+    // webcam preview (see BuildVdoUrlOptions.screenshare). Empty value
+    // keeps session.screenshare === true (picker flow, no auto-source).
+    url.searchParams.set("screenshare", "");
+    url.searchParams.set("push", "");
+    if (!micOn) url.searchParams.set("audiodevice", "0");
+  } else if (opts.channel.mode === "idle") {
     // Idle room: presence + chat only — publish autostart flags with both
     // devices disabled (audiodevice=0 overrides any mic selection above).
     url.searchParams.set("webcam", "");
@@ -369,6 +393,39 @@ export function buildPresenceUrl(opts?: { room?: string; password?: string }): s
   return url.toString();
 }
 
+export type PresenceStreamGroups = {
+  byStream: Record<string, string[]>;
+  /** Lowercased display label → groups (fallback when streamID unseen). */
+  byLabel: Record<string, string[]>;
+};
+
+/**
+ * Map streamID/label → groups from a getDetails reply. VDO peer events
+ * are room-wide (a guest in another channel still signals), so the UI
+ * filters peers by these groups to only show current-channel members.
+ */
+export function parsePresenceStreamGroups(
+  details: Record<string, unknown>,
+): PresenceStreamGroups {
+  const byStream: Record<string, string[]> = {};
+  const byLabel: Record<string, string[]> = {};
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    const groups = (detail as { group?: unknown }).group;
+    if (!Array.isArray(groups)) continue;
+    const valid = groups.filter(
+      (g): g is string => typeof g === "string" && g.length > 0,
+    );
+    if (valid.length === 0) continue;
+    byStream[streamID] = valid;
+    const label = (detail as { label?: unknown }).label;
+    if (typeof label === "string" && label.trim()) {
+      byLabel[label.trim().toLowerCase()] = valid;
+    }
+  }
+  return { byStream, byLabel };
+}
+
 /** Count streams per group from a getDetails reply object. */
 export function parsePresenceCounts(
   details: Record<string, unknown>,
@@ -421,6 +478,10 @@ export type VdoBridgeHandlers = {
   onChat?: (message: VdoChatMessage) => void;
   /** A peer started typing (crewTyping pipe message, sender display name). */
   onTyping?: (from: string) => void;
+  /** A peer announced code-channel live presence (crewLivePresence pipe). */
+  onLivePresence?: (presence: CrewLivePresence) => void;
+  /** A peer's agent announced activity (crewAgentStatus pipe). */
+  onAgentStatus?: (status: CrewAgentStatus) => void;
 };
 
 export function parseChatLabel(label: unknown): string | undefined {
@@ -482,8 +543,20 @@ export class VdoPeerTracker {
           crewChat?: { text?: unknown; from?: unknown };
           crewChatImage?: { dataUrl?: unknown; from?: unknown; name?: unknown };
           crewTyping?: { from?: unknown };
+          crewLivePresence?: unknown;
+          crewAgentStatus?: unknown;
         }
       | undefined;
+    if (received?.crewAgentStatus !== undefined) {
+      const status = parseCrewAgentStatus(received.crewAgentStatus);
+      if (status) this.handlers.onAgentStatus?.(status);
+      return;
+    }
+    if (received?.crewLivePresence !== undefined) {
+      const presence = parseCrewLivePresence(received.crewLivePresence);
+      if (presence) this.handlers.onLivePresence?.(presence);
+      return;
+    }
     if (typeof received?.crewTyping?.from === "string" && received.crewTyping.from) {
       this.handlers.onTyping?.(received.crewTyping.from);
       return;

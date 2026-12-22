@@ -9,6 +9,7 @@ import {
   saveConnections,
   updateConnection,
   validateConnection,
+  probeConnection,
   type ConnectionEntry,
   type ConnectionInput,
 } from "./connections";
@@ -233,5 +234,84 @@ describe("bridge export", () => {
     expect(connectionScheme("http://a.example")).toBe("http");
     expect(connectionScheme("ws://a.example")).toBe("ws");
     expect(connectionScheme("not a url")).toBe("");
+  });
+
+  it("exports llm/agent/mcp kinds verbatim", () => {
+    for (const kind of ["llm", "agent", "mcp"] as const) {
+      const checked = validateConnection({
+        name: "Stack",
+        kind,
+        url: "http://localhost:11434",
+      });
+      expect(checked).toEqual({
+        ok: true,
+        value: { name: "Stack", kind, url: "http://localhost:11434/" },
+      });
+    }
+  });
+});
+
+describe("probeConnection", () => {
+  it("reports reachable with status and latency, sends no credentials", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const times = [1000, 1042];
+    const result = await probeConnection(
+      { url: "http://localhost:11434/api/tags" },
+      {
+        now: () => times.shift() ?? 2000,
+        fetchFn: async (url, init) => {
+          calls.push({ url: String(url), init });
+          return { status: 200 } as Response;
+        },
+      },
+    );
+    expect(result).toEqual({ reachable: true, status: 200, latencyMs: 42 });
+    expect(calls[0]?.init?.method).toBe("GET");
+    expect(calls[0]?.init?.credentials).toBe("omit");
+    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("any HTTP status counts as reachable", async () => {
+    const result = await probeConnection(
+      { url: "http://localhost:9/nope" },
+      {
+        now: () => 0,
+        fetchFn: async () => ({ status: 404 }) as Response,
+      },
+    );
+    expect(result.reachable).toBe(true);
+  });
+
+  it("abort reads as timeout; other failures as network", async () => {
+    const hanging = ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      })) as typeof fetch;
+    const timedOut = await probeConnection(
+      { url: "http://localhost:9/slow" },
+      { fetchFn: hanging, timeoutMs: 10, now: () => 0 },
+    );
+    expect(timedOut).toEqual({
+      reachable: false,
+      reason: "timeout",
+      latencyMs: 0,
+    });
+
+    const failed = await probeConnection(
+      { url: "http://localhost:9/down" },
+      {
+        now: () => 5,
+        fetchFn: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      },
+    );
+    expect(failed).toEqual({
+      reachable: false,
+      reason: "network",
+      latencyMs: 0,
+    });
   });
 });

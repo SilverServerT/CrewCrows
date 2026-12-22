@@ -1139,6 +1139,20 @@ button {
   white-space: nowrap;
 }
 
+.member__agent {
+  flex: none;
+  max-width: 9.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--accent-strong, var(--text-dim));
+}
+
 .sidebar__you {
   display: flex;
   align-items: center;
@@ -2514,4 +2528,213 @@ button {
   .stage__frame {
     min-height: 52vh;
   }
+}
+
+/* —— Code panel (live preview for `code` channels) —— */
+.codepanel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem;
+}
+
+.codepanel__presence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 1.6rem;
+}
+
+.codepanel__presence-empty {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+.codepanel__chip {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+  color: var(--text);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.codepanel__frame {
+  flex: 1;
+  width: 100%;
+  min-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-deep);
+}
+
+.codepanel__empty {
+  flex: 1;
+  min-height: 320px;
+  display: grid;
+  place-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.codepanel__empty h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+
+.codepanel__empty p {
+  margin: 0 auto;
+  max-width: 34rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.codepanel__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.55rem;
+}
+
+.codepanel__form .field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.codepanel__save {
+  flex: 0 0 auto;
+}
+
+.codepanel__error {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.88rem;
+}
+
+/* Hidden VDO guest iframe kept mounted behind the code panel purely
+   as the bridge transport (same 2px offscreen pattern as
+   .presence-frame); the visible stage slot is the CodePanel. */
+.codepanel__transport {
+  position: fixed;
+  left: -10px;
+  top: -10px;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* "Watch shared screen": unhide the same transport stage so a peer's
+   published screen tile is visible above the code panel. */
+.codepanel__transport--visible {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+  height: 320px;
+  flex: none;
+  pointer-events: auto;
+  margin-bottom: 0.5rem;
+}
+
+/* Per-device bound repo row (status only — path never leaves main). */
+.codepanel__repo {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.2rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__repo-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Consented screenshot picker (desktopCapturer thumbnails). */
+.screen-picker__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.screen-picker {
+  width: min(720px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+  background: var(--panel, #14201a);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1rem;
+}
+.screen-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.screen-picker__note {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+.screen-picker__error {
+  color: #f0a08a;
+  font-size: 0.85rem;
+}
+.screen-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+.screen-picker__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text, inherit);
+  cursor: pointer;
+  text-align: left;
+}
+.screen-picker__item:hover {
+  border-color: var(--accent-strong, var(--line));
+}
+.screen-picker__item img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #000;
+}
+.screen-picker__thumb-empty {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  background: #000;
+}
+.screen-picker__name {
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

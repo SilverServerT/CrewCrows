@@ -28,6 +28,11 @@ import type {
   VdoDevice,
   VdoPeer,
 } from "../lib/vdo";
+import {
+  agentStatusBadge,
+  isAgentStatusFresh,
+  type CrewAgentStatus,
+} from "../lib/agentStatus";
 
 type Props = {
   collapsed: boolean;
@@ -35,6 +40,8 @@ type Props = {
   channels: Channel[];
   activeChannelId: string | null;
   peers: VdoPeer[];
+  /** Peers' agent activity (crewAgentStatus pipe), keyed by display name. */
+  agentStatusByFrom?: Record<string, CrewAgentStatus>;
   /** Per-stream loudness levels (streamID -> 0..1). */
   levels: Record<string, number>;
   /** Own mic level when unambiguous, else null. */
@@ -103,6 +110,7 @@ export function Sidebar({
   channels,
   activeChannelId,
   peers,
+  agentStatusByFrom,
   levels,
   selfLevel,
   micDevices,
@@ -435,6 +443,8 @@ export function Sidebar({
                 <CrowBadge kind="voice" size={22} />
               ) : channel.mode === "idle" ? (
                 <CrowBadge kind="afk" size={22} />
+              ) : channel.mode === "code" ? (
+                "</>"
               ) : (
                 "◉"
               )}
@@ -694,6 +704,8 @@ export function Sidebar({
                       <CrowBadge kind="voice" size={22} />
                     ) : channel.mode === "idle" ? (
                       <CrowBadge kind="afk" size={22} />
+                    ) : channel.mode === "code" ? (
+                      "</>"
                     ) : (
                       "◉"
                     )}
@@ -742,6 +754,7 @@ export function Sidebar({
                 <option value="video">Video</option>
                 <option value="voice">Voice</option>
                 <option value="idle">Idle (chat only)</option>
+                <option value="code">Code (live preview)</option>
               </select>
               <button
                 type="submit"
@@ -1112,22 +1125,32 @@ export function Sidebar({
               </span>
               <LevelMeter level={selfLevel} />
             </li>
-            {peers.map((peer) => (
-              <li key={peer.uuid} className="member">
-                <span className="member__who">
-                  <CrowAvatar
-                    name={peer.label || peer.streamID || "Peer"}
-                    size={26}
-                  />
-                  <span className="member__name">
-                    {peer.label || peer.streamID || "Peer"}
+            {peers.map((peer) => {
+              const status = peer.label
+                ? agentStatusByFrom?.[peer.label]
+                : undefined;
+              return (
+                <li key={peer.uuid} className="member">
+                  <span className="member__who">
+                    <CrowAvatar
+                      name={peer.label || peer.streamID || "Peer"}
+                      size={26}
+                    />
+                    <span className="member__name">
+                      {peer.label || peer.streamID || "Peer"}
+                    </span>
+                    {status && isAgentStatusFresh(status) ? (
+                      <span className="member__agent">
+                        {agentStatusBadge(status)}
+                      </span>
+                    ) : null}
                   </span>
-                </span>
-                <LevelMeter
-                  level={peer.streamID ? (levels[peer.streamID] ?? 0) : null}
-                />
-              </li>
-            ))}
+                  <LevelMeter
+                    level={peer.streamID ? (levels[peer.streamID] ?? 0) : null}
+                  />
+                </li>
+              );
+            })}
           </ul>
           </>
         ) : (

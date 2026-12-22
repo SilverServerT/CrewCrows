@@ -34,6 +34,55 @@ export type CrewDesktop = {
   openReleases: () => Promise<void>;
   /** Subscribe to validated crew://join/<code> deep-link deliveries. */
   onJoinLink: (handler: (code: string) => void) => () => void;
+  /** List screen/window sources for the consented screenshot picker. */
+  listScreenSources: () => Promise<ScreenSource[]>;
+  /** Capture one listed source id to a PNG data URL, or null. */
+  captureScreen: (sourceId: string) => Promise<string | null>;
+  /** Pick+bind this device's local repo clone for a crew (native dialog). */
+  pickProjectRepo: (crewId: string) => Promise<ProjectResult>;
+  /** Read-only status of the bound repo clone, or null when unbound. */
+  getProjectStatus: (crewId: string) => Promise<ProjectResult>;
+  /** Forget the bound repo clone for a crew (touches no files). */
+  unbindProject: (crewId: string) => Promise<ProjectResult>;
+  /** Fetch + ff/rebase the bound clone (explicit user click only). */
+  syncProject: (crewId: string) => Promise<ProjectSyncResult>;
+};
+
+/** Public read-only repo status from the main process — never a path. */
+export type ProjectStatus = {
+  /** Directory basename (display only). */
+  name: string;
+  branch: string | null;
+  /** Short HEAD (12 hex chars). */
+  head: string;
+  dirty: boolean;
+  /** Tracked-file changes only (untracked files don't block sync). */
+  trackedDirty: boolean;
+  untracked: number;
+  ahead: number | null;
+  behind: number | null;
+};
+
+export type ProjectSyncOutcome =
+  | "ff"
+  | "rebased"
+  | "up-to-date"
+  | "ahead-only"
+  | "conflict";
+
+export type ProjectSyncResult =
+  | { ok: true; outcome: ProjectSyncOutcome; status: ProjectStatus | null }
+  | { ok: false; error: string };
+
+export type ProjectResult =
+  | { ok: true; status: ProjectStatus | null }
+  | { ok: false; error: string };
+
+export type ScreenSource = {
+  id: string;
+  name: string;
+  /** Small preview data URL (may be ""). */
+  thumbnail: string;
 };
 
 export type CrewUpdateInfo = {

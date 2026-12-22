@@ -65,6 +65,16 @@ describe("decideMediaPublish", () => {
     expect(d.reason).toBe("idle");
   });
 
+  it("code: uses voice-grade caps, not video caps", () => {
+    // 4 others would block a video camera; code allows up to 12.
+    expect(
+      decideMediaPublish({ mode: "code", presenceCount: 4 }).allowCam,
+    ).toBe(true);
+    const camCap = decideMediaPublish({ mode: "code", presenceCount: 12 });
+    expect(camCap.allowCam).toBe(false);
+    expect(camCap.reason).toBe("voice-cam-cap");
+  });
+
   it("unknown presence count fails open", () => {
     for (const presenceCount of [null, undefined, Number.NaN, -1]) {
       const d = decideMediaPublish({ mode: "video", presenceCount });

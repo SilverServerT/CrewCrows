@@ -65,7 +65,10 @@ function isValidChannel(value: unknown): value is Channel {
     typeof c.id === "string" &&
     c.id.length > 0 &&
     typeof c.name === "string" &&
-    (c.mode === "video" || c.mode === "voice" || c.mode === "idle")
+    (c.mode === "video" ||
+      c.mode === "voice" ||
+      c.mode === "idle" ||
+      c.mode === "code")
   );
 }
 

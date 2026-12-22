@@ -5,12 +5,21 @@ import { version as CREW_VERSION } from "../../package.json";
  * Device-level connections list: user-saved service endpoints (web/API/
  * websocket/bot) with an optional link to one of this device's crews.
  * Purely local data — Crew works fully standalone; connections are
- * only ever pushed out by an explicit manual export (copy), never
- * fetched or probed automatically. Stored in localStorage; nothing
- * is baked into the binary and no service is contacted by this code.
+ * only ever pushed out by an explicit manual export (copy). The one
+ * network touch is probeConnection, and only from an explicit Test
+ * click in Settings — never on load, never polled. Stored in
+ * localStorage; nothing is baked into the binary.
  */
 
-export const CONNECTION_KINDS = ["web", "api", "ws", "bot"] as const;
+export const CONNECTION_KINDS = [
+  "web",
+  "api",
+  "ws",
+  "bot",
+  "llm",
+  "agent",
+  "mcp",
+] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 export type ConnectionEntry = {
@@ -331,4 +340,71 @@ export function connectionToBridgeExport(
 
 export function connectionToBridgeJson(connection: ConnectionEntry): string {
   return JSON.stringify(connectionToBridgeExport(connection));
+}
+
+// ---------------------------------------------------------------------------
+// Manual probe (Phase 2): only ever runs from an explicit Test click in
+// Settings. Plain GET, no credentials/cookies/headers beyond defaults,
+// short timeout. Reachability only — any HTTP status means the endpoint
+// answered; callers render the status honestly. Never called on load,
+// never polled, never in exports.
+// ---------------------------------------------------------------------------
+
+export type ConnectionProbe =
+  | {
+      reachable: true;
+      status: number;
+      latencyMs: number;
+    }
+  | {
+      reachable: false;
+      reason: "timeout" | "network";
+      latencyMs: number;
+    };
+
+export type ProbeConnectionDeps = {
+  fetchFn?: typeof fetch;
+  now?: () => number;
+  timeoutMs?: number;
+};
+
+export const PROBE_TIMEOUT_MS = 6000;
+
+export async function probeConnection(
+  entry: Pick<ConnectionEntry, "url">,
+  deps: ProbeConnectionDeps = {},
+): Promise<ConnectionProbe> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const now = deps.now ?? (() => Date.now());
+  const timeoutMs = deps.timeoutMs ?? PROBE_TIMEOUT_MS;
+  const started = now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(entry.url, {
+      method: "GET",
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    return {
+      reachable: true,
+      status: res.status,
+      latencyMs: Math.max(0, Math.round(now() - started)),
+    };
+  } catch (err) {
+    const latencyMs = Math.max(0, Math.round(now() - started));
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return { reachable: false, reason: "timeout", latencyMs };
+    }
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      (err as { name?: unknown }).name === "AbortError"
+    ) {
+      return { reachable: false, reason: "timeout", latencyMs };
+    }
+    return { reachable: false, reason: "network", latencyMs };
+  } finally {
+    clearTimeout(timer);
+  }
 }

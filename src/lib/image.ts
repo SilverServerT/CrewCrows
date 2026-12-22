@@ -73,15 +73,9 @@ function canvasToDataUrl(
   });
 }
 
-/**
- * Resize/encode an image file to a bounded JPEG data URL.
- * Tries progressively smaller encodings until under the size cap.
- */
-export async function fileToChatImage(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("That file is not an image.");
-  }
-  const source = await loadBitmap(file);
+async function encodeBounded(
+  source: ImageBitmap | HTMLImageElement,
+): Promise<string> {
   const srcW = source.width;
   const srcH = source.height;
   let last = "";
@@ -93,4 +87,30 @@ export async function fileToChatImage(file: File): Promise<string> {
   throw new Error(
     `Image still too large (${Math.round(last.length / 1024)} KB) — try a smaller image.`,
   );
+}
+
+/**
+ * Resize/encode an image file to a bounded JPEG data URL.
+ * Tries progressively smaller encodings until under the size cap.
+ */
+export async function fileToChatImage(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("That file is not an image.");
+  }
+  return encodeBounded(await loadBitmap(file));
+}
+
+/**
+ * Same bounded encode for an already-decoded data URL (e.g. a screen
+ * capture from Electron's desktopCapturer). The input is re-encoded to
+ * JPEG at chat size, so capture resolution never hits the wire as-is.
+ */
+export async function dataUrlToChatImage(dataUrl: string): Promise<string> {
+  if (!dataUrl.startsWith("data:image/")) {
+    throw new Error("Captured image is not an image.");
+  }
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  return encodeBounded(img);
 }
