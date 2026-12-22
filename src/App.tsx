@@ -3,6 +3,7 @@ import { APP_NAME } from "./branding";
 import { applyAccent, loadAccent } from "./lib/accent";
 import { applyThemeMode, loadThemeMode, resolveTheme } from "./lib/theme";
 import { config } from "./config";
+import { getDesktop } from "./lib/desktop";
 import { AppShell } from "./components/AppShell";
 import { InviteGate } from "./components/InviteGate";
 import { StartScreen } from "./components/StartScreen";
@@ -99,6 +100,30 @@ export default function App() {
     setCrews(next);
     saveCrews(next);
   }, []);
+
+  // crew://join/<code> deep links (packaged desktop only; no-op in a
+  // browser). Mirrors the `#/join/<code>` boot path above: decode,
+  // upsert (merging any new channels), persist, and activate. With no
+  // session yet the saved crew simply shows on the start screen.
+  useEffect(() => {
+    const desktop = getDesktop();
+    if (!desktop) return;
+    return desktop.onJoinLink((code) => {
+      const payload = decodeCrewInvite(code);
+      if (!payload) return;
+      const current = loadCrews();
+      const { crews: next, crew } = upsertCrew(
+        current,
+        crewFromInvite(
+          payload,
+          current.map((c) => c.id),
+        ),
+      );
+      persistCrews(next);
+      setActiveCrewId(crew.id);
+      saveActiveCrewId(crew.id);
+    });
+  }, [persistCrews]);
 
   /** Establish (or refresh) the local profile session for a display name. */
   const establishSession = useCallback(

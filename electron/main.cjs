@@ -247,6 +247,15 @@ function createMainWindow(pinned) {
   applyAlwaysOnTop(mainWindow, mainPinned);
   installExternalLinkHandler(mainWindow);
 
+  // Deliver a deep-link join code queued before this window loaded.
+  mainWindow.webContents.once("did-finish-load", () => {
+    if (pendingJoinCode && !mainWindow.isDestroyed()) {
+      const code = pendingJoinCode;
+      pendingJoinCode = null;
+      mainWindow.webContents.send("crew:join-link", code);
+    }
+  });
+
   mainWindow.webContents.on("will-navigate", (event, url) => {
     const allowed =
       url.startsWith("file://") ||
@@ -482,6 +491,61 @@ function setupAutoUpdates() {
 }
 
 // ---------------------------------------------------------------------------
+// crew:// deep links (OS protocol -> renderer invite import)
+// Strict mirror of parseCrewDeepLink in src/lib/crews.ts — keep in sync.
+// Anything unparseable is ignored silently; codes are never logged.
+// ---------------------------------------------------------------------------
+const CREW_DEEP_LINK_MAX_LENGTH = 4096;
+let pendingJoinCode = null;
+
+function crewCodeFromDeepLink(input) {
+  if (
+    typeof input !== "string" ||
+    input.length === 0 ||
+    input.length > CREW_DEEP_LINK_MAX_LENGTH ||
+    input !== input.trim() ||
+    !input.startsWith("crew://")
+  ) {
+    return null;
+  }
+  let url;
+  try {
+    url = new URL(input);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "crew:" || url.hostname !== "join") return null;
+  if (url.search || url.hash) return null;
+  const match = url.pathname.match(/^\/([^/]+)$/)?.[1];
+  if (!match || !/^crew1\.[A-Za-z0-9_-]+$/.test(match)) return null;
+  return match;
+}
+
+function forwardCrewJoinCode(code) {
+  pendingJoinCode = code;
+  // Main window only: the renderer that owns crews/state. The pop-out
+  // stage window never receives invite codes.
+  if (
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.webContents.isLoading()
+  ) {
+    mainWindow.webContents.send("crew:join-link", code);
+    pendingJoinCode = null;
+  }
+}
+
+function scanArgvForJoinCode(argv) {
+  for (const arg of argv) {
+    const code = crewCodeFromDeepLink(arg);
+    if (code) {
+      forwardCrewJoinCode(code);
+      return;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 const hasLock = app.requestSingleInstanceLock();
@@ -489,11 +553,18 @@ if (!hasLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
+    scanArgvForJoinCode(argv);
     const second = parseCli(argv);
     if (second.pin === true) {
       setMainPinned(true);
     }
     focusMainWindow();
+  });
+
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    const code = crewCodeFromDeepLink(url);
+    if (code) forwardCrewJoinCode(code);
   });
 
   void app.whenReady().then(() => {
@@ -504,6 +575,15 @@ if (!hasLock) {
     createMainWindow(initialPinned);
     createTray();
     setupAutoUpdates();
+    if (app.isPackaged) {
+      try {
+        app.setAsDefaultProtocolClient("crew");
+      } catch {
+        // Registration is best-effort (OS may deny or already own it).
+      }
+    }
+    // Cold start via crew:// URL in argv (queued until the window loads).
+    scanArgvForJoinCode(process.argv);
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

@@ -24,4 +24,5 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   downloadUpdate: () => ipcRenderer.invoke("update:download"),
   quitAndInstallUpdate: () => ipcRenderer.invoke("update:quitAndInstall"),
   openReleases: () => ipcRenderer.invoke("update:openReleases"),
+  onJoinLink: (handler) => on("crew:join-link", handler),
 });

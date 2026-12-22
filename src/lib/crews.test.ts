@@ -11,6 +11,7 @@ import {
   loadCrews,
   loadLastChannelId,
   clearLastChannelId,
+  parseCrewDeepLink,
   removeCrew,
   saveLastChannelId,
   resolveActiveCrew,
@@ -286,5 +287,29 @@ describe("upsertCrew channel merge", () => {
     const { crews, crew } = upsertCrew([first], dupe);
     expect(crews).toEqual([first]);
     expect(crew).toBe(first);
+  });
+});
+
+describe("parseCrewDeepLink", () => {
+  const code = "crew1.eyJuYW1lIjoiYSIsInJvb20iOiJyIiwicGFzc3dvcmQiOiJwIn0";
+
+  it("accepts exactly crew://join/<code>", () => {
+    expect(parseCrewDeepLink(`crew://join/${code}`)).toBe(code);
+  });
+
+  it("rejects everything else", () => {
+    expect(parseCrewDeepLink("")).toBeNull();
+    expect(parseCrewDeepLink(`https://example.com/join/${code}`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/${code}/extra`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/${code}/`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/${code}?x=1`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/${code}#frag`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://other/${code}`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/notacode`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/crew1.`)).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/${code} `)).toBeNull();
+    expect(parseCrewDeepLink("x".repeat(4097))).toBeNull();
+    expect(parseCrewDeepLink(`crew://join/${code}${"a".repeat(4096)}`)).toBeNull();
   });
 });

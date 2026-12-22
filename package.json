@@ -48,6 +48,14 @@
       "repo": "crew-crows",
       "releaseType": "release"
     },
+    "protocols": [
+      {
+        "name": "Crew Crow's",
+        "schemes": [
+          "crew"
+        ]
+      }
+    ],
     "files": [
       "dist/**",
       "electron/**",

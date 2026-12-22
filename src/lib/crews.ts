@@ -537,6 +537,39 @@ export function crewFromInvite(
   };
 }
 
+/** Max accepted length for a `crew://join/<code>` deep link. */
+export const CREW_DEEP_LINK_MAX_LENGTH = 4096;
+
+/**
+ * Strictly parse an OS deep link of the exact form
+ * `crew://join/<crew1-code>`. Returns the invite code, or null for
+ * anything else (callers must ignore null silently and never log
+ * the code). Mirrored by the tiny parser in electron/main.cjs —
+ * keep the two in sync.
+ */
+export function parseCrewDeepLink(input: string): string | null {
+  if (
+    typeof input !== "string" ||
+    input.length === 0 ||
+    input.length > CREW_DEEP_LINK_MAX_LENGTH ||
+    input !== input.trim() ||
+    !input.startsWith("crew://")
+  ) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "crew:" || url.hostname !== "join") return null;
+  if (url.search || url.hash) return null;
+  const match = url.pathname.match(/^\/([^/]+)$/)?.[1];
+  if (!match || !/^crew1\.[A-Za-z0-9_-]+$/.test(match)) return null;
+  return match;
+}
+
 /** Extract a crew invite code from `#/join/<code>` in the current URL. */
 export function crewJoinCodeFromLocation(
   location: Location = window.location,

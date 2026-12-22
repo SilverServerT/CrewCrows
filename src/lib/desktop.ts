@@ -32,6 +32,8 @@ export type CrewDesktop = {
   quitAndInstallUpdate: () => Promise<void>;
   /** Open the GitHub releases page in the system browser. */
   openReleases: () => Promise<void>;
+  /** Subscribe to validated crew://join/<code> deep-link deliveries. */
+  onJoinLink: (handler: (code: string) => void) => () => void;
 };
 
 export type CrewUpdateInfo = {

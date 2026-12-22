@@ -20,6 +20,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 - **Desktop app only** (Electron, Linux + Windows). No website is produced or hosted; the Vite dev server is a development convenience only.
 - **Crews = servers.** A Crew is a named VDO room + password + channel list, stored entirely on-device. Users create their own crew (fresh room generated in-app) or join one with a `crew1.…` invite code. Switch crews from the sidebar, Discord-style.
 - **Generic builds bake in nothing.** Friends get an exe with no codes; their first run opens the start screen (display name → create/join crew). Baked builds (dev `.env.local`) migrate the build-config room into a `builtin` crew and use the legacy invite gate.
+- **External provisioning (by design, no coupling):** separate tools may generate standard `crew1.…` invites and `crew://join/<code>` links (packaged Electron builds register the `crew` scheme; the renderer handler mirrors `#/join`) and may place a bot guest in a channel as an ordinary VDO peer. Crew supports that scenario only through the generic invite/channel/chat mechanisms above — it has no knowledge of, or dependencies on, any external tool's internals or credentials, and remains fully functional standalone.
 - Small-group design center: video channels cap at 6 concurrent in the passkey plan; voice scales much higher (see §11).
 
 ## 2. Repo map
@@ -77,7 +78,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 
 ## 4. Core flows
 
-**Startup (`App.tsx`):** load crews (migrate builtin from build config on first run) → parse `#/join/<code>` if present → validate session → route: no session + legacy build (invite hashes/password configured) ⇒ `InviteGate`; otherwise `StartScreen` (or straight into `AppShell` when session + active crew exist). Accent/theme applied on boot.
+**Startup (`App.tsx`):** load crews (migrate builtin from build config on first run) → parse `#/join/<code>` if present → validate session → route: no session + legacy build (invite hashes/password configured) ⇒ `InviteGate`; otherwise `StartScreen` (or straight into `AppShell` when session + active crew exist). Accent/theme applied on boot. A `crew://join/<code>` deep link delivered over IPC (packaged desktop) runs the same decode/upsert/activate steps outside boot (§5); with no session yet the crew is saved and simply appears on the start screen.
 
 **Session validation (`invite.ts:validateSession`):** expired ⇒ cleared. `local` sessions always pass. Invite-token sessions pass unchecked when the build has no invite hashes configured (generic builds can't verify; the crew password is the credential). Password sessions likewise when no guest hash configured.
 
@@ -96,6 +97,8 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 ## 5. Invite codes
 
 `crew1.<base64url(JSON{name,room,password,channels})>` — paste into *Join a crew*. Also accepted: app `#/join/<code>` links, raw JSON, and direct `vdo.ninja` URLs carrying `room`+`password`. Treat codes like passwords (they contain the room password). *Copy link* in the footer produces a standalone `vdo.ninja` link (theme included, no device/iframe params) — bypasses the app entirely.
+
+**`crew://` deep links (packaged desktop only):** the only accepted shape is exactly `crew://join/<crew1-code>` (length cap 4096, no query/fragment/extra segments; anything else is ignored silently and codes are never logged — strict parsers in `src/lib/crews.ts:parseCrewDeepLink` and its mirror in `electron/main.cjs`). Packaged builds register the `crew` scheme (`build.protocols` in `package.json` + `app.setAsDefaultProtocolClient` when packaged). Delivery: cold start scans argv and queues the code until the main window finishes loading; a running instance gets it via the `second-instance` argv scan or `open-url`, forwarded over the narrow `crew:join-link` preload IPC (`onJoinLink` in `src/lib/desktop.ts`; no generic `ipcRenderer` exposure) to the main window only. The renderer handler in `src/App.tsx` mirrors `#/join`: decode → `upsertCrew` (with channel merge) → persist + activate. Browsers/no-desktop are a graceful no-op, and `#/join` behaviour is unchanged. Importing a crew never auto-joins a channel by itself; the only possible join is the remembered-channel auto-join on AppShell mount (chat-first/media-off — §17).
 
 Dedupe on join is by room+password (`upsertCrew`). On a match, `upsertCrew` merges append-only: invite channels whose ids are not present locally (in `channels` or `customChannels`) are appended; existing local channels keep their order/content, `customChannels` are never modified, and the local crew keeps its name/`owned`/`builtin`. No channels are ever reordered or deleted by a merge.
 
