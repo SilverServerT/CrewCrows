@@ -87,6 +87,8 @@ type Props = {
   onSaveWhisper: (settings: WhisperSettingsType, token: string) => string | null;
   agentShare: AgentShareSettingsType;
   onSaveAgentShare: (settings: AgentShareSettingsType) => string | null;
+  /** Open the Agents & models room panel. */
+  onOpenAgentsRoom?: () => void;
   /** Active crew display name (sidebar header). */
   crewName: string;
   crews: Crew[];
@@ -167,6 +169,7 @@ export function Sidebar({
   onSaveWhisper,
   agentShare,
   onSaveAgentShare,
+  onOpenAgentsRoom,
   crewName,
   crews,
   activeCrewId,
@@ -788,6 +791,18 @@ export function Sidebar({
             );
           })}
         </ul>
+        {onOpenAgentsRoom ? (
+          <button
+            type="button"
+            className="sidebar__agents-room"
+            onClick={onOpenAgentsRoom}
+          >
+            <span className="sidebar__agents-room-icon" aria-hidden="true">
+              ✦
+            </span>
+            <span>Agents &amp; models</span>
+          </button>
+        ) : null}
         {creatingRoom ? (
           <form className="room-create" onSubmit={submitRoom}>
             <input

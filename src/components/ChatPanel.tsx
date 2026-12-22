@@ -426,7 +426,23 @@ export function ChatPanel({
               <span className="chat__time">
                 {formatChatTime(message.time, time24h)}
               </span>
+              {message.agent ? (
+                <span className="chat__ai-badge" title="AI agent">
+                  AI
+                </span>
+              ) : null}
               <span className="chat__from">{message.from}: </span>
+              {message.agent ? (
+                <span
+                  className="chat__agent-meta"
+                  title={`Agent: ${message.agent.name}`}
+                >
+                  {message.agent.handle
+                    ? `@${message.agent.handle}`
+                    : message.agent.name}
+                  {message.agent.model ? ` · ${message.agent.model}` : ""}
+                </span>
+              ) : null}
               {message.whisper ? (
                 <span className="chat__whisper-chip">whisper</span>
               ) : null}

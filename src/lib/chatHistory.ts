@@ -4,6 +4,13 @@ import { isValidHotBuildCard, type HotBuildCard } from "./hotload";
 
 export type { HotBuildCard } from "./hotload";
 
+export type ChatAgentMeta = {
+  /** Agent/connection label that produced the reply. */
+  name: string;
+  handle?: string;
+  model?: string;
+};
+
 export type ChatEntry = {
   id: number;
   text: string;
@@ -20,6 +27,8 @@ export type ChatEntry = {
    * never carries a URL or path.
    */
   hotBuild?: HotBuildCard;
+  /** AI agent attribution: `from` is the owner name, this is the agent. */
+  agent?: ChatAgentMeta;
 };
 
 export const CHAT_HISTORY_KEY = "crew.chatHistory.v1";
@@ -52,7 +61,15 @@ function isValidEntry(value: unknown): value is ChatEntry {
     typeof e.time === "number" &&
     (e.image === undefined || typeof e.image === "string") &&
     (e.imageName === undefined || typeof e.imageName === "string") &&
-    (e.hotBuild === undefined || isValidHotBuildCard(e.hotBuild))
+    (e.hotBuild === undefined || isValidHotBuildCard(e.hotBuild)) &&
+    (e.agent === undefined ||
+      (Boolean(e.agent) &&
+        typeof e.agent === "object" &&
+        typeof (e.agent as Record<string, unknown>).name === "string" &&
+        ((e.agent as Record<string, unknown>).handle === undefined ||
+          typeof (e.agent as Record<string, unknown>).handle === "string") &&
+        ((e.agent as Record<string, unknown>).model === undefined ||
+          typeof (e.agent as Record<string, unknown>).model === "string")))
   );
 }
 

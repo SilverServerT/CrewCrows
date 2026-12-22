@@ -200,3 +200,34 @@ describe("agent handles", () => {
     );
   });
 });
+
+describe("agent result agent metadata", () => {
+  it("round-trips optional handle and model fields", () => {
+    const result = buildCrewAgentResult({
+      jobId: "job-1",
+      from: "Ollama PC2",
+      owner: "SilverServerT",
+      handle: "Ollama-PC2",
+      model: "qwen3:8b",
+      text: "hello",
+      hops: 0,
+      ts: 1000,
+    });
+    expect(result).toMatchObject({
+      from: "Ollama PC2",
+      owner: "SilverServerT",
+      handle: "ollama-pc2",
+      model: "qwen3:8b",
+    });
+    const parsed = parseCrewAgentResult({ sendData: { crewAgentResult: result } });
+    expect(parsed).toEqual(result);
+    const plain = buildCrewAgentResult({
+      jobId: "job-2",
+      from: "Ollama",
+      owner: "Bob",
+      text: "hi",
+    });
+    expect(plain).not.toHaveProperty("handle");
+    expect(plain).not.toHaveProperty("model");
+  });
+});

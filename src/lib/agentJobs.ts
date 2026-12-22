@@ -187,6 +187,10 @@ export type CrewAgentResult = {
   from: string;
   /** Owner display name whose device executed it. */
   owner: string;
+  /** Short @handle of the agent (optional, newer clients). */
+  handle?: string;
+  /** Model label at execution time (optional, newer clients). */
+  model?: string;
   text: string;
   hops: number;
   ts: number;
@@ -264,6 +268,8 @@ export function buildCrewAgentResult(input: {
   jobId: string;
   from: string;
   owner: string;
+  handle?: string;
+  model?: string;
   text?: string;
   error?: string;
   hops?: number;
@@ -273,6 +279,8 @@ export function buildCrewAgentResult(input: {
   const from = cleanShort(input?.from, AGENT_LABEL_MAX);
   const owner = cleanShort(input?.owner, FROM_MAX);
   if (!jobId || !from || !owner) return null;
+  const handle = normalizeAgentHandle(input?.handle) || undefined;
+  const model = cleanShort(input?.model, 80) || undefined;
   const error =
     typeof input?.error === "string" && input.error.trim()
       ? input.error.trim().slice(0, 500)
@@ -297,6 +305,8 @@ export function buildCrewAgentResult(input: {
     jobId,
     from,
     owner,
+    ...(handle ? { handle } : {}),
+    ...(model ? { model } : {}),
     text,
     hops,
     ts,
@@ -346,6 +356,8 @@ export function parseCrewAgentResult(
     jobId: typeof e.jobId === "string" ? e.jobId : "",
     from: typeof e.from === "string" ? e.from : "",
     owner: typeof e.owner === "string" ? e.owner : "",
+    handle: typeof e.handle === "string" ? e.handle : undefined,
+    model: typeof e.model === "string" ? e.model : undefined,
     text: typeof e.text === "string" ? e.text : undefined,
     error: typeof e.error === "string" ? e.error : undefined,
     hops: typeof e.hops === "number" ? e.hops : undefined,
