@@ -228,3 +228,59 @@ don't add new ones.
   `slot-*.webp` tiny tile holders (URL budget!), banners.
 - Docs: `docs/TECHNICAL.md` (Crew, canonical), fork `docs/agent-contract.md`,
   `docs/git-sync-design.md`, `docs/view-tiles-design.md`, `docs/spikes-2026-12-22.md`.
+
+## 10. Status update — 2026-12-22 late (pre-model-switch)
+
+Landed & committed (both repos, local-only unless noted):
+
+- **View-link tiles** (crew `7204ae1`, fork `b30706b`): per-peer `&view=` tiles in
+  a parent grid; cam-off keeps the slot (crow band), Leave vacates, rejoin
+  appends; self loopback works; transport guest stays sole audio path.
+  **Default preset still `stack`** — owner to try `tiles` (Settings →
+  Appearance) and decide the default.
+- **Connections P1** (crew `3bcb8ff`, fork `3299b32`): 14 provider templates
+  with prefilled forms, secrets in a separate localStorage key (never
+  exported), template-aware probe + fetch-models, main-process `net:fetch`
+  proxy (CORS-proof; smoke-verified against the local Ollama).
+- **Camera cap counts cameras** (`602041a`): director `videoVisible` counts
+  instead of raw streams; audio-only seat (mic live) on deny at toggle and
+  join. Arm-fix (`f028ef7`): deferred seat arms only at join — stale counts
+  after a cam toggle can no longer live-mic anyone.
+- **Backdrop gate** (`907b540`): overlay keyed on video counts (≤1 incl. own
+  disabled preview) + connecting state. Bundled-first paint → GitHub swap.
+- **Transparency reverted** (`78ef36a`): native `&transparent` paints WHITE on
+  the real display (OOPIF) — opaque guest + overlay stands. Remote backdrop
+  serving + `assets` branch push KEPT.
+- Tests: 262 passing in both repos. Owner window (9321) runs the final dist
+  (arm-fix build): alone in General, mic muted, cam off, guest rigs killed.
+
+Running at handoff (check these first on pickup):
+
+- **HotloadBuild subagent** (`ses_d6076b8bcffek8sVUuc3acjy2S`): replica-per-device
+  hotload (design: `/tmp/opencode/hotload-design.md`; owner chose option 1 —
+  bytes via git sync, loopback token serving, CodePanel preview, chat cards).
+  On completion: verify commits/evidence (`git cat-file -t`), review diffs.
+- **MergeMasterDesign subagent** (`ses_d6076290dffe3hvRV6VyJ2aphj`): merge-master
+  AI design at `/tmp/opencode/merge-master-design.md` (landing protocol, tool
+  surface, safety rails). Its build sequences after the git landing loop exists.
+
+Pending owner decisions:
+
+- Git landing loop (audit: `/tmp/opencode/git-landing-ux.md`): who may land ·
+  verify = auto tests vs manual vs both (whose verdict counts) · app pushes
+  topic branches or terminal-only · ff-only vs merge vs squash + delete-after ·
+  topic GC/stale rules.
+- Tiles vs stack as default (owner tries the preset).
+- Publishing the post-v1.16.0 work (push branches) — owner word required.
+
+Known loose ends:
+
+- Owner cam-on once produced no track within 8s under heavy parallel load
+  (UI allowed it; counting was correct) — recheck when the machine is quiet;
+  most likely slow acquire under load, not a cap bug.
+- Presence roster duplicates after rejoin cycles (presence envelope v1 gap,
+  git-landing audit #4).
+- Per-tile placeholder crows are tiny 96px images upscaled (blurry in-tile);
+  full-res GitHub placeholders need a guest-CSP check — deferred.
+- C920 is dying (§6); OBS Virtual Camera is the reliable fallback input and
+  currently works as Guest 1's feed in rigs (single-reader exclusive).
