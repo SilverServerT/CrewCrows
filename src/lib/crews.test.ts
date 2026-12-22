@@ -239,3 +239,52 @@ describe("last channel per crew", () => {
     expect(loadLastChannelId("crew-b", storage2)).toBe("voice");
   });
 });
+
+describe("upsertCrew channel merge", () => {
+  it("appends invite-only channels, preserving local order and customs", () => {
+    const local: Crew = {
+      ...createCrew("Local Name", []),
+      channels: [
+        { id: "general", name: "General", mode: "video" },
+        { id: "voice", name: "Voice", mode: "voice" },
+      ],
+      customChannels: [{ id: "movies", name: "Movies", mode: "video" }],
+      owned: true,
+    };
+    const incoming: Crew = {
+      ...createCrew("Invite Name", []),
+      room: local.room,
+      password: local.password,
+      owned: false,
+      channels: [
+        { id: "general", name: "General", mode: "video" },
+        { id: "voice", name: "Voice", mode: "voice" },
+        { id: "ai-chat", name: "AI-chat", mode: "voice" },
+        { id: "movies", name: "Movies (invite copy)", mode: "voice" },
+      ],
+    };
+    const { crews, crew } = upsertCrew([local], incoming);
+    expect(crews).toHaveLength(1);
+    expect(crew.id).toBe(local.id);
+    expect(crew.name).toBe("Local Name");
+    expect(crew.owned).toBe(true);
+    expect(crew.channels).toEqual([
+      { id: "general", name: "General", mode: "video" },
+      { id: "voice", name: "Voice", mode: "voice" },
+      { id: "ai-chat", name: "AI-chat", mode: "voice" },
+    ]);
+    expect(crew.customChannels).toEqual(local.customChannels);
+  });
+
+  it("returns the existing crew unchanged when the invite adds nothing", () => {
+    const first = createCrew("One", []);
+    const dupe: Crew = {
+      ...createCrew("One again", []),
+      room: first.room,
+      password: first.password,
+    };
+    const { crews, crew } = upsertCrew([first], dupe);
+    expect(crews).toEqual([first]);
+    expect(crew).toBe(first);
+  });
+});

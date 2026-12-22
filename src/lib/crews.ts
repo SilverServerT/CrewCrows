@@ -550,9 +550,29 @@ export function crewJoinCodeFromLocation(
   }
 }
 
-/** Append/prepend a crew, deduping on room+password. Returns the crew to enter. */
+/**
+ * Append a crew, deduping on room+password. On a match the existing
+ * crew stays exactly as-is (name/owned/builtin, channel order, custom
+ * rooms) except that invite channels whose ids are not present
+ * locally are appended — so re-joining with a newer invite can gain
+ * channels (e.g. a voice room added later) without losing local ones.
+ * Returns the crew to enter.
+ */
 export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Crew } {
   const existing = findCrewByRoomPassword(crews, crew.room, crew.password);
-  if (existing) return { crews, crew: existing };
-  return { crews: [...crews, crew], crew };
+  if (!existing) return { crews: [...crews, crew], crew };
+  const knownIds = new Set([
+    ...existing.channels.map((c) => c.id),
+    ...existing.customChannels.map((c) => c.id),
+  ]);
+  const additions = crew.channels.filter((c) => !knownIds.has(c.id));
+  if (additions.length === 0) return { crews, crew: existing };
+  const merged: Crew = {
+    ...existing,
+    channels: [...existing.channels, ...additions],
+  };
+  return {
+    crews: crews.map((c) => (c.id === existing.id ? merged : c)),
+    crew: merged,
+  };
 }

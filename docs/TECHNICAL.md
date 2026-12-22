@@ -97,7 +97,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 
 `crew1.<base64url(JSON{name,room,password,channels})>` — paste into *Join a crew*. Also accepted: app `#/join/<code>` links, raw JSON, and direct `vdo.ninja` URLs carrying `room`+`password`. Treat codes like passwords (they contain the room password). *Copy link* in the footer produces a standalone `vdo.ninja` link (theme included, no device/iframe params) — bypasses the app entirely.
 
-Dedupe on join is by room+password (`upsertCrew`).
+Dedupe on join is by room+password (`upsertCrew`). On a match, `upsertCrew` merges append-only: invite channels whose ids are not present locally (in `channels` or `customChannels`) are appended; existing local channels keep their order/content, `customChannels` are never modified, and the local crew keeps its name/`owned`/`builtin`. No channels are ever reordered or deleted by a merge.
 
 ## 6. Branding assets
 
