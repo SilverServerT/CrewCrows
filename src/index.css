@@ -3608,3 +3608,23 @@ button {
   padding: 0.45rem 0.55rem;
   font-size: 0.8rem;
 }
+
+.member__namecol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.member__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.66rem;
+  color: var(--text-dim);
+}
+.member__agent--ai {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}

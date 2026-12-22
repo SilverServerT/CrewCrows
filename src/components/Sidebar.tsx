@@ -46,6 +46,13 @@ type Props = {
   peers: VdoPeer[];
   /** Peers' agent activity (crewAgentStatus pipe), keyed by display name. */
   agentStatusByFrom?: Record<string, CrewAgentStatus>;
+  /** Agents in this channel (local runnable connections + shared agents). */
+  agents?: Array<{
+    name: string;
+    handle: string;
+    owner?: string;
+    status?: CrewAgentStatus;
+  }>;
   /** Per-stream loudness levels (streamID -> 0..1). */
   levels: Record<string, number>;
   /** Own mic level when unambiguous, else null. */
@@ -129,6 +136,7 @@ export function Sidebar({
   activeChannelId,
   peers,
   agentStatusByFrom,
+  agents = [],
   levels,
   selfLevel,
   micDevices,
@@ -1244,6 +1252,32 @@ export function Sidebar({
                 </li>
               );
             })}
+            {agents.map((agent) => (
+              <li
+                key={`agent:${agent.name}`}
+                className="member member--agent"
+                title={`@${agent.handle}${
+                  agent.owner ? ` · via ${agent.owner}` : ""
+                }`}
+              >
+                <span className="member__who">
+                  <CrowAvatar name={`agent-${agent.name}`} size={26} />
+                  <span className="member__namecol">
+                    <span className="member__name">{agent.name}</span>
+                    <span className="member__sub">
+                      @{agent.handle}
+                      {agent.owner ? ` · via ${agent.owner}` : ""}
+                    </span>
+                  </span>
+                  <span className="member__agent member__agent--ai">AI</span>
+                  {agent.status && isAgentStatusFresh(agent.status) ? (
+                    <span className="member__agent">
+                      {agentStatusBadge(agent.status)}
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
           </ul>
           </>
         ) : (
@@ -1256,7 +1290,9 @@ export function Sidebar({
           <CrowAvatar name={selfName} size={26} />
           <span className="controls-card__title">In Channel</span>
           {activeChannelId ? (
-            <span className="controls-card__count">{peers.length + 1}</span>
+            <span className="controls-card__count">
+              {peers.length + 1 + agents.length}
+            </span>
           ) : null}
         </div>
         <div className="controls-card__actions">

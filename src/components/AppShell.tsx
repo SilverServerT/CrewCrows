@@ -3159,7 +3159,40 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         isConnectionEnabled(c) &&
         isConnectionRunnable(c),
     )
-    .map((c) => ({ handle: agentHandleFor(c) }));
+    .map((c) => ({ name: c.name, handle: agentHandleFor(c) }));
+  // Agents shown as channel members: own enabled runnable connections
+  // plus shared agents from peers (deduped by name, local wins).
+  const sidebarAgents: Array<{
+    name: string;
+    handle: string;
+    owner?: string;
+    status?: CrewAgentStatus;
+  }> = [];
+  const seenSidebarAgents = new Set<string>();
+  for (const local of localMentionAgents) {
+    const key = local.name.toLowerCase();
+    if (seenSidebarAgents.has(key)) continue;
+    seenSidebarAgents.add(key);
+    sidebarAgents.push({ name: local.name, handle: local.handle });
+  }
+  for (const shared of sharedAgents) {
+    const key = shared.agent.toLowerCase();
+    if (seenSidebarAgents.has(key)) continue;
+    seenSidebarAgents.add(key);
+    const status = agentStatusByFrom[shared.owner];
+    const statusForAgent =
+      status &&
+      isAgentStatusFresh(status) &&
+      status.detail.startsWith(`shared:${shared.agent}`)
+        ? status
+        : undefined;
+    sidebarAgents.push({
+      name: shared.agent,
+      handle: shared.handle,
+      owner: shared.owner,
+      status: statusForAgent,
+    });
+  }
 
   // Keep the ref used by sendChat (defined earlier) in sync with the
   // current shared-agent list without reading a ref during render.
@@ -3378,6 +3411,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         activeChannelId={channel?.id ?? null}
         peers={visiblePeers}
         agentStatusByFrom={agentStatusByFrom}
+        agents={sidebarAgents}
         levels={levels}
         selfLevel={selfLevel}
         micDevices={micDevices}
