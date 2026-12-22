@@ -86,12 +86,39 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
     } catch (err) {
       // Device IDs are origin-scoped: the selected id comes from VDO's
       // enumeration and may not match this frame's top-level getUserMedia
-      // (rig-verified Overconstrained). Fall back to the system default
-      // device and label the result honestly from the actual track.
+      // (rig-verified Overconstrained). Next best: re-resolve the same
+      // device BY LABEL in this frame's enumeration; finally fall back
+      // to the system default. The live line always names the actual
+      // track, so the tested device is never mislabeled.
       const name0 = err instanceof DOMException ? err.name : "";
-      if (name0 === "OverconstrainedError" || name0 === "NotFoundError") {
+      const deviceGone =
+        name0 === "OverconstrainedError" || name0 === "NotFoundError";
+      if (!deviceGone) return failStart(err);
+      let recovered: MediaStream | null = null;
+      if (deviceLabel) {
         try {
-          stream = await navigator.mediaDevices.getUserMedia({
+          const devices =
+            await navigator.mediaDevices.enumerateDevices();
+          const match = devices.find(
+            (d) => d.kind === "audioinput" && d.label === deviceLabel,
+          );
+          if (match) {
+            recovered = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+                deviceId: { exact: match.deviceId },
+              },
+            });
+          }
+        } catch {
+          recovered = null;
+        }
+      }
+      if (!recovered) {
+        try {
+          recovered = await navigator.mediaDevices.getUserMedia({
             audio: {
               echoCancellation: false,
               noiseSuppression: false,
@@ -101,9 +128,8 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
         } catch (err2) {
           return failStart(err2);
         }
-      } else {
-        return failStart(err);
       }
+      stream = recovered;
     }
     return useStream(stream);
 
