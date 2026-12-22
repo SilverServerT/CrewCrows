@@ -649,6 +649,7 @@ export function Sidebar({
                   type="button"
                   className={`channel ${active ? "channel--active" : ""}`}
                   aria-current={active ? "true" : undefined}
+                  aria-label={`${channel.name} (${channel.mode === "video" ? "cam" : channel.mode}, ${count ?? "…"} people)`}
                   onClick={() => onSelectChannel(channel)}
                 >
                   <span className="channel__glyph" aria-hidden>
@@ -666,9 +667,6 @@ export function Sidebar({
                     title="People in this room"
                   >
                     {count ?? "…"}
-                  </span>
-                  <span className="channel__mode">
-                    {channel.mode === "voice" ? "voice" : channel.mode === "idle" ? "idle" : "cam"}
                   </span>
                 </button>
                 {customChannelIds.includes(channel.id) ? (
