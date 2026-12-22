@@ -72,7 +72,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `crew.themeMode.v1` | `auto` / `dark` / `light` (default `auto`) |
 | `crew.roomCode.plain.v1`, `crew.roomCodeHash.v1` | Legacy lobby-code remnants (feature removed; harmless leftovers) |
 
-**Never rename** `appId` (`app.crew.desktop`), package `name` (`crew`), or `desktopName` — they pin the Electron user-data dir and upgrade identity. `build.productName` is `Crew Crows` (no apostrophe — AppImage validation rejects it in `productFilename`; in-app branding keeps the exact `Crew Crow's`).
+**Never rename** `appId` (`app.crew.desktop`), package `name` (`crew`), or `desktopName` — they pin the Electron user-data dir and upgrade identity. `build.productName` is `Crew Crows` (no apostrophe — AppImage validation rejects it in `productFilename`; in-app branding keeps the exact `Crew Crow's`). `electron/main.cjs` also pins `userData` explicitly to `<appData>/crew`: launching dev via `electron electron/main.cjs` otherwise defaults the app name to **Electron** (`~/.config/Electron`), silently splitting crews/session from the packaged profile (`~/.config/crew`) — bit us on 2026-12-22 when the packaged 1.13.0 launch appeared crew-less; fixed by migrating `Local Storage` + `Preferences` from `~/.config/Electron` to `~/.config/crew` (backups suffixed `.bak-20261222`) plus the pin.
 
 ## 4. Core flows
 

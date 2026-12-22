@@ -3,6 +3,17 @@ const path = require("node:path");
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 
+// Pin the profile directory explicitly: launching via
+// `electron electron/main.cjs` otherwise defaults the app name to
+// "Electron" (~/.config/Electron) while packaged builds use the
+// package name (~/.config/crew) — splitting the user's crews/session
+// across two profiles. Must run before app ready.
+try {
+  app.setPath("userData", path.join(app.getPath("appData"), "crew"));
+} catch {
+  // Fall back to Electron's default profile location.
+}
+
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
 
