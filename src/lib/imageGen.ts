@@ -11,7 +11,7 @@
 
 import type { NetFetchFn } from "./connections";
 
-export const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image";
+export const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 export const IMAGE_GEN_TIMEOUT_MS = 120_000;
 
 export type GenerateGeminiImageInput = {

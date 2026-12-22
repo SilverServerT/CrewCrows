@@ -207,8 +207,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     probe: { method: "GET", path: "/v1beta/models" },
     modelsPath: "/v1beta/models",
     exec: "gemini-image",
-    modelHint: "e.g. gemini-2.5-flash-image",
-    hint: "Uses a Google AI Studio API key (sent as x-goog-api-key). Owner-only: image generation runs on this device with your key and is never shared with the crew. After saving, use “AI image” in chat.",
+    modelHint: "e.g. gemini-3.1-flash-lite-image",
+    hint: "Uses a Google AI Studio API key (sent as x-goog-api-key). Paid only: Gemini image models have no free API tier (roughly $0.03–0.15 per image depending on model/resolution). Owner-only: runs on this device with your key and is never shared with the crew. After saving, use “AI image” in chat.",
   },
   {
     id: "anthropic",
