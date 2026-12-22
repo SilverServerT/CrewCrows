@@ -45,10 +45,18 @@ import {
 } from "../lib/agentRunner";
 import { getSecret } from "../lib/connectionSecrets";
 import {
+  fetchModels,
   isConnectionEnabled,
   loadConnections,
+  saveConnections,
+  updateConnection,
   type ConnectionEntry,
 } from "../lib/connections";
+import { templateById } from "../lib/connectionTemplates";
+import {
+  parseModelChatCommand,
+  type ConnectionModelCommand,
+} from "../lib/agentModelCommand";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import {
   AGENT_FOLLOWUP_WINDOW_MS,
@@ -1990,6 +1998,111 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [appendChat, receiveAgentJob],
   );
 
+  // Chat-driven local model switching: "@ollama use qwen3:8b",
+  // "@ollama models". Local-only admin command (not broadcast to the room);
+  // the confirmation renders locally with the agent's AI attribution.
+  const runModelChatCommand = useCallback(
+    async (cmd: ConnectionModelCommand) => {
+      const channelId = channelIdRef.current;
+      const reply = (text: string, model?: string) => {
+        if (!channelId) return;
+        appendChat(
+          {
+            text,
+            from: sessionRef.current.displayName,
+            agent: {
+              name: cmd.connectionName,
+              handle: cmd.handle,
+              ...(model ? { model } : {}),
+            },
+            self: false,
+            time: Date.now(),
+          },
+          channelId,
+        );
+      };
+      const all = loadConnections();
+      const conn = all.find((c) => c.id === cmd.connectionId);
+      if (!conn) {
+        reply("That agent connection is no longer available on this device.");
+        return;
+      }
+      const template = templateById(conn.templateId ?? undefined) ?? undefined;
+      const secret = getSecret(conn.id);
+      const fetchDeps = {
+        template,
+        secret: secret?.secret,
+        username: secret?.username,
+      };
+      if (cmd.kind === "list") {
+        const result = await fetchModels(conn, fetchDeps);
+        if (!result.ok) {
+          reply(`Couldn't list models: ${result.error}`);
+          return;
+        }
+        if (result.models.length === 0) {
+          reply("The provider returned no models.");
+          return;
+        }
+        const shown = result.models.slice(0, 40).join(", ");
+        reply(
+          `Models: ${shown}${
+            result.models.length > 40
+              ? ` … (+${result.models.length - 40} more)`
+              : ""
+          }`,
+        );
+        return;
+      }
+      let nextModel = cmd.model.trim();
+      if (conn.templateId === "ollama") {
+        const listed = await fetchModels(conn, fetchDeps);
+        if (!listed.ok) {
+          reply(`Couldn't check installed Ollama models: ${listed.error}`);
+          return;
+        }
+        const match = listed.models.find(
+          (m) => m.toLowerCase() === nextModel.toLowerCase(),
+        );
+        if (!match) {
+          reply(
+            `Model "${nextModel}" isn't installed on Ollama. Use @${cmd.handle} models to see installed ones.`,
+          );
+          return;
+        }
+        nextModel = match;
+      }
+      const updated = updateConnection(all, conn.id, {
+        name: conn.name,
+        kind: conn.kind,
+        url: conn.url,
+        note: conn.note,
+        crewId: conn.crewId,
+        model: nextModel,
+        tags: conn.tags,
+        templateId: conn.templateId,
+        enabled: isConnectionEnabled(conn),
+        agentHandle: conn.agentHandle,
+        shared: conn.shared,
+      });
+      if (!updated.ok) {
+        reply(`Couldn't switch model: ${updated.error}`);
+        return;
+      }
+      saveConnections(updated.connections);
+      refreshConnections();
+      if (channelId) {
+        lastAgentAnswerRef.current[channelId] = {
+          agent: conn.name,
+          owner: sessionRef.current.displayName,
+          ts: Date.now(),
+        };
+      }
+      reply(`Model set to ${nextModel}.`, nextModel);
+    },
+    [appendChat, refreshConnections],
+  );
+
   const sendAgentJob = useCallback(
     (
       agent: string,
@@ -2013,6 +2126,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         channel.id,
       );
       lastSentChatRef.current = { text: trimmed, ts: Date.now() };
+      // Local model-admin command in chat: handled locally (not broadcast).
+      const modelCommand = parseModelChatCommand(trimmed, loadConnections());
+      if (modelCommand) {
+        void runModelChatCommand(modelCommand);
+        return;
+      }
       // Legacy action format: the modern {sendChat} form is suppressed
       // by VDO when the receiving page uses &hidechat (verified live);
       // {action:"sendChat", value} delivers to hidechat guests.
@@ -2092,7 +2211,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         );
       }
     },
-    [appendChat, channel, dispatchAgentJob],
+    [appendChat, channel, dispatchAgentJob, runModelChatCommand],
   );
 
   const sendChatImage = useCallback(

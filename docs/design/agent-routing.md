@@ -114,3 +114,17 @@ in the Agents & models room, plus the existing AI pill / `via Owner` line
 and online/offline state. The underlying `crewAgentStatus` envelope is
 transport-only metadata; receiving clients treat any `shared:` detail as
 presence and never render it as a status.
+
+## Chat-driven model switching (local agents)
+
+Local LLM/agent connections can change models from chat with an explicit
+mention (local-only command — not broadcast to the room; confirmation row is
+rendered locally with the agent's AI attribution):
+
+- `@handle switch to <model>` / `@handle change model to <model>`
+- `@handle use model <model>` / `@handle model <model>` / `@handle use <model-id>`
+- `@handle models` / `@handle list models` — list installed/available models
+
+Ollama switches validate against the installed `/api/tags` list and report a
+clear error with the `models` hint if the name isn't installed. Handles stay
+stable (connection `agentHandle`), and the chosen model persists locally.
