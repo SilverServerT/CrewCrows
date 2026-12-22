@@ -40,6 +40,7 @@ describe("free-only preference", () => {
     expect(classifyModelFree("openai/gpt-4o", "openrouter")).toBe("paid");
     expect(classifyModelFree("@cf/meta/llama-3.1-8b-instruct", "cloudflare-ai")).toBe("free");
     expect(classifyModelFree("@cf/zai-org/glm-5.2", "cloudflare-ai")).toBe("paid");
+    expect(classifyModelFree("@cf/black-forest-labs/flux-1-schnell", "cloudflare-image")).toBe("free");
     expect(classifyModelFree("gemini-3.1-flash", "gemini")).toBe("unknown");
     expect(classifyModelFree("some-model:free", "gemini")).toBe("free");
   });

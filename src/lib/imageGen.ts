@@ -251,3 +251,230 @@ export async function generateGeminiImage(
   }
   return parseGeminiImageResponse(bodyText);
 }
+
+// ---------------------------------------------------------------------------
+// Cloudflare Workers AI image generation (/ai/run/<model>)
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_CLOUDFLARE_IMAGE_MODEL =
+  "@cf/black-forest-labs/flux-1-schnell";
+
+export type GenerateCloudflareImageInput = {
+  baseUrl: string;
+  model?: string;
+  apiKey: string;
+  prompt: string;
+};
+
+export type GenerateCloudflareImageDeps = GenerateGeminiImageDeps;
+
+export type GenerateCloudflareImageResult =
+  | { ok: true; dataUrl: string; text?: string }
+  | { ok: false; error: string };
+
+/**
+ * Build `{accountBase}/ai/run/{model}`. Accepts the account root
+ * (`.../accounts/<id>`) or an OpenAI-compatible base ending in `/ai/v1`
+ * (which is stripped back to the account root). Model path segments keep
+ * their slashes (e.g. `@cf/black-forest-labs/flux-1-schnell`).
+ */
+export function cloudflareImageEndpoint(
+  baseUrl: string,
+  model?: string,
+): string {
+  let base = baseUrl.trim().replace(/\/+$/, "");
+  if (/\/ai\/v1$/i.test(base)) base = base.replace(/\/ai\/v1$/i, "");
+  const raw = (model ?? "").trim().replace(/^\/+/, "");
+  const cleaned = raw || DEFAULT_CLOUDFLARE_IMAGE_MODEL;
+  const encoded = cleaned
+    .split("/")
+    .map((seg) => encodeURIComponent(seg).replace(/%40/g, "@"))
+    .join("/");
+  return `${base}/ai/run/${encoded}`;
+}
+
+function cloudflareErrorDetail(errors: unknown): string {
+  if (typeof errors === "string") return errors.trim();
+  if (!Array.isArray(errors)) return "";
+  const parts: string[] = [];
+  for (const item of errors) {
+    if (typeof item === "string") {
+      if (item.trim()) parts.push(item.trim());
+      continue;
+    }
+    if (item && typeof item === "object") {
+      const rec = item as { message?: unknown; code?: unknown };
+      const msg = typeof rec.message === "string" ? rec.message.trim() : "";
+      const code =
+        typeof rec.code === "number" || typeof rec.code === "string"
+          ? String(rec.code)
+          : "";
+      if (msg) parts.push(code ? `${msg} (code ${code})` : msg);
+      else if (code) parts.push(`code ${code}`);
+    }
+  }
+  return parts.join("; ");
+}
+
+/**
+ * Parse a Workers AI `/ai/run/<model>` reply. Image models return
+ * `{ result: { image: "<base64>" }, success: true, errors: [] }` (or an
+ * already-formed data URL in `result.image`). Pure — no network.
+ */
+export function parseCloudflareImageResponse(
+  bodyText: string,
+): GenerateCloudflareImageResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    return {
+      ok: false,
+      error: "bad response — couldn't read Cloudflare's reply.",
+    };
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return {
+      ok: false,
+      error: "bad response — couldn't read Cloudflare's reply.",
+    };
+  }
+  const rec = parsed as {
+    success?: unknown;
+    errors?: unknown;
+    result?: unknown;
+  };
+  const detail = cloudflareErrorDetail(rec.errors);
+  if (rec.success === false || (detail && !rec.result)) {
+    return {
+      ok: false,
+      error: detail
+        ? `Cloudflare rejected the request: ${detail.slice(0, 300)}`
+        : "Cloudflare returned no image — try another prompt or model.",
+    };
+  }
+  const result = rec.result;
+  let image = "";
+  if (typeof result === "string") {
+    image = result.trim();
+  } else if (result && typeof result === "object") {
+    const raw = (result as { image?: unknown }).image;
+    if (typeof raw === "string") image = raw.trim();
+  }
+  if (!image) {
+    return {
+      ok: false,
+      error: detail
+        ? `Cloudflare rejected the request: ${detail.slice(0, 300)}`
+        : "Cloudflare returned no image — try another prompt or model.",
+    };
+  }
+  const dataUrl = image.startsWith("data:")
+    ? image
+    : `data:image/jpeg;base64,${image}`;
+  return { ok: true, dataUrl };
+}
+
+function cloudflareStatusError(status: number): string {
+  if (status === 400) {
+    return "auth rejected or bad request (HTTP 400) — check API token/account id and the image model name.";
+  }
+  if (status === 401 || status === 403) {
+    return `auth rejected (HTTP ${status}) — check the API token.`;
+  }
+  if (status === 404) {
+    return "model not found (HTTP 404) — check the image model name.";
+  }
+  if (status === 429) {
+    return "rate limited (HTTP 429) — try again shortly.";
+  }
+  return `Cloudflare answered HTTP ${status}.`;
+}
+
+export async function generateCloudflareImage(
+  input: GenerateCloudflareImageInput,
+  deps: GenerateCloudflareImageDeps = {},
+): Promise<GenerateCloudflareImageResult> {
+  const apiKey = input.apiKey.trim();
+  if (!apiKey) {
+    return { ok: false, error: "No API key saved for this image connection." };
+  }
+  const prompt = input.prompt.trim();
+  if (!prompt) {
+    return { ok: false, error: "Describe the image you want first." };
+  }
+  const url = cloudflareImageEndpoint(input.baseUrl, input.model);
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    Authorization: `Bearer ${apiKey}`,
+  };
+  const body = JSON.stringify({ prompt });
+  const timeoutMs = deps.timeoutMs ?? IMAGE_GEN_TIMEOUT_MS;
+  const netFetchFn =
+    deps.netFetchFn ?? (!deps.fetchFn ? bridgeNetFetch() : undefined);
+
+  let status = 0;
+  let bodyText = "";
+  let truncated = false;
+  if (netFetchFn) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const res = await Promise.race([
+        netFetchFn({ url, method: "POST", headers, body, timeoutMs }),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new DOMException("aborted", "AbortError")),
+            timeoutMs,
+          );
+        }),
+      ]);
+      status = res.status;
+      bodyText = typeof res.bodyText === "string" ? res.bodyText : "";
+      truncated = Boolean(res.truncated);
+    } catch (err) {
+      if (isAbortError(err)) {
+        return { ok: false, error: "timeout — Cloudflare didn't answer in time." };
+      }
+      return { ok: false, error: "network — couldn't reach Cloudflare." };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } else {
+    const fetchFn = deps.fetchFn ?? fetch;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchFn(url, {
+        method: "POST",
+        headers,
+        body,
+        credentials: "omit",
+        signal: controller.signal,
+      });
+      status = res.status;
+      try {
+        bodyText = await res.text();
+      } catch {
+        bodyText = "";
+      }
+    } catch (err) {
+      if (isAbortError(err)) {
+        return { ok: false, error: "timeout — Cloudflare didn't answer in time." };
+      }
+      return { ok: false, error: "network — couldn't reach Cloudflare." };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (status < 200 || status >= 300) {
+    return { ok: false, error: cloudflareStatusError(status) };
+  }
+  if (truncated) {
+    return {
+      ok: false,
+      error: "Cloudflare's image response was too large to load.",
+    };
+  }
+  return parseCloudflareImageResponse(bodyText);
+}

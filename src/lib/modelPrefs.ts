@@ -158,7 +158,7 @@ export function classifyModelFree(
   const id = templateId ?? "";
   if (LOCAL_TEMPLATES.has(id)) return "free";
   if (id === "openrouter") return "paid";
-  if (id === "cloudflare-ai") {
+  if (id === "cloudflare-ai" || id === "cloudflare-image") {
     return CLOUDFLARE_PAID_ONLY.some((rx) => rx.test(name)) ? "paid" : "free";
   }
   return "unknown";

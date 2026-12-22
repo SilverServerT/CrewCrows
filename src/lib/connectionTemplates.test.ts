@@ -27,8 +27,8 @@ describe("connection template catalog", () => {
     }
   });
 
-  it("covers the catalog (19 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(19);
+  it("covers the catalog (20 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(20);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -54,6 +54,9 @@ describe("connection template catalog", () => {
     );
     expect(byId.get("gemini-image")?.defaultUrl).toBe(
       "https://generativelanguage.googleapis.com",
+    );
+    expect(byId.get("cloudflare-image")?.defaultUrl).toContain(
+      "api.cloudflare.com/client/v4/accounts/",
     );
     expect(byId.get("anthropic")?.defaultUrl).toBe(
       "https://api.anthropic.com/v1",
@@ -109,6 +112,18 @@ describe("connection template catalog", () => {
       modelsPath: "/ai/models/search",
       probe: { method: "GET", path: "/ai/models/search" },
     });
+    expect(templateById("cloudflare-image")).toMatchObject({
+      auth: { type: "bearer" },
+      kind: "image",
+      group: "cloud",
+      exec: null,
+      modelsPath: "/ai/models/search",
+      probe: { method: "GET", path: "/ai/models/search" },
+    });
+    expect(templateById("cloudflare-image")?.freeNote).toBeTruthy();
+    expect(templateById("cloudflare-image")?.modelHint).toContain(
+      "@cf/black-forest-labs/flux-1-schnell",
+    );
     expect(templateById("github-models")).toBeNull();
     expect(templateById("groq")?.freeNote).toBeTruthy();
     expect(templateById("openrouter")?.freeNote).toBeTruthy();

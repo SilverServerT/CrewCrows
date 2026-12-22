@@ -237,6 +237,27 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     hint: "Uses a Google AI Studio API key (sent as x-goog-api-key). Paid only: Gemini image models have no free API tier (roughly $0.03–0.15 per image depending on model/resolution). Owner-only: runs on this device with your key and is never shared with the crew. After saving, use “AI image” in chat.",
   },
   {
+    id: "cloudflare-image",
+    label: "Cloudflare image generation",
+    summary: "Generate images in chat with Cloudflare Workers AI (free pool)",
+    freeNote:
+      "Free: 10,000 neurons/day (flux-1-schnell etc.; paid plan needed for some models)",
+    group: "cloud",
+    kind: "image",
+    defaultUrl:
+      "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID",
+    urlPlaceholder:
+      "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>",
+    auth: { type: "bearer" },
+    probe: { method: "GET", path: "/ai/models/search" },
+    modelsPath: "/ai/models/search",
+    // Image providers are dispatched by templateId (imageGen/AppShell),
+    // not through the chat execution adapters (see agentRunner.ts).
+    exec: null,
+    modelHint: "e.g. @cf/black-forest-labs/flux-1-schnell",
+    hint: "Replace YOUR_ACCOUNT_ID with your Cloudflare account id (Workers & Pages dashboard); key is a Cloudflare API token with Workers AI permission. Fetch models uses /ai/models/search to list models; chat calls /ai/run/<model> automatically. Free allocation: 10,000 neurons/day (00:00 UTC reset); some models require a paid plan. Owner-only: runs on this device with your key and is never shared with the crew.",
+  },
+  {
     id: "anthropic",
     label: "Anthropic (Claude)",
     summary: "Claude models (Anthropic API)",
