@@ -5,7 +5,8 @@
  *   @ollama use qwen3.5:9b-64k
  *   @ollama switch to llama3.1:latest
  *   @ollama model qwen3:8b
- *   @ollama models            (list installed/available models)
+ *   @ollama models            (picker: 4 relevant models)
+ *   @ollama list              (all installed models, capped at 30)
  *
  * Only explicit @mentions of a local connection are accepted; plain chat and
  * unknown/ambiguous mentions are never treated as commands. Pure parser.
@@ -18,6 +19,7 @@ import { matchAgentAliases } from "./mentions";
 export type ModelPromptCommand =
   | { kind: "switch"; model: string }
   | { kind: "list" }
+  | { kind: "all" }
   | { kind: "help" };
 
 export type ConnectionModelCommand =
@@ -35,16 +37,28 @@ export type ConnectionModelCommand =
       handle: string;
     }
   | {
+      kind: "all";
+      connectionId: string;
+      connectionName: string;
+      handle: string;
+    }
+  | {
       kind: "help";
       connectionId: string;
       connectionName: string;
       handle: string;
     };
 
-const LIST_PATTERNS = [
+const ALL_PATTERNS = [
+  /^(?:please\s+)?(?:list|ls)\??$/i,
   /^(?:please\s+)?(?:model\s+)?list\??$/i,
+  /^(?:please\s+)?(?:list|show)\s+(?:all\s+)?(?:the\s+)?(?:installed\s+|available\s+)?models\??$/i,
+  /^(?:please\s+)?(?:all|every)\s+models\??$/i,
+  /^(?:please\s+)?models\s+(?:all|list)\??$/i,
+];
+
+const LIST_PATTERNS = [
   /^(?:please\s+)?models\??$/i,
-  /^(?:please\s+)?(?:list|show)\s+(?:the\s+)?(?:installed\s+|available\s+)?models\??$/i,
   /^(?:what|which)\s+models(?:\s+(?:are\s+)?(?:installed|available|do\s+you\s+have))?\??$/i,
 ];
 
@@ -79,6 +93,9 @@ export function parseModelPromptCommand(
 ): ModelPromptCommand | null {
   const text = prompt.trim();
   if (!text) return null;
+  for (const re of ALL_PATTERNS) {
+    if (re.test(text)) return { kind: "all" };
+  }
   for (const re of LIST_PATTERNS) {
     if (re.test(text)) return { kind: "list" };
   }

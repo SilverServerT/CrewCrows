@@ -2228,6 +2228,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             `Current model: ${currentModel}.`,
             `Change it from chat:`,
             `• @${cmd.handle} models — pick a relevant installed model (reply 1-4 or x)`,
+            `• @${cmd.handle} list — list up to 30 installed models`,
             `• @${cmd.handle} use <model> — switch directly, e.g. @${cmd.handle} use ${example}`,
             `• @${cmd.handle} model <model> / switch to <model>`,
             `Ollama loads the new model automatically and announces when it's ready.`,
@@ -2274,6 +2275,41 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           ts: Date.now(),
         };
         reply(formatModelPickerPrompt(conn.name, options));
+        return;
+      }
+      if (cmd.kind === "all") {
+        let infos: Array<{ id: string }>;
+        if (conn.templateId === "ollama") {
+          const listed = await fetchOllamaModelInfo(conn, fetchDeps);
+          if (!listed.ok) {
+            reply(`Couldn't list models: ${listed.error}`);
+            return;
+          }
+          infos = listed.models;
+        } else {
+          const listed = await fetchModels(conn, fetchDeps);
+          if (!listed.ok) {
+            reply(`Couldn't list models: ${listed.error}`);
+            return;
+          }
+          infos = listed.models.map((id) => ({ id }));
+        }
+        const names = infos.map((m) => m.id).sort((a, b) => a.localeCompare(b));
+        if (names.length === 0) {
+          reply("The provider returned no models.");
+          return;
+        }
+        const limit = 30;
+        const shown = names.slice(0, limit).join(", ");
+        reply(
+          `Models (${Math.min(names.length, limit)}${
+            names.length > limit ? ` of ${names.length}` : ""
+          }):\n${shown}${
+            names.length > limit
+              ? `\n… ${names.length - limit} more — use @${cmd.handle} models to pick one.`
+              : ""
+          }`,
+        );
         return;
       }
       modelPickerRef.current = null;

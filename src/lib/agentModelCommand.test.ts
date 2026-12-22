@@ -61,12 +61,17 @@ describe("parseModelPromptCommand", () => {
     });
   });
 
-  it("parses list phrasings", () => {
+  it("parses picker vs full-list phrasings", () => {
     expect(parseModelPromptCommand("models")).toEqual({ kind: "list" });
-    expect(parseModelPromptCommand("list models")).toEqual({ kind: "list" });
     expect(parseModelPromptCommand("what models do you have?")).toEqual({
       kind: "list",
     });
+    expect(parseModelPromptCommand("list")).toEqual({ kind: "all" });
+    expect(parseModelPromptCommand("ls")).toEqual({ kind: "all" });
+    expect(parseModelPromptCommand("list models")).toEqual({ kind: "all" });
+    expect(parseModelPromptCommand("list all models")).toEqual({ kind: "all" });
+    expect(parseModelPromptCommand("all models")).toEqual({ kind: "all" });
+    expect(parseModelPromptCommand("models all")).toEqual({ kind: "all" });
   });
 
   it("parses help / bare model phrasings", () => {
@@ -116,6 +121,12 @@ describe("parseModelChatCommand", () => {
     });
     expect(parseModelChatCommand("@ollama model", conns)).toEqual({
       kind: "help",
+      connectionId: "c1",
+      connectionName: "Ollama12gb",
+      handle: "ollama",
+    });
+    expect(parseModelChatCommand("@ollama list", conns)).toEqual({
+      kind: "all",
       connectionId: "c1",
       connectionName: "Ollama12gb",
       handle: "ollama",

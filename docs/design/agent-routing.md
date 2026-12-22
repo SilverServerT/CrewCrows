@@ -140,3 +140,10 @@ embedding-only models are hidden. Ollama capabilities come from
 `Switching to … — loading…` and then `Switched to … — loaded and ready.`;
 `x` cancels. These replies are local-only (never broadcast); the picker expires
 after 2 minutes and any other chat message dismisses it.
+
+### Full model list (`@handle list`)
+
+`@handle list` (also `list models`, `list all models`, `all models`,
+`models all`, `ls`) returns the provider's complete installed/available model
+list, capped at **30** shown (sorted; `Models (30 of N)` + remaining count
+hint). `@handle models` remains the 4-option interactive picker.
