@@ -210,7 +210,7 @@ export function ControlBar({
             title={
               obsCamSharing
                 ? "Stop OBS screen share (turns camera off and restores your camera)"
-                : "Share a screen via OBS Virtual Camera fallback — in OBS add Window Capture and Start Virtual Camera, then pick OBS Virtual Camera here"
+                : "Share a screen via OBS Virtual Camera fallback — in OBS add Window Capture and Start Virtual Camera; publishes as a separate screen stream without changing your camera"
             }
           >
             {obsCamSharing ? "OBS sharing" : "Share via OBS"}
