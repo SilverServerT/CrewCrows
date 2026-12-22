@@ -1,4 +1,4 @@
-# CrewAuCrows / Crew — Project Handoff
+# CrewAiCrows / Crew — Project Handoff
 
 _Last updated: 2026-12-22 (evening). Read this first if you are a new model/session picking this project up cold._
 
