@@ -14,6 +14,18 @@ try {
   // Fall back to Electron's default profile location.
 }
 
+// Linux window association: app_id/WM_CLASS must match the installed
+// desktop entry (app.crew.desktop, StartupWMClass=app.crew) or the DE
+// shows a generic icon for the running window. package.json desktopName
+// normally covers this; set it explicitly before ready as well.
+if (process.platform === "linux") {
+  try {
+    app.setDesktopName("app.crew");
+  } catch {
+    // Non-fatal: fall back to package.json desktopName derivation.
+  }
+}
+
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
 
@@ -469,20 +481,43 @@ function broadcastUpdate(payload) {
   }
 }
 
+function majorOf(version) {
+  const match = String(version || "").match(/^(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
 function setupAutoUpdates() {
   if (!app.isPackaged) return;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-available", (info) => {
-    broadcastUpdate({ type: "available", version: info.version });
+    const currentMajor = majorOf(app.getVersion());
+    const nextMajor = majorOf(info.version);
+    const isMajorJump =
+      currentMajor !== null && nextMajor !== null && nextMajor !== currentMajor;
+    broadcastUpdate({
+      type: "available",
+      version: info.version,
+      major: isMajorJump,
+    });
+    // Respect release kinds: patch/minor updates within the same major
+    // download quietly in the background (banner then offers
+    // restart-to-install); a major jump stays manual via the
+    // releases page instead of auto-downloading.
+    if (!isMajorJump) {
+      void autoUpdater.downloadUpdate().catch(() => {});
+    }
   });
   autoUpdater.on("update-downloaded", (info) => {
     updateDownloadedVersion = info.version;
     broadcastUpdate({ type: "downloaded", version: info.version });
   });
   // Silent by design: offline, dev feeds, and the pre-first-release
-  // window (no GitHub release yet) must never surface an error.
-  autoUpdater.on("error", () => {});
+  // window (no GitHub release yet) must never surface an error. We
+  // only notify the renderer so a stuck "Downloading…" resets.
+  autoUpdater.on("error", () => {
+    broadcastUpdate({ type: "error", version: app.getVersion() });
+  });
   const check = () => {
     void autoUpdater.checkForUpdates().catch(() => {});
   };

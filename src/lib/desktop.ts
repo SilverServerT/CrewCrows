@@ -37,8 +37,10 @@ export type CrewDesktop = {
 };
 
 export type CrewUpdateInfo = {
-  type: "available" | "downloaded";
+  type: "available" | "downloaded" | "error";
   version: string;
+  /** True for a cross-major update (manual install via releases page). */
+  major?: boolean;
 };
 
 declare global {

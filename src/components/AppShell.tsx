@@ -219,8 +219,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     if (!desktop) return;
     return desktop.onUpdateEvent((info) => {
+      if (info.type === "error") {
+        setUpdateBusy(false);
+        return;
+      }
       setUpdateInfo(info);
-      if (info.type === "available") setUpdateBusy(false);
+      // Same-major updates auto-download in the main process; major
+      // jumps stay manual (releases page only).
+      if (info.type === "available") setUpdateBusy(!info.major);
     });
   }, [desktop]);
   const [peers, setPeers] = useState<VdoPeer[]>([]);
@@ -1046,7 +1052,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             Crew Crow’s v{updateInfo.version}{" "}
             {updateInfo.type === "downloaded"
               ? "is ready to install."
-              : "is available."}
+              : updateInfo.major
+                ? "is available (major release — manual install)."
+                : updateBusy
+                  ? "is downloading…"
+                  : "is available."}
           </span>
           {updateInfo.type === "downloaded" ? (
             <button
@@ -1055,6 +1065,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               onClick={() => void desktop?.quitAndInstallUpdate()}
             >
               Restart to update
+            </button>
+          ) : updateInfo.major ? (
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => {
+                setUpdateInfo(null);
+                void desktop?.openReleases();
+              }}
+            >
+              Release page
             </button>
           ) : (
             <>
