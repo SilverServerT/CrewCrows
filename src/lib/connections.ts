@@ -1,4 +1,5 @@
 import type { CrewStorage } from "./crews";
+import { version as CREW_VERSION } from "../../package.json";
 
 /**
  * Device-level connections list: user-saved service endpoints (web/API/
@@ -306,8 +307,11 @@ export function connectionScheme(url: string): string {
 
 /**
  * Manual export shape consumed verbatim by external tooling:
- * `{label, kind, base_url, scheme}` plus `crew_id`/`model`/`note`
- * only when set. Key order is part of the format.
+ * `{label, kind, base_url, scheme, crew_version}` plus
+ * `crew_id`/`model`/`note` only when set. Key order is part of
+ * the format. `crew_version` (this app's package version) lets
+ * registries warn on version mismatches; consumers tolerate
+ * unknown fields.
  */
 export function connectionToBridgeExport(
   connection: ConnectionEntry,
@@ -317,6 +321,7 @@ export function connectionToBridgeExport(
     kind: connection.kind,
     base_url: connection.url,
     scheme: connectionScheme(connection.url),
+    crew_version: CREW_VERSION,
   };
   if (connection.crewId) out.crew_id = connection.crewId;
   if (connection.model) out.model = connection.model;

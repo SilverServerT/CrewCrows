@@ -13,6 +13,7 @@ import {
   type ConnectionInput,
 } from "./connections";
 import type { CrewStorage } from "./crews";
+import { version as CREW_VERSION } from "../../package.json";
 
 function fakeStorage(initial: Record<string, string> = {}): CrewStorage {
   const map = new Map(Object.entries(initial));
@@ -198,9 +199,10 @@ describe("bridge export", () => {
       kind: "api",
       base_url: "https://api.example.com/v1/",
       scheme: "https",
+      crew_version: CREW_VERSION,
     });
     expect(connectionToBridgeJson(conn)).toBe(
-      '{"label":"Local API","kind":"api","base_url":"https://api.example.com/v1/","scheme":"https"}',
+      `{"label":"Local API","kind":"api","base_url":"https://api.example.com/v1/","scheme":"https","crew_version":"${CREW_VERSION}"}`,
     );
   });
 
@@ -220,6 +222,7 @@ describe("bridge export", () => {
       kind: "bot",
       base_url: "wss://socket.example.com/live",
       scheme: "wss",
+      crew_version: CREW_VERSION,
       crew_id: "crew-1",
       model: "qwen3:8b",
       note: "speaks in the room",
