@@ -1,8 +1,11 @@
-import { forwardRef } from "react";
+import { forwardRef, useState } from "react";
 import type { Channel } from "../config";
 import camOffBanner from "../assets/brand/cam-off-banner.webp";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp";
 import welcomeCard from "../assets/brand/welcome-card.webp";
+
+const CROWS_BG_REMOTE =
+  "https://raw.githubusercontent.com/SilverServerT/crew-crows/assets/src/assets/brand/cam-slots.webp";
 
 type Props = {
   channel: Channel | null;
@@ -23,6 +26,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
   { channel, iframeSrc, popped = false, showSlotsBg = false, frameKey },
   ref,
 ) {
+  const [bgSrc, setBgSrc] = useState(CROWS_BG_REMOTE);
   return (
     <section className="stage">
       {!channel || !iframeSrc ? (
@@ -74,7 +78,8 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           {showSlotsBg && !popped ? (
             <img
               className="stage__slots-bg"
-              src={camSlotsBackdrop}
+              src={bgSrc}
+              onError={() => setBgSrc(camSlotsBackdrop)}
               alt=""
               aria-hidden
             />
