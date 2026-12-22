@@ -565,6 +565,28 @@ export function parsePresenceCounts(
   return counts;
 }
 
+/**
+ * Per-group count of streams with a visible video track (director
+ * `videoVisible`). Used for the camera cap so audio-only seats don't
+ * consume camera slots (see mediaCaps). Streams in multiple groups
+ * count once per group, like parsePresenceCounts.
+ */
+export function parsePresenceVideoCounts(
+  details: Record<string, unknown>,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    if ((detail as { videoVisible?: unknown }).videoVisible !== true) continue;
+    const groups = (detail as { group?: unknown }).group;
+    if (!Array.isArray(groups)) continue;
+    for (const g of groups) {
+      if (typeof g === "string" && g) counts[g] = (counts[g] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
 export type VdoPeer = {
   uuid: string;
   streamID?: string;

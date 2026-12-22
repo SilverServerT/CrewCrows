@@ -7,16 +7,16 @@ import type { Channel } from "../config";
  * cam/mic is gated through `decideMediaPublish` before the iframe URL
  * rebuilds with the device on.
  *
- * Signal honesty: the only count available is the presence director's
- * per-group stream count (`roomCounts`). It counts *streams*, not
- * camera publishers specifically — an audio-only guest (including a
- * bot) occupies a stream just like a cam publisher. The cap decision
- * therefore treats every other stream as a potential camera seat:
- * conservative, and it may block a camera when some seats are actually
- * audio-only. There is no per-peer camera flag in the bridge/presence
- * APIs (TECHNICAL §7/§16), so this approximation is documented rather
- * than faked into precision. When the count is unknown (director has
- * not reported yet) the decision fails open.
+ * Signal honesty: the presence director reports per-group stream
+ * counts (`roomCounts`) and per-stream `videoVisible` flags. When the
+ * caller supplies `otherVideoCount` (streams with visible video, self
+ * excluded), the camera cap counts actual cameras, so an audio-only
+ * seat does not consume a camera slot. Without it (or before the
+ * director first reports video state), every other stream is treated
+ * as a potential camera seat — conservative, and it may block a
+ * camera when some seats are actually audio-only. When the presence
+ * count is unknown (director has not reported yet) the decision
+ * fails open.
  */
 
 /** Max active cameras per video channel. */
@@ -45,15 +45,20 @@ export type MediaPublishDecision = {
   presenceCount: number | null;
   /** Estimated other publishers (presence minus self), null if unknown. */
   others: number | null;
+  /** Other publishers with visible video, null if unknown. */
+  otherVideoCount: number | null;
 };
 
 export function decideMediaPublish(opts: {
   mode: Channel["mode"];
   presenceCount: number | null | undefined;
+  /** Other publishers with visible video (self excluded by caller). */
+  otherVideoCount?: number | null;
   /** True when this client already holds a stream (mic and/or cam on). */
   selfPublishing?: boolean;
 }): MediaPublishDecision {
   const { mode } = opts;
+  const otherVideoCount = normalizeCount(opts.otherVideoCount);
   if (mode === "idle") {
     return {
       allowCam: false,
@@ -61,6 +66,7 @@ export function decideMediaPublish(opts: {
       reason: "idle",
       presenceCount: normalizeCount(opts.presenceCount),
       others: null,
+      otherVideoCount,
     };
   }
 
@@ -72,6 +78,7 @@ export function decideMediaPublish(opts: {
       reason: "unknown-count",
       presenceCount: null,
       others: null,
+      otherVideoCount,
     };
   }
 
@@ -83,7 +90,10 @@ export function decideMediaPublish(opts: {
   const others = Math.max(0, presenceCount - 1);
 
   if (mode === "video") {
-    const allowCam = others < VIDEO_CAM_CAP;
+    const allowCam =
+      otherVideoCount !== null
+        ? otherVideoCount < VIDEO_CAM_CAP
+        : others < VIDEO_CAM_CAP;
     // Enabling the mic when we already hold a stream adds no publisher.
     const allowMic = Boolean(opts.selfPublishing) || others < VIDEO_PUBLISHER_HARD_CAP;
     return {
@@ -96,13 +106,17 @@ export function decideMediaPublish(opts: {
           : "ok",
       presenceCount,
       others,
+      otherVideoCount,
     };
   }
 
   // voice — and code channels explicitly: `code` is a voice-grade
   // transport (chat/presence/preview), so the generous voice caps apply
   // rather than the tight video caps.
-  const allowCam = others < VOICE_CAM_CAP;
+  const allowCam =
+    otherVideoCount !== null
+      ? otherVideoCount < VOICE_CAM_CAP
+      : others < VOICE_CAM_CAP;
   const allowMic = Boolean(opts.selfPublishing) || others < VOICE_PUBLISHER_HARD_CAP;
   return {
     allowCam,
@@ -114,6 +128,7 @@ export function decideMediaPublish(opts: {
         : "ok",
     presenceCount,
     others,
+    otherVideoCount,
   };
 }
 

@@ -3,6 +3,7 @@ import { config } from "../config";
 import {
   parsePresenceCounts,
   parsePresenceStreamGroups,
+  parsePresenceVideoCounts,
   type PresenceStreamGroups,
 } from "../lib/vdo";
 
@@ -10,6 +11,7 @@ type Props = {
   url: string;
   onCounts: (counts: Record<string, number>) => void;
   onStreamGroups?: (groups: PresenceStreamGroups) => void;
+  onVideoCounts?: (counts: Record<string, number>) => void;
 };
 
 /**
@@ -17,16 +19,20 @@ type Props = {
  * counts. Renders a 2px offscreen iframe; `&pauseinvisible` on the URL
  * pauses director-side media decoding.
  */
-export function PresenceObserver({ url, onCounts, onStreamGroups }: Props) {
+export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const onCountsRef = useRef(onCounts);
   const onStreamGroupsRef = useRef(onStreamGroups);
+  const onVideoCountsRef = useRef(onVideoCounts);
   useEffect(() => {
     onCountsRef.current = onCounts;
   }, [onCounts]);
   useEffect(() => {
     onStreamGroupsRef.current = onStreamGroups;
   }, [onStreamGroups]);
+  useEffect(() => {
+    onVideoCountsRef.current = onVideoCounts;
+  }, [onVideoCounts]);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -52,6 +58,7 @@ export function PresenceObserver({ url, onCounts, onStreamGroups }: Props) {
       if (payload.cib === "crew-presence") {
         onCountsRef.current(parsePresenceCounts(payload));
         onStreamGroupsRef.current?.(parsePresenceStreamGroups(payload));
+        onVideoCountsRef.current?.(parsePresenceVideoCounts(payload));
       } else if (String(payload.action ?? "").includes("guest")) {
         schedule();
       }

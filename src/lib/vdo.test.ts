@@ -8,6 +8,7 @@ import {
   buildVdoUrl,
   parsePresenceCounts,
   parsePresenceStreamGroups,
+  parsePresenceVideoCounts,
   createVdoBridgeForTransport,
   type VdoPeer,
 } from "./vdo";
@@ -449,6 +450,19 @@ describe("lobby joins", () => {
         s2: { group: ["general"], label: "B" },
         s3: { group: ["afk"], label: "C" },
         s4: { label: "no group" },
+        s5: "junk",
+      }),
+    ).toEqual({ general: 2, afk: 1 });
+  });
+
+  it("counts streams with visible video per group from getDetails", () => {
+    expect(
+      parsePresenceVideoCounts({
+        cib: "crew-presence",
+        s1: { group: ["general"], label: "A", videoVisible: true },
+        s2: { group: ["general"], label: "B", videoVisible: false },
+        s3: { group: ["general", "afk"], label: "C", videoVisible: true },
+        s4: { label: "no group", videoVisible: true },
         s5: "junk",
       }),
     ).toEqual({ general: 2, afk: 1 });

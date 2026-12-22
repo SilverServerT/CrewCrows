@@ -333,6 +333,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
+  const [roomVideoCounts, setRoomVideoCounts] = useState<Record<string, number> | null>(null);
   const [customChannels, setCustomChannels] = useState<Channel[]>(crew.customChannels);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
@@ -427,6 +428,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     roomCountsRef.current = roomCounts;
   }, [roomCounts]);
+  const roomVideoCountsRef = useRef(roomVideoCounts);
+  useEffect(() => {
+    roomVideoCountsRef.current = roomVideoCounts;
+  }, [roomVideoCounts]);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1252,6 +1257,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
   }
 
+  // Channel id for which the camera-cap audio seat was already offered
+  // this join (see the roomCounts effect below); reset per join.
+  const capMicOfferedForRef = useRef<string | null>(null);
+
+  // Other publishers with visible video in a channel (director
+  // videoVisible counts), excluding self when our cam is on. Null
+  // until the director first reports (the cap then falls back to the
+  // presence-stream approximation in decideMediaPublish).
+  const otherVideoCountFor = (channelId: string): number | null => {
+    const counts = roomVideoCountsRef.current;
+    if (counts == null) return null;
+    const total = counts[channelId] ?? 0;
+    return Math.max(0, total - (prefsRef.current.camEnabled ? 1 : 0));
+  };
+
   const joinChannel = useCallback(
     (next: Channel) => {
       teardownBridge();
@@ -1287,15 +1307,30 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       prefsRef.current.camEnabled = false;
       setChannel(next);
       saveLastChannelId(crew.id, next.id);
+      capMicOfferedForRef.current = null;
       // Per-channel media caps: if this channel is already at its
       // camera cap, say so now (joins always start audio-only anyway).
       const joinDecision = decideMediaPublish({
         mode: next.mode,
         presenceCount: roomCountsRef.current?.[next.id] ?? null,
+        otherVideoCount: otherVideoCountFor(next.id),
         selfPublishing: false,
       });
       if (joinDecision.reason === "video-cam-cap") {
         setMediaNotice("4-camera limit — you joined audio-only.");
+        // Live audio-only seat right away (mic on), not a silent presence.
+        if (joinDecision.allowMic) {
+          setMicEnabled(true);
+          setMicMuted(false);
+          prefsRef.current.micMuted = false;
+        }
+      } else if (joinDecision.reason === "voice-cam-cap") {
+        setMediaNotice(mediaNoticeFor(joinDecision.reason));
+        if (joinDecision.allowMic) {
+          setMicEnabled(true);
+          setMicMuted(false);
+          prefsRef.current.micMuted = false;
+        }
       } else if (!joinDecision.allowMic) {
         setMediaNotice(mediaNoticeFor(joinDecision.reason));
       }
@@ -1586,6 +1621,36 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
     }
   }, [roomCounts, channel, channels, customChannels, notify]);
+
+  // Camera-cap audio seat (deferred path): joinChannel's synchronous
+  // decision can miss when the director's count hasn't arrived yet
+  // (fail-open). Once counts land, if this channel is at its camera
+  // cap and we're still media-off, go live audio-only once per join.
+  useEffect(() => {
+    if (!channel || camEnabled || micEnabled) return;
+    if (capMicOfferedForRef.current === channel.id) return;
+    const decision = decideMediaPublish({
+      mode: channel.mode,
+      presenceCount: roomCounts?.[channel.id] ?? null,
+      otherVideoCount: otherVideoCountFor(channel.id),
+      selfPublishing: false,
+    });
+    if (
+      (decision.reason === "video-cam-cap" ||
+        decision.reason === "voice-cam-cap") &&
+      decision.allowMic
+    ) {
+      capMicOfferedForRef.current = channel.id;
+      setMediaNotice(
+        decision.reason === "video-cam-cap"
+          ? "4-camera limit — you joined audio-only."
+          : mediaNoticeFor(decision.reason),
+      );
+      setMicEnabled(true);
+      setMicMuted(false);
+      prefsRef.current.micMuted = false;
+    }
+  }, [roomCounts, roomVideoCounts, channel, camEnabled, micEnabled]);
 
   // Prune expired typing indicators.
   useEffect(() => {
@@ -1908,6 +1973,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         const decision = decideMediaPublish({
           mode: channel.mode,
           presenceCount: roomCountsRef.current?.[channel.id] ?? null,
+          otherVideoCount: otherVideoCountFor(channel.id),
           selfPublishing: micEnabled || camEnabled,
         });
         if (!decision.allowMic) {
@@ -1939,10 +2005,26 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const decision = decideMediaPublish({
         mode: channel.mode,
         presenceCount: roomCountsRef.current?.[channel.id] ?? null,
+        otherVideoCount: otherVideoCountFor(channel.id),
         selfPublishing: micEnabled || camEnabled,
       });
       if (!decision.allowCam) {
         setMediaNotice(mediaNoticeFor(decision.reason));
+        // Audio-only seat: camera denied at the cap, so go live on mic
+        // instead of leaving the peer silent (publisher cap still
+        // gates this via decision.allowMic).
+        if (decision.allowMic) {
+          if (!micEnabled) {
+            setMicEnabled(true);
+            setMicMuted(false);
+            prefsRef.current.micMuted = false;
+            if (stagePopped) void repopStage({ micEnabled: true });
+          } else if (micMuted) {
+            setMicMuted(false);
+            prefsRef.current.micMuted = false;
+            bridgeRef.current?.setMicMuted(false);
+          }
+        }
         return;
       }
     }
@@ -2063,6 +2145,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         url={buildPresenceUrl({ room: crew.room, password: crew.password })}
         onCounts={setRoomCounts}
         onStreamGroups={setPresenceGroups}
+        onVideoCounts={setRoomVideoCounts}
       />
       {updateInfo ? (
         <div className="update-banner" role="status">

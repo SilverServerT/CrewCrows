@@ -18,6 +18,40 @@ describe("decideMediaPublish", () => {
     expect(d.reason).toBe("video-cam-cap");
   });
 
+  it("video: director video count overrides the stream approximation", () => {
+    // 5 streams (4 others) but only 3 cameras among them: cam allowed.
+    const d = decideMediaPublish({
+      mode: "video",
+      presenceCount: 5,
+      otherVideoCount: 3,
+    });
+    expect(d.allowCam).toBe(true);
+    expect(d.allowMic).toBe(true);
+    expect(d.reason).toBe("ok");
+    expect(d.otherVideoCount).toBe(3);
+  });
+
+  it("video: director video count blocks at 4 other cameras", () => {
+    const d = decideMediaPublish({
+      mode: "video",
+      presenceCount: 5,
+      otherVideoCount: 4,
+    });
+    expect(d.allowCam).toBe(false);
+    expect(d.allowMic).toBe(true);
+    expect(d.reason).toBe("video-cam-cap");
+  });
+
+  it("voice: director video count overrides presence for the cam cap", () => {
+    const d = decideMediaPublish({
+      mode: "voice",
+      presenceCount: 20,
+      otherVideoCount: 3,
+    });
+    expect(d.allowCam).toBe(true);
+    expect(d.reason).toBe("ok");
+  });
+
   it("video: blocks mic at the 6-publisher hard cap", () => {
     const d = decideMediaPublish({ mode: "video", presenceCount: 7 });
     expect(d.allowCam).toBe(false);
