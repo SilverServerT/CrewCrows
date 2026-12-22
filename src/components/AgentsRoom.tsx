@@ -1,0 +1,829 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  fetchModels,
+  isConnectionEnabled,
+  loadConnections,
+  probeConnection,
+  probeSummary,
+  saveConnections,
+  updateConnection,
+  type ConnectionEntry,
+  type ConnectionInput,
+  type ConnectionProbe,
+} from "../lib/connections";
+import { templateById } from "../lib/connectionTemplates";
+import { getSecret } from "../lib/connectionSecrets";
+import { isConnectionRunnable } from "../lib/agentRunner";
+import { agentHandleFor, defaultAgentHandle } from "../lib/agentJobs";
+import { CrowAvatar } from "./CrowAvatar";
+
+export type AgentsRoomSharedAgent = {
+  agent: string;
+  owner: string;
+  handle: string;
+  model?: string;
+};
+
+export type AgentsRoomProps = {
+  open: boolean;
+  onClose: () => void;
+  /** Ask a named agent (canonical agent/connection name). */
+  onAsk: (agent: string, prompt: string) => void;
+  /** True when joined to a channel (jobs can be sent). */
+  connected: boolean;
+  selfName: string;
+  /** Shared agents from peers (and legacy own share) to display. */
+  sharedAgents: AgentsRoomSharedAgent[];
+  /** Called after this component saves connection changes (AppShell bumps state). */
+  onConnectionsChanged?: () => void;
+};
+
+type LooseConn = ConnectionEntry & { shared?: boolean };
+
+type DoneTone = "ok" | "warn" | "error";
+type BannerTone = DoneTone | "pending";
+
+const BANNER_ICONS: Record<BannerTone, string> = {
+  ok: "✓",
+  warn: "!",
+  error: "✗",
+  pending: "…",
+};
+
+const SHARE_TOOLTIP =
+  "Shared agents answer @handle jobs from the crew on THIS device only. Keep the app open.";
+const ASK_SENT_STATUS = "Sent — the answer appears in chat.";
+
+type RowTestState =
+  | { status: "pending" }
+  | { status: "done"; tone: DoneTone; text: string };
+
+type RowModelsState = {
+  pending: boolean;
+  models: string[];
+  text?: string;
+  tone?: DoneTone;
+};
+
+function probeTone(probe: ConnectionProbe): DoneTone {
+  if (!probe.reachable) return "error";
+  if (probe.status === 401 || probe.status === 403) return "error";
+  if (probe.status >= 200 && probe.status < 400) return "ok";
+  return "warn";
+}
+
+/** Full validation input for a connection, preserving every saved field. */
+function connectionToInput(
+  conn: ConnectionEntry,
+  overrides: Partial<ConnectionInput> & { shared?: boolean } = {},
+): ConnectionInput {
+  const input = {
+    name: conn.name,
+    kind: conn.kind,
+    url: conn.url,
+    note: conn.note,
+    crewId: conn.crewId,
+    model: conn.model,
+    tags: conn.tags,
+    templateId: conn.templateId,
+    enabled: isConnectionEnabled(conn),
+    agentHandle: conn.agentHandle,
+    shared: (conn as LooseConn).shared === true ? true : undefined,
+    ...overrides,
+  };
+  return input as ConnectionInput;
+}
+
+function isAgentKind(conn: ConnectionEntry): boolean {
+  return conn.kind === "llm" || conn.kind === "agent";
+}
+
+function AgentsRoomPanel({
+  onClose,
+  onAsk,
+  connected,
+  selfName,
+  sharedAgents,
+  onConnectionsChanged,
+}: Omit<AgentsRoomProps, "open">) {
+  // The panel mounts when `open` flips true, so this lazy initializer
+  // doubles as the reload-on-open. Refresh and the window event reload later.
+  const [connections, setConnections] = useState<ConnectionEntry[]>(() =>
+    loadConnections(),
+  );
+  const [modelDrafts, setModelDrafts] = useState<Record<string, string>>({});
+  const [modelSaved, setModelSaved] = useState<Record<string, boolean>>({});
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [rowTests, setRowTests] = useState<Record<string, RowTestState>>({});
+  const [rowModels, setRowModels] = useState<Record<string, RowModelsState>>(
+    {},
+  );
+  const [askAgent, setAskAgent] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [askStatus, setAskStatus] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLInputElement>(null);
+  const timersRef = useRef<number[]>([]);
+
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const id of timersRef.current) window.clearTimeout(id);
+      timersRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    panelRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // Basic modal trap: keep Tab inside the dialog (aria-modal).
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          "a[href]:not([tabindex='-1']), button:not(:disabled):not([tabindex='-1']), input:not(:disabled):not([tabindex='-1']), select:not(:disabled):not([tabindex='-1']), textarea:not(:disabled):not([tabindex='-1']), [tabindex]:not([tabindex='-1'])",
+        ),
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === panel || active === first || !panel.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panel.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const reload = useCallback(() => {
+    setConnections(loadConnections());
+    setModelDrafts({});
+    setRowErrors({});
+  }, []);
+
+  useEffect(() => {
+    const onChanged = () => reload();
+    window.addEventListener("crew-connections-changed", onChanged);
+    return () => window.removeEventListener("crew-connections-changed", onChanged);
+  }, [reload]);
+
+  const persist = useCallback(
+    (next: ConnectionEntry[]) => {
+      setConnections(next);
+      saveConnections(next);
+      onConnectionsChanged?.();
+    },
+    [onConnectionsChanged],
+  );
+
+  /**
+   * Persist an updateConnection mutation. Defensively keep `shared` on the
+   * edited row even if the library round-trip drops the newer field.
+   */
+  const applyMutation = useCallback(
+    (conn: ConnectionEntry, mutated: ConnectionEntry[]) => {
+      const prevShared = (conn as LooseConn).shared === true;
+      const next = mutated.map((c) => {
+        if (c.id !== conn.id) return c;
+        const loose = c as LooseConn;
+        if (prevShared && loose.shared !== true) {
+          return { ...loose, shared: true } as LooseConn;
+        }
+        return c;
+      });
+      persist(next);
+    },
+    [persist],
+  );
+
+  function setRowError(id: string, error: string | null) {
+    setRowErrors((prev) => {
+      if (error === null) {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      }
+      return { ...prev, [id]: error };
+    });
+  }
+
+  function clearDraft(id: string) {
+    setModelDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
+  function commitModel(conn: ConnectionEntry, value?: string) {
+    const draft = (value ?? modelDrafts[conn.id] ?? conn.model ?? "").trim();
+    const current = (conn.model ?? "").trim();
+    if (draft === current) {
+      clearDraft(conn.id);
+      return;
+    }
+    const result = updateConnection(
+      connections,
+      conn.id,
+      connectionToInput(conn, { model: draft || undefined }),
+    );
+    if (!result.ok) {
+      setRowError(conn.id, result.error);
+      return;
+    }
+    setRowError(conn.id, null);
+    clearDraft(conn.id);
+    applyMutation(conn, result.connections);
+    setModelSaved((prev) => ({ ...prev, [conn.id]: true }));
+    schedule(() => {
+      setModelSaved((prev) => {
+        if (!prev[conn.id]) return prev;
+        const next = { ...prev };
+        delete next[conn.id];
+        return next;
+      });
+    }, 1500);
+  }
+
+  function toggleEnabled(conn: ConnectionEntry) {
+    const nextEnabled = !isConnectionEnabled(conn);
+    const result = updateConnection(
+      connections,
+      conn.id,
+      connectionToInput(conn, { enabled: nextEnabled }),
+    );
+    if (!result.ok) {
+      setRowError(conn.id, result.error);
+      return;
+    }
+    setRowError(conn.id, null);
+    applyMutation(conn, result.connections);
+  }
+
+  function toggleShared(conn: ConnectionEntry) {
+    const template = templateById(conn.templateId ?? undefined);
+    if (
+      !isConnectionEnabled(conn) ||
+      !isConnectionRunnable(conn, template ?? undefined)
+    ) {
+      return;
+    }
+    const nextShared = (conn as LooseConn).shared !== true;
+    const next = connections.map((c) =>
+      c.id === conn.id ? ({ ...c, shared: nextShared } as LooseConn) : c,
+    );
+    setRowError(conn.id, null);
+    persist(next);
+  }
+
+  async function handleTest(conn: ConnectionEntry) {
+    setRowTests((prev) => ({ ...prev, [conn.id]: { status: "pending" } }));
+    const template = templateById(conn.templateId ?? undefined);
+    const saved = getSecret(conn.id);
+    const result = await probeConnection(conn, {
+      template: template ?? undefined,
+      secret: saved?.secret,
+      username: saved?.username,
+    });
+    setRowTests((prev) => ({
+      ...prev,
+      [conn.id]: {
+        status: "done",
+        tone: probeTone(result),
+        text: probeSummary(result),
+      },
+    }));
+  }
+
+  async function handleFetchModels(conn: ConnectionEntry) {
+    const template = templateById(conn.templateId ?? undefined);
+    const saved = getSecret(conn.id);
+    setRowModels((prev) => ({
+      ...prev,
+      [conn.id]: { pending: true, models: prev[conn.id]?.models ?? [] },
+    }));
+    const result = await fetchModels(conn, {
+      template: template ?? undefined,
+      secret: saved?.secret,
+      username: saved?.username,
+    });
+    if (result.ok) {
+      const count = result.models.length;
+      setRowModels((prev) => ({
+        ...prev,
+        [conn.id]: {
+          pending: false,
+          models: result.models,
+          tone: count > 0 ? "ok" : "warn",
+          text:
+            count > 0
+              ? `Fetched ${count} ${count === 1 ? "model" : "models"} — pick one or keep typing.`
+              : "The server returned no models — type the model name.",
+        },
+      }));
+    } else {
+      setRowModels((prev) => ({
+        ...prev,
+        [conn.id]: {
+          pending: false,
+          models: [],
+          tone: "error",
+          text: result.error,
+        },
+      }));
+    }
+  }
+
+  const ownAgents = connections.filter(isAgentKind);
+  const ownNames = new Set(ownAgents.map((c) => c.name.toLowerCase()));
+  const crewAgents = sharedAgents.filter(
+    (s) => s.owner !== selfName && !ownNames.has(s.agent.toLowerCase()),
+  );
+
+  const askOptions: Array<{ value: string; label: string }> = [];
+  const seenAsk = new Set<string>();
+  for (const c of ownAgents) {
+    if (!isConnectionEnabled(c) || !isConnectionRunnable(c)) continue;
+    const key = c.name.toLowerCase();
+    if (seenAsk.has(key)) continue;
+    seenAsk.add(key);
+    askOptions.push({
+      value: c.name,
+      label: `${c.name} (@${agentHandleFor(c)})`,
+    });
+  }
+  for (const s of sharedAgents) {
+    const key = s.agent.toLowerCase();
+    if (seenAsk.has(key)) continue;
+    seenAsk.add(key);
+    const handle = s.handle || defaultAgentHandle(s.agent);
+    askOptions.push({
+      value: s.agent,
+      label: `${s.agent} (@${handle})${s.owner ? ` · via ${s.owner}` : ""}`,
+    });
+  }
+  const selectedAskAgent = askOptions.some((o) => o.value === askAgent)
+    ? askAgent
+    : (askOptions[0]?.value ?? "");
+
+  function selectAgent(name: string) {
+    setAskAgent(name);
+    promptRef.current?.focus();
+    promptRef.current?.scrollIntoView({ block: "nearest" });
+  }
+
+  function submitAsk(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = prompt.trim();
+    if (!connected || !trimmed || !selectedAskAgent) return;
+    onAsk(selectedAskAgent, trimmed);
+    setPrompt("");
+    setAskStatus(ASK_SENT_STATUS);
+    schedule(() => {
+      setAskStatus((current) =>
+        current === ASK_SENT_STATUS ? null : current,
+      );
+    }, 2400);
+  }
+
+  return (
+    <div ref={panelRef} tabIndex={-1} className="agents-room__panel">
+      <header className="agents-room__head">
+        <div className="agents-room__heading">
+          <h2 className="agents-room__title">Agents &amp; models</h2>
+          <p className="agents-room__subtitle">
+            Switch models, toggle agents, share with the crew, or ask a crew
+            agent — changes save on this device.
+          </p>
+        </div>
+        <div className="agents-room__head-actions">
+          <button
+            type="button"
+            className="btn btn--ghost connections__btn agents-room__head-btn"
+            aria-label="Refresh agents"
+            onClick={() => reload()}
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost connections__btn agents-room__close"
+            aria-label="Close agents room"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+      </header>
+
+      <div className="agents-room__body">
+        <section className="agents-room__section" aria-label="Your agents">
+          <div className="agents-room__section-head">
+            <h3 className="agents-room__section-title">Your agents</h3>
+            <span className="agents-room__count">{ownAgents.length}</span>
+          </div>
+          <p className="agents-room__note">
+            One model per agent — add another connection with the same
+            key/provider for a second model.
+          </p>
+          {ownAgents.length === 0 ? (
+            <p className="agents-room__empty">
+              No LLM or agent connections yet — add one under Connections.
+            </p>
+          ) : (
+            <ul className="agents-room__list">
+              {ownAgents.map((conn) => {
+                const template = templateById(conn.templateId ?? undefined);
+                const templateLabel =
+                  template?.label ??
+                  (conn.kind === "agent" ? "Agent host" : "LLM");
+                const enabled = isConnectionEnabled(conn);
+                const shared = (conn as LooseConn).shared === true;
+                const runnable = isConnectionRunnable(
+                  conn,
+                  template ?? undefined,
+                );
+                const test = rowTests[conn.id];
+                const modelsState = rowModels[conn.id];
+                const draft = modelDrafts[conn.id] ?? conn.model ?? "";
+                const rowError = rowErrors[conn.id];
+                const modelsListId = `agents-room-models-${conn.id}`;
+                return (
+                  <li
+                    key={conn.id}
+                    className={`agents-room__row${
+                      runnable ? "" : " agents-room__row--muted"
+                    }`}
+                  >
+                    <div className="agents-room__row-head">
+                      <div className="agents-room__identity">
+                        <CrowAvatar name={`agent-${conn.name}`} size={34} />
+                        <div className="agents-room__namecol">
+                          <div className="agents-room__name-line">
+                            <span className="agents-room__name">
+                              {conn.name}
+                            </span>
+                            <span className="member__agent member__agent--ai">
+                              AI
+                            </span>
+                            <span className="connections__provider-badge">
+                              {templateLabel}
+                            </span>
+                          </div>
+                          <span className="agents-room__handle">
+                            @{agentHandleFor(conn)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="agents-room__row-actions">
+                        <span className="agents-room__toggle">
+                          <span>Enabled</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            aria-label={`Toggle enabled ${conn.name}`}
+                            title={
+                              enabled
+                                ? "On — available to agents and sharing"
+                                : "Off — paused (not used by agents or sharing)"
+                            }
+                            className={`connections__switch${
+                              enabled ? " connections__switch--on" : ""
+                            }`}
+                            onClick={() => toggleEnabled(conn)}
+                          >
+                            <span
+                              className="connections__switch-knob"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </span>
+                        <span
+                          className="agents-room__toggle"
+                          title={SHARE_TOOLTIP}
+                        >
+                          <span>Share with crew</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={shared}
+                            aria-label={`Toggle share ${conn.name}`}
+                            title={SHARE_TOOLTIP}
+                            disabled={!enabled || !runnable}
+                            className={`connections__switch${
+                              shared ? " connections__switch--on" : ""
+                            }`}
+                            onClick={() => toggleShared(conn)}
+                          >
+                            <span
+                              className="connections__switch-knob"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn--primary connections__btn agents-room__test-btn"
+                          aria-label={`Test ${conn.name}`}
+                          disabled={test?.status === "pending"}
+                          onClick={() => void handleTest(conn)}
+                        >
+                          {test?.status === "pending" ? "Testing…" : "Test"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="agents-room__model-row">
+                      <input
+                        className="agents-room__model-input"
+                        value={draft}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setModelDrafts((prev) => ({
+                            ...prev,
+                            [conn.id]: value,
+                          }));
+                          // Picking a datalist entry commits right away;
+                          // free typing still commits on blur/Enter.
+                          if (
+                            (modelsState?.models ?? []).includes(value.trim())
+                          ) {
+                            commitModel(conn, value);
+                          }
+                        }}
+                        onBlur={() => commitModel(conn)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        placeholder={template?.modelHint ?? "Model id"}
+                        list={modelsListId}
+                        aria-label={`Model for ${conn.name}`}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      <datalist id={modelsListId}>
+                        {(modelsState?.models ?? []).slice(0, 200).map((m) => (
+                          <option key={m} value={m} />
+                        ))}
+                      </datalist>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn agents-room__model-btn"
+                        aria-label={`Fetch models for ${conn.name}`}
+                        disabled={modelsState?.pending === true}
+                        onClick={() => void handleFetchModels(conn)}
+                      >
+                        {modelsState?.pending ? "Fetching…" : "Fetch models"}
+                      </button>
+                      {modelSaved[conn.id] ? (
+                        <span className="agents-room__saved" role="status">
+                          Saved
+                        </span>
+                      ) : null}
+                      {modelsState?.text ? (
+                        <span
+                          className={`connections__inline-status${
+                            modelsState.tone
+                              ? ` connections__inline-status--${modelsState.tone}`
+                              : ""
+                          }`}
+                        >
+                          {modelsState.text}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {rowError ? (
+                      <p className="agents-room__row-error" role="alert">
+                        {rowError}
+                      </p>
+                    ) : null}
+                    {!runnable ? (
+                      <p className="agents-room__muted-note">
+                        Not runnable yet (probe only)
+                      </p>
+                    ) : null}
+                    {test ? (
+                      test.status === "pending" ? (
+                        <div
+                          className="connections__banner connections__banner--pending"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <span
+                            className="connections__banner-icon"
+                            aria-hidden="true"
+                          >
+                            {BANNER_ICONS.pending}
+                          </span>
+                          <div className="connections__banner-body">
+                            <div className="connections__banner-title">
+                              Testing connection…
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className={`connections__banner connections__banner--${test.tone}`}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <span
+                            className="connections__banner-icon"
+                            aria-hidden="true"
+                          >
+                            {BANNER_ICONS[test.tone]}
+                          </span>
+                          <div className="connections__banner-body">
+                            <div className="connections__banner-title">
+                              {test.text}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="agents-room__section" aria-label="Crew agents">
+          <div className="agents-room__section-head">
+            <h3 className="agents-room__section-title">Crew agents</h3>
+            <span className="agents-room__count">{crewAgents.length}</span>
+          </div>
+          {crewAgents.length === 0 ? (
+            <p className="agents-room__empty">
+              No agents shared by the crew yet — share one of yours to let the
+              crew ask it.
+            </p>
+          ) : (
+            <ul className="agents-room__list agents-room__list--crew">
+              {crewAgents.map((s, idx) => {
+                const handle = s.handle || defaultAgentHandle(s.agent);
+                return (
+                  <li
+                    key={`${s.owner}\u0000${s.agent}\u0000${idx}`}
+                    className="agents-room__crew-row"
+                    title={`Ask ${s.agent}`}
+                    onClick={() => selectAgent(s.agent)}
+                  >
+                    <div className="agents-room__crew-info">
+                      <CrowAvatar name={`agent-${s.agent}`} size={30} />
+                      <div className="agents-room__namecol">
+                        <div className="agents-room__name-line">
+                          <span className="agents-room__name">{s.agent}</span>
+                          {s.model ? (
+                            <span
+                              className="connections__chip agents-room__model-chip"
+                              title={s.model}
+                            >
+                              {s.model}
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="agents-room__handle">
+                          @{handle} · via {s.owner}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn--ghost connections__btn agents-room__ask-btn"
+                      title={`Ask ${s.agent}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        selectAgent(s.agent);
+                      }}
+                    >
+                      Ask
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <footer className="agents-room__ask">
+        <h3 className="agents-room__section-title">Ask an agent</h3>
+        <form className="agents-room__ask-form" onSubmit={submitAsk}>
+          <select
+            className="mic-select agents-room__ask-select"
+            value={selectedAskAgent}
+            onChange={(e) => setAskAgent(e.target.value)}
+            aria-label="Agent to ask"
+            disabled={!connected || askOptions.length === 0}
+          >
+            {askOptions.length === 0 ? (
+              <option value="">No agents available</option>
+            ) : (
+              askOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))
+            )}
+          </select>
+          <input
+            ref={promptRef}
+            className="agents-room__ask-input"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder={
+              connected
+                ? "Ask this agent something…"
+                : "Join a channel to ask agents"
+            }
+            aria-label="Agent prompt"
+            disabled={!connected}
+            autoComplete="off"
+          />
+          <button
+            type="submit"
+            className="btn btn--primary connections__btn agents-room__ask-submit"
+            disabled={!connected || !prompt.trim() || !selectedAskAgent}
+          >
+            Ask
+          </button>
+        </form>
+        {!connected || askStatus || askOptions.length === 0 ? (
+          <div className="agents-room__ask-meta" aria-live="polite">
+            {!connected ? (
+              <span className="agents-room__ask-hint">
+                Join a channel to ask agents.
+              </span>
+            ) : null}
+            {connected && askOptions.length === 0 ? (
+              <span className="agents-room__ask-hint">
+                No agents available yet — add or share one above.
+              </span>
+            ) : null}
+            {askStatus ? (
+              <span className="agents-room__ask-status" role="status">
+                {askStatus}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </footer>
+    </div>
+  );
+}
+
+export function AgentsRoom({ open, ...rest }: AgentsRoomProps) {
+  if (!open) return null;
+  return (
+    <div
+      className="agents-room"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Agents and models"
+    >
+      <div
+        className="agents-room__scrim"
+        aria-hidden="true"
+        onClick={rest.onClose}
+      />
+      <AgentsRoomPanel {...rest} />
+    </div>
+  );
+}
