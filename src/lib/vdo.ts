@@ -143,6 +143,7 @@ export const LAYOUT_PRESETS = [
   { id: "stack", label: "Stack" },
   { id: "grid", label: "Grid 2\u00d72" },
   { id: "row", label: "Single row" },
+  { id: "tiles", label: "Tiles" },
 ] as const;
 
 export type LayoutPresetId = (typeof LAYOUT_PRESETS)[number]["id"];
@@ -585,6 +586,26 @@ export function parsePresenceVideoCounts(
     }
   }
   return counts;
+}
+
+/**
+ * Per-stream video presence from a getDetails reply: streamID ->
+ * `videoVisible === true`. Unlike the per-group counts above this
+ * keeps every stream (group filtering is the caller's job via
+ * parsePresenceStreamGroups). Source of truth for remote tile
+ * on/off in the `tiles` layout (see src/lib/viewTiles.ts); the self
+ * stream's flag can lie while a disabled preview track lingers, so
+ * AppShell uses camEnabled for the self slot instead.
+ */
+export function parsePresenceStreamVideo(
+  details: Record<string, unknown>,
+): Record<string, boolean> {
+  const video: Record<string, boolean> = {};
+  for (const [streamID, detail] of Object.entries(details)) {
+    if (streamID === "cib" || !detail || typeof detail !== "object") continue;
+    video[streamID] = (detail as { videoVisible?: unknown }).videoVisible === true;
+  }
+  return video;
 }
 
 export type VdoPeer = {

@@ -8,6 +8,7 @@ import {
   buildVdoUrl,
   parsePresenceCounts,
   parsePresenceStreamGroups,
+  parsePresenceStreamVideo,
   parsePresenceVideoCounts,
   createVdoBridgeForTransport,
   type VdoPeer,
@@ -133,6 +134,11 @@ describe("buildVdoUrl", () => {
     );
     expect(buildVdoThemeCss("green", false, "row")).toContain(
       "repeat(4,minmax(0,1fr))",
+    );
+    // Tiles: the hidden transport keeps the stack theme (unused
+    // visually — the parent grid owns the layout in this preset).
+    expect(buildVdoThemeCss("green", false, "tiles")).toContain(
+      "grid-template-rows:repeat(4,minmax(0,1fr))",
     );
     expect(buildVdoThemeCss("green", false)).not.toContain("#gridlayout{display:grid");
   });
@@ -466,6 +472,20 @@ describe("lobby joins", () => {
         s5: "junk",
       }),
     ).toEqual({ general: 2, afk: 1 });
+  });
+
+  it("maps per-stream video presence from getDetails", () => {
+    expect(
+      parsePresenceStreamVideo({
+        cib: "crew-presence",
+        s1: { group: ["general"], label: "A", videoVisible: true },
+        s2: { group: ["general"], label: "B", videoVisible: false },
+        s3: { group: ["afk"], label: "C" },
+        s4: "junk",
+        s5: { videoVisible: "yes" },
+      }),
+    ).toEqual({ s1: true, s2: false, s3: false, s5: false });
+    expect(parsePresenceStreamVideo({})).toEqual({});
   });
 
   it("maps streams and labels to groups from getDetails", () => {

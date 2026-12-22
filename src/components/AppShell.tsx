@@ -71,6 +71,11 @@ import {
   type MediaCapReason,
 } from "../lib/mediaCaps";
 import {
+  reconcileTileSlots,
+  TILE_ABSENT_GRACE_MS,
+  type TileSlot,
+} from "../lib/viewTiles";
+import {
   createWhisperPoller,
   decodeWhisperAudio,
   loadWhisperSettings,
@@ -334,6 +339,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomVideoCounts, setRoomVideoCounts] = useState<Record<string, number> | null>(null);
+  // `tiles` layout: director per-stream video presence + the ordered
+  // slot registry (see src/lib/viewTiles.ts). Maintained in every
+  // preset so switching to Tiles mid-call shows slots immediately.
+  const [presenceStreamVideo, setPresenceStreamVideo] = useState<Record<string, boolean> | null>(null);
+  const [tileSlots, setTileSlots] = useState<TileSlot[]>([]);
   const [customChannels, setCustomChannels] = useState<Channel[]>(crew.customChannels);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
@@ -483,6 +493,73 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // the same mechanism mic/cam toggles use. See BuildVdoUrlOptions.
   const [shareJoin, setShareJoin] = useState(false);
   const shareJoinRef = useRef(false);
+
+  // Self streamID for tiles: the guest's peer tracker never lists
+  // self (rig-verified), so resolve it from the director map — the
+  // one stream in this channel's group that is not a remote peer.
+  // Fall back to the loudness-learned ID only when the director
+  // knows that streamID (loudness keys can be labels, not IDs).
+  const selfDirectorStreamId = useMemo(() => {
+    if (!channel) return null;
+    const peerIds = new Set(
+      peers.map((p) => p.streamID).filter((id): id is string => Boolean(id)),
+    );
+    const extras = Object.entries(presenceGroups.byStream)
+      .filter(([id, groups]) => groups.includes(channel.id) && !peerIds.has(id))
+      .map(([id]) => id);
+    return extras.length === 1 ? (extras[0] ?? null) : null;
+  }, [channel, peers, presenceGroups]);
+  const selfTileStreamId =
+    selfDirectorStreamId ??
+    (selfLevelId &&
+    presenceStreamVideo &&
+    Object.prototype.hasOwnProperty.call(presenceStreamVideo, selfLevelId)
+      ? selfLevelId
+      : null);
+
+  // `tiles` slot registry: recomputed from visible peers + director
+  // video presence whenever either changes (and on cam/share toggles
+  // for the self seat). Self video state comes from camEnabled /
+  // shareJoin, not the director flag (see viewTiles.ts). Leaving a
+  // channel clears the registry in leaveChannel/joinChannel below.
+  // The update is deferred a tick so the registry state lands after
+  // the peers/presence commit that triggered it, not mid-effect.
+  useEffect(() => {
+    if (!channel) return;
+    const now = Date.now();
+    const peersForTiles = visiblePeers
+      .filter((p): p is typeof p & { streamID: string } => Boolean(p.streamID))
+      .map((p) => ({ streamID: p.streamID, label: p.label }));
+    const timer = window.setTimeout(() => {
+      setTileSlots((prev) =>
+        reconcileTileSlots(prev, {
+          peers: peersForTiles,
+          videoByStream: presenceStreamVideo,
+          selfStreamID: selfTileStreamId,
+          selfLabel: session.displayName,
+          selfVideoOn: camEnabled || shareJoin,
+          now,
+        }),
+      );
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [channel, visiblePeers, presenceStreamVideo, selfTileStreamId, camEnabled, shareJoin, session.displayName]);
+
+  // Vacate absent slots promptly at grace expiry even when no peer /
+  // presence update lands in between (presence polls are 8s apart).
+  useEffect(() => {
+    const absent = tileSlots.filter((s) => !s.present && !s.isSelf);
+    if (absent.length === 0) return;
+    const now = Date.now();
+    const delay = Math.max(
+      50,
+      Math.min(...absent.map((s) => s.lastSeenAt + TILE_ABSENT_GRACE_MS)) - now + 50,
+    );
+    const timer = window.setTimeout(() => {
+      setPresenceStreamVideo((prev) => (prev ? { ...prev } : {}));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [tileSlots]);
   const [watchSharedScreen, setWatchSharedScreen] = useState(false);
 
   // Bound local repo (desktop only, read-only P1): main process holds
@@ -1218,6 +1295,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setChannel(null);
     setConnected(false);
     setPeers([]);
+    setTileSlots([]);
     setLevels({});
     peerStreamIdsRef.current = new Set();
     selfLevelStreamIdRef.current = null;
@@ -1282,6 +1360,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setConnected(false);
       joinWatchdogFiredForRef.current = null;
       setPeers([]);
+      setTileSlots([]);
       setLevels({});
       peerStreamIdsRef.current = new Set();
       selfLevelStreamIdRef.current = null;
@@ -2146,6 +2225,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onCounts={setRoomCounts}
         onStreamGroups={setPresenceGroups}
         onVideoCounts={setRoomVideoCounts}
+        onStreamVideo={setPresenceStreamVideo}
       />
       {updateInfo ? (
         <div className="update-banner" role="status">
@@ -2383,6 +2463,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 iframeSrc={iframeSrc}
                 popped={stagePopped}
                 frameKey={inlineReloadNonce}
+                tilesMode={layoutPreset === "tiles"}
+                tileSlots={tileSlots}
+                tileRoom={crew.room}
+                tilePassword={crew.password}
                 showSlotsBg={Boolean(
                   channel &&
                     !camEnabled &&

@@ -1,0 +1,231 @@
+import { config } from "../config";
+import { VIDEO_CAM_CAP } from "./mediaCaps";
+
+/**
+ * Per-peer VDO view-link tiles (opt-in `tiles` layout preset).
+ *
+ * The existing hidden group guest stays the sole audio/chat/publish
+ * transport; tiles are muted `&view=` iframes laid out by the parent
+ * CSS grid over the crow backdrop. Slot lifecycle (owner semantics):
+ *
+ * - peer video on  -> tile iframe mounted in their slot (live video)
+ * - peer cam off (still in the channel) -> slot retained, tile
+ *   unmounted so the crow backdrop band shows through
+ * - peer leaves -> slot vacates after a short grace window, later
+ *   slots compact up; a later rejoin appends at the end
+ * - max VIDEO_CAM_CAP (4) video slots; further video publishers are
+ *   audio-only here (no tile) until a slot frees up
+ *
+ * StreamIDs rotate when a peer's guest iframe reloads (cam/mic
+ * toggles reload the join URL), so continuity across a reload is
+ * matched by display label: a vanished slot whose label reappears on
+ * a new streamID within the grace window keeps its position with the
+ * new streamID. A peer who truly leaves and rejoins after the grace
+ * window has expired starts over at the end, per the semantics above.
+ */
+
+/** Max simultaneous video tile slots (the existing camera cap). */
+export const TILE_SLOT_CAP = VIDEO_CAM_CAP;
+
+/**
+ * How long an absent peer's slot is retained before it vacates.
+ * Covers the guest-reload gap on a cam toggle (page reload + rejoin)
+ * while still compacting promptly after a real leave.
+ */
+export const TILE_ABSENT_GRACE_MS = 6000;
+
+export type TileSlot = {
+  streamID: string;
+  label?: string;
+  isSelf: boolean;
+  /** Last known video presence (director `videoVisible`; camEnabled for self). */
+  videoOn: boolean;
+  /** Peer currently present in the channel (vs. absent/reloading). */
+  present: boolean;
+  /** Last time the peer was seen present (grace-window bookkeeping). */
+  lastSeenAt: number;
+};
+
+export type TilePeerInput = {
+  streamID: string;
+  label?: string;
+};
+
+/**
+ * Proven per-peer tile URL (viewlinks spike, 2026-12-22): the room +
+ * `viewonly` form is mandatory for room publishers, `volume=0` +
+ * `videoonly` keeps the tile silent (the group guest is the only
+ * audio path), and `scale=60` pins the receive decode size.
+ */
+export function buildTileUrl(opts: {
+  room?: string;
+  password?: string;
+  streamID: string;
+}): string {
+  const url = new URL(config.vdoOrigin + "/");
+  url.searchParams.set("room", opts.room ?? config.vdoRoom);
+  url.searchParams.set("view", opts.streamID);
+  url.searchParams.set("password", opts.password ?? config.vdoPassword);
+  url.searchParams.set("viewonly", "");
+  url.searchParams.set("cleanoutput", "");
+  url.searchParams.set("showlabels", "");
+  url.searchParams.set("volume", "0");
+  url.searchParams.set("videoonly", "");
+  url.searchParams.set("scale", "60");
+  return url.toString();
+}
+
+/** A tile iframe mounts only while the peer is present with video on. */
+export function tileShouldMount(slot: TileSlot): boolean {
+  return slot.videoOn && slot.present;
+}
+
+function hasVideoFlag(
+  videoByStream: Record<string, boolean> | null,
+  streamID: string,
+): boolean {
+  return (
+    videoByStream !== null &&
+    Object.prototype.hasOwnProperty.call(videoByStream, streamID)
+  );
+}
+
+/**
+ * Reconcile the ordered slot list against the currently visible peers.
+ * Pure: `now` is injected so the grace window is testable. Existing
+ * slots keep their order; new video peers append in peer order (the
+ * tracker's first-seen order) up to TILE_SLOT_CAP.
+ */
+export function reconcileTileSlots(
+  prev: TileSlot[],
+  opts: {
+    peers: TilePeerInput[];
+    /** Director per-stream video presence, or null before first report. */
+    videoByStream: Record<string, boolean> | null;
+    /** Learned self streamID (peer entry / loudness), or null if unknown. */
+    selfStreamID: string | null;
+    selfLabel: string;
+    /** Self video state from camEnabled/shareJoin (director self flag lies). */
+    selfVideoOn: boolean;
+    now: number;
+  },
+): TileSlot[] {
+  const { now, videoByStream } = opts;
+  const seen = new Set<string>();
+  const presentPeers: TilePeerInput[] = [];
+  for (const p of opts.peers) {
+    if (!p.streamID || p.label === "CrewPresence") continue;
+    if (seen.has(p.streamID)) continue;
+    seen.add(p.streamID);
+    presentPeers.push(p);
+  }
+  const presentIds = new Set(presentPeers.map((p) => p.streamID));
+
+  // Resolve the self streamID: the learned ID when it is currently a
+  // visible peer, else the peer entry carrying our display name
+  // (last match wins — a reload overlap shows old + new briefly), else
+  // the learned ID alone (loudness may know it before peers do).
+  let selfIdFromPeers: string | undefined;
+  for (const p of presentPeers) {
+    if (p.label === opts.selfLabel) selfIdFromPeers = p.streamID;
+  }
+  const selfStreamID =
+    opts.selfStreamID && presentIds.has(opts.selfStreamID)
+      ? opts.selfStreamID
+      : (selfIdFromPeers ?? opts.selfStreamID ?? undefined);
+
+  const slots = prev.map((s) => ({ ...s }));
+
+  // Self continuity: our streamID rotates on every guest reload, but
+  // the self seat never moves — update in place.
+  if (selfStreamID) {
+    const selfSlot = slots.find((s) => s.isSelf);
+    if (selfSlot) selfSlot.streamID = selfStreamID;
+  }
+
+  // Remote continuity across a guest reload: a slot whose streamID
+  // vanished but whose label reappeared on a fresh streamID within
+  // the grace window keeps its position under the new streamID. The
+  // new stream starts with video unknown (treated as off until the
+  // director confirms it) so a cam-off reload does not flash a blank
+  // tile over the crow band.
+  const claimed = new Set(slots.map((s) => s.streamID));
+  const rotatedTo = new Set<string>();
+  for (const slot of slots) {
+    if (slot.isSelf || presentIds.has(slot.streamID) || !slot.label) continue;
+    const candidates = presentPeers.filter(
+      (p) =>
+        p.label === slot.label &&
+        !claimed.has(p.streamID) &&
+        p.streamID !== selfStreamID,
+    );
+    if (candidates.length === 1) {
+      slot.streamID = candidates[0]!.streamID;
+      claimed.add(slot.streamID);
+      rotatedTo.add(slot.streamID);
+    }
+  }
+
+  const result: TileSlot[] = [];
+  for (const slot of slots) {
+    const peer = presentPeers.find((p) => p.streamID === slot.streamID);
+    const isPresent =
+      Boolean(peer) ||
+      (slot.isSelf && selfStreamID !== undefined && slot.streamID === selfStreamID);
+    if (peer?.label) slot.label = peer.label;
+    if (slot.isSelf) {
+      slot.videoOn = opts.selfVideoOn;
+    } else if (hasVideoFlag(videoByStream, slot.streamID)) {
+      slot.videoOn = videoByStream![slot.streamID]!;
+    } else if (rotatedTo.has(slot.streamID)) {
+      slot.videoOn = false;
+    }
+    slot.present = isPresent;
+    if (isPresent) slot.lastSeenAt = now;
+    // Absent remote slots vacate once the grace window expires; the
+    // self seat is exempt (AppShell clears the registry on leave).
+    if (!isPresent && !slot.isSelf && now - slot.lastSeenAt > TILE_ABSENT_GRACE_MS) {
+      continue;
+    }
+    result.push(slot);
+  }
+
+  // Append the self seat the first time we publish video (symmetric
+  // with remotes: slots are video seats, capped at TILE_SLOT_CAP).
+  if (
+    selfStreamID &&
+    opts.selfVideoOn &&
+    !result.some((s) => s.isSelf) &&
+    result.length < TILE_SLOT_CAP
+  ) {
+    result.push({
+      streamID: selfStreamID,
+      label: opts.selfLabel,
+      isSelf: true,
+      videoOn: true,
+      present: true,
+      lastSeenAt: now,
+    });
+  }
+
+  // Append newly-visible remote video peers in first-seen (peer-list)
+  // order. Audio-only peers (videoVisible false or not yet reported)
+  // get no slot — exactly as the mixer gives them no tile today.
+  for (const peer of presentPeers) {
+    if (result.length >= TILE_SLOT_CAP) break;
+    if (peer.streamID === selfStreamID) continue;
+    if (result.some((s) => s.streamID === peer.streamID)) continue;
+    if (!hasVideoFlag(videoByStream, peer.streamID)) continue;
+    if (!videoByStream![peer.streamID]) continue;
+    result.push({
+      streamID: peer.streamID,
+      label: peer.label,
+      isSelf: false,
+      videoOn: true,
+      present: true,
+      lastSeenAt: now,
+    });
+  }
+
+  return result;
+}

@@ -1,8 +1,13 @@
-import { forwardRef, useEffect, useState } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 import type { Channel } from "../config";
 import camOffBanner from "../assets/brand/cam-off-banner.webp";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp";
 import welcomeCard from "../assets/brand/welcome-card.webp";
+import {
+  buildTileUrl,
+  tileShouldMount,
+  type TileSlot,
+} from "../lib/viewTiles";
 
 const CROWS_BG_REMOTE =
   "https://raw.githubusercontent.com/SilverServerT/crew-crows/assets/src/assets/brand/cam-slots.webp";
@@ -20,10 +25,76 @@ type Props = {
   frameKey?: string | number;
   /** No cameras connected: show the 4callers stack as the stage background. */
   showSlotsBg?: boolean;
+  /**
+   * `tiles` layout preset: the group guest becomes a hidden offscreen
+   * transport (sole audio/chat/publish path) and per-peer muted view
+   * iframes render in the parent-owned slot grid over the crow
+   * backdrop, which is always behind in this mode. Pop-out is
+   * unaffected (the mixer guest window stays the pop-out surface).
+   */
+  tilesMode?: boolean;
+  tileSlots?: TileSlot[];
+  tileRoom?: string;
+  tilePassword?: string;
 };
 
+/**
+ * One muted view-link tile iframe. Hidden until the VDO page has
+ * loaded plus a short settle delay, so the crow band behind the slot
+ * covers the join wait instead of flashing black.
+ */
+function TileViewFrame({
+  src,
+  title,
+  streamID,
+}: {
+  src: string;
+  title: string;
+  streamID: string;
+}) {
+  const [ready, setReady] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    // Fallback reveal if the load event is somehow missed (hash
+    // navigation within the same frame); onLoad normally wins. The
+    // parent keys this frame by streamID, so a new stream remounts
+    // with ready=false without needing a reset here.
+    const fallback = window.setTimeout(() => setReady(true), 3000);
+    return () => {
+      window.clearTimeout(fallback);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, [src]);
+
+  return (
+    <iframe
+      className={`stage__tile-frame${ready ? " stage__tile-frame--ready" : ""}`}
+      title={title}
+      src={src}
+      data-stream-id={streamID}
+      allow="autoplay;fullscreen"
+      allowFullScreen
+      onLoad={() => {
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => setReady(true), 600);
+      }}
+    />
+  );
+}
+
 export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
-  { channel, iframeSrc, popped = false, showSlotsBg = false, frameKey },
+  {
+    channel,
+    iframeSrc,
+    popped = false,
+    showSlotsBg = false,
+    frameKey,
+    tilesMode = false,
+    tileSlots = [],
+    tileRoom,
+    tilePassword,
+  },
   ref,
 ) {
   // Paint the bundled backdrop instantly (no blank flash while the
@@ -35,8 +106,9 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     img.onload = () => setBgSrc(CROWS_BG_REMOTE);
     img.src = CROWS_BG_REMOTE;
   }, []);
+  const tilesActive = tilesMode && !popped;
   return (
-    <section className="stage">
+    <section className={`stage${tilesActive ? " stage--tiles" : ""}`}>
       {!channel || !iframeSrc ? (
         <div className="stage__idle">
           {popped && channel ? (
@@ -70,6 +142,56 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             </>
           )}
         </div>
+      ) : tilesActive ? (
+        <>
+          {/* Crow backdrop always behind the tiles grid in this mode:
+              empty/cam-off slots reveal their band through the grid. */}
+          <img
+            className="stage__slots-bg"
+            src={bgSrc}
+            onError={() => setBgSrc(camSlotsBackdrop)}
+            alt=""
+            aria-hidden
+          />
+          {/* Hidden offscreen transport guest (2px pattern, same as
+              the presence/code transports): chat, presence, publish
+              and the single audio path. Never visible. */}
+          <iframe
+            key={`${channel.id}:${frameKey ?? ""}`}
+            ref={ref}
+            className="stage__frame stage__frame--transport"
+            title={`VDO.Ninja · ${channel.name}`}
+            src={iframeSrc}
+            allow="camera;microphone;fullscreen;display-capture;autoplay"
+            allowFullScreen
+          />
+          <div className="stage__tiles" aria-label="Camera tiles">
+            {tileSlots.map((slot, i) => (
+              <div
+                key={slot.streamID}
+                className="stage__tile"
+                data-stream-id={slot.streamID}
+                data-tile-index={i}
+                data-tile-self={slot.isSelf ? "yes" : undefined}
+                data-tile-video={slot.videoOn ? "on" : "off"}
+                data-tile-present={slot.present ? "yes" : "no"}
+              >
+                {tileShouldMount(slot) ? (
+                  <TileViewFrame
+                    key={slot.streamID}
+                    src={buildTileUrl({
+                      room: tileRoom,
+                      password: tilePassword,
+                      streamID: slot.streamID,
+                    })}
+                    streamID={slot.streamID}
+                    title={`VDO.Ninja view · ${slot.label ?? slot.streamID}`}
+                  />
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </>
       ) : (
         <>
           <iframe

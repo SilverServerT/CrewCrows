@@ -3,6 +3,7 @@ import { config } from "../config";
 import {
   parsePresenceCounts,
   parsePresenceStreamGroups,
+  parsePresenceStreamVideo,
   parsePresenceVideoCounts,
   type PresenceStreamGroups,
 } from "../lib/vdo";
@@ -12,6 +13,8 @@ type Props = {
   onCounts: (counts: Record<string, number>) => void;
   onStreamGroups?: (groups: PresenceStreamGroups) => void;
   onVideoCounts?: (counts: Record<string, number>) => void;
+  /** Per-stream videoVisible map (tiles layout slot on/off). */
+  onStreamVideo?: (video: Record<string, boolean>) => void;
 };
 
 /**
@@ -19,11 +22,12 @@ type Props = {
  * counts. Renders a 2px offscreen iframe; `&pauseinvisible` on the URL
  * pauses director-side media decoding.
  */
-export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts }: Props) {
+export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts, onStreamVideo }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const onCountsRef = useRef(onCounts);
   const onStreamGroupsRef = useRef(onStreamGroups);
   const onVideoCountsRef = useRef(onVideoCounts);
+  const onStreamVideoRef = useRef(onStreamVideo);
   useEffect(() => {
     onCountsRef.current = onCounts;
   }, [onCounts]);
@@ -33,6 +37,9 @@ export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts 
   useEffect(() => {
     onVideoCountsRef.current = onVideoCounts;
   }, [onVideoCounts]);
+  useEffect(() => {
+    onStreamVideoRef.current = onStreamVideo;
+  }, [onStreamVideo]);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -59,6 +66,7 @@ export function PresenceObserver({ url, onCounts, onStreamGroups, onVideoCounts 
         onCountsRef.current(parsePresenceCounts(payload));
         onStreamGroupsRef.current?.(parsePresenceStreamGroups(payload));
         onVideoCountsRef.current?.(parsePresenceVideoCounts(payload));
+        onStreamVideoRef.current?.(parsePresenceStreamVideo(payload));
       } else if (String(payload.action ?? "").includes("guest")) {
         schedule();
       }
