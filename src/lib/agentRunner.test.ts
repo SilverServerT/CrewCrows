@@ -317,9 +317,8 @@ describe("runAgentJobForConnection: OpenAI-compatible", () => {
       method: "POST",
       timeoutMs: 120000,
     });
-    expect((calls[0]?.headers as Record<string, string>).Authorization).toBe(
-      "Bearer sk-test",
-    );
+    const proxied = calls[0] as { headers: Record<string, string> };
+    expect(proxied.headers.Authorization).toBe("Bearer sk-test");
   });
 
   it("maps netFetch timeouts to AgentExecError timeout", async () => {
