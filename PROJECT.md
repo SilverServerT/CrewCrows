@@ -1,0 +1,230 @@
+# CrewAuCrows / Crew — Project Handoff
+
+_Last updated: 2026-12-22 (evening). Read this first if you are a new model/session picking this project up cold._
+
+## 1. The goal (owner-stated, do not lose this)
+
+A **Discord-like small-group app to communicate and work on/with AI**, for a
+tight-knit crew (~4 people) on desktop Linux first:
+
+1. **Communicate** — channels, voice, video, chat, presence. This is the
+   foundation; everything else hangs off it.
+2. **Work with AI, easily** — adding agents / MCP servers / LLMs must be a
+   first-class, easy flow ("easy adding of agents/mcp/llm" is the whole
+   point). Prefilled per-provider forms, honest probes, secrets handled
+   properly, agents executable from Crew (group-shared Ask, local owner
+   device execution).
+3. **Hotload builds by AI** — an AI (or member) builds something runnable and
+   it loads live in-app for the whole crew to see/use (Ship-inspired
+   browser fan-out), hot-swapping on rebuild. **Not built yet** — design
+   in flight (see §7).
+4. **Code together** — per-member changes (own topics/branches) that can be
+   merged if wanted, through a **verified gate**. Git bind/sync P1–P3 is
+   implemented; landing UX polish is next (see §7).
+5. **Community fun** — presence, the crow aesthetic, playfulness (card-pack
+   pulls in chat already happen via bots).
+
+Reference point: **Ship** (ship-lang.dev) — evaluated Sept/Dec spikes; its
+pinned nightly lacked follow/sync/browser fan-out/editor live-edit, so we
+borrowed its semantics (topics, paused states, verified gate) on top of
+git/jj-style stacked topics instead of depending on Ship itself.
+
+## 2. Repos
+
+| Repo | Path | Remote | Branch | Role |
+|---|---|---|---|---|
+| **Crew** (product) | `~/Projects/crew` | `SilverServerT/crew-crows` | `crew-whisper-playback` | The shipping app. Canonical tech doc: `docs/TECHNICAL.md`. |
+| **CrewAiCrows** (fork) | `~/Projects/CrewAiCrows` | *none* (removed) | `crew-ai-crows` | Prototype lab. Features land here first, get rig-proven, then mirrored to Crew. Identity deliberately diverged (`app.crewaicrows.desktop`, userData `crewai-crows`, no updater feed) so both apps coexist — **never merge identity hunks back**. |
+
+Flow: prototype in fork → rig-verify → mirror to Crew (same behavior,
+adapted to file shapes) → commits in both repos, **push only on owner's
+explicit word** (see §8). Published so far: **v1.16.0** (pushed + tagged,
+predates many local commits below) and the **`assets` branch** (see §5).
+
+Design docs worth reading: `docs/TECHNICAL.md` (Crew §8 URL budget, §9
+cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
+`~/Projects/CrewAiCrows/docs/git-sync-design.md`,
+`~/Projects/CrewAiCrows/docs/agent-contract.md`,
+`~/Projects/CrewAiCrows/docs/view-tiles-design.md`,
+`~/Projects/CrewAiCrows/docs/spikes-2026-12-22.md`. Spike evidence lives in
+`/tmp/opencode/*REPORT.md` — **/tmp is ephemeral; copy verdicts into repo
+docs when they become load-bearing.** Latest design work:
+`/tmp/opencode/connections-design.md` (provider catalog + phased plan),
+`/tmp/opencode/cam-crash-report.md`, `/tmp/opencode/viewlinks-spike/REPORT.md`.
+
+## 3. Stack & architecture (one screen)
+
+- **Electron + React + Vite + TypeScript.** Renderer does almost everything;
+  main process (`electron/main.cjs`) owns windows, permissions, IPC.
+- **Media is VDO.Ninja guests in iframes** (stage mixer guest + hidden
+  director/presence guest). Crew controls them via URL params, legacy
+  `{action:"sendChat"}`-style commands, and a **base64css theme** — the
+  *only* reliable styling channel into the cross-origin iframe.
+- **URL budget is a hard constraint:** nginx returns 414 if the stage URL
+  grows past ~8 KB. Guard test asserts the test URL < 7500 chars; live rig
+  URLs measured 7729–7845 OK, 8205 failed. Every theme byte counts.
+- **Presence/director** (`PresenceObserver`) polls VDO `getDetails`:
+  per-group stream counts, per-stream `videoVisible`, stream→group map.
+  Director/presence events are room-wide — always filter by group map.
+- **Whisper system (owner voice notes):** bridge repo
+  `~/Projects/crew-ai-bridge` renders TTS on PC2 (`/render`), queues per
+  device; Crew polls + plays WAVs (`src/lib/whisper.ts`), transcripts land
+  as chat entries. Standing rule for agents: on task finish/block/input,
+  run the bridge whisper CLI (1–2 spoken sentences, no code/secrets),
+  `--device owner`, voice `kristin` only for Ollama-persona agents else
+  default `amy`. Owner said whispers OK but **no beep sounds** (beeps traced
+  to PipeWire churn / fake-mic tones, not whispers).
+- **Agents:** group-shared Ask jobs (`agentJobs.ts` envelopes over the room
+  data pipe) execute **only on the owner's device** (`agentExec.ts`,
+  Ollama `POST /api/chat` today). Friends bring their own LLM/agent/MCP on
+  their own devices — endpoints are registered in Connections (see §5).
+- **Git sync:** stacked topics per member, fetch→rebase/ff-only, refusal
+  matrix, landing only through the verified gate. Design+code in fork
+  (`docs/git-sync-design.md`), mirrored to Crew.
+- **Layout:** sidebar | chat | stage rail (~340px, tall). Stage presets:
+  `stack` (default; 4 fixed crow-slot rows), `grid`, `row`. Premade crow
+  backdrop (`cam-slots.webp`, 1020×2040) served from GitHub `assets`
+  branch with bundled fallback; per-tile crow placeholders are tiny
+  embedded WebPs (URL budget).
+
+## 4. Feature inventory (what exists today)
+
+Done and committed (verify via `git log` in each repo; recent first):
+
+- **Connections P1+:** provider templates with prefilled forms, separate
+  secrets storage (`crew.connections.secrets.v1`, never exported),
+  template-aware probe, fetch-models, main-process fetch proxy (CORS).
+  Execution today is still Ollama-shaped only — see roadmap.
+- **Camera cap done right:** counts *actual cameras* via director
+  `videoVisible` (not raw streams), 4-cam cap per video channel; at cap,
+  cam is denied and the peer gets a **live audio-only seat** (mic on)
+  instead of silence — on toggle and on join (incl. deferred when counts
+  land late). Code: `src/lib/mediaCaps.ts`, `parsePresenceVideoCounts`.
+- **Stage/backdrop:** 4 fixed crow-slot rows (unconditional `repeat(4,1fr)`);
+  backdrop covers until a *remote* camera is live (incl. while connecting);
+  bundled-first paint → GitHub swap (no load flash); per-tile holders
+  full-width cover-fit.
+- **Video:** capture tiers 1080p/720p(default)/360p with bitrate caps
+  (`trb`), full-res receiver (no `&scale=`), screenshare via `&screenshare`
+  join, stills via renderer `getDisplayMedia` (desktopCapturer hangs here).
+- **Audio:** mic tester (Settings→Audio), loudness normalization (labels vs
+  streamIDs, percent scale), speaking badges, 24h timestamps on by default
+  (toggle in Appearance).
+- **Chat/presence:** code channels + LivePanel, presence chips, agent-status
+  envelopes, join watchdog (creator “Connecting…” cured by remount).
+- **Whisper playback** in Crew (opt-in per device token), transcripts in chat.
+- **Git bind/sync P1–P3** (fork-first, mirrored): bind, stacked topics,
+  ff/rebase sync, refusal matrix, verified-gate landing.
+- **Invite/crew:** invite codes w/ project descriptor, connections kinds
+  (`llm|agent|mcp`) + manual probe (pre-P1 form; see above).
+
+Tests: **222 passing** in both repos at last full run. Lint: a few
+pre-existing warnings only (AppShell refs, ControlBar/Sidebar purity) —
+don't add new ones.
+
+## 5. Publishing state (read carefully)
+
+- **v1.16.0** pushed+tagged (GitHub Release verified). It **predates** all
+  the local commits since (mic tester, tiers, backdrop, caps, 24h, tiles,
+  connections…). Owner pushes only on explicit word — ask, don't assume.
+- **`assets` branch on origin** (orphan, one commit `9a55018`): contains
+  ONLY `src/assets/brand/cam-slots.webp`, served via
+  `https://raw.githubusercontent.com/SilverServerT/crew-crows/assets/src/assets/brand/cam-slots.webp`.
+  App falls back to bundled copy offline/on error. To update artwork:
+  push a new commit on `assets` only (raw branch URL revalidates ~5 min).
+- Everything else (both branches) is **local-only** until owner says go.
+  Next publish presumably bundles the post-1.16.0 work as v1.16.1+/v1.17.0.
+
+## 6. Hard-won constraints & hazards (the stuff that bites)
+
+- **VDO:** theme only via `&base64css=` (preload/insertCSS/protocol-rewrite
+  proven dead). Legacy `{action:"sendChat"}` required (modern API unreliable
+  here). `previewWebcam` latches `activatedStream` with no reset —
+  `publishScreen` command dies after webcam autostart; screenshare must
+  **join with `&screenshare`**. Joined-room `{camera:false}` disables a
+  screenshare publisher's track (guarded by `!shareJoinRef.current`).
+  View-link tiles need the **room-included** form (`?room=…&view=…&viewonly…`);
+  bare `?view=` never connects for room publishers (spike-proven).
+- **Transparency does NOT composite:** `&transparent` guest + always-behind
+  backdrop renders **white on the real display** in this Electron build
+  (OOPIF opaque canvas — spectacle capture + owner's eyes both confirmed;
+  computed styles were all transparent). CDP screenshots flatten alpha to
+  white, so never judge transparency from CDP captures. Current model:
+  opaque guest (bg matched to backdrop canvas `#101814`) + backdrop as
+  **overlay on top** when no remote cam is live.
+- **Rigs:** never touch owner's live app (**CDP 9226**, profile/camera/mic)
+  or ports 5173/5519-adjacent owner stuff with tests. Owner's current
+  window (when running): CDP **9321**, generic dist, real profile,
+  `HOME=/home/silverserver ./node_modules/.bin/electron electron/main.cjs`.
+  Rigs: isolated HOMEs under /tmp, ports 93xx+, fake media unless testing
+  real devices by request, `--disable-gpu` (multi-Electron GPU crashes),
+  `CREW_OZONE=x11` only under Xvfb (never on the real desktop — windows
+  won't map under KWin/Wayland). Kill rigs by port PID (`ss`), **never**
+  `pkill -f electron/main.cjs` in the same command that launches one (the
+  pattern matches your own shell → SIGTERM; use the `[.]` trick and separate
+  commands).
+- **Owner hardware:** C920 webcam is **dying** (spontaneous USB drops,
+  `-71 EPROTO` after port power-cycle; full report
+  `/tmp/opencode/cam-crash-report.md`). Currently on rear port `usb 3-1`;
+  OBS Virtual Camera is the reliable fallback/test input (single-reader
+  exclusive — second guest opening it gets `NotReadableError`). Beeps heard
+  in-session traced to PipeWire link churn during device drops and to
+  Chromium fake-mic tones — not app bugs.
+- **Secrets:** connection secrets live in their own localStorage key, never
+  in exports/logs/chat. Invite codes contain room passwords — never print
+  them; pass in-page only.
+- **Two subagents editing the same repo concurrently** will fight over the
+  git index — partition file ownership explicitly and commit only owned
+  files; verify SHAs with `git cat-file -t` (one subagent once returned a
+  fully fabricated completion report — always re-verify claims).
+
+## 7. Roadmap / in flight (2026-12-22 evening)
+
+- **View-link tiles** (building): per-peer `&view=` iframes in a parent grid
+  → cam-off keeps slot (crow band), Leave vacates. Fork prototype → rig
+  proof → mirror Crew. Default stays `stack` until owner compares.
+- **Connections P2–P4** (design: `/tmp/opencode/connections-design.md`):
+  P2 OpenAI-compatible exec (+Anthropic), P3 OpenCode exec (reused session
+  per connection, **ask-user permission approvals in chat**, HA LAN is the
+  first target), P4 MCP streamable-HTTP **and stdio**.
+- **Hotload builds by AI** (design subagent running): serve a member/agent
+  build dir from Crew main process (loopback + token), shared panel,
+  hot-swap on rebuild, Ship-style follow/switch builds.
+- **Git landing UX** (audit running): propose→verify→land screens,
+  refusal/conflict copy, presence of who's working on what.
+- **Five-person cap re-verify** script ready at
+  `/tmp/opencode/five-person-reverify.mjs` (relaunches G1–G4 rigs; proves
+  owner cam works with G4 audio-only present, G4 cam denied).
+- Then: owner compares tiles vs stack, picks default; publish next
+  version when owner says go.
+
+## 8. Working conventions (owner preferences)
+
+- Owner communication is **terse fragments** (“go”, “full send”, specific
+  asks). Interpret in context, act fast, minimal questions (batch decisions
+  when needed). “Subagent?”/“go full ham” = delegate parallel work.
+- **Whisper rule:** on finish/block/input, send a 1–2 sentence spoken
+  whisper via the bridge CLI (see §3), then keep working. Whispers OK;
+  beep sounds are not (they were infrastructure noise, now understood).
+- Nothing pushed/published without explicit go-ahead (assets branch was
+  the one requested exception). Local commits are free and expected.
+- Verify by execution: tests, builds, rigs, screenshots — evidence over
+  claims. Two processes max on the real desktop; rigs headless.
+- Linux-first. Owner's machine is the dev box (KWin/Wayland, PipeWire).
+
+## 9. Key files index
+
+- `src/lib/vdo.ts` — URL builder, theme CSS (incl. layout grids), presence
+  parsers (`parsePresenceCounts/VideoVisible/VideoCounts/StreamGroups`).
+- `src/lib/mediaCaps.ts` — camera/publisher caps + audio-only seat logic.
+- `src/lib/connections.ts` (+`connectionTemplates.ts`, `connectionSecrets.ts`)
+  — registry, validation, probe, fetch-models, export.
+- `src/lib/agentJobs.ts` / `agentExec.ts` — shared-agent envelopes + Ollama exec.
+- `src/lib/whisper.ts`, `src/lib/micLevel.ts`, `src/components/MicTester.tsx`.
+- `src/components/Stage.tsx` (backdrop swap logic), `AppShell.tsx` (wiring:
+  join watchdog, caps, share, tiles when landed), `PresenceObserver.tsx`.
+- `electron/main.cjs` (+`preload.cjs`) — windows, permissions, `net:fetch` proxy.
+- `src/assets/brand/` — `cam-slots.webp` (remote also on `assets` branch),
+  `slot-*.webp` tiny tile holders (URL budget!), banners.
+- Docs: `docs/TECHNICAL.md` (Crew, canonical), fork `docs/agent-contract.md`,
+  `docs/git-sync-design.md`, `docs/view-tiles-design.md`, `docs/spikes-2026-12-22.md`.
