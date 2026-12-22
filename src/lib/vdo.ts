@@ -315,7 +315,13 @@ export function buildVdoThemeCss(
     .replaceAll("#4fd39f", p.light)
     .replaceAll("#2f9a74", p.strong)
     .replaceAll("#3dba8c", p.accent);
-  const pageBg = backgroundVarsFor(p, light ? "light" : "dark")["--bg-deep"];
+  // Dark guest background matches the premade crow-backdrop canvas
+  // (#101814) exactly, so tile gaps/empty slots read as one continuous
+  // frame with the backdrop behind/around the cameras. Light mode
+  // keeps the token-derived background.
+  const pageBg = light
+    ? backgroundVarsFor(p, "light")["--bg-deep"]
+    : "#101814";
   if (pageBg) themed = themed.replaceAll("#14211c", pageBg);
   // With the camera off, VDO still paints a black disabled self-preview
   // track over the tile; hide it so the slot placeholder crow shows.
