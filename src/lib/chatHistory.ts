@@ -55,7 +55,11 @@ export function loadAllChatHistory(
     const out: Record<string, ChatEntry[]> = {};
     for (const [channelId, entries] of Object.entries(parsed)) {
       if (!Array.isArray(entries)) continue;
-      out[channelId] = entries.filter(isValidEntry);
+      // Cap on load too: a stored blob from an older/tampered version must
+      // not resurrect more than MAX_STORED_PER_CHANNEL into the UI.
+      out[channelId] = entries
+        .filter(isValidEntry)
+        .slice(-MAX_STORED_PER_CHANNEL);
     }
     return out;
   } catch {
@@ -68,6 +72,22 @@ export function loadChatHistory(
   storage: ChatStorage | null = defaultStorage(),
 ): ChatEntry[] {
   return loadAllChatHistory(storage)[channelId] ?? [];
+}
+
+/** Drop one channel's persisted history (e.g. when the room is deleted). */
+export function clearChatHistory(
+  channelId: string,
+  storage: ChatStorage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    const all = loadAllChatHistory(storage);
+    if (!(channelId in all)) return;
+    delete all[channelId];
+    storage.setItem(CHAT_HISTORY_KEY, JSON.stringify(all));
+  } catch {
+    // Quota or parse failures are non-fatal: history is best-effort.
+  }
 }
 
 export function saveChatHistory(

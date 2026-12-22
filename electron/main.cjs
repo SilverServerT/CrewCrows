@@ -128,32 +128,44 @@ function isTrustedRequest(details) {
   }
 }
 
+let downloadHandlerInstalled = false;
+
 function installDownloadHandler() {
+  // session.defaultSession lives for the app's lifetime: a second
+  // listener would stack a second save dialog on every download.
+  if (downloadHandlerInstalled) return;
+  downloadHandlerInstalled = true;
   session.defaultSession.on("will-download", (event, item) => {
-    const itemUrl = item.getURL();
-    if (
-      !itemUrl.startsWith(VDO_ORIGIN) &&
-      !itemUrl.startsWith("blob:") &&
-      !itemUrl.startsWith("data:") &&
-      !itemUrl.startsWith("file://")
-    ) {
+    try {
+      const itemUrl = item.getURL();
+      if (
+        !itemUrl.startsWith(VDO_ORIGIN) &&
+        !itemUrl.startsWith("blob:") &&
+        !itemUrl.startsWith("data:") &&
+        !itemUrl.startsWith("file://")
+      ) {
+        event.preventDefault();
+        return;
+      }
+      const filename = item.getFilename();
+      console.log(`[crew] download requested: ${filename}`);
+      const result = dialog.showSaveDialogSync({
+        defaultPath: filename,
+        filters: [
+          { name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] },
+          { name: "All Files", extensions: ["*"] },
+        ],
+      });
+      if (!result || !result.filePath) {
+        event.preventDefault();
+        return;
+      }
+      item.setSavePath(result.filePath);
+    } catch {
+      // A throwing download handler would surface as an uncaught
+      // exception in the main process; cancel the download instead.
       event.preventDefault();
-      return;
     }
-    const filename = item.getFilename();
-    console.log(`[crew] download requested: ${filename}`);
-    const result = dialog.showSaveDialogSync({
-      defaultPath: filename,
-      filters: [
-        { name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] },
-        { name: "All Files", extensions: ["*"] },
-      ],
-    });
-    if (!result || !result.filePath) {
-      event.preventDefault();
-      return;
-    }
-    item.setSavePath(result.filePath);
   });
 }
 
@@ -198,18 +210,25 @@ function installExternalLinkHandler(win) {
 }
 
 function focusMainWindow() {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    createMainWindow(mainPinned);
-    return;
+  // Called from tray/notification/second-instance callbacks: a throw
+  // here is an uncaught exception in the main process, so never let a
+  // half-destroyed window take the app down with it.
+  try {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createMainWindow(mainPinned);
+      return;
+    }
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  } catch {
+    // Window went away mid-focus; the next activation recreates it.
   }
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
 }
 
 function applyAlwaysOnTop(win, pinned) {
-  win.setAlwaysOnTop(pinned, "screen-saver");
   try {
+    win.setAlwaysOnTop(pinned, "screen-saver");
     win.setVisibleOnAllWorkspaces(pinned, { visibleOnFullScreen: true });
   } catch {
     // Not supported everywhere (e.g. some Linux WMs); always-on-top above
@@ -217,10 +236,24 @@ function applyAlwaysOnTop(win, pinned) {
   }
 }
 
-function broadcastPinned(win, pinned, channel) {
-  if (win && !win.isDestroyed()) {
-    win.webContents.send(channel, pinned);
+/**
+ * Send to a window's renderer without ever throwing: a window can be
+ * destroyed (or its webContents torn down) between the caller's check
+ * and the send. Returns true only when the message was handed off.
+ */
+function sendToWindow(win, channel, payload) {
+  if (!win || win.isDestroyed()) return false;
+  try {
+    if (win.webContents.isDestroyed()) return false;
+    win.webContents.send(channel, payload);
+    return true;
+  } catch {
+    return false;
   }
+}
+
+function broadcastPinned(win, pinned, channel) {
+  sendToWindow(win, channel, pinned);
 }
 
 function setMainPinned(pinned) {
@@ -236,7 +269,7 @@ function setMainPinned(pinned) {
 
 function createMainWindow(pinned) {
   mainPinned = pinned;
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     title: "Crew Crow's",
     width: cli.width || 1180,
     height: cli.height || 760,
@@ -255,40 +288,52 @@ function createMainWindow(pinned) {
       sandbox: true,
     },
   });
+  mainWindow = win;
 
-  applyAlwaysOnTop(mainWindow, mainPinned);
-  installExternalLinkHandler(mainWindow);
+  applyAlwaysOnTop(win, mainPinned);
+  installExternalLinkHandler(win);
 
   // Deliver a deep-link join code queued before this window loaded.
-  mainWindow.webContents.once("did-finish-load", () => {
-    if (pendingJoinCode && !mainWindow.isDestroyed()) {
+  // Bound to this window instance: a stale window finishing load after
+  // a replacement was created must not flush (or steal) the code.
+  win.webContents.once("did-finish-load", () => {
+    if (pendingJoinCode && mainWindow === win) {
       const code = pendingJoinCode;
-      pendingJoinCode = null;
-      mainWindow.webContents.send("crew:join-link", code);
+      if (sendToWindow(win, "crew:join-link", code)) {
+        pendingJoinCode = null;
+      }
     }
   });
 
-  mainWindow.webContents.on("will-navigate", (event, url) => {
+  win.webContents.on("will-navigate", (event, url) => {
     const allowed =
       url.startsWith("file://") ||
       (DEV_URL !== "" && url.startsWith(DEV_URL));
     if (!allowed) event.preventDefault();
   });
 
-  mainWindow.once("ready-to-show", () => {
-    mainWindow.show();
-    mainWindow.focus();
+  win.once("ready-to-show", () => {
+    if (!win.isDestroyed()) {
+      win.show();
+      win.focus();
+    }
   });
-  mainWindow.on("closed", () => {
-    mainWindow = null;
+  win.on("closed", () => {
+    // Identity-checked: a replaced window closing late must not clear
+    // the reference to its successor.
+    if (mainWindow === win) mainWindow = null;
   });
 
+  // A failed load (missing dist, dead dev server) rejects here; an
+  // unhandled rejection would crash the main process.
   if (DEV_URL) {
-    void mainWindow.loadURL(DEV_URL);
+    void win.loadURL(DEV_URL).catch(() => {});
   } else {
-    void mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+    void win
+      .loadFile(path.join(__dirname, "..", "dist", "index.html"))
+      .catch(() => {});
   }
-  return mainWindow;
+  return win;
 }
 
 // ---------------------------------------------------------------------------
@@ -301,7 +346,7 @@ function createStageWindow(url, title) {
     return stageWindow;
   }
 
-  stageWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     title: title ? `Crew Crow's · ${title}` : "Crew Crow's stage",
     width: 480,
     height: 300,
@@ -318,35 +363,59 @@ function createStageWindow(url, title) {
       sandbox: true,
     },
   });
+  stageWindow = win;
 
-  applyAlwaysOnTop(stageWindow, stagePinned);
-  installExternalLinkHandler(stageWindow);
+  applyAlwaysOnTop(win, stagePinned);
+  installExternalLinkHandler(win);
 
-  stageWindow.on("closed", () => {
-    stageWindow = null;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("stage:closed");
+  win.on("closed", () => {
+    const isCurrent = stageWindow === win;
+    if (isCurrent) stageWindow = null;
+    // Notify the main renderer only when no replacement stage is
+    // current. closeStageWindow detaches first, so a programmatic
+    // close with no reopen still reports "stage:closed" (re-dock),
+    // while a close+reopen (repop) must not let the stale window's
+    // late "closed" clobber the new window or falsely re-dock.
+    if (isCurrent || !stageWindow) {
+      sendToWindow(mainWindow, "stage:closed");
     }
   });
 
   const page = path.join(__dirname, "stage.html");
-  void stageWindow.loadFile(page, {
-    search: `url=${encodeURIComponent(url)}`,
-  });
-  return stageWindow;
+  void win
+    .loadFile(page, {
+      search: `url=${encodeURIComponent(url)}`,
+    })
+    .catch(() => {});
+  return win;
 }
 
 function closeStageWindow() {
   if (stageWindow && !stageWindow.isDestroyed()) {
-    stageWindow.close();
+    const win = stageWindow;
+    // Detach before closing so an immediate reopen (repop awaits
+    // closeStage, then openStage) creates a fresh window instead of
+    // focusing the dying one; the stale "closed" is identity-guarded.
+    stageWindow = null;
+    try {
+      win.close();
+    } catch {
+      // Window already gone.
+    }
+  } else {
+    stageWindow = null;
   }
-  stageWindow = null;
 }
 
 // ---------------------------------------------------------------------------
 // IPC
 // ---------------------------------------------------------------------------
+let ipcRegistered = false;
+
 function registerIpc() {
+  // ipcMain.handle throws on a duplicate channel registration.
+  if (ipcRegistered) return;
+  ipcRegistered = true;
   ipcMain.handle("window:focus", () => {
     focusMainWindow();
   });
@@ -377,7 +446,12 @@ function registerIpc() {
     await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
   });
   ipcMain.handle("update:quitAndInstall", () => {
-    if (updateDownloadedVersion) autoUpdater.quitAndInstall();
+    if (!updateDownloadedVersion) return;
+    try {
+      autoUpdater.quitAndInstall();
+    } catch {
+      // Update no longer installable; renderer keeps its banner state.
+    }
   });
   ipcMain.handle("window:isPinned", () => mainPinned);
   ipcMain.handle("window:setPinned", (_event, pinned) => setMainPinned(pinned));
@@ -401,7 +475,11 @@ function registerIpc() {
       return false;
     }
     if (parsed.origin !== VDO_ORIGIN) return false;
-    createStageWindow(url, typeof opts.title === "string" ? opts.title : "");
+    try {
+      createStageWindow(url, typeof opts.title === "string" ? opts.title : "");
+    } catch {
+      return false;
+    }
     return true;
   });
 
@@ -416,15 +494,15 @@ function registerIpc() {
 
   // Main renderer -> stage page: VDO iframe-API commands.
   ipcMain.on("stage:command", (_event, message) => {
-    if (stageWindow && !stageWindow.isDestroyed() && message && typeof message === "object") {
-      stageWindow.webContents.send("stage:command", message);
+    if (message && typeof message === "object") {
+      sendToWindow(stageWindow, "stage:command", message);
     }
   });
 
   // Stage page -> main renderer: VDO events forwarded from its iframe.
   ipcMain.on("stage:event-forward", (_event, payload) => {
-    if (mainWindow && !mainWindow.isDestroyed() && payload && typeof payload === "object") {
-      mainWindow.webContents.send("stage:event", payload);
+    if (payload && typeof payload === "object") {
+      sendToWindow(mainWindow, "stage:event", payload);
     }
   });
 }
@@ -458,6 +536,9 @@ function resolveTrayIcon() {
 }
 
 function createTray() {
+  // Overwriting a live tray would orphan its icon (unreachable, never
+  // destroyed); reuse the existing one instead.
+  if (tray && !tray.isDestroyed()) return;
   try {
     tray = new Tray(nativeImage.createFromPath(resolveTrayIcon()));
     tray.setToolTip("Crew Crow's");
@@ -474,10 +555,13 @@ function createTray() {
 const UPDATE_RELEASES_URL =
   "https://github.com/SilverServerT/crew-crows/releases/latest";
 let updateDownloadedVersion = null;
+let autoUpdateTimer = null;
+let autoUpdateInterval = null;
+let autoUpdatesInstalled = false;
 
 function broadcastUpdate(payload) {
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send("crew-update", payload);
+    sendToWindow(win, "crew-update", payload);
   }
 }
 
@@ -487,7 +571,10 @@ function majorOf(version) {
 }
 
 function setupAutoUpdates() {
-  if (!app.isPackaged) return;
+  // One set of updater listeners/timers per process: re-registering
+  // would duplicate broadcasts and background downloads.
+  if (!app.isPackaged || autoUpdatesInstalled) return;
+  autoUpdatesInstalled = true;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-available", (info) => {
@@ -521,8 +608,17 @@ function setupAutoUpdates() {
   const check = () => {
     void autoUpdater.checkForUpdates().catch(() => {});
   };
-  setTimeout(check, 8000).unref?.();
-  setInterval(check, 60 * 60 * 1000).unref?.();
+  autoUpdateTimer = setTimeout(check, 8000);
+  autoUpdateTimer.unref?.();
+  autoUpdateInterval = setInterval(check, 60 * 60 * 1000);
+  autoUpdateInterval.unref?.();
+}
+
+function stopAutoUpdates() {
+  if (autoUpdateTimer) clearTimeout(autoUpdateTimer);
+  if (autoUpdateInterval) clearInterval(autoUpdateInterval);
+  autoUpdateTimer = null;
+  autoUpdateInterval = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -560,13 +656,23 @@ function forwardCrewJoinCode(code) {
   pendingJoinCode = code;
   // Main window only: the renderer that owns crews/state. The pop-out
   // stage window never receives invite codes.
-  if (
-    mainWindow &&
-    !mainWindow.isDestroyed() &&
-    !mainWindow.webContents.isLoading()
-  ) {
-    mainWindow.webContents.send("crew:join-link", code);
-    pendingJoinCode = null;
+  let loaded = false;
+  try {
+    loaded =
+      Boolean(mainWindow) &&
+      !mainWindow.isDestroyed() &&
+      !mainWindow.webContents.isLoading();
+  } catch {
+    loaded = false; // webContents already torn down; stay queued.
+  }
+  if (loaded) {
+    // Clear only on a successful handoff: if the send fails (window
+    // torn down mid-delivery) the code stays queued for the next
+    // window's did-finish-load instead of being lost or crashing
+    // the second-instance/open-url caller.
+    if (sendToWindow(mainWindow, "crew:join-link", code)) {
+      pendingJoinCode = null;
+    }
   }
 }
 
@@ -632,6 +738,7 @@ if (!hasLock) {
   });
 
   app.on("will-quit", () => {
+    stopAutoUpdates();
     if (tray && !tray.isDestroyed()) tray.destroy();
     tray = null;
   });

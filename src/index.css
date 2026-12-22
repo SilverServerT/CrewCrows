@@ -209,6 +209,19 @@ button {
   cursor: pointer;
 }
 
+/* Visible keyboard focus for custom buttons/links. Inputs/selects keep
+   their own :focus ring below (their outline:none rules win on
+   specificity), so this only adds outlines where none existed. */
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  outline-offset: 2px;
+}
+
+/* Programmatically focused dialog container must not show a ring. */
+.settings-popup:focus {
+  outline: none;
+}
+
 .boot {
   min-height: 100%;
   display: grid;
@@ -316,7 +329,7 @@ button {
 
 .field input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .gate__error {
@@ -351,7 +364,7 @@ button {
 .gate-mode__btn--active {
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
   border-color: transparent;
-  color: #042218;
+  color: var(--btn-text, #042218);
   font-weight: 600;
 }
 
@@ -359,7 +372,7 @@ button {
 .btn {
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 0.7rem 1.1rem;
+  padding: 0.5rem 0.95rem;
   background: var(--bg-elevated);
   color: var(--text);
   transition: background 0.15s ease, transform 0.15s ease;
@@ -402,7 +415,7 @@ button {
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.45rem;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -489,7 +502,7 @@ button {
 
 .sidebar__section {
   display: grid;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .sidebar__section--grow {
@@ -530,7 +543,7 @@ button {
 }
 
 .sidebar__footer .btn {
-  padding: 0.55rem 0.6rem;
+  padding: 0.45rem 0.6rem;
   font-size: 0.82rem;
   white-space: nowrap;
   overflow: hidden;
@@ -547,16 +560,16 @@ button {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.25rem;
+  gap: 0.18rem;
 }
 
 .channel {
   width: 100%;
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.48rem 0.65rem;
+  padding: 0.34rem 0.6rem;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -595,7 +608,7 @@ button {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.34rem 0.55rem;
+  padding: 0.28rem 0.55rem;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -613,9 +626,9 @@ button {
 }
 
 .crew-btn__avatar {
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -917,6 +930,28 @@ button {
   .accent-swatch {
     transition: none;
   }
+
+  .accent-swatch:hover {
+    transform: none;
+  }
+
+  /* Speaking badge still swaps image; drop the scale pop. */
+  .ctrl--speaking .crow-badge {
+    transform: none;
+  }
+
+  .btn,
+  .member__meter > i,
+  .volmeter > i {
+    transition: none;
+  }
+
+  .gate__glow,
+  .gate__panel,
+  .stage__idle,
+  .controls__live[data-on='true'] {
+    animation: none;
+  }
 }
 
 .crow-avatar {
@@ -997,6 +1032,11 @@ button {
   cursor: pointer;
 }
 
+.theme-mode-btn:hover:not(.theme-mode-btn--active) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 .theme-mode-btn--active {
   color: var(--text);
   border-color: var(--accent-text, var(--accent));
@@ -1012,27 +1052,116 @@ button {
   position: fixed;
   inset: 0;
   z-index: 40;
+  background: color-mix(in srgb, var(--bg-deep) 58%, transparent);
 }
 
 .settings-popup {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 8px);
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   z-index: 41;
-  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  width: min(920px, calc(100vw - 3rem));
+  height: min(660px, calc(100vh - 3rem));
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--bg-panel);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.settings-close {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0.2rem 0.55rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.settings-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 190px;
+  flex-shrink: 0;
+  padding: 0.9rem 0.6rem;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-deep) 55%, var(--bg-panel));
+}
+
+.settings-nav-btn {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.settings-nav-btn--active {
+  color: var(--text);
+  border-color: var(--line);
+  background: var(--bg-elevated);
 }
 
 .settings-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   display: grid;
-  gap: 1rem;
-  max-height: 52vh;
+  gap: 1.4rem;
+  align-content: start;
+  padding: 1.1rem 1.4rem 1.6rem;
   overflow-y: auto;
   scrollbar-width: none;
+}
+
+@media (max-width: 640px) {
+  .settings-body {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    width: auto;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .settings-nav-btn {
+    white-space: nowrap;
+  }
 }
 
 .settings-group {
@@ -1180,7 +1309,7 @@ button {
 
 .start-join-input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .channel__glyph {
@@ -1188,15 +1317,9 @@ button {
   opacity: 0.9;
 }
 
-.channel__mode {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
-}
 
 .member {
-  padding: 0.35rem 0.65rem;
+  padding: 0.28rem 0.65rem;
   color: var(--text-dim);
   font-size: 0.92rem;
   display: flex;
@@ -1243,7 +1366,7 @@ button {
 
 .mic-select:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .mic-select:disabled {
@@ -1300,7 +1423,7 @@ button {
 
 .name-edit input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .name-edit__btn {
@@ -1409,7 +1532,7 @@ button {
 
 .controls__live[data-on='true'] {
   background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent);
   animation: pulse 2s ease infinite;
 }
 
@@ -1456,7 +1579,7 @@ button {
 }
 
 .ctrl--pinned {
-  color: #042218;
+  color: var(--btn-text, #042218);
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
   border-color: transparent;
   font-weight: 600;
@@ -1485,7 +1608,7 @@ button {
 
 .volmeter--speaking {
   border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .volmeter--speaking > i {
@@ -1725,7 +1848,7 @@ button {
 
 .chat__form input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px rgba(61, 186, 140, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .chat__form input:disabled {
@@ -1795,6 +1918,103 @@ button {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
   color: var(--text);
   font-size: 0.9rem;
+}
+
+.connections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.connections__hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.connections__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connections__row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-deep);
+}
+
+.connections__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.connections__name {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.connections__kind {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-dim);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.connections__url {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connections__meta {
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}
+
+.connections__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.connections__btn {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.78rem;
+  text-decoration: none;
+}
+
+.connections__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+/* .btn--ghost is width:100% (sidebar rows); hug content in the wide pane. */
+.connections__form .room-create__btn {
+  width: auto;
 }
 
 .stage-wrap {
@@ -1932,7 +2152,7 @@ button {
 .channel__count--on {
   background: var(--accent);
   border-color: transparent;
-  color: #042218;
+  color: var(--btn-text, #042218);
 }
 
 .presence-frame {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearChatHistory,
   loadChatHistory,
   saveChatHistory,
   type ChatEntry,
@@ -58,6 +59,28 @@ describe("chat history storage", () => {
     );
     const loaded = loadChatHistory("general", s);
     expect(loaded.map((e) => e.id)).toEqual([2, 3]);
+  });
+
+  it("caps oversize stored blobs on load", () => {
+    const s = fakeStorage();
+    const many = Array.from({ length: 150 }, (_, i) => entry(i + 1, `m${i + 1}`));
+    s.setItem("crew.chatHistory.v1", JSON.stringify({ general: many }));
+    const loaded = loadChatHistory("general", s);
+    expect(loaded).toHaveLength(100);
+    expect(loaded[0]?.text).toBe("m51");
+    expect(loaded.at(-1)?.text).toBe("m150");
+  });
+
+  it("clears one channel's history without touching others", () => {
+    const s = fakeStorage();
+    saveChatHistory("general", [entry(1)], s);
+    saveChatHistory("voice", [entry(2)], s);
+    clearChatHistory("general", s);
+    expect(loadChatHistory("general", s)).toEqual([]);
+    expect(loadChatHistory("voice", s)).toHaveLength(1);
+    // Clearing a missing channel is a no-op.
+    clearChatHistory("missing", s);
+    expect(loadChatHistory("voice", s)).toHaveLength(1);
   });
 
   it("survives corrupt storage", () => {

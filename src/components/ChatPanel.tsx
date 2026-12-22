@@ -25,6 +25,13 @@ export type { ChatEntry } from "../lib/chatHistory";
 
 type Props = {
   channelName: string | null;
+  /**
+   * Stable per-channel identity (e.g. "<crewId>:<channelId>") used to reset
+   * composer/scroll state on channel change. Display names can collide
+   * between channels, so identity must not be the name. Falls back to
+   * channelName when omitted.
+   */
+  channelKey?: string | null;
   messages: ChatEntry[];
   /** Display names currently in the channel (for @mention autocomplete). */
   mentionNames?: string[];
@@ -55,6 +62,7 @@ function formatChatTime(ts: number): string {
 
 export function ChatPanel({
   channelName,
+  channelKey,
   messages,
   mentionNames,
   onChatWidthChange,
@@ -80,20 +88,45 @@ export function ChatPanel({
 
   const atBottomRef = useRef(true);
   const prevChannelRef = useRef<string | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const [showJump, setShowJump] = useState(false);
+
+  const channelIdentity = channelKey ?? channelName;
+  const channelIdentityRef = useRef(channelIdentity);
+  useEffect(() => {
+    channelIdentityRef.current = channelIdentity;
+  }, [channelIdentity]);
+
+  // A resize drag registers window listeners outside React's lifecycle;
+  // never leave them (or a pending commit) behind on unmount.
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    },
+    [],
+  );
 
   // Follow new messages only while pinned to the bottom; when the user
   // has scrolled up, show a jump-to-latest pill instead of yanking them.
+  // On a channel change, also drop channel-scoped composer state (draft,
+  // error, lightbox, emoji picker): carrying a draft into the new channel
+  // would send it to the wrong room.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (prevChannelRef.current !== channelName) {
-      prevChannelRef.current = channelName;
+    if (prevChannelRef.current !== channelIdentity) {
+      prevChannelRef.current = channelIdentity;
       atBottomRef.current = true;
       setShowJump(false);
       setCursor(null);
       setMentionIndex(0);
       setDismissedMention(null);
+      setDraft("");
+      setError(null);
+      setLightbox(null);
+      setShowEmoji(false);
+      setDragOver(false);
       el.scrollTop = el.scrollHeight;
       return;
     }
@@ -102,7 +135,7 @@ export function ChatPanel({
     } else {
       setShowJump(true);
     }
-  }, [messages, channelName]);
+  }, [messages, channelIdentity]);
 
   function onListScroll() {
     const el = scrollRef.current;
@@ -133,28 +166,50 @@ export function ChatPanel({
 
   function onResizePointerDown(e: React.PointerEvent) {
     e.preventDefault();
+    // Finish any previous drag's listeners first (e.g. its pointerup was
+    // missed); normally the up/cancel handler already cleared the ref.
+    resizeCleanupRef.current?.();
+    const target = e.currentTarget as HTMLElement;
     // Capture so moves over the cross-origin stage iframe still reach us.
     try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      target.setPointerCapture(e.pointerId);
     } catch {
       // Pointer capture unavailable — window listeners still get moves outside the iframe.
     }
     const startX = e.clientX;
     const startW = panelRef.current?.getBoundingClientRect().width ?? 300;
     let lastW = startW;
+    let done = false;
+    const teardown = (commit: boolean) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      resizeCleanupRef.current = null;
+      try {
+        if (target.hasPointerCapture?.(e.pointerId)) {
+          target.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Capture already released (pointerup/cancel auto-release).
+      }
+      // pointercancel commits too: moves already applied the live width,
+      // so persisting it keeps storage in sync with what is on screen.
+      // Unmount teardown passes commit=false (parent is going away).
+      if (commit) onChatWidthCommit?.(lastW);
+    };
     const move = (ev: PointerEvent) => {
       lastW = Math.round(
         Math.min(560, Math.max(180, startW + (ev.clientX - startX))),
       );
       onChatWidthChange?.(lastW);
     };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      onChatWidthCommit?.(lastW);
-    };
+    const finish = () => teardown(true);
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    resizeCleanupRef.current = () => teardown(false);
   }
 
   function onDraftChange(e: ChangeEvent<HTMLInputElement>) {
@@ -170,10 +225,16 @@ export function ChatPanel({
 
   async function handleImageFile(file: File | undefined) {
     if (!file || !canChat) return;
+    const identityAtStart = channelIdentity;
     setBusy(true);
     setError(null);
     try {
       const dataUrl = await fileToChatImage(file);
+      // The channel may have switched while the file was processing; the
+      // captured onSendImage targets the old channel, so sending now
+      // would write this image (and the new channel's history list) into
+      // the wrong channel. Drop it instead.
+      if (channelIdentityRef.current !== identityAtStart) return;
       atBottomRef.current = true;
       setShowJump(false);
       onSendImage(dataUrl, file.name);
@@ -527,16 +588,16 @@ export function ChatPanel({
                 className="btn btn--primary chat__download"
                 onClick={async (e) => {
                   e.stopPropagation();
+                  let url: string | null = null;
                   try {
                     const blob = await (await fetch(lightbox.src)).blob();
-                    const url = URL.createObjectURL(blob);
+                    url = URL.createObjectURL(blob);
                     const a = document.createElement("a");
                     a.href = url;
                     a.download = lightbox.name;
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
                   } catch {
                     // Fall back to the data URL directly.
                     const a = document.createElement("a");
@@ -545,6 +606,16 @@ export function ChatPanel({
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
+                  } finally {
+                    // Revoke even if the click path threw after creating
+                    // the URL (previously scheduled only on success).
+                    if (url) {
+                      const created = url;
+                      window.setTimeout(
+                        () => URL.revokeObjectURL(created),
+                        4000,
+                      );
+                    }
                   }
                 }}
               >

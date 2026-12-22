@@ -28,7 +28,9 @@ window.addEventListener("message", (event) => {
 });
 
 // Forward commands from the main Crew window into the VDO iframe.
-bridge.onCommand((message) => {
+// Optional chaining keeps a missing/failed preload from killing the
+// whole page script (buttons included) on load.
+bridge?.onCommand((message) => {
   frame.contentWindow?.postMessage(message, VDO_ORIGIN);
 });
 
@@ -37,14 +39,14 @@ function reflectPinned(pinned) {
   pinButton.textContent = pinned ? "Pinned" : "Pin";
 }
 
-void bridge.isPinned().then(reflectPinned);
-bridge.onPinnedChanged(reflectPinned);
+void bridge?.isPinned().then(reflectPinned).catch(() => {});
+bridge?.onPinnedChanged(reflectPinned);
 
 pinButton.addEventListener("click", () => {
   const next = pinButton.getAttribute("aria-pressed") !== "true";
-  void bridge.setPinned(next).then(reflectPinned);
+  void bridge?.setPinned(next).then(reflectPinned).catch(() => {});
 });
 
 closeButton.addEventListener("click", () => {
-  bridge.close();
+  bridge?.close();
 });
