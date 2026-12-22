@@ -119,13 +119,13 @@ Done and committed (verify via `git log` in each repo; recent first):
 - **Invite/crew:** invite codes w/ project descriptor, connections kinds
   (`llm|agent|mcp`) + manual probe (pre-P1 form; see above).
 
-Tests: **262 Vitest** in Crew (222 + 40 for caps/tiles/connections) + 44
-`electron/gitRunner.check.cjs` checks; fork adds hotload tests. Lint: 4
-pre-existing warnings only (AppShell refs/set-state-in-effect,
-ControlBar/Sidebar purity) — don't add new ones. CI
-(`.github/workflows/ci.yml`) gates every push/PR on lint + tests +
-electron checks + generic build; `release.yml` runs the same gate before
-publishing a tag.
+Tests: **273 Vitest** in both repos (262 + 11 hotload) + 52 `node:test`
+checks (`electron/gitRunner.check.cjs` 44 + `hotloadServer.check.cjs` 8;
+`npm run test:electron`). Lint: 4 pre-existing warnings only (AppShell
+refs/set-state-in-effect, ControlBar/Sidebar purity) — don't add new
+ones. CI (`.github/workflows/ci.yml`) gates every push/PR on lint + tests
++ electron checks + generic build; `release.yml` runs the same gate
+before publishing a tag.
 
 ## 5. Publishing state (read carefully)
 
@@ -261,12 +261,17 @@ Landed & committed (both repos, local-only unless noted):
 
 Running at handoff (check these first on pickup):
 
-- **HotloadBuild — LANDED IN FORK** (`6837a38`, 14 files, +2688): replica-per-device
-  hotload (design: `docs/design/hotload-design.md`; owner chose option 1 —
-  bytes via git sync, loopback token serving, CodePanel preview, chat cards).
-  Fork green (273 Vitest + 52 node:test checks, build OK, 4 lint warnings
-  baseline). Evidence: `/tmp/opencode/hotload-evidence/` (copy to repo if
-  load-bearing). **Pending mirror to Crew + independent rig re-check.**
+- **HotloadBuild — LANDED IN BOTH** (fork `6837a38` + post-rig fixes in
+  `a81eafa`; Crew mirror `b51906e`): replica-per-device hotload (design:
+  `docs/design/hotload-design.md`; owner chose option 1 — bytes via git
+  sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
+  in fork (publish/open, local hot-swap, sync-needed divergence, follow
+  pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
+  verified in Crew. Every commit green: 273 Vitest + 52 node:test checks,
+  build OK, 4 lint warnings baseline. Evidence:
+  `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
+  **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
+  before hotload works there.**
 - **MergeMasterDesign — DONE** (`ses_d6076290dffe3hvRV6VyJ2aphj`): design at
   `docs/design/merge-master-design.md` (655 lines): landing protocol
   (proposed→queued→verifying→ready→landing→landed, plus bounced/escalated),
