@@ -2343,7 +2343,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     showSlotsBg={Boolean(
                       channel &&
                         !camEnabled &&
-                        (roomCounts?.[channel.id] ?? 1) <= 1,
+                        (!connected ||
+                          (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                     )}
                   />
                 </div>
@@ -2385,7 +2386,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 showSlotsBg={Boolean(
                   channel &&
                     !camEnabled &&
-                    (roomCounts?.[channel.id] ?? 1) <= 1,
+                    (!connected ||
+                      (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                 )}
               />
             )}
