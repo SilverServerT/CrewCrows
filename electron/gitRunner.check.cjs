@@ -7,12 +7,16 @@ const path = require("node:path");
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  introspect,
   parseAheadBehind,
   parseBranch,
+  parseBranchList,
   parsePorcelain,
   detectInProgress,
   decideSync,
   syncRepo,
+  listBranches,
+  switchBranch,
 } = require("./gitRunner.cjs");
 
 describe("parsePorcelain", () => {
@@ -65,6 +69,68 @@ describe("parseBranch", () => {
     assert.equal(parseBranch(""), null);
     assert.equal(parseBranch("-leading-dash"), null);
     assert.equal(parseBranch("has space"), null);
+  });
+});
+
+describe("parseBranchList", () => {
+  it("parses the current marker and non-current branches", () => {
+    // Real git writes " " (space), not "", for non-current branches.
+    const text =
+      "main\tabc123def456\t*\n" +
+      "feature-x\t0123456789ab\t \n" +
+      "feat/ui\tdeadbeefcafe\t\n";
+    assert.deepEqual(parseBranchList(text), [
+      { name: "main", head: "abc123def456", current: true },
+      { name: "feature-x", head: "0123456789ab", current: false },
+      { name: "feat/ui", head: "deadbeefcafe", current: false },
+    ]);
+  });
+
+  it("caps the list at 200 entries", () => {
+    const lines = Array.from({ length: 205 }, (_, i) =>
+      i === 0
+        ? `branch-${i}\t0123456789ab\t*`
+        : `branch-${i}\t0123456789ab\t`,
+    );
+    const out = parseBranchList(lines.join("\n"));
+    assert.equal(out.length, 200);
+    assert.equal(out[0].name, "branch-0");
+    assert.equal(out[0].current, true);
+    assert.equal(out[199].name, "branch-199");
+  });
+
+  it("skips malformed lines", () => {
+    const text =
+      "no-tabs-here\n" +
+      "only\ttwofields\n" +
+      "too\tmany\tfields\there\n" +
+      "badhead\tzzzzzzzz\t*\n" +
+      "emptyhead\t\t*\n" +
+      "badmarker\tabc123def456\t?\n" +
+      "\n" +
+      "ok-branch\tabc123def456\t*\n";
+    assert.deepEqual(parseBranchList(text), [
+      { name: "ok-branch", head: "abc123def456", current: true },
+    ]);
+  });
+
+  it("skips invalid branch names", () => {
+    const text =
+      "-leading-dash\tabc123def456\t*\n" +
+      "has space\tabc123def456\t\n" +
+      "../evil\tabc123def456\t\n" +
+      "\tabc123def456\t\n" +
+      "good-branch\t0123456789ab\t*\n";
+    assert.deepEqual(parseBranchList(text), [
+      { name: "good-branch", head: "0123456789ab", current: true },
+    ]);
+  });
+
+  it("never throws on empty or non-string input", () => {
+    assert.deepEqual(parseBranchList(""), []);
+    assert.deepEqual(parseBranchList(null), []);
+    assert.deepEqual(parseBranchList(undefined), []);
+    assert.deepEqual(parseBranchList(42), []);
   });
 });
 
@@ -197,6 +263,23 @@ async function withRig(seedFiles, fn) {
   }
 }
 
+/** Rig + local feature-x branch (distinct commit) in cloneA, back on main. */
+async function withBranchRig(fn) {
+  await withRig({ "file1.txt": "one\n" }, async (rig) => {
+    const { cloneA } = rig;
+    await git(cloneA, ["switch", "-c", "feature-x"]);
+    await fs.promises.writeFile(
+      path.join(cloneA, "feature.txt"),
+      "feature\n",
+    );
+    await commitAll(cloneA, "feature commit");
+    const featureHead = await headOf(cloneA);
+    await git(cloneA, ["switch", "main"]);
+    const mainHead = await headOf(cloneA);
+    await fn({ ...rig, featureHead, mainHead });
+  });
+}
+
 describe("syncRepo integration (temp bare remote)", () => {
   it("(a) fast-forwards a clean behind clone", async () => {
     await withRig({ "file1.txt": "one\n" }, async ({ cloneA, cloneB }) => {
@@ -306,6 +389,148 @@ describe("syncRepo integration (temp bare remote)", () => {
       assert.equal(await detectInProgress(cloneA), false);
       await fs.promises.mkdir(path.join(cloneA, ".git", "rebase-merge"));
       assert.equal(await detectInProgress(cloneA), true);
+    });
+  });
+});
+
+describe("branch switching integration (temp repos)", () => {
+  it("(a) listBranches shows main (current) and feature-x", async () => {
+    await withBranchRig(async ({ cloneA, featureHead, mainHead }) => {
+      const branches = await listBranches(cloneA);
+      const byName = new Map(branches.map((b) => [b.name, b]));
+      assert.equal(byName.size, 2);
+      assert.deepEqual(byName.get("main"), {
+        name: "main",
+        head: mainHead.slice(0, 12),
+        current: true,
+      });
+      assert.deepEqual(byName.get("feature-x"), {
+        name: "feature-x",
+        head: featureHead.slice(0, 12),
+        current: false,
+      });
+    });
+  });
+
+  it("(b) switchBranch cleanly switches to feature-x", async () => {
+    await withBranchRig(async ({ cloneA, featureHead }) => {
+      const { status } = await switchBranch(cloneA, "feature-x");
+
+      assert.equal(status.branch, "feature-x");
+      assert.equal(status.head, featureHead.slice(0, 12));
+      assert.equal(await headOf(cloneA), featureHead);
+      assert.equal(
+        await fs.promises.readFile(path.join(cloneA, "feature.txt"), "utf8"),
+        "feature\n",
+      );
+    });
+  });
+
+  it("(c) tracked-dirty refuses with code dirty, HEAD unchanged", async () => {
+    await withBranchRig(async ({ cloneA }) => {
+      const before = await headOf(cloneA);
+      await fs.promises.appendFile(
+        path.join(cloneA, "file1.txt"),
+        "dirty edit\n",
+      );
+
+      await assert.rejects(switchBranch(cloneA, "feature-x"), (err) => {
+        assert.equal(err.code, "dirty");
+        assert.equal(err.stderr, undefined);
+        return true;
+      });
+      assert.equal(await headOf(cloneA), before);
+      assert.equal((await introspect(cloneA)).branch, "main");
+    });
+  });
+
+  it("(d) unknown branch refuses with invalid-branch", async () => {
+    await withBranchRig(async ({ cloneA }) => {
+      const before = await headOf(cloneA);
+
+      await assert.rejects(switchBranch(cloneA, "nope"), (err) => {
+        assert.equal(err.code, "invalid-branch");
+        assert.equal(err.stderr, undefined);
+        return true;
+      });
+      assert.equal(await headOf(cloneA), before);
+    });
+  });
+
+  it("(e) traversal / leading-dash / dotted names refuse invalid-branch", async () => {
+    await withBranchRig(async ({ cloneA }) => {
+      const before = await headOf(cloneA);
+      for (const bad of ["../evil", "-x", "a..b", "foo/", "foo."]) {
+        await assert.rejects(switchBranch(cloneA, bad), (err) => {
+          assert.equal(err.code, "invalid-branch");
+          assert.equal(err.stderr, undefined);
+          return true;
+        });
+      }
+      assert.equal(await headOf(cloneA), before);
+    });
+  });
+
+  it("(f) detached HEAD can switch to a named branch", async () => {
+    await withBranchRig(async ({ cloneA, mainHead }) => {
+      await git(cloneA, ["checkout", mainHead]);
+      assert.equal((await introspect(cloneA)).branch, null);
+
+      const { status } = await switchBranch(cloneA, "main");
+
+      assert.equal(status.branch, "main");
+      assert.equal(status.head, mainHead.slice(0, 12));
+      assert.equal(await headOf(cloneA), mainHead);
+    });
+  });
+
+  it("(g) switching to the current branch is a no-op success", async () => {
+    await withBranchRig(async ({ cloneA }) => {
+      const before = await headOf(cloneA);
+
+      const { status } = await switchBranch(cloneA, "main");
+
+      assert.equal(status.branch, "main");
+      assert.equal(status.head, before.slice(0, 12));
+      assert.equal(await headOf(cloneA), before);
+    });
+  });
+
+  it("(h) refuses while an operation is in progress", async () => {
+    await withBranchRig(async ({ cloneA }) => {
+      const before = await headOf(cloneA);
+      await fs.promises.mkdir(path.join(cloneA, ".git", "rebase-merge"));
+
+      await assert.rejects(switchBranch(cloneA, "feature-x"), (err) => {
+        assert.equal(err.code, "in-progress");
+        assert.equal(err.stderr, undefined);
+        return true;
+      });
+      assert.equal(await headOf(cloneA), before);
+    });
+  });
+
+  it("maps an untracked-collision checkout failure to switch-failed", async () => {
+    await withBranchRig(async ({ cloneA }) => {
+      const before = await headOf(cloneA);
+      // feature.txt is tracked on feature-x but untracked (and different)
+      // here on main: git switch must refuse to overwrite it.
+      await fs.promises.writeFile(
+        path.join(cloneA, "feature.txt"),
+        "untracked collision\n",
+      );
+
+      await assert.rejects(switchBranch(cloneA, "feature-x"), (err) => {
+        assert.equal(err.code, "switch-failed");
+        assert.equal(err.stderr, undefined);
+        return true;
+      });
+      assert.equal(await headOf(cloneA), before);
+      assert.equal((await introspect(cloneA)).branch, "main");
+      assert.equal(
+        await fs.promises.readFile(path.join(cloneA, "feature.txt"), "utf8"),
+        "untracked collision\n",
+      );
     });
   });
 });

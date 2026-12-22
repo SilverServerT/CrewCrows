@@ -271,7 +271,16 @@ Rig proof: B commits on trunk + its topic; A clean stack ⇒ Sync fetches, rebas
 
 Merge-back: first write/exec surface — needs explicit upstream conversation; if declined, P2 stays fork-only (P1 still upstreamable).
 
-### P3 — Topic branch switching (optional)
+### P3 — Topic branch switching (implemented 2026-12-22)
+
+As built: `listBranches`/`switchBranch` in `electron/gitRunner.cjs`
+(same-call membership re-validation, tracked-dirty/in-progress
+refusals, detached→named allowed, current-branch no-op, hooks not
+suppressed), `project:branches`/`project:switch` IPC, CodePanel
+branch list with topic-match suggestion (`suggestBranchForTopic`).
+Temp-repo integration checks cover clean switch, dirty refusal,
+unknown/invalid branch, detached recovery, in-progress and
+untracked-collision refusals (`node --test electron/gitRunner.check.cjs`).
 
 Files: `gitRunner.cjs` (branches/switch), main (`project:branches`/`checkout`), preload/desktop, `CodePanel.tsx` (picker fed by main listing; topic-slug one-click suggestion only if branch exists), tests, docs.
 

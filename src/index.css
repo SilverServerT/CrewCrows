@@ -2675,6 +2675,24 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.codepanel__branches {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0 0.2rem 0.4rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__branch-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.codepanel__branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Consented screenshot picker (desktopCapturer thumbnails). */
 .screen-picker__backdrop {

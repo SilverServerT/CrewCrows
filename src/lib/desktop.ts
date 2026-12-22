@@ -46,7 +46,25 @@ export type CrewDesktop = {
   unbindProject: (crewId: string) => Promise<ProjectResult>;
   /** Fetch + ff/rebase the bound clone (explicit user click only). */
   syncProject: (crewId: string) => Promise<ProjectSyncResult>;
+  /** List local branches of the bound repo clone (read-only). */
+  listProjectBranches: (crewId: string) => Promise<ProjectBranchesResult>;
+  /** Switch the bound clone to an existing local branch. */
+  switchProjectBranch: (
+    crewId: string,
+    branch: string,
+  ) => Promise<ProjectResult>;
 };
+
+export type ProjectBranch = {
+  name: string;
+  /** Short head (12 hex chars). */
+  head: string;
+  current: boolean;
+};
+
+export type ProjectBranchesResult =
+  | { ok: true; branches: ProjectBranch[] }
+  | { ok: false; error: string };
 
 /** Public read-only repo status from the main process — never a path. */
 export type ProjectStatus = {

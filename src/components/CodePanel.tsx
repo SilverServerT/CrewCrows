@@ -6,8 +6,11 @@ import {
   type CrewLivePresence,
 } from "../lib/livePreview";
 
-import type { ProjectStatus } from "../lib/desktop";
-import { projectStatusSummary } from "../lib/projectBind";
+import type { ProjectBranch, ProjectStatus } from "../lib/desktop";
+import {
+  projectStatusSummary,
+  suggestBranchForTopic,
+} from "../lib/projectBind";
 
 type Props = {
   previewUrl: string;
@@ -23,6 +26,11 @@ type Props = {
   /** P2 sync (desktop only): fetch + ff/rebase this device's clone. */
   onSyncRepo?: () => void;
   syncingRepo?: boolean;
+  /** Local branches of the bound repo (null = not loaded yet). */
+  projectBranches?: ProjectBranch[] | null;
+  onLoadBranches?: () => void;
+  onSwitchBranch?: (name: string) => void;
+  switchingBranch?: string | null;
   /**
    * Persist preview settings from the in-panel form. Return an error
    * string to show it in the form, or null/void on success.
@@ -59,8 +67,17 @@ export function CodePanel({
   onUnbindRepo,
   onSyncRepo,
   syncingRepo,
+  projectBranches,
+  onLoadBranches,
+  onSwitchBranch,
+  switchingBranch,
 }: Props) {
   const [confirmSync, setConfirmSync] = useState(false);
+  const [showBranches, setShowBranches] = useState(false);
+  const suggestedBranch =
+    projectBranches && topic
+      ? suggestBranchForTopic(topic, projectBranches)
+      : null;
   const [urlDraft, setUrlDraft] = useState(previewUrl);
   const [topicDraft, setTopicDraft] = useState(topic);
   const [headDraft, setHeadDraft] = useState(head);
@@ -179,6 +196,20 @@ export function CodePanel({
                   Unbind
                 </button>
               ) : null}
+              {onLoadBranches ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  aria-expanded={showBranches}
+                  onClick={() => {
+                    const next = !showBranches;
+                    setShowBranches(next);
+                    if (next && projectBranches === null) onLoadBranches();
+                  }}
+                >
+                  Branches…
+                </button>
+              ) : null}
               {onSyncRepo &&
               projectStatus.behind !== null &&
               projectStatus.behind > 0 ? (
@@ -232,6 +263,37 @@ export function CodePanel({
                 Choose repo…
               </button>
             </>
+          )}
+        </div>
+      ) : null}
+
+      {showBranches && onLoadBranches ? (
+        <div className="codepanel__branches">
+          {!projectBranches ? (
+            <span className="codepanel__repo-status">Loading branches…</span>
+          ) : projectBranches.length === 0 ? (
+            <span className="codepanel__repo-status">No local branches.</span>
+          ) : (
+            projectBranches.map((branch) => (
+              <div key={branch.name} className="codepanel__branch-row">
+                <span className="codepanel__branch-name">
+                  {branch.name}
+                  {branch.current ? " · current" : ""}
+                  {branch.name === suggestedBranch ? " · topic match" : ""}
+                </span>
+                <span className="codepanel__repo-status">{branch.head}</span>
+                {!branch.current && onSwitchBranch ? (
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    disabled={switchingBranch !== null}
+                    onClick={() => onSwitchBranch(branch.name)}
+                  >
+                    {switchingBranch === branch.name ? "Switching…" : "Switch"}
+                  </button>
+                ) : null}
+              </div>
+            ))
           )}
         </div>
       ) : null}

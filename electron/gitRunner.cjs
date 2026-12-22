@@ -1,11 +1,14 @@
 // Git introspection for the per-device project bind
-// (docs/git-sync-design.md P1) plus the P2 stacked-topics sync engine.
-// Fixed argv via execFile (never a shell), `--no-optional-locks` so reads
-// never touch the index, short timeouts, capped output. Introspection only
-// READS a repo the user picked in a native folder dialog; syncRepo is the
-// sole writer and only fetches, fast-forwards, or rebases that bound clone
-// onto its @{upstream}. Neither accepts renderer-supplied commands/paths
-// beyond that dialog result (held main-side).
+// (docs/git-sync-design.md P1), the P2 stacked-topics sync engine, and
+// P3 topic-branch switching. Fixed argv via execFile (never a shell),
+// `--no-optional-locks` so reads never touch the index, short timeouts,
+// capped output. Introspection only READS a repo the user picked in a
+// native folder dialog; syncRepo fetches/fast-forwards/rebases that
+// bound clone onto its @{upstream}, and switchBranch only switches it
+// to an existing local branch (git switch may run the user's
+// post-checkout hook — warned in the design doc, never suppressed).
+// Neither accepts renderer-supplied commands/paths beyond that dialog
+// result (held main-side) and a main-revalidated branch name.
 
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
@@ -18,6 +21,9 @@ const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const FETCH_TIMEOUT_MS = 60_000;
 const MERGE_TIMEOUT_MS = 30_000;
 const REMOTE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const SWITCH_TIMEOUT_MS = 30_000;
+const MAX_BRANCHES = 200;
+const SHORT_HEAD_RE = /^[0-9a-f]{4,64}$/;
 
 // Fixed, user-safe message per sync error code. Raw git stderr (paths,
 // credential URLs, filenames) never reaches these strings.
@@ -38,6 +44,10 @@ const SYNC_MESSAGES = {
   timeout: "git took too long to answer.",
   "not-a-repo": "The bound folder is no longer a repo root — bind it again.",
   "not-root": "The bound folder is no longer the repo root — bind it again.",
+  "invalid-branch":
+    "That branch isn't one of this repo's local branches — pick one from the list, then retry.",
+  "switch-failed":
+    "Couldn't switch branches — nothing was overwritten. Check the repo state outside CrewAiCrows, then retry.",
 };
 
 function gitError(code, message) {
@@ -124,6 +134,50 @@ function parseAheadBehind(text) {
 function parseBranch(text) {
   const branch = String(text || "").trim();
   return BRANCH_RE.test(branch) ? branch : null;
+}
+
+/**
+ * Parse `git for-each-ref --format=%(refname:short)%09%(objectname:short=12)%09%(HEAD) refs/heads/`
+ * output into [{name, head, current}] ("*" in the HEAD field marks the
+ * current branch; other branches carry " " there in real git output),
+ * capped at MAX_BRANCHES. Malformed lines (wrong field count, non-hex
+ * head, HEAD field neither "*" nor blank, or a name failing BRANCH_RE)
+ * are skipped — this parser never throws.
+ */
+function parseBranchList(text) {
+  const branches = [];
+  const lines = String(text || "").split("\n");
+  for (const rawLine of lines) {
+    if (branches.length >= MAX_BRANCHES) break;
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line) continue;
+    const parts = line.split("\t");
+    if (parts.length !== 3) continue;
+    const [name, head, headField] = parts;
+    if (!BRANCH_RE.test(name)) continue;
+    if (!SHORT_HEAD_RE.test(head)) continue;
+    const marker = headField.trim();
+    if (marker !== "*" && marker !== "") continue;
+    branches.push({ name, head, current: marker === "*" });
+  }
+  return branches;
+}
+
+/**
+ * Stricter branch-argument check for switching (design doc §3.3 family):
+ * BRANCH_RE plus no ".." and no trailing "/" or ".". Only ever a gate —
+ * switchBranch still requires same-call membership in listBranches.
+ */
+function isValidBranchArg(branch) {
+  return (
+    typeof branch === "string" &&
+    branch.length >= 1 &&
+    branch.length <= 128 &&
+    BRANCH_RE.test(branch) &&
+    !branch.includes("..") &&
+    !branch.endsWith("/") &&
+    !branch.endsWith(".")
+  );
 }
 
 /**
@@ -416,13 +470,111 @@ async function syncRepo(repoPath) {
   return { outcome: "conflict", status: await introspectForSync(repoPath) };
 }
 
+/**
+ * Light repo-root validation for branch listing: the same
+ * stat/.git/toplevel checks as introspect, without requiring a readable
+ * HEAD (an unborn repo simply lists no branches). Coded errors
+ * (not-a-repo / not-root / git-missing / timeout) propagate.
+ */
+async function validateRepoRootLite(repoPath) {
+  let stat;
+  try {
+    stat = await fs.promises.stat(repoPath);
+  } catch {
+    throw gitError("not-a-repo", "That folder could not be read.");
+  }
+  if (!stat.isDirectory()) {
+    throw gitError("not-a-repo", "Pick a folder, not a file.");
+  }
+  try {
+    await fs.promises.access(path.join(repoPath, ".git"));
+  } catch {
+    throw gitError("not-a-repo", "No .git found there — pick a repo root.");
+  }
+  const toplevel = (await runGit(repoPath, ["rev-parse", "--show-toplevel"])).trim();
+  const [realPicked, realTop] = await Promise.all([
+    fs.promises.realpath(repoPath),
+    fs.promises.realpath(toplevel).catch(() => null),
+  ]);
+  if (!realTop || realPicked !== realTop) {
+    throw gitError("not-root", "Pick the repo root (the folder containing .git).");
+  }
+}
+
+/**
+ * List local branches of a bound repo root as [{name, head, current}]
+ * (head is the 12-char short object id). Read-only.
+ */
+async function listBranches(repoPath) {
+  await validateRepoRootLite(repoPath);
+  const out = await runGit(repoPath, [
+    "for-each-ref",
+    "--format=%(refname:short)%09%(objectname:short=12)%09%(HEAD)",
+    "refs/heads/",
+  ]);
+  return parseBranchList(out);
+}
+
+/**
+ * Switch the bound clone to an existing local branch (P3). Resolves
+ * {status} with a fresh introspect() status; refusals and failures
+ * throw coded errors with fixed user-safe messages — raw git stderr
+ * never escapes. Detached HEAD may switch to a named branch; switching
+ * to the current branch is a no-op success. `git switch` may run the
+ * user's post-checkout hook by design (design doc §4) — not suppressed.
+ */
+async function switchBranch(repoPath, branch) {
+  if (!isValidBranchArg(branch)) {
+    throw gitError("invalid-branch", SYNC_MESSAGES["invalid-branch"]);
+  }
+  let status;
+  try {
+    status = await introspect(repoPath);
+  } catch (err) {
+    throw sanitizeSyncError(err);
+  }
+  if (status.trackedDirty) {
+    throw gitError("dirty", SYNC_MESSAGES.dirty);
+  }
+  if (await detectInProgress(repoPath)) {
+    throw gitError("in-progress", SYNC_MESSAGES["in-progress"]);
+  }
+  if (branch === status.branch) {
+    return { status };
+  }
+  let branches;
+  try {
+    branches = await listBranches(repoPath);
+  } catch (err) {
+    throw sanitizeSyncError(err);
+  }
+  if (!branches.some((entry) => entry.name === branch)) {
+    throw gitError("invalid-branch", SYNC_MESSAGES["invalid-branch"]);
+  }
+  try {
+    await runGit(repoPath, ["switch", "--", branch], {
+      timeoutMs: SWITCH_TIMEOUT_MS,
+    });
+  } catch (err) {
+    throw syncOpError(err, "switch-failed");
+  }
+  try {
+    return { status: await introspect(repoPath) };
+  } catch (err) {
+    throw sanitizeSyncError(err);
+  }
+}
+
 module.exports = {
   introspect,
   parseAheadBehind,
   parseBranch,
+  parseBranchList,
   parsePorcelain,
   detectInProgress,
   decideSync,
   syncRepo,
+  listBranches,
+  switchBranch,
   BRANCH_RE,
 };

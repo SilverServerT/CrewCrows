@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { presenceHeadFor, projectStatusSummary } from "./projectBind";
+import {
+  presenceHeadFor,
+  projectStatusSummary,
+  suggestBranchForTopic,
+} from "./projectBind";
 import type { ProjectStatus } from "./desktop";
 
 const base: ProjectStatus = {
@@ -37,6 +41,32 @@ describe("projectStatusSummary", () => {
     expect(projectStatusSummary({ ...base, ahead: 0, behind: 0 })).toBe(
       "my-repo · main · abc1234def56 · clean",
     );
+  });
+});
+
+describe("suggestBranchForTopic", () => {
+  const branches = [
+    { name: "main", head: "aaa111111111", current: true },
+    { name: "agent/maya/ui", head: "bbb222222222", current: false },
+    { name: "ui", head: "ccc333333333", current: false },
+    { name: "feat/ui-rework", head: "ddd444444444", current: false },
+  ];
+
+  it("exact match wins", () => {
+    expect(suggestBranchForTopic("ui", branches)).toBe("ui");
+    expect(suggestBranchForTopic("main", branches)).toBe("main");
+  });
+
+  it("falls back to /topic suffix, then segment match", () => {
+    const withoutExact = branches.filter((b) => b.name !== "ui");
+    expect(suggestBranchForTopic("ui", withoutExact)).toBe("agent/maya/ui");
+    expect(
+      suggestBranchForTopic("ui", [
+        { name: "feat/ui-rework", head: "x", current: false },
+      ]),
+    ).toBeNull();
+    expect(suggestBranchForTopic("", branches)).toBeNull();
+    expect(suggestBranchForTopic("nope", branches)).toBeNull();
   });
 });
 

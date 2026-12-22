@@ -1,4 +1,4 @@
-import type { ProjectStatus } from "./desktop";
+import type { ProjectBranch, ProjectStatus } from "./desktop";
 
 /**
  * Renderer-side presentation helpers for the per-device project bind
@@ -33,4 +33,24 @@ export function presenceHeadFor(
   manualHead: string,
 ): string {
   return bound?.head || manualHead || "";
+}
+
+/**
+ * Suggest an existing local branch for a presence topic slug: exact
+ * match first, then a branch ending in `/<topic>`, then a branch with
+ * `<topic>` as a path segment. Suggestion only — switching always
+ * requires the user's explicit click and main-side membership checks.
+ */
+export function suggestBranchForTopic(
+  topic: string,
+  branches: ProjectBranch[],
+): string | null {
+  const slug = (topic || "").trim();
+  if (!slug) return null;
+  const exact = branches.find((b) => b.name === slug);
+  if (exact) return exact.name;
+  const suffix = branches.find((b) => b.name.endsWith(`/${slug}`));
+  if (suffix) return suffix.name;
+  const segment = branches.find((b) => b.name.split("/").includes(slug));
+  return segment?.name ?? null;
 }

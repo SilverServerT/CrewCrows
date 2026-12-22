@@ -44,4 +44,14 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   /** Fetch + ff/rebase the bound clone (explicit user click only). */
   syncProject: (crewId) =>
     ipcRenderer.invoke("project:sync", String(crewId || "")),
+  /** List local branches of the bound repo clone (read-only). */
+  listProjectBranches: (crewId) =>
+    ipcRenderer.invoke("project:branches", String(crewId || "")),
+  /** Switch the bound clone to an existing local branch. */
+  switchProjectBranch: (crewId, branch) =>
+    ipcRenderer.invoke(
+      "project:switch",
+      String(crewId || ""),
+      String(branch || ""),
+    ),
 });

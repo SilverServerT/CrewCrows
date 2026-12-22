@@ -19,6 +19,7 @@ import {
 import {
   getDesktop,
   type CrewUpdateInfo,
+  type ProjectBranch,
   type ProjectStatus,
   type ScreenSource,
 } from "../lib/desktop";
@@ -439,6 +440,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [projectStatus, setProjectStatus] = useState<ProjectStatus | null>(
     null,
   );
+  const [projectBranches, setProjectBranches] = useState<
+    ProjectBranch[] | null
+  >(null);
+  const [switchingBranch, setSwitchingBranch] = useState<string | null>(null);
   const projectStatusRef = useRef<ProjectStatus | null>(null);
   useEffect(() => {
     projectStatusRef.current = projectStatus;
@@ -465,8 +470,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     void desktop
       .pickProjectRepo(crew.id)
       .then((result) => {
-        if (result.ok) setProjectStatus(result.status);
-        else setMediaNotice(result.error);
+        if (result.ok) {
+          setProjectStatus(result.status);
+          setProjectBranches(null);
+        } else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't open the repo picker."));
   }, [crew.id, desktop]);
@@ -493,12 +500,46 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       .finally(() => setSyncingRepo(false));
   }, [crew.id, desktop, syncingRepo]);
 
+  const loadProjectBranches = useCallback(() => {
+    if (!desktop) return;
+    void desktop
+      .listProjectBranches(crew.id)
+      .then((result) => {
+        if (result.ok) setProjectBranches(result.branches);
+        else setMediaNotice(result.error);
+      })
+      .catch(() => setMediaNotice("Couldn't list branches."));
+  }, [crew.id, desktop]);
+
+  const switchProjectBranch = useCallback(
+    (branch: string) => {
+      if (!desktop || switchingBranch !== null) return;
+      setSwitchingBranch(branch);
+      void desktop
+        .switchProjectBranch(crew.id, branch)
+        .then((result) => {
+          if (result.ok) {
+            setProjectStatus(result.status);
+            setProjectBranches(null);
+          } else {
+            setMediaNotice(result.error);
+          }
+        })
+        .catch(() => setMediaNotice("Switching branches failed."))
+        .finally(() => setSwitchingBranch(null));
+    },
+    [crew.id, desktop, switchingBranch],
+  );
+
   const unbindProjectRepo = useCallback(() => {
     if (!desktop) return;
     void desktop
       .unbindProject(crew.id)
       .then((result) => {
-        if (result.ok) setProjectStatus(null);
+        if (result.ok) {
+          setProjectStatus(null);
+          setProjectBranches(null);
+        }
         else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't unbind the repo."));
@@ -1883,6 +1924,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   onUnbindRepo={desktop ? unbindProjectRepo : undefined}
                   onSyncRepo={desktop ? syncProjectRepo : undefined}
                   syncingRepo={syncingRepo}
+                  projectBranches={desktop ? projectBranches : undefined}
+                  onLoadBranches={desktop ? loadProjectBranches : undefined}
+                  onSwitchBranch={
+                    desktop ? switchProjectBranch : undefined
+                  }
+                  switchingBranch={switchingBranch}
                   onSavePreview={savePreview}
                   watchShared={watchSharedScreen}
                   onToggleWatchShared={() =>

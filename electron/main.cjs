@@ -572,6 +572,9 @@ function registerIpc() {
     timeout: "git took too long to answer.",
     "not-a-repo": "The bound folder is no longer a repo root — bind it again.",
     "not-root": "The bound folder is no longer the repo root — bind it again.",
+    "invalid-branch": "That branch doesn't exist in this repo.",
+    "switch-failed":
+      "Switching branches failed — the clone was left unchanged. Untracked files may collide; resolve outside CrewAiCrows and retry.",
   };
   ipcMain.handle("project:sync", async (_event, crewIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
@@ -589,6 +592,51 @@ function registerIpc() {
       return {
         ok: false,
         error: SYNC_ERROR_MESSAGES[code] || "Sync failed — nothing was overwritten.",
+      };
+    }
+  });
+  ipcMain.handle("project:branches", async (_event, crewIdRaw) => {
+    const crewId = validCrewId(crewIdRaw);
+    if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    const repoPath = loadBinds()[crewId];
+    if (!repoPath) {
+      return { ok: false, error: "No local repo bound on this device." };
+    }
+    try {
+      const branches = await gitRunner.listBranches(repoPath);
+      return { ok: true, branches };
+    } catch (err) {
+      const code = typeof err?.code === "string" ? err.code : "";
+      console.error(`[project:branches] ${code || "unknown"}`);
+      return {
+        ok: false,
+        error: SYNC_ERROR_MESSAGES[code] || "Couldn't list branches.",
+      };
+    }
+  });
+  ipcMain.handle("project:switch", async (_event, crewIdRaw, branchRaw) => {
+    const crewId = validCrewId(crewIdRaw);
+    if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    if (
+      typeof branchRaw !== "string" ||
+      !branchRaw ||
+      branchRaw.length > 128
+    ) {
+      return { ok: false, error: "Invalid branch." };
+    }
+    const repoPath = loadBinds()[crewId];
+    if (!repoPath) {
+      return { ok: false, error: "No local repo bound on this device." };
+    }
+    try {
+      const { status } = await gitRunner.switchBranch(repoPath, branchRaw);
+      return { ok: true, status };
+    } catch (err) {
+      const code = typeof err?.code === "string" ? err.code : "";
+      console.error(`[project:switch] ${code || "unknown"}`);
+      return {
+        ok: false,
+        error: SYNC_ERROR_MESSAGES[code] || "Switching branches failed.",
       };
     }
   });
