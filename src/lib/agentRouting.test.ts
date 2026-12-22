@@ -85,6 +85,19 @@ describe("routeChatMessage", () => {
       reason: "quiet",
       offline: [],
     });
+    // A plain statement is NOT a follow-up even inside the window.
+    expect(
+      routeChatMessage({
+        text: "plain status message with no mention",
+        agents,
+        followUpAgent: "OpenRouter",
+      }),
+    ).toEqual({
+      targets: [],
+      prompt: "plain status message with no mention",
+      reason: "quiet",
+      offline: [],
+    });
     expect(
       routeChatMessage({
         text: "what about tomorrow?",

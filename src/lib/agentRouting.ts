@@ -69,6 +69,21 @@ function hasExplicitAtToken(text: string): boolean {
   return /(?:^|\s)@[A-Za-z0-9]/.test(text);
 }
 
+const FOLLOWUP_START_RE =
+  /^(?:and|but|so|then|what about|how about|why|how|can|could|it|that|they|this|yes|no\b|ok|more|continue|go on|explain|elaborate)\b/i;
+
+/**
+ * A plain (unmentioned) message only continues to the last answering agent
+ * when it reads like a follow-up: a question or a continuation opener, and
+ * reasonably short. Random channel chatter stays quiet.
+ */
+export function isFollowUpText(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.length > 300) return false;
+  if (/[?]\s*$/.test(t)) return true;
+  return FOLLOWUP_START_RE.test(t);
+}
+
 export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
   const text = (input.text ?? "").trim();
   if (!text) {
@@ -126,7 +141,7 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
     return a && a.online !== false ? a : undefined;
   };
 
-  const follow = online(input.followUpAgent);
+  const follow = isFollowUpText(text) ? online(input.followUpAgent) : undefined;
   if (follow) {
     return { targets: [follow.agent], prompt: text, reason: "follow-up", offline: [] };
   }
