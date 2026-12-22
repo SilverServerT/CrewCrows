@@ -90,6 +90,14 @@ export type BuildVdoUrlOptions = {
    * publishes the display track from page load instead.
    */
   screenshare?: boolean;
+  /** Capture-quality tier for this publisher (see VIDEO_QUALITIES). */
+  quality?: VideoQualityId;
+  /**
+   * Receiver downscale percent (VDO &scale=). Omit = app default 60.
+   * Pop-out stage passes 100 (omit param) so enlarged tiles use the
+   * full received resolution instead of the stack's 60% downscale.
+   */
+  receiverScale?: number;
 };
 
 export type VdoDevice = {
@@ -151,6 +159,85 @@ function layoutDefaultStorage(): LayoutStorage | null {
     return typeof localStorage !== "undefined" ? localStorage : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Capture-quality tiers (publisher side). VDO's `quality` param is
+ * inverted: 0 = up to 1080p, 1 = 720p, 2 = 360p (verified in live
+ * lib.js). Bitrate caps per tier keep small-tile stacks cheap while
+ * the 1080p tier gives pop-out/fullscreen tiles sharp source to
+ * upscale from. Default 720p balanced, unchanged from pre-setting era.
+ */
+export const VIDEO_QUALITIES = [
+  {
+    id: "1080p",
+    label: "1080p (high)",
+    quality: "0",
+    ovb: "2500",
+    mvb: "3000",
+    rbr: "2500",
+    trb: "6000",
+  },
+  {
+    id: "720p",
+    label: "720p (balanced)",
+    quality: "1",
+    ovb: "1000",
+    mvb: "1200",
+    rbr: "1000",
+    trb: "3000",
+  },
+  {
+    id: "360p",
+    label: "360p (low)",
+    quality: "2",
+    ovb: "500",
+    mvb: "600",
+    rbr: "500",
+    trb: "1500",
+  },
+] as const;
+
+export type VideoQualityId = (typeof VIDEO_QUALITIES)[number]["id"];
+export const DEFAULT_VIDEO_QUALITY: VideoQualityId = "720p";
+export const VIDEO_QUALITY_STORAGE_KEY = "crew.videoQuality.v1";
+
+export function videoQualityPreset(
+  id: string | undefined,
+): (typeof VIDEO_QUALITIES)[number] {
+  return (
+    VIDEO_QUALITIES.find((q) => q.id === id) ??
+    VIDEO_QUALITIES.find((q) => q.id === DEFAULT_VIDEO_QUALITY)!
+  );
+}
+
+export function loadVideoQuality(
+  storage: LayoutStorage | null = layoutDefaultStorage(),
+): VideoQualityId {
+  try {
+    const raw = storage?.getItem(VIDEO_QUALITY_STORAGE_KEY);
+    if (raw && VIDEO_QUALITIES.some((q) => q.id === raw)) {
+      return raw as VideoQualityId;
+    }
+  } catch {
+    // Fall through to default.
+  }
+  return DEFAULT_VIDEO_QUALITY;
+}
+
+export function saveVideoQuality(
+  id: string,
+  storage: LayoutStorage | null = layoutDefaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    const valid = VIDEO_QUALITIES.some((q) => q.id === id)
+      ? (id as VideoQualityId)
+      : DEFAULT_VIDEO_QUALITY;
+    storage.setItem(VIDEO_QUALITY_STORAGE_KEY, valid);
+  } catch {
+    // Persistence is best-effort.
   }
 }
 
@@ -257,15 +344,23 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("autostart", "");
   url.searchParams.set("hidechat", "");
   // Right-size publish/receive for small tiles (docs: bitrate params):
-  // capture 720p30, per-feed outbound target/caps, total receive budget
-  // split across visible feeds, inbound scaled to 60% of source.
-  url.searchParams.set("quality", "1");
+  // capture tier per VIDEO_QUALITIES (default 720p30), per-feed outbound
+  // target/caps, total receive budget split across visible feeds.
+  // Receiver view resolution is FORCED FULL by default: no &scale=
+  // param, so tiles render/decode the publisher's full frame (the CSS
+  // compositor scales it to the tile box). Capture stays 720p — the
+  // bandwidth saving comes from publisher-side tier/caps, not from
+  // throwing away received pixels. receiverScale overrides if set.
+  const qPreset = videoQualityPreset(opts.quality);
+  url.searchParams.set("quality", qPreset.quality);
   url.searchParams.set("maxframerate", "30");
-  url.searchParams.set("ovb", "1000");
-  url.searchParams.set("mvb", "1200");
-  url.searchParams.set("rbr", "1000");
-  url.searchParams.set("trb", "3000");
-  url.searchParams.set("scale", "60");
+  url.searchParams.set("ovb", qPreset.ovb);
+  url.searchParams.set("mvb", qPreset.mvb);
+  url.searchParams.set("rbr", qPreset.rbr);
+  url.searchParams.set("trb", qPreset.trb);
+  if (opts.receiverScale !== undefined && opts.receiverScale !== 100) {
+    url.searchParams.set("scale", String(Math.round(opts.receiverScale)));
+  }
   url.searchParams.set("showlabels", "");
   // Whether this join publishes camera (mirrors the camOff logic below,
   // computed early so the theme can hide the black self-preview track).
@@ -295,11 +390,14 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   // &proaudio overrides all three (and forces stereo/256 kbps).
   // Otherwise raise outbound audio bitrate from VDO's 32 kbps default
   // (&oab) so Opus compression artifacts don't compound source limits.
+  // Bandwidth-tuned: video channels keep 128 kbps; voice/code/idle are
+  // speech-first, where 64 kbps Opus is transparent and halves the
+  // always-on audio cost per publisher.
   const filters = opts.audioFilters;
   if (filters?.proAudio) {
     url.searchParams.set("proaudio", "");
   } else {
-    url.searchParams.set("oab", "128");
+    url.searchParams.set("oab", opts.channel.mode === "video" ? "128" : "64");
     if (filters) {
       if (!filters.echoCancellation) url.searchParams.set("echocancellation", "0");
       if (!filters.noiseSuppression) url.searchParams.set("denoise", "0");

@@ -33,10 +33,36 @@ describe("buildVdoUrl", () => {
     expect(url.searchParams.get("mvb")).toBe("1200");
     expect(url.searchParams.get("rbr")).toBe("1000");
     expect(url.searchParams.get("trb")).toBe("3000");
-    expect(url.searchParams.get("scale")).toBe("60");
+    // Full received resolution by default (forced view): no &scale=.
+    expect(url.searchParams.has("scale")).toBe(false);
     expect(url.searchParams.has("autostart")).toBe(true);
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.has("videodevice")).toBe(false);
+  });
+
+  it("maps capture-quality tiers to VDO quality/bitrate params", () => {
+    const hi = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: video, quality: "1080p" }),
+    );
+    expect(hi.searchParams.get("quality")).toBe("0");
+    expect(hi.searchParams.get("ovb")).toBe("2500");
+    expect(hi.searchParams.get("trb")).toBe("6000");
+
+    const lo = new URL(
+      buildVdoUrl({ displayName: "Sam", channel: video, quality: "360p" }),
+    );
+    expect(lo.searchParams.get("quality")).toBe("2");
+    expect(lo.searchParams.get("ovb")).toBe("500");
+    expect(lo.searchParams.get("trb")).toBe("1500");
+
+    const scaled = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: video,
+        receiverScale: 80,
+      }),
+    );
+    expect(scaled.searchParams.get("scale")).toBe("80");
   });
 
   it("injects the Crew theme via base64css", () => {

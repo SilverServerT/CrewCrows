@@ -16,7 +16,8 @@ import {
 import { APP_NAME, APP_VERSION } from "../branding";
 import { ACCENTS } from "../lib/accent";
 import { THEME_MODES, type ThemeMode } from "../lib/theme";
-import { LAYOUT_PRESETS } from "../lib/vdo";
+import { LAYOUT_PRESETS, VIDEO_QUALITIES } from "../lib/vdo";
+import type { VideoQualityId } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
@@ -62,6 +63,8 @@ type Props = {
   onSelectCam: (deviceId: string | null, label: string | null) => void;
   videoAspect: string | null;
   onSelectVideoAspect: (value: string | null) => void;
+  videoQuality: VideoQualityId;
+  onSelectVideoQuality: (id: VideoQualityId) => void;
   faceCrop: boolean;
   onToggleFaceCrop: (enabled: boolean) => void;
   customChannelIds: string[];
@@ -138,6 +141,8 @@ export function Sidebar({
   onSelectCam,
   videoAspect,
   onSelectVideoAspect,
+  videoQuality,
+  onSelectVideoQuality,
   faceCrop,
   onToggleFaceCrop,
   customChannelIds,
@@ -951,6 +956,20 @@ export function Sidebar({
                   {device.label || `Camera ${index + 1}`}
                 </option>
               ))}
+          </select>
+          <select
+            className="mic-select"
+            aria-label="Camera quality"
+            value={videoQuality}
+            onChange={(e) =>
+              onSelectVideoQuality(e.target.value as VideoQualityId)
+            }
+          >
+            {VIDEO_QUALITIES.map((q) => (
+              <option key={q.id} value={q.id}>
+                {q.label}
+              </option>
+            ))}
           </select>
           <select
             className="mic-select"

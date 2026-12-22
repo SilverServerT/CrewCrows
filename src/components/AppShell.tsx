@@ -47,6 +47,9 @@ import {
   buildVdoUrl,
   loadLayoutPreset,
   saveLayoutPreset,
+  loadVideoQuality,
+  saveVideoQuality,
+  type VideoQualityId,
   createVdoBridge,
   createVdoBridgeForTransport,
   type AudioFilters,
@@ -234,6 +237,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     saveLayoutPreset(layoutPreset);
   }, [layoutPreset]);
+  const [videoQuality, setVideoQuality] =
+    useState<VideoQualityId>(loadVideoQuality);
+  useEffect(() => {
+    saveVideoQuality(videoQuality);
+  }, [videoQuality]);
   const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme(loadThemeMode()),
@@ -1392,6 +1400,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       aspectRatio: videoAspect ?? undefined,
       faceCrop,
       screenshare: shareJoin,
+      quality: videoQuality,
+      receiverScale: 100,
     });
     void desktop.openStage({ url, title: channel.name }).then((opened) => {
       if (opened) {
@@ -1409,7 +1419,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setInlineReloadNonce((n) => n + 1);
       }
     });
-  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, shareJoin, stagePopped, videoAspect]);
+  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, shareJoin, stagePopped, videoAspect, videoQuality]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -1433,6 +1443,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         aspectRatio: videoAspect ?? undefined,
         faceCrop,
         screenshare: shareJoin,
+        quality: videoQuality,
+        receiverScale: 100,
       });
       await desktop.closeStage();
       const opened = await desktop.openStage({ url, title: channel.name });
@@ -1462,7 +1474,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       session.displayName,
       shareJoin,
       stagePopped,
-      videoAspect],
+      videoAspect,
+      videoQuality],
   );
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
@@ -1962,6 +1975,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           aspectRatio: videoAspect ?? undefined,
           faceCrop,
           screenshare: shareJoin,
+          quality: videoQuality,
         })
       : null;
 
@@ -2179,6 +2193,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onSelectChannel={joinChannel}
         onSignOut={handleSignOut}
         whisperSettings={whisperSettings}
+        videoQuality={videoQuality}
+        onSelectVideoQuality={setVideoQuality}
         agentShare={agentShare}
         onSaveAgentShare={saveAgentShare}
         whisperToken={whisperToken}
