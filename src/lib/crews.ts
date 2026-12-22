@@ -36,6 +36,7 @@ export type CrewStorage = {
 
 export const CREWS_KEY = "crew.crews.v1";
 export const ACTIVE_CREW_KEY = "crew.activeCrew.v1";
+export const LAST_CHANNEL_KEY = "crew.lastChannel.v1";
 export const BUILTIN_CREW_ID = "builtin";
 const LEGACY_CUSTOM_CHANNELS_KEY = "crew.customChannels.v1";
 export const CREW_INVITE_PREFIX = "crew1.";
@@ -230,6 +231,78 @@ export function saveActiveCrewId(
   } catch {
     // Persistence is best-effort.
   }
+}
+
+function loadLastChannelMap(
+  storage: CrewStorage | null,
+): Record<string, string> {
+  try {
+    const raw = storage?.getItem(LAST_CHANNEL_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const out: Record<string, string> = {};
+    for (const [crewId, channelId] of Object.entries(parsed)) {
+      if (
+        typeof crewId === "string" &&
+        crewId &&
+        typeof channelId === "string" &&
+        channelId
+      ) {
+        out[crewId] = channelId;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveLastChannelMap(
+  map: Record<string, string>,
+  storage: CrewStorage | null,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(LAST_CHANNEL_KEY, JSON.stringify(map));
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+/** Channel most recently joined in this crew, or null. */
+export function loadLastChannelId(
+  crewId: string,
+  storage: CrewStorage | null = defaultStorage(),
+): string | null {
+  if (!crewId) return null;
+  return loadLastChannelMap(storage)[crewId] ?? null;
+}
+
+/** Remember the last channel joined in this crew (for auto-rejoin). */
+export function saveLastChannelId(
+  crewId: string,
+  channelId: string,
+  storage: CrewStorage | null = defaultStorage(),
+): void {
+  if (!crewId || !channelId) return;
+  const map = loadLastChannelMap(storage);
+  map[crewId] = channelId;
+  saveLastChannelMap(map, storage);
+}
+
+/** Forget the remembered channel for this crew (explicit Leave). */
+export function clearLastChannelId(
+  crewId: string,
+  storage: CrewStorage | null = defaultStorage(),
+): void {
+  if (!crewId) return;
+  const map = loadLastChannelMap(storage);
+  if (!(crewId in map)) return;
+  delete map[crewId];
+  saveLastChannelMap(map, storage);
 }
 
 export function resolveActiveCrew(

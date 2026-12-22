@@ -64,6 +64,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `crew.displayName.v1` | Last display name (start-screen prefill) |
 | `crew.crews.v1` | Crew[]: `{id,name,room,password,builtin?,owned,channels[],customChannels[]}` |
 | `crew.activeCrew.v1` | Active crew id |
+| `crew.lastChannel.v1` | `{crewId: channelId}` last joined channel per crew (auto-rejoin on mount; cleared on explicit Leave) |
 | `crew.customChannels.v1` | LEGACY pre-Crews custom rooms (migrated once into builtin crew) |
 | `crew.chatHistory.v1` | `{ "<crewId>:<channelId>": ChatEntry[] }` (bare keys migrated to `builtin:<ch>` on first Crews load) |
 | `crew.chatWidth.v1` | Chat column px (180–560, default 460 on ≥1200px windows else 300) |
@@ -81,6 +82,8 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 **Session validation (`invite.ts:validateSession`):** expired ⇒ cleared. `local` sessions always pass. Invite-token sessions pass unchecked when the build has no invite hashes configured (generic builds can't verify; the crew password is the credential). Password sessions likewise when no guest hash configured.
 
 **Joining a channel (chat-first):** every join starts with **no mic/camera published** (`audiodevice=0`/`videodevice=0` in the iframe URL); chat works immediately. Mic/Cam toggles reload the iframe with device params. Voice channels: camera only if explicitly enabled (`camEnabled===true`); idle channels never publish media. Speaker/mic/camera device selections persist and are reconciled by label across sessions.
+
+**Last-channel memory:** `joinChannel` saves `crewId -> channelId` under `crew.lastChannel.v1` (`src/lib/crews.ts`: `saveLastChannelId`/`loadLastChannelId`/`clearLastChannelId`); AppShell auto-joins the remembered channel once on mount when it still exists in that crew, through the same chat-first `joinChannel` (mic/camera are **not** auto-published — see §17). Only the explicit Leave button (and deleting the active room) clears the memory; crew switch, rotate, and sign-out keep it, so returning to a crew restores its last channel. Pop-out/re-dock does not re-trigger the auto-join (mount-once ref guard).
 
 **Stage:** inline iframe by default; desktop pop-out is a separate frameless always-on-top window hosting the same VDO iframe on a local page, commands/events forwarded over IPC (`stage:command`/`stage:event`). Closing it re-docks. Pin toggle persists (`window.json` in userData) and uses `setAlwaysOnTop('screen-saver')`.
 

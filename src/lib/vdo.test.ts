@@ -317,6 +317,21 @@ describe("chat-first joins", () => {
     expect(camOnly.searchParams.has("videodevice")).toBe(false);
     expect(camOnly.searchParams.has("webcam")).toBe(true);
   });
+
+  it("stays media-off for voice channels too (auto-join privacy)", () => {
+    // AppShell's joinChannel (manual, auto-join, and create-room joins)
+    // always starts with micEnabled/camEnabled false.
+    const url = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: voice,
+        micEnabled: false,
+        camEnabled: false,
+      }),
+    );
+    expect(url.searchParams.get("audiodevice")).toBe("0");
+    expect(url.searchParams.get("videodevice")).toBe("0");
+  });
 });
 
 describe("idle channels", () => {
@@ -329,6 +344,19 @@ describe("idle channels", () => {
     expect(url.searchParams.has("push")).toBe(true);
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.get("group")).toBe("afk");
+  });
+
+  it("never publishes media even when mic/cam are requested on", () => {
+    const url = new URL(
+      buildVdoUrl({
+        displayName: "Sam",
+        channel: idle,
+        micEnabled: true,
+        camEnabled: true,
+      }),
+    );
+    expect(url.searchParams.get("videodevice")).toBe("0");
+    expect(url.searchParams.get("audiodevice")).toBe("0");
   });
 });
 

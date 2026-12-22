@@ -9,7 +9,10 @@ import {
   encodeCrewInvite,
   findCrewByRoomPassword,
   loadCrews,
+  loadLastChannelId,
+  clearLastChannelId,
   removeCrew,
+  saveLastChannelId,
   resolveActiveCrew,
   rotateCrewCredentials,
   saveActiveCrewId,
@@ -208,5 +211,31 @@ describe("crew list storage", () => {
     const a = createCrew("A", []);
     const b = createCrew("B", [a.id]);
     expect(removeCrew([a, b], a.id)).toEqual([b]);
+  });
+});
+
+describe("last channel per crew", () => {
+  it("saves, loads, and clears per crew", () => {
+    const storage = fakeStorage();
+    expect(loadLastChannelId("crew-a", storage)).toBeNull();
+    saveLastChannelId("crew-a", "voice", storage);
+    saveLastChannelId("crew-b", "general", storage);
+    expect(loadLastChannelId("crew-a", storage)).toBe("voice");
+    expect(loadLastChannelId("crew-b", storage)).toBe("general");
+    saveLastChannelId("crew-a", "hangout", storage);
+    expect(loadLastChannelId("crew-a", storage)).toBe("hangout");
+    clearLastChannelId("crew-a", storage);
+    expect(loadLastChannelId("crew-a", storage)).toBeNull();
+    expect(loadLastChannelId("crew-b", storage)).toBe("general");
+  });
+
+  it("tolerates corrupt storage", () => {
+    const storage = fakeStorage({ "crew.lastChannel.v1": "{nope" });
+    expect(loadLastChannelId("crew-a", storage)).toBeNull();
+    const storage2 = fakeStorage({
+      "crew.lastChannel.v1": JSON.stringify({ "crew-a": 42, "crew-b": "voice" }),
+    });
+    expect(loadLastChannelId("crew-a", storage2)).toBeNull();
+    expect(loadLastChannelId("crew-b", storage2)).toBe("voice");
   });
 });

@@ -35,6 +35,11 @@ import {
   type VdoPeer,
 } from "../lib/vdo";
 import type { Crew } from "../lib/crews";
+import {
+  clearLastChannelId,
+  loadLastChannelId,
+  saveLastChannelId,
+} from "../lib/crews";
 import { ChatPanel } from "./ChatPanel";
 import {
   loadChatHistory,
@@ -291,6 +296,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
   const prefsRef = useRef({ micMuted: true, camEnabled: false });
+  const autoJoinedRef = useRef(false);
+  const autoJoinScheduledRef = useRef(false);
   const crewRef = useRef(crew);
   crewRef.current = crew;
   const channels = useMemo<Channel[]>(
@@ -515,9 +522,46 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       prefsRef.current.micMuted = true;
       prefsRef.current.camEnabled = false;
       setChannel(next);
+      saveLastChannelId(crew.id, next.id);
     },
     [crew.id, desktop, stagePopped, teardownBridge],
   );
+
+  // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
+  // crew. Internal leaves (crew switch, rotate, sign-out) go through
+  // leaveChannel directly and keep the memory, so returning to a crew
+  // restores its last channel.
+  const handleExplicitLeave = useCallback(() => {
+    clearLastChannelId(crew.id);
+    leaveChannel();
+  }, [crew.id, leaveChannel]);
+
+  // Auto-join the remembered channel on mount (once per crew mount;
+  // AppShell is keyed by crew in App.tsx). Joining stays chat-first /
+  // media-off via joinChannel: mic and camera are never auto-published.
+  // Scheduled a tick out and guarded by a pending flag that the cleanup
+  // resets, so StrictMode's dev remount (cleanup before the timer fires)
+  // re-schedules instead of losing the join; the done flag then stops
+  // re-runs when pop-out/re-dock changes joinChannel's identity.
+  useEffect(() => {
+    if (autoJoinedRef.current || autoJoinScheduledRef.current) return;
+    const rememberedId = loadLastChannelId(crew.id);
+    if (!rememberedId) return;
+    const remembered = [...crew.channels, ...customChannels].find(
+      (c) => c.id === rememberedId,
+    );
+    if (!remembered) return;
+    autoJoinScheduledRef.current = true;
+    const timer = setTimeout(() => {
+      autoJoinScheduledRef.current = false;
+      autoJoinedRef.current = true;
+      joinChannel(remembered);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      autoJoinScheduledRef.current = false;
+    };
+  }, [crew.id, crew.channels, customChannels, joinChannel]);
 
   const persistCustomChannels = useCallback(
     (next: Channel[]) => {
@@ -551,11 +595,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const deleteRoom = useCallback(
     (id: string) => {
       if (channel?.id === id) {
+        // The remembered channel is going away: forget it explicitly.
+        clearLastChannelId(crew.id);
         leaveChannel();
       }
       persistCustomChannels(customChannels.filter((c) => c.id !== id));
     },
-    [channel, customChannels, leaveChannel, persistCustomChannels],
+    [channel, crew.id, customChannels, leaveChannel, persistCustomChannels],
   );
 
   const toggleStage = useCallback(() => {
@@ -1155,7 +1201,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           selfLevel={selfLevel}
           onToggleMic={toggleMic}
           onToggleCam={toggleCam}
-          onLeaveChannel={leaveChannel}
+          onLeaveChannel={handleExplicitLeave}
           pinned={desktop ? pinned : null}
           onTogglePin={desktop ? togglePin : null}
           stagePopped={desktop ? stagePopped : null}
