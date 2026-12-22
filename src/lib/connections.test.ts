@@ -930,3 +930,73 @@ describe("connection agentHandle", () => {
     ).toBe(false);
   });
 });
+
+describe("connection shared flag", () => {
+  it("stores shared: true, round-trips it, and omits it from the bridge export", () => {
+    const ok = addConnection([], {
+      name: "Gemini",
+      kind: "llm",
+      url: "https://gemini.example/v1",
+      shared: true,
+    });
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect(ok.connection.shared).toBe(true);
+    const store = fakeStorage();
+    saveConnections(ok.connections, store);
+    const loaded = loadConnections(store);
+    expect(loaded[0]?.shared).toBe(true);
+    expect(
+      connectionToBridgeExport(loaded[0]!) as Record<string, unknown>,
+    ).not.toHaveProperty("shared");
+  });
+
+  it("defaults shared off and omits false", () => {
+    const absent = validateConnection({
+      name: "Plain",
+      kind: "llm",
+      url: "https://plain.example/v1",
+    });
+    expect(absent.ok).toBe(true);
+    if (!absent.ok) return;
+    expect(absent.value).not.toHaveProperty("shared");
+
+    const off = validateConnection({
+      name: "Off",
+      kind: "llm",
+      url: "https://off.example/v1",
+      shared: false,
+    });
+    expect(off.ok).toBe(true);
+    if (!off.ok) return;
+    expect(off.value).not.toHaveProperty("shared");
+  });
+
+  it("rejects a non-boolean shared flag", () => {
+    expect(
+      validateConnection({
+        name: "Bad",
+        kind: "llm",
+        url: "https://bad.example/v1",
+        shared: "yes" as unknown as boolean,
+      }),
+    ).toEqual({ ok: false, error: "Shared flag is invalid." });
+  });
+
+  it("drops an invalid stored shared value instead of the whole entry", () => {
+    const store = fakeStorage({
+      "crew.connections.v1": JSON.stringify([
+        {
+          id: "conn-1",
+          name: "Kept",
+          kind: "llm",
+          url: "https://kept.example/v1",
+          shared: "nope",
+        },
+      ]),
+    });
+    const loaded = loadConnections(store);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.shared).toBeUndefined();
+  });
+});

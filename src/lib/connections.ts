@@ -46,6 +46,8 @@ export type ConnectionEntry = {
   enabled?: boolean;
   /** Short @mention handle for shared/chat agents (optional; derived from name when absent). */
   agentHandle?: string;
+  /** Opt-in to per-connection group sharing (llm/agent only; absent = off). */
+  shared?: boolean;
 };
 
 export type ConnectionInput = {
@@ -59,6 +61,7 @@ export type ConnectionInput = {
   templateId?: string;
   enabled?: boolean;
   agentHandle?: string;
+  shared?: boolean;
 };
 
 export type ConnectionValidation =
@@ -213,6 +216,10 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     return { ok: false, error: "Enabled flag is invalid." };
   }
   const enabledOff = input.enabled === false;
+  if (input.shared !== undefined && typeof input.shared !== "boolean") {
+    return { ok: false, error: "Shared flag is invalid." };
+  }
+  const sharedOn = input.shared === true;
   let agentHandle: string | undefined;
   if (input.agentHandle !== undefined) {
     if (typeof input.agentHandle !== "string") {
@@ -268,6 +275,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(templateId ? { templateId } : {}),
       ...(enabledOff ? { enabled: false } : {}),
       ...(agentHandle ? { agentHandle } : {}),
+      ...(sharedOn ? { shared: true } : {}),
     },
   };
 }
@@ -309,6 +317,7 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
     templateId: storedTemplateId,
     enabled: typeof c.enabled === "boolean" ? c.enabled : undefined,
     agentHandle: typeof c.agentHandle === "string" ? c.agentHandle : undefined,
+    shared: typeof c.shared === "boolean" ? c.shared : undefined,
   });
   if (!checked.ok) return null;
   return { id: c.id, ...checked.value };
