@@ -58,6 +58,10 @@ import {
   sharedConnectionsForCrew,
   type SharedAgentOwnEntry,
 } from "../lib/sharedAgents";
+import {
+  connectionAvailability,
+  knownPeerAgents,
+} from "../lib/agentAvailability";
 import { AgentsRoom } from "./AgentsRoom";
 import {
   DEFAULT_CLOUDFLARE_IMAGE_MODEL,
@@ -3274,39 +3278,55 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ownSharedEntries,
     Object.values(peerSharedAnnouncements),
   );
-  // Peer-shared agents only, for the Agents & models room.
-  const peerSharedAgentsForRoom = sharedAgents
+  const knownPeerAgentList = knownPeerAgents(
+    Object.values(peerSharedAnnouncements),
+  );
+  // Peer-shared agents only (fresh and stale, with availability), for
+  // the Agents & models room.
+  const peerSharedAgentsForRoom = knownPeerAgentList
     .filter((s) => s.owner !== session.displayName)
     .map((s) => ({
       agent: s.agent,
       owner: s.owner,
       handle: s.handle,
       ...(s.model ? { model: s.model } : {}),
+      online: s.online,
+      ...(s.reason ? { offlineReason: s.reason } : {}),
     }));
-  const localMentionAgents = loadConnections()
-    .filter(
-      (c) =>
-        (c.kind === "llm" || c.kind === "agent") &&
-        isConnectionEnabled(c) &&
-        isConnectionRunnable(c),
-    )
+  const localAgentConnections = loadConnections().filter(
+    (c) => c.kind === "llm" || c.kind === "agent",
+  );
+  const localMentionAgents = localAgentConnections
+    .filter((c) => isConnectionEnabled(c) && isConnectionRunnable(c))
     .map((c) => ({ name: c.name, handle: agentHandleFor(c) }));
-  // Agents shown as channel members: own enabled runnable connections
-  // plus shared agents from peers (deduped by name, local wins).
+  // Agents shown as channel members: own llm/agent connections (even
+  // when offline, with an honest reason) plus shared agents from peers
+  // (fresh or stale, deduped by name, local wins).
   const sidebarAgents: Array<{
     name: string;
     handle: string;
     owner?: string;
     status?: CrewAgentStatus;
+    online?: boolean;
+    offlineReason?: string;
   }> = [];
   const seenSidebarAgents = new Set<string>();
-  for (const local of localMentionAgents) {
-    const key = local.name.toLowerCase();
+  for (const conn of localAgentConnections) {
+    const key = conn.name.toLowerCase();
     if (seenSidebarAgents.has(key)) continue;
     seenSidebarAgents.add(key);
-    sidebarAgents.push({ name: local.name, handle: local.handle });
+    const availability = connectionAvailability(
+      conn,
+      Boolean(getSecret(conn.id)?.secret),
+    );
+    sidebarAgents.push({
+      name: conn.name,
+      handle: agentHandleFor(conn),
+      online: availability.online,
+      ...(availability.reason ? { offlineReason: availability.reason } : {}),
+    });
   }
-  for (const shared of sharedAgents) {
+  for (const shared of knownPeerAgentList) {
     const key = shared.agent.toLowerCase();
     if (seenSidebarAgents.has(key)) continue;
     seenSidebarAgents.add(key);
@@ -3322,6 +3342,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       handle: shared.handle,
       owner: shared.owner,
       status: statusForAgent,
+      online: shared.online,
+      ...(shared.reason ? { offlineReason: shared.reason } : {}),
     });
   }
 

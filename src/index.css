@@ -4231,3 +4231,76 @@ button {
   color: var(--text-dim);
   padding: 0.15rem 0.4rem;
 }
+
+/* —— Agent availability avatars —— */
+.crow-avatar-frame {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  line-height: 0;
+}
+.crow-avatar--offline {
+  filter: grayscale(1) brightness(0.65);
+  opacity: 0.55;
+}
+.crow-avatar-status-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 34%;
+  height: 34%;
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 50%;
+  background: var(--danger, #e07a6a);
+  border: 2px solid var(--bg-deep, #14211c);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.member__offline {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 7.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.64rem;
+  line-height: 1.2;
+  padding: 0.06rem 0.36rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--danger, #e07a6a) 40%, var(--line));
+  color: var(--text-dim);
+  background: color-mix(in srgb, var(--danger, #e07a6a) 10%, transparent);
+}
+.member--agent--offline .member__name {
+  color: var(--text-dim);
+}
+.agents-room__offline {
+  display: inline-block;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--danger, #e07a6a) 40%, var(--line));
+  color: var(--danger, #e07a6a);
+  background: color-mix(in srgb, var(--danger, #e07a6a) 10%, transparent);
+}
+.agents-room__crew-row--offline {
+  cursor: default;
+}
+.agents-room__crew-row--offline:hover {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--bg-deep) 70%, var(--bg-panel));
+}
+.agents-room__crew-row--offline .agents-room__name {
+  color: var(--text-dim);
+}
+.agents-room__crew-row--offline .agents-room__ask-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

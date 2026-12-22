@@ -52,6 +52,8 @@ type Props = {
     handle: string;
     owner?: string;
     status?: CrewAgentStatus;
+    online?: boolean;
+    offlineReason?: string;
   }>;
   /** Per-stream loudness levels (streamID -> 0..1). */
   levels: Record<string, number>;
@@ -1267,32 +1269,48 @@ export function Sidebar({
                 </li>
               );
             })}
-            {agents.map((agent) => (
-              <li
-                key={`agent:${agent.name}`}
-                className="member member--agent"
-                title={`@${agent.handle}${
-                  agent.owner ? ` · via ${agent.owner}` : ""
-                }`}
-              >
-                <span className="member__who">
-                  <CrowAvatar name={`agent-${agent.name}`} size={26} />
-                  <span className="member__namecol">
-                    <span className="member__name">{agent.name}</span>
-                    <span className="member__sub">
-                      @{agent.handle}
-                      {agent.owner ? ` · via ${agent.owner}` : ""}
+            {agents.map((agent) => {
+              const offline = agent.online === false;
+              return (
+                <li
+                  key={`agent:${agent.name}`}
+                  className={`member member--agent${offline ? " member--agent--offline" : ""}`}
+                  title={`@${agent.handle}${
+                    agent.owner ? ` · via ${agent.owner}` : ""
+                  }${offline ? ` · ${agent.offlineReason ?? "Offline"}` : ""}`}
+                >
+                  <span className="member__who">
+                    <CrowAvatar
+                      name={`agent-${agent.name}`}
+                      size={26}
+                      offline={offline}
+                      title={agent.offlineReason ?? "Offline"}
+                    />
+                    <span className="member__namecol">
+                      <span className="member__name">{agent.name}</span>
+                      <span className="member__sub">
+                        @{agent.handle}
+                        {agent.owner ? ` · via ${agent.owner}` : ""}
+                      </span>
                     </span>
+                    {offline ? (
+                      <span
+                        className="member__offline"
+                        title={agent.offlineReason ?? "Offline"}
+                      >
+                        {agent.offlineReason ?? "Offline"}
+                      </span>
+                    ) : null}
+                    <span className="member__agent member__agent--ai">AI</span>
+                    {agent.status && isAgentStatusFresh(agent.status) ? (
+                      <span className="member__agent">
+                        {agentStatusBadge(agent.status)}
+                      </span>
+                    ) : null}
                   </span>
-                  <span className="member__agent member__agent--ai">AI</span>
-                  {agent.status && isAgentStatusFresh(agent.status) ? (
-                    <span className="member__agent">
-                      {agentStatusBadge(agent.status)}
-                    </span>
-                  ) : null}
-                </span>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
           </>
         ) : (

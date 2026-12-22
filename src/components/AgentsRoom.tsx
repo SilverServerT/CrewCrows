@@ -20,6 +20,7 @@ import {
 import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
+import { connectionAvailability } from "../lib/agentAvailability";
 import { agentHandleFor, defaultAgentHandle } from "../lib/agentJobs";
 import { CrowAvatar } from "./CrowAvatar";
 import {
@@ -42,6 +43,8 @@ export type AgentsRoomSharedAgent = {
   owner: string;
   handle: string;
   model?: string;
+  online?: boolean;
+  offlineReason?: string;
 };
 
 export type AgentsRoomProps = {
@@ -441,7 +444,11 @@ function AgentsRoomPanel({
   const askOptions: Array<{ value: string; label: string }> = [];
   const seenAsk = new Set<string>();
   for (const c of ownAgents) {
-    if (!isConnectionEnabled(c) || !isConnectionRunnable(c)) continue;
+    const availability = connectionAvailability(
+      c,
+      Boolean(getSecret(c.id)?.secret),
+    );
+    if (!availability.online) continue;
     const key = c.name.toLowerCase();
     if (seenAsk.has(key)) continue;
     seenAsk.add(key);
@@ -451,6 +458,7 @@ function AgentsRoomPanel({
     });
   }
   for (const s of sharedAgents) {
+    if (s.online === false) continue;
     const key = s.agent.toLowerCase();
     if (seenAsk.has(key)) continue;
     seenAsk.add(key);
@@ -553,6 +561,12 @@ function AgentsRoomPanel({
                   conn,
                   template ?? undefined,
                 );
+                const availability = connectionAvailability(
+                  conn,
+                  Boolean(getSecret(conn.id)?.secret),
+                );
+                const offline = !availability.online;
+                const offlineReason = availability.reason ?? "Offline";
                 const test = rowTests[conn.id];
                 const modelsState = rowModels[conn.id];
                 const draft = modelDrafts[conn.id] ?? conn.model ?? "";
@@ -573,7 +587,12 @@ function AgentsRoomPanel({
                   >
                     <div className="agents-room__row-head">
                       <div className="agents-room__identity">
-                        <CrowAvatar name={`agent-${conn.name}`} size={34} />
+                        <CrowAvatar
+                          name={`agent-${conn.name}`}
+                          size={34}
+                          offline={offline}
+                          title={offlineReason}
+                        />
                         <div className="agents-room__namecol">
                           <div className="agents-room__name-line">
                             <span className="agents-room__name">
@@ -585,6 +604,14 @@ function AgentsRoomPanel({
                             <span className="connections__provider-badge">
                               {templateLabel}
                             </span>
+                            {offline ? (
+                              <span
+                                className="agents-room__offline"
+                                title={offlineReason}
+                              >
+                                {offlineReason}
+                              </span>
+                            ) : null}
                           </div>
                           <span className="agents-room__handle">
                             @{agentHandleFor(conn)}
@@ -904,15 +931,29 @@ function AgentsRoomPanel({
             <ul className="agents-room__list agents-room__list--crew">
               {crewAgents.map((s, idx) => {
                 const handle = s.handle || defaultAgentHandle(s.agent);
+                const offline = s.online === false;
+                const offlineReason =
+                  s.offlineReason ?? "Offline — no recent announcement";
                 return (
                   <li
                     key={`${s.owner}\u0000${s.agent}\u0000${idx}`}
-                    className="agents-room__crew-row"
-                    title={`Ask ${s.agent}`}
-                    onClick={() => selectAgent(s.agent)}
+                    className={`agents-room__crew-row${offline ? " agents-room__crew-row--offline" : ""}`}
+                    title={
+                      offline
+                        ? `${s.agent} — ${offlineReason}`
+                        : `Ask ${s.agent}`
+                    }
+                    onClick={() => {
+                      if (!offline) selectAgent(s.agent);
+                    }}
                   >
                     <div className="agents-room__crew-info">
-                      <CrowAvatar name={`agent-${s.agent}`} size={30} />
+                      <CrowAvatar
+                        name={`agent-${s.agent}`}
+                        size={30}
+                        offline={offline}
+                        title={offlineReason}
+                      />
                       <div className="agents-room__namecol">
                         <div className="agents-room__name-line">
                           <span className="agents-room__name">{s.agent}</span>
@@ -924,6 +965,14 @@ function AgentsRoomPanel({
                               {s.model}
                             </span>
                           ) : null}
+                          {offline ? (
+                            <span
+                              className="agents-room__offline"
+                              title={offlineReason}
+                            >
+                              {offlineReason}
+                            </span>
+                          ) : null}
                         </div>
                         <span className="agents-room__handle">
                           @{handle} · via {s.owner}
@@ -933,10 +982,13 @@ function AgentsRoomPanel({
                     <button
                       type="button"
                       className="btn btn--ghost connections__btn agents-room__ask-btn"
-                      title={`Ask ${s.agent}`}
+                      title={
+                        offline ? offlineReason : `Ask ${s.agent}`
+                      }
+                      disabled={offline}
                       onClick={(e) => {
                         e.stopPropagation();
-                        selectAgent(s.agent);
+                        if (!offline) selectAgent(s.agent);
                       }}
                     >
                       Ask

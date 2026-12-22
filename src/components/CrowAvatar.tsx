@@ -49,19 +49,32 @@ const AVATARS = [
 export const CrowAvatar = memo(function CrowAvatar({
   name,
   size = 26,
+  offline = false,
+  title,
 }: {
   name: string;
   size?: number;
+  offline?: boolean;
+  title?: string;
 }) {
   return (
-    <img
-      className="crow-avatar"
-      src={AVATARS[avatarIndexForName(name)]}
-      alt=""
-      aria-hidden
-      width={size}
-      height={size}
-      draggable={false}
-    />
+    <span
+      className="crow-avatar-frame"
+      title={offline ? title : undefined}
+      data-offline={offline ? "true" : undefined}
+    >
+      <img
+        className={`crow-avatar${offline ? " crow-avatar--offline" : ""}`}
+        src={AVATARS[avatarIndexForName(name)]}
+        alt=""
+        aria-hidden
+        width={size}
+        height={size}
+        draggable={false}
+      />
+      {offline ? (
+        <span className="crow-avatar-status-dot" aria-hidden="true" />
+      ) : null}
+    </span>
   );
 });
