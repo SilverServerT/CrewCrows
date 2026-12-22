@@ -316,21 +316,34 @@ export function ChatPanel({
             ))}
           </div>
         ) : null}
-        <input
-          ref={inputRef}
-          value={draft}
-          onFocus={() => setShowEmoji(false)}
-          onChange={onDraftChange}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              sendDraft();
-            }
-          }}
-          placeholder={canChat ? "Message…" : "Join a channel first"}
-          disabled={!canChat}
-          aria-label="Chat message"
-        />
+        <div className="chat__input-wrap">
+          <input
+            ref={inputRef}
+            value={draft}
+            onFocus={() => setShowEmoji(false)}
+            onChange={onDraftChange}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                sendDraft();
+              }
+            }}
+            placeholder={canChat ? "Message…" : "Join a channel first"}
+            disabled={!canChat}
+            aria-label="Chat message"
+          />
+          <button
+            type="button"
+            className="chat__emoji-toggle"
+            disabled={!canChat}
+            onClick={() => setShowEmoji((v) => !v)}
+            aria-expanded={showEmoji}
+            aria-label="Insert emoji"
+            title="Insert emoji"
+          >
+            <span aria-hidden="true">🙂</span>
+          </button>
+        </div>
         <button
           type="button"
           className="btn btn--ghost chat__imgpick"
@@ -351,15 +364,6 @@ export function ChatPanel({
             e.target.value = "";
           }}
         />
-        <button
-          type="button"
-          className="btn btn--ghost chat__imgpick"
-          disabled={!canChat}
-          onClick={() => setShowEmoji((v) => !v)}
-          title="Insert emoji"
-        >
-          Emoji
-        </button>
         <button
           type="submit"
           className="btn btn--primary chat__send"

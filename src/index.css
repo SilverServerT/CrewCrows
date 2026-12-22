@@ -1691,6 +1691,47 @@ button {
   cursor: not-allowed;
 }
 
+.chat__input-wrap {
+  position: relative;
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+}
+
+.chat__input-wrap input {
+  padding-right: 2.65rem;
+}
+
+.chat__emoji-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  transform: translateY(-50%);
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chat__emoji-toggle:hover:not(:disabled),
+.chat__emoji-toggle[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.chat__emoji-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .chat__send {
   padding: 0.6rem 0.9rem;
 }
