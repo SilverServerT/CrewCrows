@@ -1,26 +1,37 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
+const gitRunner = require("./gitRunner.cjs");
 
 // Pin the profile directory explicitly: launching via
 // `electron electron/main.cjs` otherwise defaults the app name to
 // "Electron" (~/.config/Electron) while packaged builds use the
-// package name (~/.config/crew) — splitting the user's crews/session
-// across two profiles. Must run before app ready.
+// package name (~/.config/crew-ai-crows) — splitting the user's
+// crews/session across two profiles. This fork deliberately uses
+// its own profile ("crewai-crows", ~/.config/crewai-crows): it
+// shares the `crew://` protocol and the crew invite format with
+// upstream Crew (see docs/agent-contract.md), but a separate
+// Electron profile (crews, session, preferences, single-instance
+// lock) lets both apps be installed and run side by side without
+// sharing or clobbering each other's state. Upstream Crew keeps
+// its own "<appData>/crew" profile. Must run before app ready.
 try {
-  app.setPath("userData", path.join(app.getPath("appData"), "crew"));
+  app.setPath("userData", path.join(app.getPath("appData"), "crewai-crows"));
 } catch {
   // Fall back to Electron's default profile location.
 }
 
 // Linux window association: app_id/WM_CLASS must match the installed
-// desktop entry (app.crew.desktop, StartupWMClass=app.crew) or the DE
-// shows a generic icon for the running window. package.json desktopName
-// normally covers this; set it explicitly before ready as well.
+// desktop entry (app.crewaicrows.desktop, StartupWMClass=app.crewaicrows)
+// or the DE shows a generic icon for the running window. package.json
+// desktopName normally covers this; set it explicitly before ready as
+// well. This fork's name matches its own desktopName/appId
+// (app.crewaicrows.desktop) so it does not borrow upstream Crew's
+// window identity.
 if (process.platform === "linux") {
   try {
-    app.setDesktopName("app.crew");
+    app.setDesktopName("app.crewaicrows");
   } catch {
     // Non-fatal: fall back to package.json desktopName derivation.
   }
@@ -431,18 +442,185 @@ function registerIpc() {
       // Notifications are best-effort.
     }
   });
+  // Consented screenshot sharing: the renderer lists sources only after
+  // an explicit user click, shows thumbnails, and captures only the
+  // source the user picks. Nothing here runs on a timer, remote request,
+  // or room message — consent is the picker click (see agent contract).
+  // desktopCapturer.getSources can hang forever on some Linux portal
+  // setups (verified: Wayland ScreenCastPortal failure leaves the
+  // promise pending indefinitely). Race every call against a timeout so
+  // the picker renders its empty/error state instead of spinning; a
+  // hung underlying call is abandoned, never awaited twice.
+  const SCREEN_TIMEOUT_MS = 8000;
+  const getSourcesTimed = (options) =>
+    Promise.race([
+      desktopCapturer.getSources(options),
+      new Promise((_resolve, reject) =>
+        setTimeout(
+          () => reject(new Error("screen source enumeration timed out")),
+          SCREEN_TIMEOUT_MS,
+        ),
+      ),
+    ]);
+  ipcMain.handle("screen:listSources", async () => {
+    try {
+      const sources = await getSourcesTimed({
+        types: ["screen", "window"],
+        thumbnailSize: { width: 320, height: 180 },
+        fetchWindowIcons: false,
+      });
+      return sources.map((s) => ({
+        id: s.id,
+        name: s.name,
+        thumbnail: s.thumbnail?.isEmpty() ? "" : s.thumbnail.toDataURL(),
+      }));
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle("screen:capture", async (_event, sourceId) => {
+    try {
+      if (typeof sourceId !== "string" || !sourceId || sourceId.length > 128) {
+        return null;
+      }
+      const sources = await getSourcesTimed({
+        types: ["screen", "window"],
+        thumbnailSize: { width: 1600, height: 900 },
+        fetchWindowIcons: false,
+      });
+      const hit = sources.find((s) => s.id === sourceId);
+      if (!hit || hit.thumbnail?.isEmpty()) return null;
+      return hit.thumbnail.toDataURL();
+    } catch {
+      return null;
+    }
+  });
+  // Per-device project bind (docs/git-sync-design.md P1): the picked
+  // repo path lives ONLY in this profile's projectbinds.json, never in
+  // renderer storage, invites, presence, or logs. The renderer gets a
+  // display status (basename/branch/head/dirty/ahead/behind), no path.
+  const bindsPath = () =>
+    path.join(app.getPath("userData"), "projectbinds.json");
+  const loadBinds = () => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(bindsPath(), "utf8"));
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  };
+  const saveBinds = (binds) => {
+    try {
+      const tmp = `${bindsPath()}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(binds));
+      fs.renameSync(tmp, bindsPath());
+    } catch {
+      // Persistence is best-effort (same posture as window.json).
+    }
+  };
+  const validCrewId = (value) =>
+    typeof value === "string" && value.length > 0 && value.length <= 128
+      ? value
+      : null;
+  ipcMain.handle("project:pick", async (_event, crewIdRaw) => {
+    const crewId = validCrewId(crewIdRaw);
+    if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    const picked = dialog.showOpenDialogSync({
+      properties: ["openDirectory"],
+      title: "Choose this device's clone of the project repo",
+    });
+    if (!picked || picked.length === 0) return { ok: true, status: null };
+    try {
+      const status = await gitRunner.introspect(picked[0]);
+      const binds = loadBinds();
+      binds[crewId] = picked[0];
+      saveBinds(binds);
+      return { ok: true, status };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Couldn't read that repo." };
+    }
+  });
+  ipcMain.handle("project:status", async (_event, crewIdRaw) => {
+    const crewId = validCrewId(crewIdRaw);
+    if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    const repoPath = loadBinds()[crewId];
+    if (!repoPath) return { ok: true, status: null };
+    try {
+      return { ok: true, status: await gitRunner.introspect(repoPath) };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Couldn't read the bound repo." };
+    }
+  });
+  // P2 stacked sync: fetch + ff/rebase of the bound clone only. Error
+  // strings are fixed per code — raw git stderr (paths, credential
+  // URLs, filenames) never reaches the renderer or logs.
+  const SYNC_ERROR_MESSAGES = {
+    dirty:
+      "Uncommitted changes on this device — commit or stash them outside CrewAiCrows, then retry.",
+    detached: "This clone is in detached HEAD — switch to a branch outside CrewAiCrows, then retry.",
+    "no-upstream":
+      "This branch has no upstream to sync from — set one up outside CrewAiCrows, then retry.",
+    "in-progress":
+      "A merge/rebase is already in progress in this clone — finish or abort it outside CrewAiCrows, then retry.",
+    "fetch-failed":
+      "Couldn't fetch from this repo's remote — check the connection and credentials outside the app.",
+    "merge-failed": "The fast-forward update failed — nothing was overwritten.",
+    "rebase-failed": "The stack replay failed and was rolled back — nothing was overwritten.",
+    "git-missing": "git was not found on this device.",
+    timeout: "git took too long to answer.",
+    "not-a-repo": "The bound folder is no longer a repo root — bind it again.",
+    "not-root": "The bound folder is no longer the repo root — bind it again.",
+  };
+  ipcMain.handle("project:sync", async (_event, crewIdRaw) => {
+    const crewId = validCrewId(crewIdRaw);
+    if (!crewId) return { ok: false, error: "Unknown crew for repo sync." };
+    const repoPath = loadBinds()[crewId];
+    if (!repoPath) {
+      return { ok: false, error: "No local repo bound on this device." };
+    }
+    try {
+      const { outcome, status } = await gitRunner.syncRepo(repoPath);
+      return { ok: true, outcome, status };
+    } catch (err) {
+      const code = typeof err?.code === "string" ? err.code : "";
+      console.error(`[project:sync] ${code || "unknown"}`);
+      return {
+        ok: false,
+        error: SYNC_ERROR_MESSAGES[code] || "Sync failed — nothing was overwritten.",
+      };
+    }
+  });
+  ipcMain.handle("project:unbind", async (_event, crewIdRaw) => {
+    const crewId = validCrewId(crewIdRaw);
+    if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    const binds = loadBinds();
+    delete binds[crewId];
+    saveBinds(binds);
+    return { ok: true, status: null };
+  });
   ipcMain.handle("update:download", async () => {
     try {
       await autoUpdater.downloadUpdate();
       return { ok: true };
     } catch {
       // Unsupported self-update target (deb/portable): send the user to
-      // the GitHub release page instead of failing silently.
-      await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
+      // this fork's own release page instead of failing silently. This
+      // fork ships no publish feed (UPDATE_RELEASES_URL is null), so
+      // this is a no-op that simply reports failure to the renderer,
+      // which clears its update banner/busy state.
+      if (UPDATE_RELEASES_URL) {
+        await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
+      }
       return { ok: false };
     }
   });
   ipcMain.handle("update:openReleases", async () => {
+    // No releases page is configured for this fork (see
+    // UPDATE_RELEASES_URL below): never send users to upstream Crew's
+    // releases, which would "update" them onto a different app.
+    if (!UPDATE_RELEASES_URL) return;
     await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
   });
   ipcMain.handle("update:quitAndInstall", () => {
@@ -552,8 +730,17 @@ function createTray() {
 // ---------------------------------------------------------------------------
 // Auto-updates (GitHub Releases via electron-updater; packaged builds only)
 // ---------------------------------------------------------------------------
-const UPDATE_RELEASES_URL =
-  "https://github.com/SilverServerT/crew-crows/releases/latest";
+// No auto-update feed for this fork: package.json carries no
+// `build.publish` block, so there is deliberately no releases URL
+// to point users at (the upstream repo's releases are a different
+// app with a different appId/profile and must never be offered as
+// an update here). Null is the safe state: setupAutoUpdates returns
+// early (no feed checks, no error broadcasts), update:download
+// reports { ok: false } without opening anything, and
+// update:openReleases is a no-op. Re-enable only by adding a
+// `build.publish` feed for this fork's own repo AND setting this
+// URL to that repo's releases page.
+const UPDATE_RELEASES_URL = null;
 let updateDownloadedVersion = null;
 let autoUpdateTimer = null;
 let autoUpdateInterval = null;
@@ -574,6 +761,11 @@ function setupAutoUpdates() {
   // One set of updater listeners/timers per process: re-registering
   // would duplicate broadcasts and background downloads.
   if (!app.isPackaged || autoUpdatesInstalled) return;
+  // Fail safe with no publish feed configured (this fork): without
+  // `build.publish`, electron-updater has no feed to check and every
+  // check would just error. Skip registering listeners/timers
+  // entirely instead of error-broadcasting on a timer.
+  if (!UPDATE_RELEASES_URL) return;
   autoUpdatesInstalled = true;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
