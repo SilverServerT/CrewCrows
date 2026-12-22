@@ -750,13 +750,18 @@ export function Sidebar({
           {channels.map((channel) => {
             const active = channel.id === activeChannelId;
             const count = roomCounts ? (roomCounts[channel.id] ?? 0) : null;
+            // AI agents are not counted as people: the room's people count
+            // stays human-only; an online agent in the active room gets a
+            // separate AI marker in the room list.
+            const showAi =
+              active && agents.some((a) => a.online !== false);
             return (
               <li key={channel.id}>
                 <button
                   type="button"
                   className={`channel ${active ? "channel--active" : ""}`}
                   aria-current={active ? "true" : undefined}
-                  aria-label={`${channel.name} (${channel.mode === "video" ? "cam" : channel.mode}, ${count ?? "…"} people)`}
+                  aria-label={`${channel.name} (${channel.mode === "video" ? "cam" : channel.mode}, ${count ?? "…"} people${showAi ? ", AI agents" : ""})`}
                   onClick={() => onSelectChannel(channel)}
                 >
                   <span className="channel__glyph" aria-hidden>
@@ -770,7 +775,17 @@ export function Sidebar({
                       "◉"
                     )}
                   </span>
-                  <span className="channel__name">{channel.name}</span>
+                  <span className="channel__name">
+                    {channel.name}
+                    {showAi ? (
+                      <span
+                        className="channel__ai"
+                        title="AI agents available in this room"
+                      >
+                        AI
+                      </span>
+                    ) : null}
+                  </span>
                   <span
                     className={`channel__count${count !== null && count > 0 ? " channel__count--on" : ""}`}
                     title="People in this room"
@@ -1324,7 +1339,7 @@ export function Sidebar({
           <span className="controls-card__title">In Channel</span>
           {activeChannelId ? (
             <span className="controls-card__count">
-              {peers.length + 1 + agents.length}
+              {peers.length + 1}
             </span>
           ) : null}
         </div>
