@@ -167,3 +167,12 @@ default `http://127.0.0.1:8188`, probe `/system_stats`, Fetch models lists
 `/history/<id>`, downloads `/view` (binary through the main fetch proxy with
 `responseType: "base64"`), and returns a data URL to the chat AI image flow.
 Shown in the AI image selector alongside Gemini and Cloudflare.
+
+### ComfyUI preload / keep loaded
+
+`warmComfyModel` submits a tiny 64×64 1-step warm-up workflow to `/prompt`
+and waits for `/history`, forcing ComfyUI to load and cache the checkpoint.
+AppShell preloads enabled `comfyui-image` connections on launch (and when the
+AI image bar opens / selection changes), once per URL+model per session;
+ComfyUI keeps the cached model warm for subsequent prompts, avoiding the
+cold-load delay. `GenerateComfyImage` reuses the loaded model.

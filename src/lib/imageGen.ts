@@ -747,29 +747,13 @@ function comfyMime(filename: string): string {
   return "image/png";
 }
 
-/**
- * Generate an image through a local ComfyUI server: POST a standard
- * txt2img workflow to /prompt, poll /history/<id>, then download the
- * output via /view (binary via netFetch responseType base64).
- */
-export async function generateComfyImage(
-  input: GenerateComfyImageInput,
-  deps: GenerateComfyImageDeps = {},
-): Promise<GenerateComfyImageResult> {
-  const prompt = input.prompt.trim();
-  if (!prompt) return { ok: false, error: "Describe the image you want first." };
-  const base = comfyBase(input.baseUrl);
-  if (!/^https?:\/\//i.test(base)) {
-    return { ok: false, error: "ComfyUI URL must start with http:// or https://." };
-  }
-  const totalTimeout = deps.timeoutMs ?? COMFYUI_GEN_TIMEOUT_MS;
-  const now = deps.now ?? (() => Date.now());
-  const sleep =
-    deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const pollMs = deps.pollIntervalMs ?? COMFYUI_POLL_INTERVAL_MS;
-  const startedAt = now();
-
-  let model = (input.model ?? "").trim();
+async function resolveComfyModel(
+  base: string,
+  inputModel: string | undefined,
+  totalTimeout: number,
+  deps: GenerateComfyImageDeps,
+): Promise<{ ok: true; model: string } | { ok: false; error: string }> {
+  let model = (inputModel ?? "").trim();
   if (!model) {
     const listed = await comfyRequest(
       `${base}/models/checkpoints`,
@@ -801,6 +785,39 @@ export async function generateComfyImage(
       };
     }
   }
+  return { ok: true, model };
+}
+
+/**
+ * Generate an image through a local ComfyUI server: POST a standard
+ * txt2img workflow to /prompt, poll /history/<id>, then download the
+ * output via /view (binary via netFetch responseType base64).
+ */
+export async function generateComfyImage(
+  input: GenerateComfyImageInput,
+  deps: GenerateComfyImageDeps = {},
+): Promise<GenerateComfyImageResult> {
+  const prompt = input.prompt.trim();
+  if (!prompt) return { ok: false, error: "Describe the image you want first." };
+  const base = comfyBase(input.baseUrl);
+  if (!/^https?:\/\//i.test(base)) {
+    return { ok: false, error: "ComfyUI URL must start with http:// or https://." };
+  }
+  const totalTimeout = deps.timeoutMs ?? COMFYUI_GEN_TIMEOUT_MS;
+  const now = deps.now ?? (() => Date.now());
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const pollMs = deps.pollIntervalMs ?? COMFYUI_POLL_INTERVAL_MS;
+  const startedAt = now();
+
+  const resolved = await resolveComfyModel(
+    base,
+    input.model,
+    totalTimeout,
+    deps,
+  );
+  if (!resolved.ok) return resolved;
+  const model = resolved.model;
 
   const workflow = buildComfyWorkflow({
     model,
@@ -935,6 +952,173 @@ export async function generateComfyImage(
             error:
               "ComfyUI finished without returning an image — check the SaveImage node.",
           };
+        }
+      }
+    }
+    await sleep(pollMs);
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// ComfyUI model preload / warm-up
+// ---------------------------------------------------------------------------
+
+export const COMFYUI_WARM_TIMEOUT_MS = 180_000;
+
+export type WarmComfyModelInput = {
+  baseUrl: string;
+  model?: string;
+  apiKey?: string;
+};
+
+export type WarmComfyModelResult =
+  | { ok: true; model: string }
+  | { ok: false; error: string };
+
+/**
+ * Force ComfyUI to load the checkpoint into its cache with a tiny 64×64,
+ * 1-step warm-up workflow. Subsequent prompts reuse the loaded model
+ * instead of paying the cold load time. Installed/available keep alive
+ * for as long as ComfyUI keeps the cached model (its default behavior).
+ */
+export async function warmComfyModel(
+  input: WarmComfyModelInput,
+  deps: GenerateComfyImageDeps = {},
+): Promise<WarmComfyModelResult> {
+  const base = comfyBase(input.baseUrl);
+  if (!/^https?:\/\//i.test(base)) {
+    return { ok: false, error: "ComfyUI URL must start with http:// or https://." };
+  }
+  const totalTimeout = deps.timeoutMs ?? COMFYUI_WARM_TIMEOUT_MS;
+  const now = deps.now ?? (() => Date.now());
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const pollMs = deps.pollIntervalMs ?? COMFYUI_POLL_INTERVAL_MS;
+  const startedAt = now();
+  const resolved = await resolveComfyModel(
+    base,
+    input.model,
+    totalTimeout,
+    deps,
+  );
+  if (!resolved.ok) return resolved;
+  const model = resolved.model;
+  const apiKey = (input.apiKey ?? "").trim();
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+  };
+  const workflow = {
+    "1": {
+      class_type: "CheckpointLoaderSimple",
+      inputs: { ckpt_name: model },
+    },
+    "2": {
+      class_type: "CLIPTextEncode",
+      inputs: { text: "warmup", clip: ["1", 1] },
+    },
+    "3": {
+      class_type: "EmptyLatentImage",
+      inputs: { width: 64, height: 64, batch_size: 1 },
+    },
+    "4": {
+      class_type: "KSampler",
+      inputs: {
+        seed: 1,
+        steps: 1,
+        cfg: 1,
+        sampler_name: "euler",
+        scheduler: "normal",
+        denoise: 1,
+        model: ["1", 0],
+        positive: ["2", 0],
+        negative: ["2", 0],
+        latent_image: ["3", 0],
+      },
+    },
+    "5": {
+      class_type: "VAEDecode",
+      inputs: { samples: ["4", 0], vae: ["1", 2] },
+    },
+    "6": {
+      class_type: "SaveImage",
+      inputs: { filename_prefix: "CrewWarm", images: ["5", 0] },
+    },
+  };
+  const queued = await comfyRequest(
+    `${base}/prompt`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        prompt: workflow,
+        client_id: `crewai-warm-${now()}-${Math.floor(Math.random() * 1_000_000)}`,
+      }),
+      timeoutMs: Math.min(totalTimeout, 30_000),
+    },
+    deps,
+  );
+  if (!queued.ok) return { ok: false, error: queued.error };
+  if (queued.status < 200 || queued.status >= 300) {
+    const detail = comfyErrorDetail(queued.bodyText);
+    return {
+      ok: false,
+      error: `ComfyUI rejected the warm-up${
+        detail ? `: ${detail}` : ""
+      } (HTTP ${queued.status}).`,
+    };
+  }
+  let promptId = "";
+  try {
+    const parsed = JSON.parse(queued.bodyText) as { prompt_id?: unknown };
+    if (typeof parsed.prompt_id === "string") promptId = parsed.prompt_id.trim();
+  } catch {
+    // handled below
+  }
+  if (!promptId) {
+    return { ok: false, error: "ComfyUI didn't return a prompt id for warm-up." };
+  }
+  for (;;) {
+    const elapsed = now() - startedAt;
+    const remaining = totalTimeout - elapsed;
+    if (remaining <= 0) {
+      return {
+        ok: false,
+        error: "timeout — ComfyUI didn't finish loading the model in time.",
+      };
+    }
+    const poll = await comfyRequest(
+      `${base}/history/${encodeURIComponent(promptId)}`,
+      { method: "GET", timeoutMs: Math.min(remaining, 30_000) },
+      deps,
+    );
+    if (!poll.ok) return { ok: false, error: poll.error };
+    if (poll.status >= 200 && poll.status < 300 && poll.bodyText.trim()) {
+      let entry:
+        | { status?: { status_str?: unknown; completed?: unknown } }
+        | undefined;
+      try {
+        const parsed = JSON.parse(poll.bodyText) as Record<string, unknown>;
+        if (parsed && typeof parsed === "object") {
+          entry = parsed[promptId] as typeof entry;
+        }
+      } catch {
+        // keep polling
+      }
+      if (entry) {
+        if (entry.status?.status_str === "error") {
+          return {
+            ok: false,
+            error:
+              "ComfyUI failed to load the model — check its console for the workflow error.",
+          };
+        }
+        if (
+          entry.status?.status_str === "success" ||
+          entry.status?.completed === true
+        ) {
+          return { ok: true, model };
         }
       }
     }

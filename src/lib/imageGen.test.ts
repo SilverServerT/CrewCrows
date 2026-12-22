@@ -10,6 +10,7 @@ import {
   parseGeminiImageResponse,
   buildComfyWorkflow,
   generateComfyImage,
+  warmComfyModel,
 } from "./imageGen";
 import type { NetFetchArgs } from "./connections";
 
@@ -417,5 +418,65 @@ describe("ComfyUI image generation", () => {
     );
     expect(slow.ok).toBe(false);
     if (!slow.ok) expect(slow.error).toContain("timeout");
+  });
+});
+describe("ComfyUI warm-up / preload", () => {
+  it("submits a tiny 64x64 1-step workflow and resolves when loaded", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const urls: string[] = [];
+    const netFetchFn = async (args: NetFetchArgs) => {
+      urls.push(args.url);
+      if (args.url.endsWith("/prompt")) {
+        bodies.push(JSON.parse(args.body || "{}") as Record<string, unknown>);
+        return { status: 200, bodyText: JSON.stringify({ prompt_id: "w1" }) };
+      }
+      if (args.url.includes("/history/w1")) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            w1: { status: { status_str: "success", completed: true } },
+          }),
+        };
+      }
+      throw new Error("unexpected " + args.url);
+    };
+    const res = await warmComfyModel(
+      { baseUrl: "http://127.0.0.1:8188", model: "Juggernaut-XL_v9.safetensors" },
+      { netFetchFn, now: () => 0, sleep: async () => {} },
+    );
+    expect(res).toEqual({ ok: true, model: "Juggernaut-XL_v9.safetensors" });
+    const wf = bodies[0]?.prompt as Record<string, { inputs: Record<string, unknown> }>;
+    expect(wf["1"]?.inputs.ckpt_name).toBe("Juggernaut-XL_v9.safetensors");
+    expect(wf["3"]?.inputs).toMatchObject({ width: 64, height: 64, batch_size: 1 });
+    expect(wf["4"]?.inputs).toMatchObject({ steps: 1, sampler_name: "euler" });
+    expect(urls.some((u) => u.includes("/history/w1"))).toBe(true);
+  });
+
+  it("resolves the first checkpoint when model is blank and reports errors", async () => {
+    const res = await warmComfyModel(
+      { baseUrl: "http://127.0.0.1:8188" },
+      {
+        netFetchFn: async (args) => {
+          if (args.url.endsWith("/models/checkpoints")) {
+            return { status: 200, bodyText: JSON.stringify(["first.safetensors"]) };
+          }
+          if (args.url.endsWith("/prompt")) {
+            return { status: 200, bodyText: JSON.stringify({ prompt_id: "w2" }) };
+          }
+          if (args.url.includes("/history/w2")) {
+            return {
+              status: 200,
+              bodyText: JSON.stringify({
+                w2: { status: { status_str: "error", completed: true } },
+              }),
+            };
+          }
+          throw new Error("unexpected");
+        },
+        now: () => 0,
+        sleep: async () => {},
+      },
+    );
+    expect(res.ok).toBe(false);
   });
 });

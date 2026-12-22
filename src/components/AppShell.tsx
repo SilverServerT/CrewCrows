@@ -94,6 +94,7 @@ import {
   generateCloudflareImage,
   generateComfyImage,
   generateGeminiImage,
+  warmComfyModel,
 } from "../lib/imageGen";
 import type { Session } from "../lib/invite";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -581,6 +582,36 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const refreshConnections = useCallback(() => {
     setConnectionsVersion((v) => v + 1);
   }, []);
+
+  // Keep enabled local ComfyUI checkpoints warm: preload on launch and
+  // when the AI image bar opens/selection changes; once loaded ComfyUI
+  // keeps the model cached so the first prompt isn't a cold start.
+  const warmComfyConnections = useCallback(() => {
+    for (const c of loadConnections()) {
+      if (
+        c.kind !== "image" ||
+        c.templateId !== "comfyui-image" ||
+        !isConnectionEnabled(c)
+      ) {
+        continue;
+      }
+      const model = (c.model ?? "").trim();
+      const key = `${c.url}\u0000${model}`;
+      if (comfyWarmedRef.current.has(key)) continue;
+      const secret = getSecret(c.id);
+      void warmComfyModel({
+        baseUrl: c.url,
+        model: model || undefined,
+        apiKey: secret?.secret,
+      }).then((res) => {
+        if (res.ok) comfyWarmedRef.current.add(key);
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    warmComfyConnections();
+  }, [warmComfyConnections, crew.id]);
   const [agentsRoomOpen, setAgentsRoomOpen] = useState(false);
 
   // Hotload builds v1 (docs/hotload-design.md): announce-and-follow over
@@ -1026,6 +1057,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const lastAgentAnswerRef = useRef<
     Record<string, { agent: string; owner?: string; ts: number }>
   >({});
+  const comfyWarmedRef = useRef<Set<string>>(new Set());
   const modelPickerRef = useRef<{
     channelId: string;
     connectionId: string;
@@ -2613,6 +2645,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           model ||
           "default checkpoint"
         : model;
+      if (isComfy) {
+        comfyWarmedRef.current.add(`${conn.url}\u0000${(conn.model ?? "").trim()}`);
+      }
       try {
         const dataUrl = await dataUrlToChatImage(result.dataUrl);
         const stamp = new Date()
@@ -4165,6 +4200,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onSend={sendChat}
             onSendImage={sendChatImage}
             onGenerateImage={desktop ? generateChatImage : undefined}
+            onWarmImageConnections={desktop ? warmComfyConnections : undefined}
             getImageConnections={
               desktop
                 ? () =>
