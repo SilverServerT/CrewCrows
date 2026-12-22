@@ -11,6 +11,26 @@ import {
   projectStatusSummary,
   suggestBranchForTopic,
 } from "../lib/projectBind";
+import { shortBuildId } from "../lib/hotload";
+
+/** One preview tab: the dev-server tab, our published build, or a peer's. */
+export type HotTabView = {
+  id: string;
+  label: string;
+  kind: "dev" | "own" | "foreign";
+  /** Local loopback session URL (dev tab: the user's dev-server URL). */
+  url: string | null;
+  /** Snapshot currently displayed; changes reload the sandboxed frame. */
+  displayBuildId?: string | null;
+  announcedBuildId?: string | null;
+  localBuildId?: string | null;
+  stateLabel?: string | null;
+  pill?: string | null;
+  following?: boolean;
+  viewingNames?: string[];
+  gone?: boolean;
+  reloadNonce?: number;
+};
 
 type Props = {
   previewUrl: string;
@@ -48,6 +68,28 @@ type Props = {
   /** Show/hide the offscreen VDO stage (a peer's shared screen) here. */
   watchShared?: boolean;
   onToggleWatchShared?: () => void;
+  /** Hotload tabs (desktop). Omit for the plain dev-server-only panel. */
+  hotTabs?: HotTabView[];
+  activeHotTab?: string;
+  onSelectHotTab?: (id: string) => void;
+  onToggleFollowHot?: (tabId: string) => void;
+  onHotPillClick?: (tabId: string) => void;
+  onReloadHotTab?: (tabId: string) => void;
+  hotloadStatus?: {
+    name: string;
+    buildId: string;
+    fileCount: number;
+    publishing: boolean;
+  } | null;
+  hotloadBusy?: boolean;
+  hotloadError?: string | null;
+  /** A settled local change was detected while not publishing. */
+  hotDetectedBuildId?: string | null;
+  onHotloadPublish?: () => void;
+  onHotloadPick?: () => void;
+  onHotloadStop?: () => void;
+  /** Browser build: render the inert desktop-only line. */
+  hotloadUnavailable?: boolean;
 };
 
 function formatHead(head: string): string {
@@ -83,6 +125,20 @@ export function CodePanel({
   sharedAgents,
   ownSharedLabel,
   onAskAgent,
+  hotTabs,
+  activeHotTab,
+  onSelectHotTab,
+  onToggleFollowHot,
+  onHotPillClick,
+  onReloadHotTab,
+  hotloadStatus,
+  hotloadBusy,
+  hotloadError,
+  hotDetectedBuildId,
+  onHotloadPublish,
+  onHotloadPick,
+  onHotloadStop,
+  hotloadUnavailable,
 }: Props) {
   const [confirmSync, setConfirmSync] = useState(false);
   const [askAgentKey, setAskAgentKey] = useState("");
@@ -148,6 +204,23 @@ export function CodePanel({
   const someoneSharing = presence.some(
     (entry) => entry.sharing === true && entry.from !== selfName,
   );
+
+  // Hotload tabs: active tab's frame URL. Hot tabs are served by THIS
+  // device's loopback session; `?v=<displayed build>` (plus a manual
+  // reload nonce) busts the document when the displayed snapshot moves.
+  const activeHotTabView =
+    hotTabs?.find((tab) => tab.id === activeHotTab) ?? hotTabs?.[0] ?? null;
+  const frameUrl = !activeHotTabView
+    ? previewUrl
+    : activeHotTabView.kind === "dev"
+      ? previewUrl
+      : activeHotTabView.url
+        ? `${activeHotTabView.url}?v=${activeHotTabView.displayBuildId ?? ""}${
+            activeHotTabView.reloadNonce
+              ? `&r=${activeHotTabView.reloadNonce}`
+              : ""
+          }`
+        : "";
 
   return (
     <section className="codepanel">
@@ -290,6 +363,73 @@ export function CodePanel({
         </div>
       ) : null}
 
+      {onHotloadPublish ? (
+        <div className="codepanel__hotrow">
+          <span className="codepanel__hot-label">Hotload:</span>
+          {hotloadStatus?.publishing ? (
+            <span className="codepanel__repo-status">
+              {hotloadStatus.name} · build {shortBuildId(hotloadStatus.buildId)} ·{" "}
+              {hotloadStatus.fileCount} files · watching
+            </span>
+          ) : hotDetectedBuildId ? (
+            <span className="codepanel__repo-status">
+              New build detected ({shortBuildId(hotDetectedBuildId)}) ·{" "}
+              @{topic || "—"}
+            </span>
+          ) : (
+            <span className="codepanel__repo-status">
+              This device serves its local build copy for @{topic || "—"} —
+              peers open their own synced replica, verified by build hash.
+            </span>
+          )}
+          {hotloadStatus?.publishing ? (
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={onHotloadStop}
+            >
+              Stop publishing
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={hotloadBusy}
+                onClick={onHotloadPublish}
+              >
+                {hotloadBusy
+                  ? "Starting…"
+                  : hotDetectedBuildId
+                    ? "Hotload new build"
+                    : "Hotload this build"}
+              </button>
+              {onHotloadPick ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={hotloadBusy}
+                  onClick={onHotloadPick}
+                >
+                  Pick folder…
+                </button>
+              ) : null}
+            </>
+          )}
+          {hotloadError ? (
+            <span className="codepanel__error" role="alert">
+              {hotloadError}
+            </span>
+          ) : null}
+        </div>
+      ) : hotloadUnavailable ? (
+        <div className="codepanel__hotrow">
+          <span className="codepanel__repo-status">
+            Hotload needs the desktop app.
+          </span>
+        </div>
+      ) : null}
+
       {showBranches && onLoadBranches ? (
         <div className="codepanel__branches">
           {!projectBranches ? (
@@ -422,21 +562,89 @@ export function CodePanel({
         </form>
       ) : null}
 
-      {previewUrl ? (
+      {hotTabs && hotTabs.length > 0 ? (
+        <div className="codepanel__tabs" role="tablist" aria-label="Preview tabs">
+          {hotTabs.map((tab) => (
+            <span key={tab.id} className="codepanel__tab-wrap">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab.id === activeHotTabView?.id}
+                className={`btn btn--ghost codepanel__tab${
+                  tab.id === activeHotTabView?.id ? " codepanel__tab--active" : ""
+                }${tab.gone ? " codepanel__tab--gone" : ""}`}
+                onClick={() => onSelectHotTab?.(tab.id)}
+              >
+                {tab.label}
+                {tab.stateLabel ? ` · ${tab.stateLabel}` : ""}
+                {tab.viewingNames && tab.viewingNames.length > 0
+                  ? ` · viewing: ${tab.viewingNames.join(", ")}`
+                  : ""}
+              </button>
+              {tab.pill ? (
+                <button
+                  type="button"
+                  className="btn btn--primary codepanel__hotpill"
+                  onClick={() => onHotPillClick?.(tab.id)}
+                  title="Load the latest verified build on this device"
+                >
+                  ↑ {tab.pill}
+                </button>
+              ) : null}
+              {tab.kind === "foreign" && !tab.gone ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost codepanel__follow"
+                  aria-pressed={tab.following ?? false}
+                  onClick={() => onToggleFollowHot?.(tab.id)}
+                >
+                  {tab.following ? "Following" : "Follow"}
+                </button>
+              ) : null}
+            </span>
+          ))}
+          {activeHotTabView && activeHotTabView.kind !== "dev" ? (
+            <button
+              type="button"
+              className="btn btn--ghost codepanel__reload"
+              disabled={!frameUrl}
+              onClick={() => onReloadHotTab?.(activeHotTabView.id)}
+            >
+              Reload
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {frameUrl ? (
         // Sandbox WITHOUT allow-same-origin: allow-scripts +
         // allow-same-origin together let a framed page reach into its
         // own origin and strip the sandbox, so the preview runs with
         // an opaque origin instead. allow-forms/allow-popups cover
         // dev-server HMR/auth popups; top-navigation stays forbidden
         // so the frame cannot hijack the app. Trade-off: the preview
-        // gets no ambient cookies/localStorage origin.
+        // gets no ambient cookies/localStorage origin. Hotload tabs
+        // get the stricter allow-scripts-only sandbox.
         <iframe
           className="codepanel__frame"
-          title="Live preview"
-          src={previewUrl}
-          sandbox="allow-scripts allow-forms allow-popups"
+          title={activeHotTabView?.label ?? "Live preview"}
+          src={frameUrl}
+          sandbox={
+            activeHotTabView && activeHotTabView.kind !== "dev"
+              ? "allow-scripts"
+              : "allow-scripts allow-forms allow-popups"
+          }
           referrerPolicy="no-referrer"
         />
+      ) : activeHotTabView && activeHotTabView.kind === "foreign" ? (
+        <div className="codepanel__empty">
+          <h2>{activeHotTabView.gone ? "Stopped" : "Sync needed"}</h2>
+          <p>
+            {activeHotTabView.gone
+              ? "This build is no longer being hotloaded."
+              : "Your local copy doesn't match this build yet (verified by content hash). Sync your clone with the repo Sync button — this device only ever shows its own verified replica, never the builder's bytes."}
+          </p>
+        </div>
       ) : (
         <div className="codepanel__empty">
           <h2>No live preview yet</h2>
@@ -448,6 +656,12 @@ export function CodePanel({
           </p>
         </div>
       )}
+      {activeHotTabView && activeHotTabView.kind !== "dev" ? (
+        <p className="codepanel__hotnote">
+          Reloads lose in-artifact state (sandboxed preview). Assets 404?
+          Rebuild with relative base (vite --base=./).
+        </p>
+      ) : null}
 
       <form className="codepanel__form" onSubmit={handleSave}>
         <label className="field">

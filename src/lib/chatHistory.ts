@@ -1,5 +1,9 @@
 /** Persistent per-channel chat history in localStorage. */
 
+import { isValidHotBuildCard, type HotBuildCard } from "./hotload";
+
+export type { HotBuildCard } from "./hotload";
+
 export type ChatEntry = {
   id: number;
   text: string;
@@ -10,6 +14,12 @@ export type ChatEntry = {
   imageName?: string;
   /** Session-only whisper transcript row — never persisted. */
   whisper?: boolean;
+  /**
+   * Hotload announcement card (crewHotBuild envelope, constructed
+   * locally on receipt). Small bounded strings persist fine; the card
+   * never carries a URL or path.
+   */
+  hotBuild?: HotBuildCard;
 };
 
 export const CHAT_HISTORY_KEY = "crew.chatHistory.v1";
@@ -41,7 +51,8 @@ function isValidEntry(value: unknown): value is ChatEntry {
     typeof e.self === "boolean" &&
     typeof e.time === "number" &&
     (e.image === undefined || typeof e.image === "string") &&
-    (e.imageName === undefined || typeof e.imageName === "string")
+    (e.imageName === undefined || typeof e.imageName === "string") &&
+    (e.hotBuild === undefined || isValidHotBuildCard(e.hotBuild))
   );
 }
 

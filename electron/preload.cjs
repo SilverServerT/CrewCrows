@@ -54,6 +54,33 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(crewId || ""),
       String(branch || ""),
     ),
+  /** Pick+serve this device's build folder for a topic slug (native dialog). */
+  pickHotBuild: (crewId, slug) =>
+    ipcRenderer.invoke("hotload:pick", String(crewId || ""), String(slug || "")),
+  /** Serve this device's local replica for a slug (designated/convention dir). */
+  startHotBuild: (crewId, slug, dir) =>
+    ipcRenderer.invoke(
+      "hotload:start",
+      String(crewId || ""),
+      String(slug || ""),
+      typeof dir === "string" && dir ? dir : "",
+    ),
+  /** Stop serving a slug's local replica (closes server + watcher). */
+  stopHotBuild: (crewId, slug) =>
+    ipcRenderer.invoke("hotload:stop", String(crewId || ""), String(slug || "")),
+  /** Content-hash buildId of this device's local replica for a slug. */
+  hashHotBuild: (crewId, slug, dir) =>
+    ipcRenderer.invoke(
+      "hotload:hash",
+      String(crewId || ""),
+      String(slug || ""),
+      typeof dir === "string" && dir ? dir : "",
+    ),
+  /** Designated/active status for a slug (no path, no URL). */
+  getHotBuildStatus: (crewId, slug) =>
+    ipcRenderer.invoke("hotload:status", String(crewId || ""), String(slug || "")),
+  /** Subscribe to settled local build changes ({crewId, slug, buildId}). */
+  onHotChanged: (handler) => on("hot:changed", handler),
   /** CORS-proof fetch via the main process (connection probe/model list only). */
   netFetch: (args) => ipcRenderer.invoke("net:fetch", args),
 });

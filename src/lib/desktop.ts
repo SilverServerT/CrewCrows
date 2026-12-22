@@ -53,6 +53,26 @@ export type CrewDesktop = {
     crewId: string,
     branch: string,
   ) => Promise<ProjectResult>;
+  /** Pick this device's build folder for a topic slug (native dialog), serve it. */
+  pickHotBuild: (crewId: string, slug: string) => Promise<HotStartResult>;
+  /** Serve this device's local replica for a slug (designated/convention dir). */
+  startHotBuild: (
+    crewId: string,
+    slug: string,
+    dir?: string,
+  ) => Promise<HotStartResult>;
+  /** Stop serving a slug's local replica (closes server + watcher). */
+  stopHotBuild: (crewId: string, slug: string) => Promise<HotResult>;
+  /** Content-hash buildId of this device's local replica for a slug. */
+  hashHotBuild: (
+    crewId: string,
+    slug: string,
+    dir?: string,
+  ) => Promise<HotHashResult>;
+  /** Designated/active status for a slug (no path, no URL). */
+  getHotBuildStatus: (crewId: string, slug: string) => Promise<HotStatus>;
+  /** Subscribe to settled local build changes ({crewId, slug, buildId}). */
+  onHotChanged: (handler: (changed: HotChanged) => void) => () => void;
 };
 
 export type ProjectBranch = {
@@ -95,6 +115,50 @@ export type ProjectSyncResult =
 export type ProjectResult =
   | { ok: true; status: ProjectStatus | null }
   | { ok: false; error: string };
+
+/**
+ * An active local hotload session. `url` carries the per-session token
+ * path and is returned ONLY to this device's renderer — never logged,
+ * announced, or persisted (same rule as whisper tokens).
+ */
+export type HotSessionInfo = {
+  url: string;
+  buildId: string;
+  port: number;
+  name: string;
+  slug: string;
+  fileCount: number;
+  totalBytes: number;
+};
+
+export type HotStartResult =
+  | { ok: true; session: HotSessionInfo | null }
+  | { ok: false; error: string };
+
+export type HotHashResult =
+  | {
+      ok: true;
+      buildId: string;
+      name: string;
+      fileCount: number;
+      totalBytes: number;
+    }
+  | { ok: false; error: string };
+
+export type HotResult = { ok: true } | { ok: false; error: string };
+
+export type HotChanged = {
+  crewId: string;
+  slug: string;
+  buildId: string;
+};
+
+export type HotStatus = {
+  designated: boolean;
+  active: boolean;
+  name: string | null;
+  buildId: string | null;
+};
 
 export type ScreenSource = {
   id: string;

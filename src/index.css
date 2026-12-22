@@ -2808,6 +2808,70 @@ button {
   resize: vertical;
 }
 
+/* Hotload builds v1 (replica-per-device): publish row, preview tabs,
+   follow pill, and the chat announcement card. */
+.codepanel__hotrow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.2rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__hot-label {
+  font-weight: 700;
+  color: var(--text);
+}
+.codepanel__tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.codepanel__tab-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.codepanel__tab--active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.codepanel__tab--gone {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.codepanel__hotpill {
+  font-size: 0.78rem;
+}
+.codepanel__hotnote {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.chat__hotcard {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elevated));
+}
+.chat__hotbuildid {
+  color: var(--text-dim);
+  font-size: 0.8em;
+}
+.chat__hotstate {
+  font-size: 0.8em;
+  color: var(--text-dim);
+}
+.chat__hotopen {
+  font-size: 0.82em;
+}
+
 /* Consented screenshot picker (desktopCapturer thumbnails). */
 .screen-picker__backdrop {
   position: fixed;

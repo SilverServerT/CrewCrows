@@ -18,6 +18,12 @@ import {
   type CrewAgentJob,
   type CrewAgentResult,
 } from "./agentJobs";
+import {
+  parseCrewHotBuild,
+  parseCrewHotViewing,
+  type CrewHotBuild,
+  type CrewHotViewing,
+} from "./hotload";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -652,6 +658,10 @@ export type VdoBridgeHandlers = {
   onAgentJob?: (job: CrewAgentJob) => void;
   /** A shared agent produced a job result (crewAgentResult pipe). */
   onAgentResult?: (result: CrewAgentResult) => void;
+  /** A peer hotloaded a build (crewHotBuild pipe; identity only, no URL). */
+  onHotBuild?: (build: CrewHotBuild) => void;
+  /** A peer is viewing a builder's build (crewHotViewing pipe, display only). */
+  onHotViewing?: (viewing: CrewHotViewing) => void;
 };
 
 export function parseChatLabel(label: unknown): string | undefined {
@@ -717,6 +727,8 @@ export class VdoPeerTracker {
           crewAgentStatus?: unknown;
           crewAgentJob?: unknown;
           crewAgentResult?: unknown;
+          crewHotBuild?: unknown;
+          crewHotViewing?: unknown;
         }
       | undefined;
     if (received?.crewAgentJob !== undefined) {
@@ -732,6 +744,16 @@ export class VdoPeerTracker {
     if (received?.crewAgentStatus !== undefined) {
       const status = parseCrewAgentStatus(received.crewAgentStatus);
       if (status) this.handlers.onAgentStatus?.(status);
+      return;
+    }
+    if (received?.crewHotBuild !== undefined) {
+      const build = parseCrewHotBuild(received.crewHotBuild);
+      if (build) this.handlers.onHotBuild?.(build);
+      return;
+    }
+    if (received?.crewHotViewing !== undefined) {
+      const viewing = parseCrewHotViewing(received.crewHotViewing);
+      if (viewing) this.handlers.onHotViewing?.(viewing);
       return;
     }
     if (received?.crewLivePresence !== undefined) {

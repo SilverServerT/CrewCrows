@@ -17,6 +17,7 @@ import {
   replaceMention,
 } from "../lib/mentions";
 import { formatChatTime } from "../lib/timeFormat";
+import { hotBuildKey, shortBuildId } from "../lib/hotload";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 
@@ -46,6 +47,10 @@ type Props = {
   onSendImage: (dataUrl: string, name: string) => void;
   /** Desktop-only consented screenshot flow; omitted in browser dev. */
   onShareScreen?: () => void;
+  /** Open a hotload card's build (starts/verifies the local replica). */
+  onOpenHotBuild?: (entry: ChatEntry) => void;
+  /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
+  hotBuildState?: Record<string, string>;
 };
 
 const EMOJIS = [
@@ -71,6 +76,8 @@ export function ChatPanel({
   onSend,
   onSendImage,
   onShareScreen,
+  onOpenHotBuild,
+  hotBuildState,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -408,7 +415,45 @@ export function ChatPanel({
                   />
                 </button>
               ) : null}
-              {message.text ? (
+              {message.hotBuild ? (
+                <span
+                  className="chat__hotcard"
+                  data-hot-from={message.hotBuild.from}
+                  data-hot-topic={message.hotBuild.topic}
+                  data-hot-build={message.hotBuild.buildId}
+                >
+                  <span>
+                    {message.hotBuild.from} hotloaded a build
+                    {message.hotBuild.title
+                      ? ` — ${message.hotBuild.title}`
+                      : ""}
+                  </span>{" "}
+                  <span className="chat__hotbuildid" title={message.hotBuild.buildId}>
+                    build {shortBuildId(message.hotBuild.buildId)}
+                  </span>
+                  {hotBuildState?.[
+                    hotBuildKey(message.hotBuild.from, message.hotBuild.topic)
+                  ] ? (
+                    <span className="chat__hotstate">
+                      {
+                        hotBuildState[
+                          hotBuildKey(
+                            message.hotBuild.from,
+                            message.hotBuild.topic,
+                          )
+                        ]
+                      }
+                    </span>
+                  ) : null}{" "}
+                  <button
+                    type="button"
+                    className="btn btn--ghost chat__hotopen"
+                    onClick={() => onOpenHotBuild?.(message)}
+                  >
+                    Open
+                  </button>
+                </span>
+              ) : message.text ? (
                 <span>
                   {(chunksById.get(message.id) ?? []).map((chunk, i) =>
                     chunk.type === "link" ? (
