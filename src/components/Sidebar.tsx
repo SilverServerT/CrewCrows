@@ -14,6 +14,7 @@ import {
 import type { ThemeMode } from "../lib/theme";
 import type { VideoQualityId } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
+import crewLogo from "../assets/brand/crew-server-logo.webp";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 import { SidebarChannels } from "./SidebarChannels";
@@ -368,7 +369,13 @@ export function Sidebar({
                 aria-current={isActive ? "true" : undefined}
                 onClick={() => onSwitchCrew(c.id)}
               >
-                <CrowAvatar name={c.name} size={28} />
+                <img
+                  className="crew-logo crew-logo--rail"
+                  src={crewLogo}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                />
                 {unreadCount > 0 ? (
                   <span
                     className={`rail-btn__badge${mentionCount > 0 ? " rail-btn__badge--mention" : ""}`}

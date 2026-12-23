@@ -1,6 +1,6 @@
 import type { Crew } from "../lib/crews";
 import type { ChannelUnread } from "../lib/chatRead";
-import { CrowAvatar } from "./CrowAvatar";
+import crewLogo from "../assets/brand/crew-server-logo.webp";
 
 type Props = {
   crews: Crew[];
@@ -62,7 +62,13 @@ export function SidebarCrews({
                   : `Switch to ${c.name}${unreadAria}`
               }
             >
-              <CrowAvatar name={c.name} size={30} />
+              <img
+                className="crew-logo"
+                src={crewLogo}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+              />
               {unreadCount > 0 ? (
                 <span
                   className={`crew-tile__unread${mentionCount > 0 ? " crew-tile__mention" : ""}`}

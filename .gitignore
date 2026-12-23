@@ -11,6 +11,7 @@ lerna-debug.log*
 Gemini_Generated_Image_*.jpeg
 watermarked_img_*.jpg
 4callers.png
+crowcrewservelogo.jpeg
 
 node_modules
 qa-out*/

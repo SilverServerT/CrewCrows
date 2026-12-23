@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { canRotateCrewCredentials, encodeCrewInvite, type Crew } from "../lib/crews";
-import { CrowAvatar } from "./CrowAvatar";
+import crewLogo from "../assets/brand/crew-server-logo.webp";
 
 type Props = {
   open: boolean;
@@ -169,7 +169,13 @@ export function ServerSettingsModal({
           {activeCrew ? (
             <>
               <div className="server-settings-current">
-                <CrowAvatar name={activeCrew.name} size={42} />
+                <img
+                  className="crew-logo crew-logo--server"
+                  src={crewLogo}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                />
                 <div className="server-settings-current__meta">
                   <span className="server-settings-current__name">
                     {activeCrew.name}

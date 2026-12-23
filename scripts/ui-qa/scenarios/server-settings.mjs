@@ -24,7 +24,7 @@ export default [
           const settingsBtn = [...document.querySelectorAll(".sidebar button")].find((b) => (b.textContent || "").trim() === "Server settings");
           return {
             tileCount: tiles.length,
-            allImages: tiles.length > 0 && tiles.every((t) => Boolean(t.querySelector("img.crow-avatar"))),
+            allImages: tiles.length > 0 && tiles.every((t) => Boolean(t.querySelector("img.crew-logo"))),
             noLetterFallback: tiles.every((t) => !/^[A-Za-z]$/.test((t.innerText || "").trim())),
             createTile: Boolean(document.querySelector(".crew-tile--create")),
             leaveTile: Boolean(document.querySelector(".crew-tile--leave")),
@@ -53,7 +53,7 @@ export default [
           return {
             title: (d.querySelector(".settings-title")?.textContent || "").trim(),
             currentName: (d.querySelector(".server-settings-current__name")?.textContent || "").trim(),
-            hasAvatar: Boolean(d.querySelector(".server-settings-current img.crow-avatar")),
+            hasAvatar: Boolean(d.querySelector(".server-settings-current img.crew-logo")),
             buttons: btnTexts,
             joinInput: Boolean(d.querySelector('textarea[aria-label="Server invite code or link"]')),
             createInput: Boolean(d.querySelector('input[aria-label="New server name"]')),
@@ -92,7 +92,7 @@ export default [
             crewCount: crews.length,
             names: crews.map((c) => c.name),
             tileCount: tiles.length,
-            allImages: tiles.length > 0 && tiles.every((t) => Boolean(t.querySelector("img.crow-avatar"))),
+            allImages: tiles.length > 0 && tiles.every((t) => Boolean(t.querySelector("img.crew-logo"))),
             docScrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
           };
