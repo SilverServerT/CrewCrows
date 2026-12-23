@@ -5316,6 +5316,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             messages={chatMessages}
             mentionNames={(() => {
               const names: Array<{ name: string; owner?: string }> = [
+                { name: "crows" },
                 ...visibleHumanPeers
                   .map((p) => p.label)
                   .filter((label): label is string => Boolean(label))

@@ -23,6 +23,8 @@ import {
 } from "../lib/agentModelPicker";
 import {
   AGENT_FOLLOWUP_WINDOW_MS,
+  buildCrowsBroadcastPrompt,
+  parseCrowsBroadcast,
   routeChatMessage,
 } from "../lib/agentRouting";
 import type { ChatEntry } from "../lib/chatHistory";
@@ -592,6 +594,38 @@ export function useAgentChat({
       const channelId = channelIdRef.current;
       const directory = buildAgentDirectory();
       const localConnections = localAgentConnections();
+      const broadcast = parseCrowsBroadcast(trimmed);
+      if (broadcast.broadcast) {
+        const online = directory.filter((a) => a.online !== false);
+        if (online.length === 0) {
+          setMediaNotice(
+            directory.length === 0
+              ? "No agents are available yet — add or share an agent to use @crows."
+              : "No agents are online right now — check their connections on the owner's device.",
+          );
+          return;
+        }
+        const prompt = buildCrowsBroadcastPrompt(broadcast.rest);
+        const dispatched = new Set<string>();
+        for (const target of online) {
+          let agent = target.agent;
+          if (
+            target.local ||
+            !target.owner ||
+            target.owner === sessionRef.current.displayName
+          ) {
+            const local = localConnections.find((c) =>
+              agentMatchesLabel(c, target.agent),
+            );
+            if (local) agent = agentDisplayName(local);
+          }
+          const key = `${(target.owner ?? "").trim().toLowerCase()}\u0000${agent.toLowerCase()}`;
+          if (dispatched.has(key)) continue;
+          dispatched.add(key);
+          dispatchAgentJob(agent, prompt, undefined, false, target.owner);
+        }
+        return;
+      }
       let followUpAgent: { agent: string; owner?: string } | undefined;
       if (channelId) {
         const last = lastAgentAnswerRef.current[channelId];

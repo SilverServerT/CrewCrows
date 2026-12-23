@@ -328,3 +328,42 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
   }
   return { targets: [], prompt: text, reason: "quiet", offline: [] };
 }
+
+/** Broadcast mention: `@crows` pings every connected/online agent. */
+export const CROWS_BROADCAST_TOKEN = "@crows";
+
+/**
+ * Detect an `@crows` broadcast mention (case-insensitive, start or after
+ * whitespace, followed by space/punctuation/end). Returns the text after
+ * removing all broadcast tokens.
+ */
+export function parseCrowsBroadcast(text: string): {
+  broadcast: boolean;
+  rest: string;
+} {
+  const raw = typeof text === "string" ? text : "";
+  if (!/(^|\s)@crows(?=$|[\s,.;:!?])/i.test(raw)) {
+    return { broadcast: false, rest: raw.trim() };
+  }
+  const rest = raw
+    .replace(/(^|\s)@crows(?=$|[\s,.;:!?])(?:[,.;:!?]+\s*)?/gi, " ")
+    .replace(/^[\s,.;:!?]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { broadcast: true, rest };
+}
+
+/** Prompt used for every online agent pinged via `@crows`. */
+export function buildCrowsBroadcastPrompt(rest: string): string {
+  const text = typeof rest === "string" ? rest.trim() : "";
+  if (!text) {
+    return (
+      "All-crows check-in via @crows: reply in one short line with your Crow name " +
+      "and your current status (what you are doing or ready to help with)."
+    );
+  }
+  return (
+    `You were included in an @crows mention with this message: ${text}\n\n` +
+    "Reply briefly (1-3 short sentences): start with your Crow name and a short status, then answer."
+  );
+}

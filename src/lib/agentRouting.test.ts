@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   AGENT_INTRO_PROMPT,
+  buildCrowsBroadcastPrompt,
+  parseCrowsBroadcast,
   routeChatMessage,
   type RoutableAgent,
 } from "./agentRouting";
@@ -273,5 +275,41 @@ describe("offline follow-up/default targets", () => {
       reason: "offline",
       offline: ["Ollama"],
     });
+  });
+});
+
+describe("parseCrowsBroadcast / buildCrowsBroadcastPrompt", () => {
+  it("detects @crows case-insensitively and strips the token", () => {
+    expect(parseCrowsBroadcast("@crows")).toEqual({
+      broadcast: true,
+      rest: "",
+    });
+    expect(parseCrowsBroadcast("@CROWS  what is the plan?")).toEqual({
+      broadcast: true,
+      rest: "what is the plan?",
+    });
+    expect(parseCrowsBroadcast("hey @crows, status please!")).toEqual({
+      broadcast: true,
+      rest: "hey status please!",
+    });
+    expect(parseCrowsBroadcast("email foo@crows.example")).toEqual({
+      broadcast: false,
+      rest: "email foo@crows.example",
+    });
+    expect(parseCrowsBroadcast("ping @crowsy")).toEqual({
+      broadcast: false,
+      rest: "ping @crowsy",
+    });
+  });
+
+  it("builds short prompts for bare and text-followed broadcasts", () => {
+    const bare = buildCrowsBroadcastPrompt("");
+    expect(bare).toContain("@crows");
+    expect(bare).toContain("Crow name");
+    expect(bare).toContain("short");
+    const withText = buildCrowsBroadcastPrompt("summarize the release");
+    expect(withText).toContain("summarize the release");
+    expect(withText).toContain("Crow name");
+    expect(withText).toContain("briefly");
   });
 });

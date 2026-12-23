@@ -1,6 +1,6 @@
 name: Release
 
-# Tag a version (e.g. v1.13.0) to build generic installers and publish
+# Tag a version (e.g. v1.19.0) to build generic installers and publish
 # them as a GitHub Release. electron-updater clients (NSIS + AppImage)
 # pick the release up automatically via build.publish in package.json.
 on:
@@ -12,15 +12,26 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build:
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            build: npx electron-builder --win nsis --publish always
+            name: windows
+            build: npx electron-builder --win nsis --publish never
+            artifacts: |
+              release/*.exe
+              release/*.exe.blockmap
+              release/latest*.yml
           - os: ubuntu-latest
-            build: npx electron-builder --linux AppImage deb --publish always
+            name: linux
+            build: npx electron-builder --linux AppImage deb --publish never
+            artifacts: |
+              release/*.AppImage
+              release/*.AppImage.blockmap
+              release/*.deb
+              release/latest*.yml
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -53,5 +64,29 @@ jobs:
           VITE_INVITE_HASHES: ""
           VITE_GUEST_PASSWORD_HASH: ""
       - run: ${{ matrix.build }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create release and upload installers
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -la artifacts
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --generate-notes
+          fi
+          find artifacts -maxdepth 1 -type f -print0 | xargs -0 gh release upload "$TAG" --clobber

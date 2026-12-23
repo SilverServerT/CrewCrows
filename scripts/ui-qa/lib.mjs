@@ -119,6 +119,12 @@ export async function launchApp({ display, home, port, viewport = VIEWPORT }) {
     `--height=${viewport.height}`,
     "--disable-gpu",
     "--mute-audio",
+    // GitHub's Ubuntu runners can't use the SUID sandbox helper; this is an
+    // isolated QA profile only, never the user's app.
+    ...(process.platform === "linux" &&
+    (process.env.CI || process.env.CREW_QA_NO_SANDBOX === "1")
+      ? ["--no-sandbox"]
+      : []),
     `--remote-debugging-port=${port}`,
   ];
   const child = spawn(electron, args, {

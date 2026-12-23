@@ -192,6 +192,10 @@ async function launchElectron({ display, home, port, extraArgs = [] }) {
     `--height=${VIEWPORT.height}`,
     "--disable-gpu",
     "--mute-audio",
+    ...(process.platform === "linux" &&
+    (process.env.CI || process.env.CREW_QA_NO_SANDBOX === "1")
+      ? ["--no-sandbox"]
+      : []),
     `--remote-debugging-port=${port}`,
     ...extraArgs,
   ];
