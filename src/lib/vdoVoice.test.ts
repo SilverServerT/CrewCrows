@@ -25,12 +25,18 @@ function setupSdk() {
   return sdk;
 }
 
-function setupAudio() {
+function setupAudio({ autoEnd = true } = {}) {
   const source = {
     buffer: null as AudioBuffer | null,
     connect: vi.fn(),
-    start: vi.fn(),
+    start: vi.fn(() => {
+      if (autoEnd) source._end?.();
+    }),
     stop: vi.fn(),
+    addEventListener: vi.fn((event: string, cb: () => void) => {
+      if (event === "ended") source._end = cb;
+    }),
+    _end: undefined as (() => void) | undefined,
   };
   const destination = { stream: {} as MediaStream };
   const ctx = {
@@ -93,6 +99,62 @@ describe("AgentVoicePublisher", () => {
     expect(sdk.stopPublishing).toHaveBeenCalledTimes(1);
     expect(sdk.leaveRoom).toHaveBeenCalledTimes(1);
     expect(sdk.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("queues concurrent public replies so each plays after the previous ends", async () => {
+    const sdk = setupSdk();
+    const sources: Array<{
+      buffer: AudioBuffer | null;
+      connect: ReturnType<typeof vi.fn>;
+      start: ReturnType<typeof vi.fn>;
+      stop: ReturnType<typeof vi.fn>;
+      addEventListener: ReturnType<typeof vi.fn>;
+      _end?: () => void;
+    }> = [];
+    const ctx = {
+      resume: vi.fn(async () => {}),
+      createMediaStreamDestination: vi.fn(() => ({ stream: {} as MediaStream })),
+      decodeAudioData: vi.fn(async () => ({ duration: 2 }) as AudioBuffer),
+      createBufferSource: vi.fn(() => {
+        const src = {
+          buffer: null as AudioBuffer | null,
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+          addEventListener: vi.fn((event: string, cb: () => void) => {
+            if (event === "ended") src._end = cb;
+          }),
+          _end: undefined as (() => void) | undefined,
+        };
+        sources.push(src);
+        return src;
+      }),
+      close: vi.fn(async () => {}),
+    };
+    const synthesize = vi.fn(async () => ({
+      ok: true as const,
+      audioBase64: btoa("mp3"),
+      connection: {} as never,
+    }));
+    const publisher = new AgentVoicePublisher({
+      createSdk: async () => sdk,
+      createAudioContext: () => ctx as unknown as AudioContext,
+      synthesize,
+    });
+
+    const first = publisher.speak(target, "first agent reply");
+    const second = publisher.speak(target, "second agent reply");
+    await vi.waitFor(() => expect(sources[0]?.start).toHaveBeenCalledTimes(1));
+    // The second reply waits for the first to finish instead of cutting it off.
+    expect(sources).toHaveLength(1);
+    expect(synthesize).toHaveBeenCalledTimes(1);
+    sources[0]?._end?.();
+    await vi.waitFor(() => expect(sources[1]?.start).toHaveBeenCalledTimes(1));
+    expect(synthesize).toHaveBeenCalledTimes(2);
+    sources[1]?._end?.();
+    await expect(first).resolves.toEqual({ ok: true });
+    await expect(second).resolves.toEqual({ ok: true });
+    publisher.dispose();
   });
 
   it("returns synthesis errors without connecting to VDO", async () => {

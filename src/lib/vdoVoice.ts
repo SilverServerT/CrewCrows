@@ -9,6 +9,7 @@
  * so Crew classifies it as AI presence, not a human guest.
  */
 
+import { FifoQueue } from "./audioQueue";
 import { agentVoiceLabel } from "./vdo";
 import {
   synthesizeReadySpeech,
@@ -87,6 +88,9 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
 export class AgentVoicePublisher {
   private session: VoiceSession | null = null;
   private deps: AgentVoicePublisherDeps;
+  private queue = new FifoQueue();
+  private epoch = 0;
+  private finishCurrent: (() => void) | null = null;
 
   constructor(deps: AgentVoicePublisherDeps = {}) {
     this.deps = deps;
@@ -97,7 +101,7 @@ export class AgentVoicePublisher {
   ): Promise<VoiceSession> {
     const key = `${target.room}\u0000${target.password}\u0000${target.channelId}`;
     if (this.session?.key === key) return this.session;
-    this.dispose();
+    this.teardownSession();
 
     const createAudioContext =
       this.deps.createAudioContext ??
@@ -147,10 +151,23 @@ export class AgentVoicePublisher {
   async speak(
     target: PublicSpeechTarget,
     text: string,
-    waitForEnd = false,
+    _waitForEnd = false,
   ): Promise<{ ok: boolean; error?: string }> {
+    const epoch = this.epoch;
+    // Public agent replies/whispers are queued FIFO: each utterance plays
+    // to completion before the next starts (never cutting off the previous).
+    return this.queue.enqueue(() => this.speakNow(target, text, epoch));
+  }
+
+  private async speakNow(
+    target: PublicSpeechTarget,
+    text: string,
+    epoch: number,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (epoch !== this.epoch) return { ok: true };
     const synthesize = this.deps.synthesize ?? synthesizeReadySpeech;
     const speech = await synthesize(text);
+    if (epoch !== this.epoch) return { ok: true };
     if (!speech.ok) return speech;
     let session: VoiceSession;
     try {
@@ -161,10 +178,12 @@ export class AgentVoicePublisher {
         error: "Couldn't join the VDO room for public agent voice.",
       };
     }
+    if (epoch !== this.epoch) return { ok: true };
     try {
       const audioBuffer = await session.ctx.decodeAudioData(
         base64ToArrayBuffer(speech.audioBase64),
       );
+      if (epoch !== this.epoch) return { ok: true };
       if (session.source) {
         try {
           session.source.stop();
@@ -178,26 +197,27 @@ export class AgentVoicePublisher {
       source.connect(session.destination);
       session.source = source;
       await session.ctx.resume().catch(() => {});
-      const ended = waitForEnd
-        ? new Promise<void>((resolve) => {
-            let done = false;
-            const finish = () => {
-              if (done) return;
-              done = true;
-              clearTimeout(timer);
-              resolve();
-            };
-            try {
-              source.addEventListener("ended", finish);
-            } catch {
-              // Fallback timer below still resolves.
-            }
-            const ms = Math.max(1000, Math.ceil(audioBuffer.duration * 1000) + 500);
-            const timer = setTimeout(finish, ms);
-          })
-        : null;
+      const ended = new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (this.finishCurrent === finish) this.finishCurrent = null;
+          clearTimeout(timer);
+          resolve();
+        };
+        this.finishCurrent = finish;
+        try {
+          source.addEventListener("ended", finish);
+        } catch {
+          // Fallback timer below still resolves.
+        }
+        const ms = Math.max(1000, Math.ceil(audioBuffer.duration * 1000) + 500);
+        const timer = setTimeout(finish, ms);
+      });
       source.start();
-      if (ended) await ended;
+      await ended;
+      if (session.source === source) session.source = null;
       return { ok: true };
     } catch {
       return {
@@ -207,7 +227,7 @@ export class AgentVoicePublisher {
     }
   }
 
-  dispose(): void {
+  private teardownSession(): void {
     const session = this.session;
     this.session = null;
     if (!session) return;
@@ -228,5 +248,13 @@ export class AgentVoicePublisher {
     }
     void Promise.resolve(session.sdk.disconnect()).catch(() => {});
     void Promise.resolve(session.ctx.close()).catch(() => {});
+  }
+
+  dispose(): void {
+    this.epoch += 1;
+    const finish = this.finishCurrent;
+    this.finishCurrent = null;
+    finish?.();
+    this.teardownSession();
   }
 }
