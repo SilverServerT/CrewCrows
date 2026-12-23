@@ -1,0 +1,230 @@
+
+:root {
+  --bg-deep: #14211c;
+  --bg-panel: #1b2d27;
+  --bg-elevated: #243a33;
+  --bg-hover: #2e4a41;
+  --line: rgba(180, 210, 198, 0.16);
+  --text: #e8f2ed;
+  --text-dim: #9bb5aa;
+  --accent: #3dba8c;
+  --accent-strong: #2f9a74;
+  --danger: #e07a6a;
+  --glow: rgba(61, 186, 140, 0.22);
+  --radius: 14px;
+  --bg-grad-1: #122019;
+  --bg-grad-2: #1a2f28;
+  --bg-grad-3: #16241f;
+  --font-ui: 'Nunito', sans-serif;
+  --font-display: 'Fraunces', Georgia, serif;
+  color-scheme: dark;
+}
+
+/* Accent presets (Settings popup). Green is the default in :root above. */
+:root[data-accent="mint-light"] {
+  --accent: #86d7b9;
+  --accent-strong: #58c89f;
+  --glow: rgba(134,215,185, 0.22);
+}
+
+:root[data-accent="mint-deep"] {
+  --accent: #297d5e;
+  --accent-strong: #1c5641;
+  --glow: rgba(41,125,94, 0.22);
+}
+
+:root[data-accent="ocean-light"] {
+  --accent: #a7d2f4;
+  --accent-strong: #71b6ed;
+  --glow: rgba(167,210,244, 0.22);
+}
+
+:root[data-accent="ocean"] {
+  --accent: #4da3e8;
+  --accent-strong: #2f7fc4;
+  --glow: rgba(77,163,232, 0.22);
+}
+
+:root[data-accent="ocean-deep"] {
+  --accent: #1a7bc9;
+  --accent-strong: #14609c;
+  --glow: rgba(26,123,201, 0.22);
+}
+
+:root[data-accent="violet-light"] {
+  --accent: #ded3f8;
+  --accent-strong: #b69ef0;
+  --glow: rgba(222,211,248, 0.22);
+}
+
+:root[data-accent="violet"] {
+  --accent: #9b7bea;
+  --accent-strong: #7a5ad6;
+  --glow: rgba(155,123,234, 0.22);
+}
+
+:root[data-accent="violet-deep"] {
+  --accent: #6635df;
+  --accent-strong: #4e1fc2;
+  --glow: rgba(102,53,223, 0.22);
+}
+
+:root[data-accent="amber-light"] {
+  --accent: #f3ce98;
+  --accent-strong: #ecb461;
+  --glow: rgba(243,206,152, 0.22);
+}
+
+:root[data-accent="amber"] {
+  --accent: #e8a33d;
+  --accent-strong: #c67f24;
+  --glow: rgba(232,163,61, 0.22);
+}
+
+:root[data-accent="amber-deep"] {
+  --accent: #bd7a16;
+  --accent-strong: #8f5c11;
+  --glow: rgba(189,122,22, 0.22);
+}
+
+:root[data-accent="rose-light"] {
+  --accent: #f6c2cf;
+  --accent-strong: #ed8da6;
+  --glow: rgba(246,194,207, 0.22);
+}
+
+:root[data-accent="rose"] {
+  --accent: #e86a8a;
+  --accent-strong: #c74a68;
+  --glow: rgba(232,106,138, 0.22);
+}
+
+:root[data-accent="rose-deep"] {
+  --accent: #dd2352;
+  --accent-strong: #b21b42;
+  --glow: rgba(221,35,82, 0.22);
+}
+/* Light theme (Auto follows the OS; tokens mirror the dark ramp). */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-deep: #e3ede4;
+  --bg-panel: #eef4ee;
+  --bg-elevated: #f7faf7;
+  --bg-hover: #dde9dd;
+  --line: rgba(18, 48, 38, 0.16);
+  --text: #16241f;
+  --text-dim: #4d6a5f;
+  --bg-grad-1: #eef3ec;
+  --bg-grad-2: #e2ede3;
+  --bg-grad-3: #e6f0e7;
+}
+
+:root[data-accent="mint-light"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="mint-light"] { --accent-text: #297b5c; }
+:root[data-accent="green"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="green"] { --accent-text: #287b5d; }
+:root[data-accent="mint-deep"] { --btn-text: #eef6f1; }
+:root[data-theme="light"][data-accent="mint-deep"] { --accent-text: #287b5c; }
+:root[data-accent="ocean-light"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="ocean-light"] { --accent-text: #18588b; }
+:root[data-accent="ocean"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="ocean"] { --accent-text: #18588b; }
+:root[data-accent="ocean-deep"] { --btn-text: #eef6f1; }
+:root[data-theme="light"][data-accent="ocean-deep"] { --accent-text: #18588b; }
+:root[data-accent="violet-light"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="violet-light"] { --accent-text: #3a188b; }
+:root[data-accent="violet"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="violet"] { --accent-text: #39188b; }
+:root[data-accent="violet-deep"] { --btn-text: #eef6f1; }
+:root[data-theme="light"][data-accent="violet-deep"] { --accent-text: #39188b; }
+:root[data-accent="amber-light"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="amber-light"] { --accent-text: #8b5c18; }
+:root[data-accent="amber"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="amber"] { --accent-text: #8b5d18; }
+:root[data-accent="amber-deep"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="amber-deep"] { --accent-text: #8b5d18; }
+:root[data-accent="rose-light"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="rose-light"] { --accent-text: #8b1835; }
+:root[data-accent="rose"] { --btn-text: #0c1a14; }
+:root[data-theme="light"][data-accent="rose"] { --accent-text: #8b1835; }
+:root[data-accent="rose-deep"] { --btn-text: #eef6f1; }
+:root[data-theme="light"][data-accent="rose-deep"] { --accent-text: #8b1835; }
+:root[data-theme="light"] { --danger: #bc4636; }
+
+:root[data-theme="light"] body {
+  background:
+    radial-gradient(
+      1200px 700px at 10% -10%,
+      color-mix(in srgb, var(--accent) 14%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      900px 600px at 100% 0%,
+      rgba(70, 120, 160, 0.12),
+      transparent 50%
+    ),
+    linear-gradient(
+      160deg,
+      var(--bg-grad-1) 0%,
+      var(--bg-grad-2) 45%,
+      var(--bg-grad-3) 100%
+    );
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  color: var(--text);
+  background:
+    radial-gradient(
+      1200px 700px at 10% -10%,
+      color-mix(in srgb, var(--accent) 20%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(900px 600px at 100% 0%, rgba(70, 120, 160, 0.2), transparent 50%),
+    linear-gradient(160deg, var(--bg-grad-1) 0%, var(--bg-grad-2) 45%, var(--bg-grad-3) 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Visible keyboard focus for custom buttons/links. Inputs/selects keep
+   their own :focus ring below (their outline:none rules win on
+   specificity), so this only adds outlines where none existed. */
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  outline-offset: 2px;
+}
+
+/* Programmatically focused dialog container must not show a ring. */
+.settings-popup:focus {
+  outline: none;
+}
+
+.boot {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+

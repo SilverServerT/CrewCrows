@@ -1,0 +1,356 @@
+/* —— Code panel (live preview for `code` channels) —— */
+.codepanel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.codepanel__presence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 1.6rem;
+}
+
+.codepanel__presence-empty {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+.codepanel__chip {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+  color: var(--text);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.codepanel__frame {
+  flex: 1;
+  width: 100%;
+  min-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-deep);
+}
+
+.codepanel__empty {
+  flex: 1;
+  min-height: 320px;
+  display: grid;
+  place-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.codepanel__empty h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+
+.codepanel__empty p {
+  margin: 0 auto;
+  max-width: 34rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.codepanel__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.55rem;
+}
+
+.codepanel__form .field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.codepanel__save {
+  flex: 0 0 auto;
+}
+
+.codepanel__error {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.88rem;
+}
+
+/* Hidden VDO guest iframe kept mounted behind the code panel purely
+   as the bridge transport (same 2px offscreen pattern as
+   .presence-frame); the visible stage slot is the CodePanel. */
+.codepanel__transport {
+  position: fixed;
+  left: -10px;
+  top: -10px;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* "Watch shared screen": unhide the same transport stage so a peer's
+   published screen tile is visible above the code panel. */
+.stage-wrap:has(.codepanel) {
+  flex-direction: column;
+}
+
+.codepanel__transport--visible {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+  height: 320px;
+  min-height: 0;
+  flex: none;
+  pointer-events: auto;
+  margin-bottom: 0.5rem;
+}
+
+/* Per-device bound repo row (status only — path never leaves main). */
+.codepanel__repo {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.2rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__repo-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codepanel__project {
+  padding: 0.35rem 0.2rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__project > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0.2rem 0;
+}
+.codepanel__project .codepanel__form {
+  padding: 0.4rem 0;
+}
+.codepanel__access {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+.codepanel__access label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.codepanel__branches {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0 0.2rem 0.4rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__branch-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.codepanel__branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codepanel__ask {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.2rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+.codepanel__ask-head {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  color: var(--text-dim);
+}
+.codepanel__ask textarea {
+  resize: vertical;
+}
+
+/* Hotload builds v1 (replica-per-device): publish row, preview tabs,
+   follow pill, and the chat announcement card. */
+.codepanel__hotrow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.2rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__hot-label {
+  font-weight: 700;
+  color: var(--text);
+}
+.codepanel__tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.codepanel__tab-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.codepanel__tab--active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.codepanel__tab--gone {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.codepanel__hotpill {
+  font-size: 0.78rem;
+}
+.codepanel__hotnote {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.chat__hotcard {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elevated));
+}
+.chat__hotbuildid {
+  color: var(--text-dim);
+  font-size: 0.8em;
+}
+.chat__hotstate {
+  font-size: 0.8em;
+  color: var(--text-dim);
+}
+.chat__hotopen {
+  font-size: 0.82em;
+}
+
+.connections__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-panel) 80%, #000);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.connections__switch--on {
+  background: color-mix(in srgb, var(--accent) 65%, var(--bg-panel));
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+.connections__switch-knob {
+  position: absolute;
+  top: 50%;
+  left: 0.15rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: #e8f2ed;
+  transform: translateY(-50%);
+  transition: left 0.15s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.connections__switch--on .connections__switch-knob {
+  left: calc(100% - 1.1rem);
+}
+.connections__row--disabled {
+  opacity: 0.62;
+}
+.connections__chip--off {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  color: var(--danger);
+}
+.connections__free-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #0f231b;
+  background: var(--accent);
+  width: fit-content;
+}
+.connections__provider {
+  position: relative;
+}
+.connections__provider .connections__free-badge {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+}
+.connections__note--free {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.chat__genrow .chat__genconn {
+  width: auto;
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.member__namecol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.member__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.66rem;
+  color: var(--text-dim);
+}
+.member__agent--ai {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+

@@ -1,0 +1,492 @@
+/* Settings popup (video crop / microphone / crew settings live here) */
+.settings-zone {
+  position: relative;
+}
+
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--bg-deep) 58%, transparent);
+}
+
+.settings-popup {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  width: min(920px, calc(100vw - 3rem));
+  height: min(660px, calc(100vh - 3rem));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-panel);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.settings-close {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0.2rem 0.55rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.settings-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 190px;
+  flex-shrink: 0;
+  padding: 0.9rem 0.6rem;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-deep) 55%, var(--bg-panel));
+}
+
+.settings-nav-btn {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.settings-nav-btn--active {
+  color: var(--text);
+  border-color: var(--line);
+  background: var(--bg-elevated);
+}
+
+.settings-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1.4rem;
+  align-content: start;
+  padding: 1.1rem 1.4rem 1.6rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+@media (max-width: 640px) {
+  .settings-body {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    width: auto;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .settings-nav-btn {
+    white-space: nowrap;
+  }
+}
+
+.settings-group {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.settings-group > .sidebar__label {
+  padding-left: 0;
+}
+
+/* Hide scrollbars everywhere scrolling is internal (scroll still works). */
+.chat__messages,
+.sidebar,
+.crew-list,
+.member-list,
+.start-panel,
+.settings-scroll {
+  scrollbar-width: none;
+}
+
+.chat__messages::-webkit-scrollbar,
+.sidebar::-webkit-scrollbar,
+.crew-list::-webkit-scrollbar,
+.member-list::-webkit-scrollbar,
+.start-panel::-webkit-scrollbar,
+.gate__panel::-webkit-scrollbar,
+.settings-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.rail-crews {
+  margin-top: 0.2rem;
+}
+
+.rail-btn--crew {
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+  color: var(--accent-text, var(--accent));
+  font-weight: 700;
+}
+
+.rail-btn--crew.rail-btn--active {
+  background: color-mix(in srgb, var(--accent) 30%, var(--bg-elevated));
+  color: var(--text);
+}
+
+.rail-divider {
+  width: 28px;
+  height: 1px;
+  background: var(--line);
+  margin: 0.45rem 0;
+}
+
+.start-panel {
+  display: grid;
+  gap: 1rem;
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+}
+
+.start-crews {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.start-crews__label {
+  padding: 0;
+}
+
+.start-crew-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.start-crew {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-deep);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-crew:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--bg-hover);
+}
+
+.start-crew:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.start-crew__avatar {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-elevated));
+  color: var(--accent-text, var(--accent));
+  font-weight: 700;
+}
+
+.start-crew__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.start-crew__enter {
+  color: var(--accent-text, var(--accent));
+  font-size: 0.88rem;
+}
+
+.start-form {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.start-join-input {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text);
+  outline: none;
+  font-family: inherit;
+  resize: vertical;
+}
+
+.start-join-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.channel__glyph {
+  color: var(--accent-text, var(--accent));
+  opacity: 0.9;
+}
+
+
+.member {
+  padding: 0.28rem 0.65rem;
+  color: var(--text-dim);
+  font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.member--self {
+  color: var(--text);
+}
+
+.member__meter {
+  flex: 0 0 56px;
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.member__meter > i {
+  display: block;
+  height: 100%;
+  background: #6b7f76;
+  transition: width 0.12s linear;
+}
+
+.member__meter--speaking > i {
+  background: var(--accent);
+}
+
+/* Mic tester (Settings → Audio): direct-device live level bar. */
+.mictest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+.mictest__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.mictest__head .sidebar__label {
+  margin: 0;
+}
+.mictest__peak {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+.mictest__track {
+  height: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.mictest__bar {
+  height: 100%;
+  width: 0%;
+  background: #6b7f76;
+  transition: width 0.06s linear;
+}
+.mictest__bar--speaking {
+  background: var(--accent);
+}
+
+.mic-select {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  outline: none;
+}
+
+.mic-select:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.mic-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.audio-filters {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.audio-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.audio-filter input {
+  accent-color: var(--accent-text, var(--accent));
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+.audio-filter:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sound-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
+.sound-volume {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.sound-volume input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent-text, var(--accent));
+}
+
+.sound-volume input[type="range"]:disabled {
+  opacity: 0.45;
+}
+
+.sound-volume__value {
+  min-width: 2.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sound-events {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.sound-event-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sound-event-test {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.74rem;
+}
+
+.name-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.name-edit input {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  font-size: 0.95rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+  color: var(--text);
+  outline: none;
+}
+
+.name-edit input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.name-edit__btn {
+  flex: 1;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.invite-copy {
+  margin-bottom: 0;
+}
+
+.name-edit-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent-text, var(--accent));
+  font-size: 0.82rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
