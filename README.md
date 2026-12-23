@@ -271,7 +271,7 @@ camera report, view-links spike).
 | `npm test` | Vitest unit tests |
 | `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store) |
 | `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests |
-| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile): stage/4-crow geometry, tiles preset, viewports, build-room/chat layout, screenshot baselines (`--update-baselines` via `qa:ui:update`) |
+| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 17 scenarios): onboarding/invite, stage/4-crow + tiles geometry, build-room edit + end-to-end build & publish, chat/images/lightbox, settings/agents modals, light theme, narrow viewport; screenshot baselines (`--only <id>`, `--list`, `--update-baselines` via `qa:ui:update`) |
 | `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (required port; URL-redacted) |
 | `npm run lint` | Oxlint |
 | `npm run dist:win` / `dist:linux` | Package installers into `release/` |

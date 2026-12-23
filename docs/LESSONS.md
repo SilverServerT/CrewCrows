@@ -124,6 +124,7 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   `agentRunner`, `opencodeExec`, `mcp`, `viewTiles`, `hotload`, `modelPrefs`,
   `sharedAgents`, `mentions`, `timeFormat`) are heavily unit-tested; wiring
   (AppShell/ChatPanel/Sidebar) is verified via rig CDP flows + screenshots.
+- **UI QA pipeline (`npm run qa:ui`):** a second safety net for UI regressions — isolated Electron + private Xvfb + seeded fake state, with DOM geometry checks, real-click/type interaction scenarios, screenshots in `qa-out/`, and strict pixel baselines for element crops. It caught the `object-fit: cover` 4-crow crop regression. Keep scenarios modular (`scripts/ui-qa/scenarios/*.mjs`) and never point them at the live profile.
 - **Evidence hygiene:** check `git cat-file -t <sha>` and actual test counts;
   one earlier agent returned a fabricated completion report (nonexistent
   commits/report). Always verify claims against the tree.
