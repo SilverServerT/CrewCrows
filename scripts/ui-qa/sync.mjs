@@ -2332,10 +2332,23 @@ const SCENARIOS = [
           },
         ),
       );
+      // Narrow locked stage (380px) makes 2-row tiles roughly square; the
+      // 16:9 view-only video is letterboxed vertically inside each tile, so
+      // require a strong green camera band in BOTH row halves rather than
+      // full tile-height coverage.
+      const tilesBands = tilesGreen.analysis?.bands ?? [];
+      const tilesVideoOk =
+        Boolean(tilesGreen.analysis) &&
+        tilesBands.length === 2 &&
+        tilesBands.every((band) => band.meanGreenPct >= 45) &&
+        (tilesGreen.analysis.greenPct ?? 0) >= 25 &&
+        (tilesGreen.analysis.bboxWidthPct ?? 0) >= 60 &&
+        Array.isArray(tilesGreen.analysis.boundaries) &&
+        tilesGreen.analysis.boundaries.some((b) => b.minGreenPct <= 20);
       ctx.check(
         assert(
-          Boolean(tilesGreen.analysis?.ok),
-          "Peer A two-camera Tiles stage fills both halves with green camera video",
+          tilesVideoOk,
+          "Peer A two-camera Tiles stage shows green camera video in both equal row halves (letterboxed in locked 380px stage)",
           {
             analysis: tilesGreen.analysis,
             clip: tilesGreen.shot.clip,

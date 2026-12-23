@@ -12,6 +12,8 @@ function on(channel, handler) {
 contextBridge.exposeInMainWorld("crewDesktop", {
   isDesktop: true,
   platform: process.platform,
+  /** True only when launched with --test-hook / CREW_TEST_HOOK=1. */
+  testHook: process.argv.includes("--crew-test-hook"),
   focusWindow: () => ipcRenderer.invoke("window:focus"),
   notify: (title, body) => ipcRenderer.invoke("notify", { title, body }),
   setPinned: (pinned) => ipcRenderer.invoke("window:setPinned", Boolean(pinned)),

@@ -404,6 +404,18 @@ function unwrap(key: string, value: unknown): unknown {
   return value;
 }
 
+/**
+ * Whether an agent result should be posted into chat. Failed jobs (HTTP
+ * 402/500, timeouts, permission, empty answers) are status/error events,
+ * not chat replies — only successful non-empty responses render.
+ */
+export function shouldAppendAgentResult(
+  result: Pick<CrewAgentResult, "error" | "text">,
+): boolean {
+  if (result.error) return false;
+  return typeof result.text === "string" && result.text.trim().length > 0;
+}
+
 /** Parse an incoming job envelope (inner entry or any pipe wrapper). */
 export function parseCrewAgentJob(value: unknown): CrewAgentJob | null {
   const entry = unwrap("crewAgentJob", value);

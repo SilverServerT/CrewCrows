@@ -13,6 +13,7 @@ import {
   parseCrewAgentJob,
   parseCrewAgentResult,
   saveAgentShareSettings,
+  shouldAppendAgentResult,
   validateAgentShareSettings,
   AGENT_JOB_MAX_HOPS,
   type CrewAgentJob,
@@ -416,5 +417,21 @@ describe("agent display names and label matching", () => {
     expect(agentMatchesLabel(conn, "someone else")).toBe(false);
     expect(agentMatchesLabel(conn, "   ")).toBe(false);
     expect(agentMatchesLabel({ name: "Plain Agent" }, "plain agent")).toBe(true);
+  });
+});
+
+describe("agent result chat visibility", () => {
+  it("shows only successful non-empty replies in chat (no error statuses)", () => {
+    expect(shouldAppendAgentResult({ text: "Alive and cawing." })).toBe(true);
+    expect(
+      shouldAppendAgentResult({
+        text: "",
+        error: "The agent endpoint returned HTTP 402.",
+      }),
+    ).toBe(false);
+    expect(shouldAppendAgentResult({ text: "  " })).toBe(false);
+    expect(shouldAppendAgentResult({ text: "ok", error: "HTTP 500" })).toBe(
+      false,
+    );
   });
 });

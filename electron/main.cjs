@@ -401,6 +401,11 @@ function setMainPinned(pinned) {
 }
 
 const MAIN_WINDOW_MIN_WIDTH = 1020;
+// Opt-in test hook (QA / scripted chat injection only): exposes the
+// renderer's real sendChat path via window.__crewTest. Off by default in
+// normal launches and packaged release builds.
+const TEST_HOOK_ENABLED =
+  process.env.CREW_TEST_HOOK === "1" || process.argv.includes("--test-hook");
 
 function createMainWindow(pinned) {
   mainPinned = pinned;
@@ -423,6 +428,9 @@ function createMainWindow(pinned) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      ...(TEST_HOOK_ENABLED
+        ? { additionalArguments: ["--crew-test-hook"] }
+        : {}),
     },
   });
   mainWindow = win;

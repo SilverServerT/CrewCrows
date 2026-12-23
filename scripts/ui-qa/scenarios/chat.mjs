@@ -776,4 +776,55 @@ export default [
       };
     },
   },
+  {
+    id: "chat-test-injection",
+    title:
+      "Test hook injects chat as the current user through the same send path (no DOM typing)",
+    async run(ctx) {
+      await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), {
+        width: 1440,
+        height: 900,
+      });
+      const text = "Injected from test hook";
+      const injected = await ctx.injectChat(text);
+      const rejectedEmpty = await ctx.injectChat("   ");
+      const appeared = await ctx.waitFor(
+        `[...document.querySelectorAll(".chat__msg")].some((el) => (el.textContent || "").includes(${JSON.stringify(text)}))`,
+        4000,
+      );
+      const stored = await ctx.readStorage(CHAT_KEY);
+      const entries = Array.isArray(stored?.[CHANNEL_KEY])
+        ? stored[CHANNEL_KEY]
+        : [];
+      const sent = entries.find((e) => e && e.text === text) || null;
+      const inputValue = await ctx.evaluate(
+        `document.querySelector('.chat__form input[aria-label="Chat message"]').value`,
+      );
+      return {
+        checks: [
+          assert(
+            injected.ok && injected.channelId === "general",
+            "test hook accepts injection in the active channel",
+            injected,
+          ),
+          assert(
+            !rejectedEmpty.ok && rejectedEmpty.reason === "empty",
+            "test hook rejects blank messages",
+            rejectedEmpty,
+          ),
+          assert(appeared, "injected message rendered in the chat"),
+          assert(
+            sent && sent.from === "Alex" && sent.self === true && typeof sent.uid === "string",
+            "injected message persisted as the current user",
+            sent,
+          ),
+          assert(
+            inputValue === "",
+            "injection leaves the composer input untouched",
+            { inputValue },
+          ),
+        ],
+      };
+    },
+  },
 ];

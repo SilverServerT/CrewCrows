@@ -26,7 +26,8 @@
     "qa:ui": "npm run build && node scripts/ui-qa.mjs",
     "qa:ui:run": "node scripts/ui-qa.mjs",
     "qa:ui:update": "npm run build && node scripts/ui-qa.mjs --update-baselines",
-    "qa:ui:sync": "node scripts/ui-qa/sync.mjs"
+    "qa:ui:sync": "node scripts/ui-qa/sync.mjs",
+    "chat:inject": "node scripts/chat-inject.mjs"
   },
   "dependencies": {
     "@vdoninja/sdk": "^1.6.2",

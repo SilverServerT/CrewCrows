@@ -76,6 +76,7 @@ import {
   type AgentShareSettings,
   type CrewAgentJob,
   type CrewAgentResult,
+  shouldAppendAgentResult,
 } from "../lib/agentJobs";
 import {
   KNOWLEDGE_AGENTS_FILE,
@@ -1812,6 +1813,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const appendAgentResult = useCallback(
     (result: CrewAgentResult) => {
+      // Failures/statuses (HTTP 402/500, timeouts, permission, empty) never
+      // enter chat history — only successful non-empty agent responses do.
+      if (!shouldAppendAgentResult(result)) return;
       // Replies carry the requesting channel so a late result still lands
       // in its origin channel's history after a channel switch.
       const channelId = result.channelId ?? channelIdRef.current;
@@ -1824,9 +1828,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       };
       appendChat(
         {
-          text: result.error
-            ? `Agent error: ${result.error}`
-            : result.text,
+          text: result.text,
           // Owner name with an AI badge in chat; the speaking agent/model
           // rides along as metadata so we still know which one answered.
           from: result.owner || result.from,
@@ -3310,6 +3312,35 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     },
     [appendChat, channel, handleLocalModelChat, routeChat],
   );
+
+  // Opt-in test injection: routes through the same sendChat path as the
+  // composer (persists history, broadcasts over VDO, runs @mentions/@crows).
+  // Exposed only when Electron was launched with --test-hook / CREW_TEST_HOOK=1.
+  useEffect(() => {
+    type TestChatHook = {
+      injectChat: (text: string) => {
+        ok: boolean;
+        channelId?: string | null;
+        reason?: string;
+      };
+      activeChannelId: () => string | null;
+    };
+    const w = window as unknown as { __crewTest?: TestChatHook };
+    if (!desktop?.testHook) return;
+    w.__crewTest = {
+      injectChat: (text: string) => {
+        const trimmed = String(text ?? "").trim();
+        if (!trimmed) return { ok: false, reason: "empty" };
+        if (!channel) return { ok: false, reason: "no-channel" };
+        sendChat(trimmed);
+        return { ok: true, channelId: channel.id };
+      },
+      activeChannelId: () => channel?.id ?? null,
+    };
+    return () => {
+      delete w.__crewTest;
+    };
+  }, [channel, desktop, sendChat]);
 
   const sendChatImage = useCallback(
     (

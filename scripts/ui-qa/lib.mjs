@@ -119,6 +119,8 @@ export async function launchApp({ display, home, port, viewport = VIEWPORT }) {
     `--height=${viewport.height}`,
     "--disable-gpu",
     "--mute-audio",
+    // Opt-in renderer test hook for scripted chat injection (isolated QA only).
+    "--test-hook",
     // GitHub's Ubuntu runners can't use the SUID sandbox helper; this is an
     // isolated QA profile only, never the user's app.
     ...(process.platform === "linux" &&
@@ -919,6 +921,26 @@ export async function pressKey(cdp, key) {
     ...info,
   });
   await sleep(100);
+}
+
+/** Inject a chat message as the current user via the app's test hook. */
+export async function injectChat(cdp, text) {
+  const json = await cdp.eval(`JSON.stringify((() => {
+    const hook = window.__crewTest;
+    if (!hook || typeof hook.injectChat !== "function") {
+      return { ok: false, reason: "test hook unavailable" };
+    }
+    const result = hook.injectChat(${JSON.stringify(String(text))});
+    if (result && typeof result === "object") {
+      return {
+        ok: Boolean(result.ok),
+        channelId: result.channelId ?? null,
+        reason: result.reason,
+      };
+    }
+    return { ok: Boolean(result), channelId: hook.activeChannelId ? hook.activeChannelId() : null };
+  })())`);
+  return json ? JSON.parse(json) : { ok: false, reason: "no response" };
 }
 
 export async function readStorage(cdp, key) {

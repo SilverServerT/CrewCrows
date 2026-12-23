@@ -10,6 +10,8 @@ import type {
 export type CrewDesktop = {
   isDesktop: true;
   platform: string;
+  /** True only when launched with --test-hook / CREW_TEST_HOOK=1. */
+  testHook?: boolean;
   /** Bring the main window to front (notification click, etc.). */
   focusWindow: () => Promise<void>;
   /** Show a native desktop notification (click focuses the window). */

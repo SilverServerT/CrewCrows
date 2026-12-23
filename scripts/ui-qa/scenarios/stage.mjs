@@ -289,7 +289,7 @@ export default [
             count: m.chatMessages,
           }),
           assert(
-            m.chat && m.chat.width >= 300 && m.chat.width > 500,
+            m.chat && m.chat.width > 500,
             "chat column flexes to fill space beside the locked stage",
             m.chat,
           ),

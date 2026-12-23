@@ -34,6 +34,7 @@ import {
   connectCdp,
   fillInput,
   findFreeDisplay,
+  injectChat,
   freePort,
   launchApp,
   pressKey,
@@ -217,6 +218,7 @@ async function main() {
         select: (selector, value, index = 0) =>
           selectOption(cdp, selector, value, index),
         press: (key) => pressKey(cdp, key),
+        injectChat: (text) => injectChat(cdp, text),
         readStorage: (key) => readStorage(cdp, key),
         waitFor: (expr, timeoutMs) => waitFor(cdp, expr, timeoutMs),
         waitForSelector: (selector, timeoutMs) =>
