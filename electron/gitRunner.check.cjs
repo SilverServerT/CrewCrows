@@ -1096,14 +1096,22 @@ describe("landing diff/verify/worktree integration (temp repos)", () => {
         );
         await fs.promises.access(path.join(scratch.path, "file1.txt"));
         const listed = await git(cloneA, ["worktree", "list", "--porcelain"]);
-        assert.equal(listed.includes(scratch.path), true);
+        const listedNorm = listed.replace(/\\/g, "/");
+        assert.equal(
+          listedNorm.includes(scratch.path.replace(/\\/g, "/")),
+          true,
+        );
       } finally {
         const removed = await removeScratchWorktree(cloneA, scratch.path);
         assert.equal(removed.removed, true);
       }
       await assert.rejects(fs.promises.access(scratch.path));
       const listedAfter = await git(cloneA, ["worktree", "list", "--porcelain"]);
-      assert.equal(listedAfter.includes(scratch.path), false);
+      const listedAfterNorm = listedAfter.replace(/\\/g, "/");
+      assert.equal(
+        listedAfterNorm.includes(scratch.path.replace(/\\/g, "/")),
+        false,
+      );
 
       await assertRejectCode(
         createScratchWorktree(cloneA, "../evil"),

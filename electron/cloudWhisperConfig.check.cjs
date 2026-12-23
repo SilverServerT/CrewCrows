@@ -153,8 +153,10 @@ test("cloud whisper config normalizes URL and round-trips per room", () => {
     token: "",
   });
 
-  const mode = fs.statSync(configFilePath(dir)).mode & 0o777;
-  assert.equal(mode, 0o600);
+  if (process.platform !== "win32") {
+    const mode = fs.statSync(configFilePath(dir)).mode & 0o777;
+    assert.equal(mode, 0o600);
+  }
 });
 
 test("cloud whisper config stores token only per room and never leaks across rooms", () => {
@@ -198,7 +200,9 @@ test("cloud whisper config tolerates corrupt file", () => {
     true,
   );
   assert.equal(config.getConfig("room-a").enabled, true);
-  assert.equal(fs.statSync(configFilePath(dir)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") {
+    assert.equal(fs.statSync(configFilePath(dir)).mode & 0o777, 0o600);
+  }
 });
 
 test("cloud whisper config allows empty values while disabled", () => {

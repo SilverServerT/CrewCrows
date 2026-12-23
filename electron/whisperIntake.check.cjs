@@ -33,7 +33,9 @@ test("whisper intake defaults off, authenticates, queues, and acks", async () =>
     assert.equal(initial.enabled, false);
     assert.equal(initial.listening, false);
     assert.match(initial.token, /^[a-f0-9]{48}$/);
-    assert.equal(fs.statSync(path.join(dir, "whisper-intake.json")).mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(path.join(dir, "whisper-intake.json")).mode & 0o777, 0o600);
+    }
 
     const port = await freePort();
     const enabled = await intake.setConfig({ enabled: true, port });
