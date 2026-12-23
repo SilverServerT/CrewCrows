@@ -437,6 +437,7 @@ async function main() {
       { width: 1440, height: 900 },
     );
     await waitSel(".shell", 5000);
+    await click(".chat__plus-btn");
     await click('button[aria-label="Generate an AI image"]');
     await waitSel("#chat-image-gen", 3000);
     await fill(

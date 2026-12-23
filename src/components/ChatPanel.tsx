@@ -167,7 +167,9 @@ export function ChatPanel({
   const messagesInnerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const plusMenuRef = useRef<HTMLDivElement>(null);
+  const [showPlus, setShowPlus] = useState(false);
   const downloadBusyRef = useRef(false);
   const [pushingImageId, setPushingImageId] = useState<number | null>(null);
 
@@ -192,6 +194,33 @@ export function ChatPanel({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [lightbox]);
+
+  // Composer + menu: outside click / Escape closes it.
+  useEffect(() => {
+    if (!showPlus) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowPlus(false);
+    };
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && plusMenuRef.current?.contains(target)) return;
+      setShowPlus(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [showPlus]);
+
+  // Grow the message textarea with its content (Shift+Enter newlines).
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(120, Math.max(36, el.scrollHeight))}px`;
+  }, [draft]);
 
   // A resize drag registers window listeners outside React's lifecycle;
   // never leave them (or a pending commit) behind on unmount.
@@ -354,10 +383,11 @@ export function ChatPanel({
     resizeCleanupRef.current = () => teardown(false);
   }
 
-  function onDraftChange(e: ChangeEvent<HTMLInputElement>) {
+  function onDraftChange(e: ChangeEvent<HTMLTextAreaElement>) {
     setDraft(e.target.value);
     setCursor(e.target.selectionStart);
     onTyping?.();
+    setShowEmoji(false);
   }
 
   function onSubmit(e: FormEvent) {
@@ -1073,162 +1103,166 @@ export function ChatPanel({
             ))}
           </div>
         ) : null}
-        <div className="chat__input-wrap">
+        <div className="chat__composer-row">
+          <div className="chat__plus-wrap" ref={plusMenuRef}>
+            <button
+              type="button"
+              className="chat__plus-btn"
+              aria-label="Add attachment or share"
+              aria-haspopup="menu"
+              aria-expanded={showPlus}
+              disabled={!canChat}
+              onClick={() => {
+                setShowEmoji(false);
+                setShowPlus((v) => !v);
+              }}
+              title="Image, AI image or Share window"
+            >
+              +
+            </button>
+            {showPlus ? (
+              <div className="chat__plus-menu" role="menu" aria-label="Add or share">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="chat__plus-item"
+                  aria-label="Send an image"
+                  disabled={!canChat || busy}
+                  onClick={() => {
+                    setShowPlus(false);
+                    fileRef.current?.click();
+                  }}
+                >
+                  <span aria-hidden="true">🖼</span>
+                  <span>Image</span>
+                </button>
+                {onGenerateImage ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`chat__plus-item${genOpen ? " chat__plus-item--active" : ""}`}
+                    aria-label="Generate an AI image"
+                    aria-expanded={genOpen}
+                    aria-controls="chat-image-gen"
+                    disabled={!canChat || busy || genBusy}
+                    onClick={() => {
+                      setShowPlus(false);
+                      const next = !genOpen;
+                      setGenOpen(next);
+                      if (next) {
+                        const conns = getImageConnections?.() ?? [];
+                        setGenConns(conns);
+                        const initial = conns.some((c) => c.id === genConnId)
+                          ? genConnId
+                          : (conns[0]?.id ?? "");
+                        setGenConnId(initial);
+                        onWarmImageConnections?.(initial);
+                      }
+                      setGenError(null);
+                    }}
+                  >
+                    <span aria-hidden="true">✦</span>
+                    <span>AI image</span>
+                  </button>
+                ) : null}
+                {onShareScreen ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="chat__plus-item"
+                    aria-label="Share window"
+                    disabled={!canChat || busy}
+                    onClick={() => {
+                      setShowPlus(false);
+                      onShareScreen();
+                    }}
+                  >
+                    <span aria-hidden="true">▣</span>
+                    <span>Share window</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="chat__input-wrap">
+            <textarea
+              ref={inputRef}
+              className="chat__input"
+              rows={1}
+              value={draft}
+              onFocus={() => setShowEmoji(false)}
+              onChange={onDraftChange}
+              onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+              onKeyDown={(e) => {
+                if (showMentions && mentionSuggestions.length > 0) {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setMentionIndex(
+                      (i) => (i + 1) % mentionSuggestions.length,
+                    );
+                    return;
+                  }
+                  if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setMentionIndex(
+                      (i) =>
+                        (i - 1 + mentionSuggestions.length) %
+                        mentionSuggestions.length,
+                    );
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    const name = mentionSuggestions[activeMentionIndex];
+                    if (name) acceptMention(name);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setDismissedMention(mentionSig);
+                    return;
+                  }
+                }
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  sendDraft();
+                }
+              }}
+              placeholder={canChat ? "Message…" : "Join a channel first"}
+              disabled={!canChat}
+              aria-label="Chat message"
+            />
+            <button
+              type="button"
+              className="chat__emoji-toggle"
+              disabled={!canChat}
+              onClick={() => setShowEmoji((v) => !v)}
+              aria-expanded={showEmoji}
+              aria-label="Insert emoji"
+              title="Insert emoji"
+            >
+              <span aria-hidden="true">🙂</span>
+            </button>
+          </div>
           <input
-            ref={inputRef}
-            value={draft}
-            onFocus={() => setShowEmoji(false)}
-            onChange={onDraftChange}
-            onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
-            onKeyDown={(e) => {
-              if (showMentions && mentionSuggestions.length > 0) {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setMentionIndex(
-                    (i) => (i + 1) % mentionSuggestions.length,
-                  );
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setMentionIndex(
-                    (i) =>
-                      (i - 1 + mentionSuggestions.length) %
-                      mentionSuggestions.length,
-                  );
-                  return;
-                }
-                if (e.key === "Enter" || e.key === "Tab") {
-                  e.preventDefault();
-                  const name = mentionSuggestions[activeMentionIndex];
-                  if (name) acceptMention(name);
-                  return;
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setDismissedMention(mentionSig);
-                  return;
-                }
-              }
-              if (e.key === "Enter") {
-                e.preventDefault();
-                sendDraft();
-              }
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            aria-label="Choose an image"
+            onChange={(e) => {
+              void handleImageFile(e.target.files?.[0]);
+              e.target.value = "";
             }}
-            placeholder={canChat ? "Message…" : "Join a channel first"}
-            disabled={!canChat}
-            aria-label="Chat message"
           />
           <button
-            type="button"
-            className="chat__emoji-toggle"
-            disabled={!canChat}
-            onClick={() => setShowEmoji((v) => !v)}
-            aria-expanded={showEmoji}
-            aria-label="Insert emoji"
-            title="Insert emoji"
+            type="submit"
+            className="btn btn--primary chat__send"
+            disabled={!canChat || !draft.trim()}
           >
-            <span aria-hidden="true">🙂</span>
+            Send
           </button>
         </div>
-        {onGenerateImage ? (
-          <button
-            type="button"
-            className={`btn btn--ghost chat__imgpick chat__pickbtn${genOpen ? " chat__imgpick--active" : ""}`}
-            disabled={!canChat || busy || genBusy}
-            aria-label="Generate an AI image"
-            aria-expanded={genOpen}
-            aria-controls="chat-image-gen"
-            onClick={() => {
-              const next = !genOpen;
-              setGenOpen(next);
-              if (next) {
-                const conns = getImageConnections?.() ?? [];
-                setGenConns(conns);
-                const initial = conns.some((c) => c.id === genConnId)
-                  ? genConnId
-                  : (conns[0]?.id ?? "");
-                setGenConnId(initial);
-                onWarmImageConnections?.(initial);
-              }
-              setGenError(null);
-            }}
-            title="Generate an image with your image connection (owner only — runs on this device with your key)"
-          >
-            <span aria-hidden="true">✦</span>
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="btn btn--ghost chat__imgpick chat__pickbtn"
-          disabled={!canChat || busy}
-          aria-label="Send an image"
-          onClick={() => fileRef.current?.click()}
-          title="Send an image (or paste / drag one here)"
-        >
-          {busy ? (
-            <span aria-hidden="true">…</span>
-          ) : (
-            <svg
-              aria-hidden="true"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="4" width="18" height="16" rx="2.5" />
-              <circle cx="8.5" cy="9.5" r="1.4" />
-              <path d="m4 17 5-5 3.5 3.5L16 12l4 5" />
-            </svg>
-          )}
-        </button>
-        {onShareScreen ? (
-          <button
-            type="button"
-            className="btn btn--ghost chat__imgpick chat__pickbtn"
-            disabled={!canChat || busy}
-            aria-label="Share a screenshot"
-            onClick={onShareScreen}
-            title="Share a screenshot — you pick the screen or window"
-          >
-            <svg
-              aria-hidden="true"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="4" width="18" height="12" rx="2" />
-              <path d="M8 20h8M12 16v4" />
-            </svg>
-          </button>
-        ) : null}
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          hidden
-          aria-label="Choose an image"
-          onChange={(e) => {
-            void handleImageFile(e.target.files?.[0]);
-            e.target.value = "";
-          }}
-        />
-        <button
-          type="submit"
-          className="btn btn--primary chat__send"
-          disabled={!canChat || !draft.trim()}
-        >
-          Send
-        </button>
       </form>
       <div
         className="chat__resizer"

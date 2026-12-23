@@ -21,6 +21,7 @@ import type {
   VdoDevice,
 } from "../lib/vdo";
 import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
+import type { MuteHotkeySettings } from "../lib/muteHotkey";
 import {
   AppearanceSection,
   AudioSection,
@@ -55,6 +56,9 @@ type Props = {
   soundSettings: UiSoundSettings;
   onChangeSoundSettings: (settings: UiSoundSettings) => void;
   onTestSound: (event: UiSoundEvent) => void;
+  muteHotkey: MuteHotkeySettings;
+  onChangeMuteHotkey: (settings: MuteHotkeySettings) => void;
+  muteHotkeyError?: string | null;
   videoDevices: VdoDevice[];
   selectedCamId: string | null;
   onSelectCam: (deviceId: string | null, label: string | null) => void;
@@ -98,6 +102,9 @@ export function SidebarSettings({
   soundSettings,
   onChangeSoundSettings,
   onTestSound,
+  muteHotkey,
+  onChangeMuteHotkey,
+  muteHotkeyError,
   videoDevices,
   selectedCamId,
   onSelectCam,
@@ -297,6 +304,9 @@ export function SidebarSettings({
             soundSettings={soundSettings}
             onChangeSoundSettings={onChangeSoundSettings}
             onTestSound={onTestSound}
+            muteHotkey={muteHotkey}
+            onChangeMuteHotkey={onChangeMuteHotkey}
+            muteHotkeyError={muteHotkeyError}
           />
 
           <div className="settings-group" id="settings-section-connections">

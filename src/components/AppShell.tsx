@@ -162,6 +162,24 @@ import {
   type UiSoundSettings,
 } from "../lib/uiSounds";
 import {
+  isAcceleratorReleaseKey,
+  loadMuteHotkeySettings,
+  matchesAccelerator,
+  saveMuteHotkeySettings,
+  type MuteHotkeySettings,
+} from "../lib/muteHotkey";
+import { playMicMuteCue } from "../lib/micCue";
+import {
+  effectivePeerVolume,
+  loadPeerVolumes,
+  peerVolumeKey,
+  peerVolumePrefFor,
+  savePeerVolumes,
+  setPeerVolumePref,
+  type PeerVolumePref,
+  type PeerVolumesMap,
+} from "../lib/peerVolumes";
+import {
   reconcileTileSlots,
   stackLayout,
   TILE_ABSENT_GRACE_MS,
@@ -445,6 +463,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [micMuted, setMicMuted] = useState(true);
   // Incoming call audio (speaker/headphones) mute preference, persisted.
   const [speakerMuted, setSpeakerMuted] = useState(loadSpeakerMuted);
+  const [peerVolumes, setPeerVolumes] = useState<PeerVolumesMap>(() =>
+    loadPeerVolumes(),
+  );
+  const peerVolumesRef = useRef(peerVolumes);
+  const appliedPeerVolumesRef = useRef<Map<string, number>>(new Map());
+  const [peerVolumeMenu, setPeerVolumeMenu] = useState<{
+    name: string;
+    x: number;
+    y: number;
+  } | null>(null);
   // One-time per-device join prompt asking whether to turn on mic/camera.
   const [mediaPromptState, setMediaPromptState] = useState<MediaPromptState>(
     () => loadMediaPromptState(),
@@ -508,6 +536,104 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const visibleHumanPeers = useMemo(
     () => visiblePeers.filter((p) => !isScreenShareLabel(p.label)),
     [visiblePeers],
+  );
+  const visibleHumanPeersRef = useRef<VdoPeer[]>(visibleHumanPeers);
+  useEffect(() => {
+    visibleHumanPeersRef.current = visibleHumanPeers;
+  }, [visibleHumanPeers]);
+  useEffect(() => {
+    peerVolumesRef.current = peerVolumes;
+  }, [peerVolumes]);
+  const applyPeerVolumes = useCallback(
+    (peerList: VdoPeer[], map: PeerVolumesMap, force = false) => {
+      const bridge = bridgeRef.current;
+      if (!bridge) return;
+      const seen = new Set<string>();
+      for (const peer of peerList) {
+        if (!peer.streamID) continue;
+        const key = peerVolumeKey(peer.label ?? "");
+        if (!key) continue;
+        const pref = map[key];
+        if (!pref) continue;
+        seen.add(peer.streamID);
+        const volume = effectivePeerVolume(pref);
+        if (
+          !force &&
+          appliedPeerVolumesRef.current.get(peer.streamID) === volume
+        ) {
+          continue;
+        }
+        bridge.setPeerVolume(peer.streamID, volume);
+        appliedPeerVolumesRef.current.set(peer.streamID, volume);
+      }
+      if (force) {
+        for (const id of [...appliedPeerVolumesRef.current.keys()]) {
+          if (!seen.has(id)) appliedPeerVolumesRef.current.delete(id);
+        }
+      }
+    },
+    [],
+  );
+  const updatePeerVolume = useCallback(
+    (name: string, patch: Partial<PeerVolumePref>) => {
+      const next = savePeerVolumes(
+        setPeerVolumePref(peerVolumesRef.current, name, patch),
+      );
+      peerVolumesRef.current = next;
+      setPeerVolumes(next);
+      const key = peerVolumeKey(name);
+      const pref = peerVolumePrefFor(next, name);
+      const volume = effectivePeerVolume(pref);
+      const bridge = bridgeRef.current;
+      for (const peer of visibleHumanPeersRef.current) {
+        if (!peer.streamID) continue;
+        if (peerVolumeKey(peer.label ?? "") !== key) continue;
+        if (bridge) {
+          bridge.setPeerVolume(peer.streamID, volume);
+          appliedPeerVolumesRef.current.set(peer.streamID, volume);
+        }
+      }
+    },
+    [],
+  );
+  const openPeerVolumeMenu = useCallback(
+    (name: string, x: number, y: number) => {
+      if (!peerVolumeKey(name)) return;
+      const width = 248;
+      const height = 178;
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+      setPeerVolumeMenu({
+        name,
+        x: Math.max(8, Math.min(x, Math.max(8, vw - width - 8))),
+        y: Math.max(8, Math.min(y, Math.max(8, vh - height - 8))),
+      });
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!peerVolumeMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPeerVolumeMenu(null);
+    };
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(".peer-volume-menu")) return;
+      setPeerVolumeMenu(null);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [peerVolumeMenu]);
+  const mutedPeerLabels = useMemo(
+    () =>
+      Object.entries(peerVolumes)
+        .filter(([, pref]) => pref.muted)
+        .map(([key]) => key),
+    [peerVolumes],
   );
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
@@ -579,6 +705,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const testUiSound = useCallback((event: UiSoundEvent) => {
     playUiSound(event, uiSoundSettingsRef.current, { force: true });
   }, []);
+  const [muteHotkey, setMuteHotkey] = useState<MuteHotkeySettings>(() =>
+    loadMuteHotkeySettings(),
+  );
+  const [muteHotkeyError, setMuteHotkeyError] = useState<string | null>(null);
+  const changeMuteHotkey = useCallback((next: MuteHotkeySettings) => {
+    const saved = saveMuteHotkeySettings(next);
+    setMuteHotkey(saved);
+    setMuteHotkeyError(null);
+  }, []);
   const [videoAspect, setVideoAspect] = useState<string | null>(() => {
     try {
       return localStorage.getItem("crew.videoAspect.v1") || null;
@@ -595,6 +730,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   });
   const [pinned, setPinned] = useState(false);
   const [stagePopped, setStagePopped] = useState(false);
+  useEffect(() => {
+    if (!connected) return;
+    applyPeerVolumes(visibleHumanPeers, peerVolumes);
+  }, [connected, stagePopped, visibleHumanPeers, peerVolumes, applyPeerVolumes]);
+
   // Bumped when a pop-out fails after the inline guest was hung up, to
   // force a fresh inline iframe (see toggleStage).
   const [inlineReloadNonce, setInlineReloadNonce] = useState(0);
@@ -2786,6 +2926,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [buildPublishError, setBuildPublishError] = useState<string | null>(
     null,
   );
+  const [buildPublishOutput, setBuildPublishOutput] = useState<string | null>(
+    null,
+  );
   const buildAndPublishOwnHot = useCallback(async () => {
     if (!desktop || buildingPublish) return;
     const channelId = channelIdRef.current;
@@ -2806,6 +2949,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
     setBuildingPublish(true);
     setBuildPublishError(null);
+    setBuildPublishOutput(null);
     try {
       if (project.buildCommand) {
         const parsed = parseCommandLine(project.buildCommand);
@@ -2822,6 +2966,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           setBuildPublishError(built.error);
           return;
         }
+        setBuildPublishOutput(built.output || "");
         if (!built.passed) {
           const tail = built.output
             ? ` ${built.output.trim().split("\n").slice(-3).join(" | ").slice(0, 300)}`
@@ -4955,6 +5100,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Re-apply preferences in case the connection reloaded internally.
         bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
         bridgeRef.current?.setSpeakerMuted(prefsRef.current.speakerMuted);
+        appliedPeerVolumesRef.current.clear();
+        applyPeerVolumes(
+          visibleHumanPeersRef.current,
+          peerVolumesRef.current,
+          true,
+        );
         // Main guest is always a normal camera/chat guest now; the
         // dedicated screen guest has no bridge and never receives this.
         if (channel.mode === "video" && !prefsRef.current.camEnabled) {
@@ -5009,44 +5160,173 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     announceOwnHot,
     sendAgentStatus,
     screenSharingRef,
+    applyPeerVolumes,
   ]);
-
-  const toggleMic = () => {
-    if (!micEnabled) {
-      // Per-channel publisher cap (see mediaCaps): never become the
-      // publisher that exceeds the channel's hard bound.
-      if (channel) {
-        const decision = decideMediaPublish({
-          mode: channel.mode,
-          presenceCount: roomCountsRef.current?.[channel.id] ?? null,
-          otherVideoCount: otherVideoCountFor(channel.id),
-          selfPublishing: micEnabled || camEnabled,
-        });
-        if (!decision.allowMic) {
-          setMediaNotice(mediaNoticeFor(decision.reason));
-          return;
-        }
-      }
-      // First enable publishes the mic (iframe reloads via derived src,
-      // or the popped stage is rebuilt with the new URL).
-      answerMediaPrompt();
-      setMicEnabled(true);
-      setMicMuted(false);
-      prefsRef.current.micMuted = false;
-      if (stagePopped) void repopStage({ micEnabled: true });
-      return;
-    }
-    const next = !micMuted;
-    setMicMuted(next);
-    prefsRef.current.micMuted = next;
-    bridgeRef.current?.setMicMuted(next);
-  };
 
   const answerMediaPrompt = useCallback(() => {
     if (mediaPromptState.answered) return;
     setMediaPromptState({ answered: true, answeredAt: Date.now() });
     markMediaPromptAnswered();
   }, [mediaPromptState.answered]);
+
+  const micStateRef = useRef({ micEnabled, micMuted });
+  useEffect(() => {
+    micStateRef.current = { micEnabled, micMuted };
+  }, [micEnabled, micMuted]);
+  const applyMicMuted = (next: boolean) => {
+    micStateRef.current = { ...micStateRef.current, micMuted: next };
+    setMicMuted(next);
+    prefsRef.current.micMuted = next;
+    bridgeRef.current?.setMicMuted(next);
+    playMicMuteCue(next);
+  };
+  const enableMicForTalk = (): boolean => {
+    // Per-channel publisher cap (see mediaCaps): never become the
+    // publisher that exceeds the channel's hard bound.
+    if (channel) {
+      const decision = decideMediaPublish({
+        mode: channel.mode,
+        presenceCount: roomCountsRef.current?.[channel.id] ?? null,
+        otherVideoCount: otherVideoCountFor(channel.id),
+        selfPublishing: micEnabled || camEnabled,
+      });
+      if (!decision.allowMic) {
+        setMediaNotice(mediaNoticeFor(decision.reason));
+        return false;
+      }
+    }
+    // First enable publishes the mic (iframe reloads via derived src,
+    // or the popped stage is rebuilt with the new URL).
+    answerMediaPrompt();
+    micStateRef.current = { micEnabled: true, micMuted: false };
+    setMicEnabled(true);
+    setMicMuted(false);
+    prefsRef.current.micMuted = false;
+    playMicMuteCue(false);
+    if (stagePopped) void repopStage({ micEnabled: true });
+    return true;
+  };
+  const toggleMic = () => {
+    if (!micEnabled) {
+      enableMicForTalk();
+      return;
+    }
+    applyMicMuted(!micMuted);
+  };
+  const holdTalkRef = useRef({
+    active: false,
+    prevEnabled: false,
+    prevMuted: true,
+    changed: false,
+  });
+  const toggleMicRef = useRef<() => void>(() => {});
+  const startHoldTalkRef = useRef<() => void>(() => {});
+  const endHoldTalkRef = useRef<() => void>(() => {});
+  const startHoldTalk = () => {
+    if (holdTalkRef.current.active) return;
+    if (!channel || channel.mode === "idle") return;
+    const cur = micStateRef.current;
+    const state = {
+      active: true,
+      prevEnabled: cur.micEnabled,
+      prevMuted: cur.micMuted,
+      changed: false,
+    };
+    holdTalkRef.current = state;
+    if (!cur.micEnabled) {
+      state.changed = enableMicForTalk();
+    } else if (cur.micMuted) {
+      applyMicMuted(false);
+      state.changed = true;
+    }
+  };
+  const endHoldTalk = () => {
+    const state = holdTalkRef.current;
+    if (!state.active) return;
+    holdTalkRef.current = {
+      active: false,
+      prevEnabled: false,
+      prevMuted: true,
+      changed: false,
+    };
+    if (!state.changed) return;
+    if (!state.prevEnabled || state.prevMuted) {
+      if (micStateRef.current.micEnabled) applyMicMuted(true);
+    }
+  };
+  useEffect(() => {
+    toggleMicRef.current = toggleMic;
+    startHoldTalkRef.current = startHoldTalk;
+    endHoldTalkRef.current = endHoldTalk;
+  });
+  useEffect(() => {
+    if (!desktop?.onMicShortcutToggle) return;
+    return desktop.onMicShortcutToggle(() => {
+      if (holdTalkRef.current.active) return;
+      toggleMicRef.current();
+    });
+  }, [desktop]);
+  useEffect(() => {
+    if (!muteHotkey.enabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!matchesAccelerator(e, muteHotkey.accelerator)) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("[data-shortcut-recorder]")) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      startHoldTalkRef.current();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!holdTalkRef.current.active) return;
+      if (!isAcceleratorReleaseKey(e, muteHotkey.accelerator)) return;
+      e.preventDefault();
+      endHoldTalkRef.current();
+    };
+    const onBlur = () => endHoldTalkRef.current();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [muteHotkey.enabled, muteHotkey.accelerator]);
+  useEffect(() => {
+    if (!desktop?.setMicShortcut) return;
+    let cancelled = false;
+    void desktop
+      .setMicShortcut({
+        enabled: muteHotkey.enabled,
+        accelerator: muteHotkey.accelerator,
+      })
+      .then((result) => {
+        if (cancelled) return;
+        setMuteHotkeyError(
+          result.ok
+            ? null
+            : result.error || "Couldn't register that shortcut.",
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMuteHotkeyError("Couldn't register that shortcut.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [desktop, muteHotkey.enabled, muteHotkey.accelerator]);
+  useEffect(
+    () => () => {
+      try {
+        void desktop?.setMicShortcut?.({ enabled: false, accelerator: "" });
+      } catch {
+        // Best effort on unmount.
+      }
+    },
+    [desktop],
+  );
 
   const toggleSpeaker = () => {
     if (!channel || channel.mode === "idle") return;
@@ -5533,6 +5813,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         agents={sidebarAgents}
         onOpenAgentsRoom={() => setAgentsRoomOpen(true)}
         levels={levels}
+        peerVolumes={peerVolumes}
+        onOpenPeerVolume={openPeerVolumeMenu}
         selfLevel={selfLevel}
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
@@ -5561,6 +5843,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         soundSettings={uiSoundSettings}
         onChangeSoundSettings={changeUiSoundSettings}
         onTestSound={testUiSound}
+        muteHotkey={muteHotkey}
+        onChangeMuteHotkey={changeMuteHotkey}
+        muteHotkeyError={muteHotkeyError}
         selfName={session.displayName}
         onSelectChannel={joinChannel}
         onSignOut={handleSignOut}
@@ -5721,6 +6006,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   }
                   buildingPublish={buildingPublish}
                   buildPublishError={buildPublishError}
+                  buildLog={buildPublishOutput}
                   desktop={desktop}
                   projectStatus={desktop ? projectStatus : undefined}
                   onPickRepo={desktop ? pickProjectRepo : undefined}
@@ -5788,6 +6074,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 tileSlots={tileSlots}
                 tileRoom={crew.room}
                 tilePassword={crew.password}
+                mutedPeerLabels={mutedPeerLabels}
+                onOpenPeerVolume={openPeerVolumeMenu}
                 showSlotsBg={Boolean(
                   channel &&
                     !camEnabled &&
@@ -5888,6 +6176,82 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onOpenConnections={handleOpenConnectionsFromWizard}
         />
       ) : null}
+      {peerVolumeMenu
+        ? (() => {
+            const pref = peerVolumePrefFor(peerVolumes, peerVolumeMenu.name);
+            const pct = Math.round(effectivePeerVolume(pref) * 100);
+            return (
+              <div
+                className="peer-volume-menu"
+                role="dialog"
+                aria-label={`Volume for ${peerVolumeMenu.name}`}
+                style={{ left: peerVolumeMenu.x, top: peerVolumeMenu.y }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                <div className="peer-volume-menu__head">
+                  <strong>{peerVolumeMenu.name}</strong>
+                  <button
+                    type="button"
+                    className="peer-volume-menu__close"
+                    aria-label="Close volume menu"
+                    onClick={() => setPeerVolumeMenu(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <label className="peer-volume-menu__slider">
+                  <span>Volume</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={pct}
+                    aria-label={`Volume for ${peerVolumeMenu.name}`}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (val === 0) {
+                        updatePeerVolume(peerVolumeMenu.name, { muted: true });
+                      } else {
+                        updatePeerVolume(peerVolumeMenu.name, {
+                          volume: val / 100,
+                          muted: false,
+                        });
+                      }
+                    }}
+                  />
+                  <span>{pct}%</span>
+                </label>
+                <div className="peer-volume-menu__actions">
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() =>
+                      updatePeerVolume(peerVolumeMenu.name, {
+                        muted: !pref.muted,
+                      })
+                    }
+                  >
+                    {pref.muted ? "Unmute for me" : "Mute for me"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() =>
+                      updatePeerVolume(peerVolumeMenu.name, {
+                        volume: 1,
+                        muted: false,
+                      })
+                    }
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+            );
+          })()
+        : null}
     </div>
   );
 }

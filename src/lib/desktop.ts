@@ -20,6 +20,13 @@ export type CrewDesktop = {
   setPinned: (pinned: boolean) => Promise<boolean>;
   isPinned: () => Promise<boolean>;
   onPinnedChanged: (handler: (pinned: boolean) => void) => () => void;
+  /** Register/unregister the global mute hotkey (main globalShortcut). */
+  setMicShortcut: (opts: {
+    enabled: boolean;
+    accelerator: string;
+  }) => Promise<{ ok: true; registered: boolean } | { ok: false; error: string }>;
+  /** Fired by main when the global mute hotkey toggles while unfocused. */
+  onMicShortcutToggle: (handler: () => void) => () => void;
   /** Open the popped-out stage window for a VDO.Ninja URL. */
   openStage: (opts: { url: string; title: string }) => Promise<boolean>;
   closeStage: () => Promise<void>;

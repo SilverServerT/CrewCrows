@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { CrowAvatar } from "./CrowAvatar";
+import { CrowBadge } from "./CrowBadge";
 import type { VdoPeer } from "../lib/vdo";
+import {
+  peerVolumeKey,
+  type PeerVolumesMap,
+} from "../lib/peerVolumes";
 import {
   agentStatusBadge,
   isAgentStatusFresh,
@@ -46,6 +51,9 @@ type Props = {
     shared?: boolean;
   }>;
   agentStatusByFrom?: Record<string, CrewAgentStatus>;
+  /** Device-local per-person volume/mute preferences keyed by name. */
+  peerVolumes?: PeerVolumesMap;
+  onOpenPeerVolume?: (name: string, x: number, y: number) => void;
 };
 
 export function SidebarMembers({
@@ -56,6 +64,8 @@ export function SidebarMembers({
   levels,
   agents = [],
   agentStatusByFrom,
+  peerVolumes = {},
+  onOpenPeerVolume,
 }: Props) {
   return (
     <div className="sidebar__section sidebar__section--grow">
@@ -80,16 +90,34 @@ export function SidebarMembers({
             const status = peer.label
               ? agentStatusByFrom?.[peer.label]
               : undefined;
+            const peerName = peer.label || peer.streamID || "Peer";
+            const mutedForMe =
+              peerVolumes[peerVolumeKey(peerName)]?.muted === true;
             return (
-              <li key={peer.uuid} className="member">
+              <li
+                key={peer.uuid}
+                className="member"
+                onContextMenu={
+                  onOpenPeerVolume
+                    ? (e) => {
+                        e.preventDefault();
+                        onOpenPeerVolume(peerName, e.clientX, e.clientY);
+                      }
+                    : undefined
+                }
+              >
                 <span className="member__who">
-                  <CrowAvatar
-                    name={peer.label || peer.streamID || "Peer"}
-                    size={26}
-                  />
-                  <span className="member__name">
-                    {peer.label || peer.streamID || "Peer"}
-                  </span>
+                  <CrowAvatar name={peerName} size={26} />
+                  <span className="member__name">{peerName}</span>
+                  {mutedForMe ? (
+                    <span
+                      className="member__muted"
+                      title="Muted for you"
+                      aria-label="Muted for you"
+                    >
+                      <CrowBadge kind="silent" size={16} />
+                    </span>
+                  ) : null}
                   {status &&
                   isAgentStatusFresh(status) &&
                   !status.detail.startsWith("shared:") ? (

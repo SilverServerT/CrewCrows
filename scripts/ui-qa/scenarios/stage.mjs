@@ -236,7 +236,7 @@ export default [
           assert(
             tabs.length === 4 &&
               tabs.map((t) => t.label).join("|") ===
-                "Project|Build|Agent|Preview" &&
+                "Project|Agents|Build|Preview" &&
               defaultSelected === "preview",
             "build room tabs render and default to Preview when a project exists",
             { tabs, defaultSelected },

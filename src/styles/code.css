@@ -669,3 +669,114 @@
   text-transform: uppercase;
 }
 
+.codepanel__status {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-elevated) 55%, var(--bg-panel));
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}
+.codepanel__status-item {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codepanel__status-item strong {
+  color: var(--text);
+  font-weight: 700;
+  margin-right: 0.3rem;
+}
+.codepanel__setup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-panel));
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__setup strong {
+  color: var(--text);
+}
+.codepanel__form-step {
+  margin: 0.2rem 0 0;
+  color: var(--text);
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.codepanel__setup-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+  font-size: 0.84rem;
+}
+.codepanel__setup-done > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  color: var(--text-dim);
+}
+.codepanel__setup-done strong {
+  color: var(--text);
+}
+.codepanel__setup-actions,
+.codepanel__action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.codepanel__disabled-reason {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  font-style: italic;
+}
+.codepanel__remote-write {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--danger, #e06c75) 50%, var(--line));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger, #e06c75) 9%, var(--bg-panel));
+}
+.codepanel__remote-write strong {
+  color: var(--text);
+  font-size: 0.84rem;
+}
+.codepanel__logblock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.codepanel__build-log {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-deep);
+  color: var(--text-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

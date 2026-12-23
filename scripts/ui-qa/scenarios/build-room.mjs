@@ -288,7 +288,7 @@ export default [
         ),
       );
 
-      await ctx.click(".codepanel__access input[type=checkbox]", 2);
+      await ctx.click(".codepanel__remote-write input[type=checkbox]");
       await ctx.waitFor(
         `(() => {
           try {
@@ -692,7 +692,8 @@ export default [
           ),
         );
 
-        // Wait for Build tab UI: hotload watching + chat card + persisted entry.
+        // Switch to Preview tab: hotload row + tab strip + sandboxed frame.
+        await openMainTab(ctx, "preview");
         const buildReady = await ctx.waitFor(
           `(() => {
             const hotrows = [...document.querySelectorAll(".codepanel__hotrow")]
@@ -704,7 +705,6 @@ export default [
           })()`,
           10000,
         );
-
         const buildDom = JSON.parse(
           await ctx.evaluate(
             `JSON.stringify((() => {
@@ -717,9 +717,6 @@ export default [
             })())`,
           ),
         );
-
-        // Switch to Preview tab for hotload tab strip + sandboxed frame.
-        await openMainTab(ctx, "preview");
         const previewReady = await ctx.waitFor(
           `(() => {
             const tabs = [...document.querySelectorAll(".codepanel__tab")]
@@ -917,6 +914,46 @@ export default [
           })())`,
         ),
       );
+      const setup = JSON.parse(
+        await ctx.evaluate(`JSON.stringify((() => {
+          const form = document.querySelector(".codepanel__project form");
+          const save = form?.querySelector('button[type="submit"]');
+          const r = form ? form.getBoundingClientRect() : null;
+          return {
+            status: Boolean(document.querySelector(".codepanel__status")),
+            tabs: [...document.querySelectorAll(".codepanel__main-tab")].map((b) => (b.textContent || "").trim()),
+            form: Boolean(form),
+            saveDisabled: Boolean(save?.disabled),
+            disabledReason: (document.querySelector(".codepanel__disabled-reason")?.textContent || "").trim(),
+            formHeight: r ? Math.round(r.height) : 0,
+            viewportHeight: window.innerHeight,
+          };
+        })())`),
+      );
+      await ctx.fill(".codepanel__project form input", "https://github.com/example/new-code", 0);
+      const saveReady = await ctx.waitFor(
+        `Boolean(document.querySelector('.codepanel__project form button[type="submit"]') && !document.querySelector('.codepanel__project form button[type="submit"]').disabled)`,
+        2000,
+      );
+      await ctx.click('.codepanel__project form button[type="submit"]');
+      const saved = await ctx.waitFor(
+        `(() => {
+          try {
+            const crews = JSON.parse(localStorage.getItem("crew.crews.v1") || "[]");
+            const crew = crews.find((c) => c && c.id === "qa-crew");
+            const list = crew && Array.isArray(crew.customChannels) ? crew.customChannels : [];
+            const room = list.find((c) => c && c.name === "QA Code");
+            return Boolean(room && room.project && room.project.repoUrl === "https://github.com/example/new-code");
+          } catch { return false; }
+        })()`,
+        3000,
+      );
+      const doneReady = await ctx.waitForSelector(".codepanel__setup-done", 3000);
+      await ctx.clickByText(".codepanel__setup-done button", "Open Preview");
+      const previewOpened = await ctx.waitFor(
+        `document.querySelector('.codepanel__main-tab[data-tab="preview"]')?.getAttribute("aria-selected") === "true"`,
+        3000,
+      );
       const m = await ctx.stageMetrics();
       return {
         checks: [
@@ -930,6 +967,21 @@ export default [
               /code/.test(sidebar.ariaLabel || ""),
             "new code room visible in sidebar with code mode label",
             sidebar,
+          ),
+          assert(
+            setup.status &&
+              setup.tabs.join("|") === "Project|Agents|Build|Preview" &&
+              setup.form &&
+              setup.formHeight < setup.viewportHeight * 0.9 &&
+              setup.saveDisabled &&
+              /Choose a repo first/i.test(setup.disabledReason),
+            "new build room opens on compact setup with status line, four tabs, and disabled-reason hint",
+            setup,
+          ),
+          assert(
+            saveReady && saved && doneReady && previewOpened,
+            "saving setup persists config and Open Preview switches to Preview",
+            { saveReady, saved, doneReady, previewOpened },
           ),
           assert(
             m.doc.scrollWidth <= m.viewport.width + 1,

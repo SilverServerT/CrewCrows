@@ -1035,6 +1035,8 @@ export type VdoBridge = {
   toggleMic: () => void;
   /** Mute/unmute incoming call audio (speaker / headphones). */
   setSpeakerMuted: (muted: boolean) => void;
+  /** Per-person playback volume via VDO `{volume, target: streamID}`. */
+  setPeerVolume: (streamID: string, volume: number) => void;
   setCamera: (enabled: boolean) => void;
   hangup: () => void;
   destroy: () => void;
@@ -1388,6 +1390,16 @@ export function createVdoBridgeForTransport(
     // VDO.Ninja `mute` command: true = mute incoming audio, false = unmute.
     setSpeakerMuted: (muted) => {
       send({ mute: muted });
+    },
+    // VDO.Ninja per-stream volume: 0..1 with the target stream ID.
+    setPeerVolume: (streamID, volume) => {
+      const target = typeof streamID === "string" ? streamID.trim() : "";
+      if (!target) return;
+      const clamped =
+        typeof volume === "number" && Number.isFinite(volume)
+          ? Math.max(0, Math.min(1, volume))
+          : 1;
+      send({ volume: clamped, target });
     },
     // VDO.Ninja `camera` command: true = on, false = off, "toggle" flips.
     setCamera: (enabled) => {

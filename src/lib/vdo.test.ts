@@ -1087,7 +1087,7 @@ describe("VdoPeerTracker", () => {
 });
 
 describe("createVdoBridgeForTransport (pop-out stage path)", () => {
-  it("sends current-API mic/camera/close commands", () => {
+  it("sends current-API mic/volume/camera/close commands", () => {
     const sent: Record<string, unknown>[] = [];
     const bridge = createVdoBridgeForTransport({
       send: (m) => sent.push(m),
@@ -1099,6 +1099,9 @@ describe("createVdoBridgeForTransport (pop-out stage path)", () => {
     bridge.toggleMic();
     bridge.setSpeakerMuted(true);
     bridge.setSpeakerMuted(false);
+    bridge.setPeerVolume("streamAlice", 0.35);
+    bridge.setPeerVolume("streamBob", 1.4);
+    bridge.setPeerVolume("", 0.5);
     bridge.setCamera(false);
     bridge.hangup();
 
@@ -1110,6 +1113,8 @@ describe("createVdoBridgeForTransport (pop-out stage path)", () => {
       { mic: "toggle" },
       { mute: true },
       { mute: false },
+      { volume: 0.35, target: "streamAlice" },
+      { volume: 1, target: "streamBob" },
       { camera: false },
       { close: true },
     ]);

@@ -251,7 +251,7 @@ export function ControlBar({
                 : "Share a screen or window live into this channel (you pick the source)"
             }
           >
-            {screenSharing ? "Sharing screen" : "Share window"}
+            {screenSharing ? "Stop sharing" : "Share window"}
           </button>
         ) : null}
         {onToggleObsShare ? (

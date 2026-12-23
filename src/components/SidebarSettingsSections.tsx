@@ -1,4 +1,5 @@
 import {
+  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -15,6 +16,11 @@ import {
   type UiSoundEvent,
   type UiSoundSettings,
 } from "../lib/uiSounds";
+import {
+  formatAccelerator,
+  keyEventToAccelerator,
+  type MuteHotkeySettings,
+} from "../lib/muteHotkey";
 
 // Radiogroup keyboard pattern: only the checked option is a tab stop;
 // arrow/Home/End keys move focus and selection together (wraps).
@@ -285,6 +291,9 @@ type AudioProps = {
   soundSettings: UiSoundSettings;
   onChangeSoundSettings: (settings: UiSoundSettings) => void;
   onTestSound: (event: UiSoundEvent) => void;
+  muteHotkey: MuteHotkeySettings;
+  onChangeMuteHotkey: (settings: MuteHotkeySettings) => void;
+  muteHotkeyError?: string | null;
 };
 
 export function AudioSection({
@@ -296,7 +305,11 @@ export function AudioSection({
   soundSettings,
   onChangeSoundSettings,
   onTestSound,
+  muteHotkey,
+  onChangeMuteHotkey,
+  muteHotkeyError,
 }: AudioProps) {
+  const [recordingHotkey, setRecordingHotkey] = useState(false);
   return (
     <div className="settings-group" id="settings-section-audio">
       <h2 className="sidebar__label">Audio</h2>
@@ -361,6 +374,60 @@ export function AudioSection({
             <span>Pro audio</span>
           </label>
         </div>
+      <h3 className="sidebar__label">Mute hotkey</h3>
+      <div className="audio-filters">
+        <label className="audio-filter">
+          <input
+            type="checkbox"
+            checked={muteHotkey.enabled}
+            onChange={(e) =>
+              onChangeMuteHotkey({
+                ...muteHotkey,
+                enabled: e.target.checked,
+              })
+            }
+          />
+          <span>Enable mute hotkey</span>
+        </label>
+        <div className="sound-volume">
+          <span>Shortcut</span>
+          <button
+            type="button"
+            className="btn btn--ghost sound-event-test"
+            data-shortcut-recorder={recordingHotkey ? "true" : undefined}
+            aria-label="Change mute hotkey"
+            onClick={() => setRecordingHotkey(true)}
+            onBlur={() => setRecordingHotkey(false)}
+            onKeyDown={(e) => {
+              if (!recordingHotkey) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                setRecordingHotkey(false);
+                return;
+              }
+              const accelerator = keyEventToAccelerator(e);
+              if (accelerator) {
+                onChangeMuteHotkey({ ...muteHotkey, accelerator });
+                setRecordingHotkey(false);
+              }
+            }}
+          >
+            {recordingHotkey
+              ? "Press shortcut…"
+              : formatAccelerator(muteHotkey.accelerator)}
+          </button>
+        </div>
+        <p className="sound-hint">
+          Hold while Crew is focused to talk; tap toggles mute when another
+          app (like a game) has focus. Releasing focus also releases the mic.
+        </p>
+        {muteHotkeyError ? (
+          <p className="gate__error" role="alert">
+            {muteHotkeyError}
+          </p>
+        ) : null}
+      </div>
       <h3 className="sidebar__label">Crew sounds</h3>
       <p className="sound-hint">
         Soft notification sounds generated with ElevenLabs.

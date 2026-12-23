@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
@@ -280,6 +280,7 @@ let screenWindow = null;
 let tray = null;
 let mainPinned = false;
 let stagePinned = true;
+let registeredMicShortcut = null;
 
 // IPC sender validation: only the main renderer may call app channels;
 // stage-page channels are accepted only from the current stage window.
@@ -670,6 +671,53 @@ function registerIpc() {
     });
   ipcHandle("window:focus", () => {
     focusMainWindow();
+  });
+  // Mute hotkey: one global shortcut. While the main window is focused the
+  // renderer handles the same accelerator as hold-to-talk (keydown/keyup),
+  // so main only fires the toggle when another app has focus.
+  ipcHandle("shortcut:set-mic", (_event, args) => {
+    if (registeredMicShortcut) {
+      try {
+        globalShortcut.unregister(registeredMicShortcut);
+      } catch {
+        // Already unregistered.
+      }
+      registeredMicShortcut = null;
+    }
+    const enabled = Boolean(args && args.enabled === true);
+    const accelerator =
+      args && typeof args.accelerator === "string" ? args.accelerator.trim() : "";
+    if (!enabled) return { ok: true, registered: false };
+    if (
+      !accelerator ||
+      accelerator.length > 80 ||
+      !/^[A-Za-z0-9+_-]+$/.test(accelerator)
+    ) {
+      return { ok: false, error: "Enter a valid shortcut (e.g. Ctrl+Shift+M)." };
+    }
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) {
+          return;
+        }
+        sendToWindow(mainWindow, "shortcut:mic-toggle");
+      });
+      if (!ok) {
+        return {
+          ok: false,
+          error:
+            "Couldn't register that shortcut — it may be in use by another app or unsupported on this system.",
+        };
+      }
+      registeredMicShortcut = accelerator;
+      return { ok: true, registered: true };
+    } catch {
+      return {
+        ok: false,
+        error:
+          "Couldn't register that shortcut — it may be invalid or unsupported on this system.",
+      };
+    }
   });
   // Owner-only LAN whisper intake (external agents -> ElevenLabs speech).
   ipcHandle("whisper:intake:get", () => {
@@ -3413,6 +3461,11 @@ if (!hasLock) {
   });
 
   app.on("will-quit", () => {
+    try {
+      globalShortcut.unregisterAll();
+    } catch {
+      // Best effort.
+    }
     stopAutoUpdates();
     if (whisperIntake) void whisperIntake.stop().catch(() => {});
     if (tray && !tray.isDestroyed()) tray.destroy();

@@ -9,6 +9,8 @@ import {
   type TileSlot,
 } from "../lib/viewTiles";
 import { isScreenShareLabel } from "../lib/vdo";
+import { peerVolumeKey } from "../lib/peerVolumes";
+import { CrowBadge } from "./CrowBadge";
 
 const CROWS_BG_REMOTE =
   "https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp";
@@ -39,6 +41,9 @@ type Props = {
   tileSlots?: TileSlot[];
   tileRoom?: string;
   tilePassword?: string;
+  /** Lowercased display names muted for this device (show an icon). */
+  mutedPeerLabels?: string[];
+  onOpenPeerVolume?: (name: string, x: number, y: number) => void;
 };
 
 /**
@@ -98,6 +103,8 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     tileSlots = [],
     tileRoom,
     tilePassword,
+    mutedPeerLabels,
+    onOpenPeerVolume,
   },
   ref,
 ) {
@@ -115,6 +122,9 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     ? tileSlots.findIndex((slot) => isScreenShareLabel(slot.label))
     : -1;
   const hasScreenTile = firstScreenIndex >= 0;
+  const mutedNameSet = new Set(
+    (mutedPeerLabels ?? []).map((name) => peerVolumeKey(name)),
+  );
   // Stack draws the artwork inside the mixer as soon as a camera is live.
   const liveVideoCount = tileSlots.filter(
     (slot) => slot.videoOn && slot.present,
@@ -185,7 +195,11 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             data-tile-count={tileSlots.length > 0 ? String(tileSlots.length) : undefined}
             aria-label="Camera tiles"
           >
-            {tileSlots.map((slot, i) => (
+            {tileSlots.map((slot, i) => {
+              const label = slot.label || slot.streamID;
+              const mutedForMe =
+                !slot.isSelf && mutedNameSet.has(peerVolumeKey(label));
+              return (
               <div
                 key={slot.streamID}
                 className={`stage__tile${i === firstScreenIndex ? " stage__tile--screen" : ""}`}
@@ -194,7 +208,35 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
                 data-tile-self={slot.isSelf ? "yes" : undefined}
                 data-tile-video={slot.videoOn ? "on" : "off"}
                 data-tile-present={slot.present ? "yes" : "no"}
+                data-peer-muted={mutedForMe ? "yes" : undefined}
+                onContextMenu={
+                  !slot.isSelf && onOpenPeerVolume
+                    ? (e) => {
+                        e.preventDefault();
+                        onOpenPeerVolume(label, e.clientX, e.clientY);
+                      }
+                    : undefined
+                }
               >
+                {!slot.isSelf && onOpenPeerVolume ? (
+                  <div
+                    className="stage__tile-hit"
+                    aria-hidden="true"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      onOpenPeerVolume(label, e.clientX, e.clientY);
+                    }}
+                  />
+                ) : null}
+                {mutedForMe ? (
+                  <span
+                    className="stage__tile-muted"
+                    title="Muted for you"
+                    aria-label="Muted for you"
+                  >
+                    <CrowBadge kind="silent" size={16} />
+                  </span>
+                ) : null}
                 {tileShouldMount(slot) ? (
                   <TileViewFrame
                     key={slot.streamID}
@@ -208,7 +250,8 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
                   />
                 ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       ) : (

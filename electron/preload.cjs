@@ -19,6 +19,14 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   setPinned: (pinned) => ipcRenderer.invoke("window:setPinned", Boolean(pinned)),
   isPinned: () => ipcRenderer.invoke("window:isPinned"),
   onPinnedChanged: (handler) => on("window:pinned-changed", handler),
+  /** Register/unregister the global mute hotkey (main process globalShortcut). */
+  setMicShortcut: (opts) =>
+    ipcRenderer.invoke("shortcut:set-mic", {
+      enabled: Boolean(opts && opts.enabled),
+      accelerator:
+        opts && typeof opts.accelerator === "string" ? opts.accelerator : "",
+    }),
+  onMicShortcutToggle: (handler) => on("shortcut:mic-toggle", handler),
   openStage: (opts) => ipcRenderer.invoke("stage:open", opts),
   closeStage: () => ipcRenderer.invoke("stage:close"),
   isStageOpen: () => ipcRenderer.invoke("stage:isOpen"),

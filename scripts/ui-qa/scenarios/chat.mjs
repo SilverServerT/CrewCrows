@@ -24,7 +24,7 @@ export default [
       });
 
       const text = "Hello from UI QA";
-      await ctx.fill('.chat__form input[aria-label="Chat message"]', text);
+      await ctx.fill('.chat__form textarea[aria-label="Chat message"]', text);
 
       const sendReady = await ctx.evaluate(`(() => {
         const btn = document.querySelector(".chat__send");
@@ -55,14 +55,14 @@ export default [
 
       const dom = JSON.parse(
         await ctx.evaluate(`JSON.stringify((() => {
-          const input = document.querySelector('.chat__form input[aria-label="Chat message"]');
+          const input = document.querySelector('.chat__form textarea[aria-label="Chat message"]');
           const chat = document.querySelector(".chat");
           const msgs = [...document.querySelectorAll(".chat__msg")];
           const msg = msgs.find((el) => (el.textContent || "").includes(${JSON.stringify(text)})) || null;
           const form = document.querySelector(".chat__form");
           const wrap = document.querySelector(".chat__input-wrap");
           const send = document.querySelector(".chat__send");
-          const picks = [...document.querySelectorAll(".chat__form .chat__pickbtn")];
+          const plus = document.querySelector(".chat__form .chat__plus-btn");
           const speaker = document.querySelector(".chat__msg--speakable .chat__speak");
           const speakerMsg = speaker ? speaker.closest(".chat__msg") : null;
           const speakerBefore = speaker ? getComputedStyle(speaker) : null;
@@ -93,11 +93,13 @@ export default [
             input: r(input),
             wrap: r(wrap),
             send: r(send),
-            picks: picks.map((el) => ({
-              rect: r(el),
-              label: el.getAttribute("aria-label"),
-              title: el.getAttribute("title"),
-            })),
+            plus: plus
+              ? {
+                  rect: r(plus),
+                  label: plus.getAttribute("aria-label"),
+                  title: plus.getAttribute("title"),
+                }
+              : null,
             speaker: speakerInfo,
             docScrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
@@ -143,25 +145,22 @@ export default [
               dom.input &&
               dom.send &&
               dom.wrap &&
-              dom.picks.length === 3 &&
-              Math.abs(midY(dom.input) - midY(dom.send)) <= 4 &&
-              Math.abs(midY(dom.wrap) - midY(dom.send)) <= 4 &&
+              Math.abs(midY(dom.input) - midY(dom.send)) <= 8 &&
+              Math.abs(midY(dom.plus?.rect) - midY(dom.send)) <= 8 &&
               dom.send.right <= dom.form.right + 1 &&
-              dom.picks.every(
-                (p) =>
-                  p.rect &&
-                  p.rect.top >= dom.form.top - 1 &&
-                  p.rect.bottom <= dom.form.bottom + 1 &&
-                  p.rect.right <= dom.form.right + 1 &&
-                  p.label &&
-                  p.title,
-              ),
-            "composer keeps input, icon buttons, and Send on one row",
+              dom.plus &&
+              dom.plus.rect &&
+              dom.plus.rect.top >= dom.form.top - 1 &&
+              dom.plus.rect.bottom <= dom.form.bottom + 1 &&
+              dom.plus.rect.right <= dom.form.right + 1 &&
+              dom.plus.label &&
+              dom.plus.title,
+            "composer keeps +, input, and Send on one row",
             {
               form: dom.form,
               input: dom.input,
               send: dom.send,
-              picks: dom.picks,
+              plus: dom.plus,
             },
           ),
           assert(
@@ -200,17 +199,17 @@ export default [
             return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
           };
           const form = document.querySelector(".chat__form");
-          const input = document.querySelector('.chat__form input[aria-label="Chat message"]');
+          const input = document.querySelector('.chat__form textarea[aria-label="Chat message"]');
           const wrap = document.querySelector(".chat__input-wrap");
           const send = document.querySelector(".chat__send");
-          const picks = [...document.querySelectorAll(".chat__form .chat__pickbtn")];
+          const plus = document.querySelector(".chat__plus-btn");
           return {
             chat: r(document.querySelector(".chat")),
             form: r(form),
             input: r(input),
             wrap: r(wrap),
             send: r(send),
-            picks: picks.map((el) => ({ rect: r(el), label: el.getAttribute("aria-label") })),
+            plus: plus ? { rect: r(plus), label: plus.getAttribute("aria-label") } : null,
             sendText: send ? (send.textContent || "").trim() : null,
             docScrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
@@ -219,14 +218,28 @@ export default [
       );
       const midY = (rect) => (rect ? (rect.top + rect.bottom) / 2 : null);
       const sameRow =
-        Boolean(m.input && m.send && m.wrap) &&
-        Math.abs(midY(m.input) - midY(m.send)) <= 4 &&
-        Math.abs(midY(m.wrap) - midY(m.send)) <= 4 &&
-        m.picks.every(
-          (p) => p.rect && Math.abs(midY(p.rect) - midY(m.send)) <= 5,
-        );
+        Boolean(m.input && m.send && m.wrap && m.plus?.rect) &&
+        Math.abs(midY(m.input) - midY(m.send)) <= 8 &&
+        Math.abs(midY(m.wrap) - midY(m.send)) <= 8 &&
+        Math.abs(midY(m.plus.rect) - midY(m.send)) <= 8;
 
-      await ctx.click('button[aria-label="Generate an AI image"]');
+      await ctx.click(".chat__plus-btn");
+      const menuReady = await ctx.waitForSelector(".chat__plus-menu", 3000);
+      const plusMenu = JSON.parse(
+        await ctx.evaluate(`JSON.stringify((() => {
+          const menu = document.querySelector(".chat__plus-menu");
+          const items = [...(menu ? menu.querySelectorAll(".chat__plus-item") : [])];
+          const b = menu ? menu.getBoundingClientRect() : null;
+          return {
+            rect: b ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null,
+            items: items.map((el) => ({
+              text: (el.textContent || "").replace(/\\s+/g, " ").trim(),
+              label: el.getAttribute("aria-label"),
+            })),
+          };
+        })())`),
+      );
+      await ctx.click('.chat__plus-menu button[aria-label="Generate an AI image"]');
       const genOpened = await ctx.waitForSelector(".chat__genpanel", 3000);
       const gen = JSON.parse(
         await ctx.evaluate(`JSON.stringify((() => {
@@ -258,6 +271,38 @@ export default [
         2000,
       );
 
+      const emptySendDisabled = await ctx.evaluate(
+        `Boolean(document.querySelector(".chat__send")?.disabled)`,
+      );
+      await ctx.fill('.chat__form textarea[aria-label="Chat message"]', "line one");
+      const typedSendEnabled = await ctx.evaluate(
+        `Boolean(document.querySelector(".chat__send") && !document.querySelector(".chat__send").disabled)`,
+      );
+      await ctx.click('.chat__form textarea[aria-label="Chat message"]');
+      const keyPress = async (modifiers) => {
+        const info = {
+          key: "Enter",
+          code: "Enter",
+          windowsVirtualKeyCode: 13,
+          nativeVirtualKeyCode: 13,
+          modifiers,
+          ...(modifiers ? { text: "\r", unmodifiedText: "\r" } : {}),
+        };
+        await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...info });
+        await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...info });
+        await ctx.sleep(120);
+      };
+      await keyPress(8);
+      const shiftedValue = await ctx.evaluate(
+        `document.querySelector('.chat__form textarea[aria-label="Chat message"]')?.value || ""`,
+      );
+      const shiftNewline = shiftedValue.includes("line one\n");
+      await keyPress(0);
+      const enterSent = await ctx.waitFor(
+        `[...document.querySelectorAll(".chat__msg")].some((el) => (el.textContent || "").includes("line one"))`,
+        3000,
+      );
+
       return {
         checks: [
           assert(
@@ -266,26 +311,27 @@ export default [
             { chat: m.chat, form: m.form, input: m.input, send: m.send },
           ),
           assert(
-            m.picks.length === 3 &&
-              m.picks.some((p) => p.label === "Generate an AI image") &&
-              m.picks.some((p) => p.label === "Send an image") &&
-              m.picks.some((p) => p.label === "Share a screenshot"),
-            "Image, Screen, and AI image are compact labelled icon buttons",
-            m.picks,
+            menuReady &&
+              plusMenu.items.length === 3 &&
+              plusMenu.items.some((i) => i.text.includes("Image") && i.label === "Send an image") &&
+              plusMenu.items.some((i) => i.text.includes("AI image") && i.label === "Generate an AI image") &&
+              plusMenu.items.some((i) => i.text.includes("Share window") && i.label === "Share window"),
+            "+ menu holds Image, AI image, and Share window",
+            plusMenu,
           ),
           assert(
             m.sendText === "Send" &&
               sameRow &&
               m.input.width >= 48 &&
               m.send.right <= m.form.right + 1 &&
-              m.picks.every((p) => p.rect.right <= m.form.right + 1),
-            "input, icon buttons, and Send stay on one row at 1180x760",
+              m.plus?.rect?.right <= m.form.right + 1,
+            "+ button, message box, and Send stay on one row at 1180x760",
             {
               sameRow,
               input: m.input,
               send: m.send,
               form: m.form,
-              picks: m.picks,
+              plus: m.plus,
             },
           ),
           assert(
@@ -308,6 +354,16 @@ export default [
             gen,
           ),
           assert(genClosed, "AI image panel closes from its close button"),
+          assert(
+            emptySendDisabled && typedSendEnabled,
+            "Send is inactive only when there is nothing to send",
+            { emptySendDisabled, typedSendEnabled },
+          ),
+          assert(
+            shiftNewline && enterSent,
+            "Shift+Enter adds a newline and Enter sends",
+            { shiftedValue, shiftNewline, enterSent },
+          ),
         ],
       };
     },
@@ -798,7 +854,7 @@ export default [
         : [];
       const sent = entries.find((e) => e && e.text === text) || null;
       const inputValue = await ctx.evaluate(
-        `document.querySelector('.chat__form input[aria-label="Chat message"]').value`,
+        `document.querySelector('.chat__form textarea[aria-label="Chat message"]').value`,
       );
       return {
         checks: [

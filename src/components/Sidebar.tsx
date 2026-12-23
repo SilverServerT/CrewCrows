@@ -25,6 +25,8 @@ import { SidebarSettings } from "./SidebarSettings";
 import { ServerSettingsModal } from "./ServerSettingsModal";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
+import type { MuteHotkeySettings } from "../lib/muteHotkey";
+import type { PeerVolumesMap } from "../lib/peerVolumes";
 import type {
   AudioFilters,
   VdoDevice,
@@ -54,6 +56,9 @@ type Props = {
   }>;
   /** Per-stream loudness levels (streamID -> 0..1). */
   levels: Record<string, number>;
+  /** Device-local per-person volume/mute preferences. */
+  peerVolumes?: PeerVolumesMap;
+  onOpenPeerVolume?: (name: string, x: number, y: number) => void;
   /** Own mic level when unambiguous, else null. */
   selfLevel: number | null;
   micDevices: VdoDevice[];
@@ -67,6 +72,9 @@ type Props = {
   soundSettings: UiSoundSettings;
   onChangeSoundSettings: (settings: UiSoundSettings) => void;
   onTestSound: (event: UiSoundEvent) => void;
+  muteHotkey: MuteHotkeySettings;
+  onChangeMuteHotkey: (settings: MuteHotkeySettings) => void;
+  muteHotkeyError?: string | null;
   videoDevices: VdoDevice[];
   selectedCamId: string | null;
   onSelectCam: (deviceId: string | null, label: string | null) => void;
@@ -129,6 +137,8 @@ export function Sidebar({
   agentStatusByFrom,
   agents = [],
   levels,
+  peerVolumes,
+  onOpenPeerVolume,
   selfLevel,
   micDevices,
   selectedMicId,
@@ -140,6 +150,9 @@ export function Sidebar({
   soundSettings,
   onChangeSoundSettings,
   onTestSound,
+  muteHotkey,
+  onChangeMuteHotkey,
+  muteHotkeyError,
   videoDevices,
   selectedCamId,
   onSelectCam,
@@ -546,6 +559,9 @@ export function Sidebar({
           soundSettings={soundSettings}
           onChangeSoundSettings={onChangeSoundSettings}
           onTestSound={onTestSound}
+          muteHotkey={muteHotkey}
+          onChangeMuteHotkey={onChangeMuteHotkey}
+          muteHotkeyError={muteHotkeyError}
           videoDevices={videoDevices}
           selectedCamId={selectedCamId}
           onSelectCam={onSelectCam}
@@ -570,6 +586,8 @@ export function Sidebar({
         selfLevel={selfLevel}
         peers={peers}
         levels={levels}
+        peerVolumes={peerVolumes}
+        onOpenPeerVolume={onOpenPeerVolume}
         agents={agents}
         agentStatusByFrom={agentStatusByFrom}
       />
