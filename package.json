@@ -1,7 +1,7 @@
 {
   "name": "crew-crows",
   "private": true,
-  "version": "1.21.1",
+  "version": "1.22.0",
   "description": "Private voice and camera rooms for a small crew (VDO.Ninja under a custom UI).",
   "author": "Crew <crew@localhost>",
   "homepage": "https://vdo.ninja",
