@@ -46,6 +46,7 @@ type GateState = {
   remoteTopicSha: string | null;
   remoteTrunkSha: string | null;
   verifiedSha: string | null;
+  verifyProof: string | null;
   conflict: ConflictCheck | null;
   landed: LandedState | null;
 };
@@ -83,6 +84,7 @@ function emptyGate(): GateState {
     remoteTopicSha: null,
     remoteTrunkSha: null,
     verifiedSha: null,
+    verifyProof: null,
     conflict: null,
     landed: null,
   };
@@ -193,6 +195,7 @@ export function LandingPanel({
         ...prev,
         remoteTopicSha: sha,
         verifiedSha: changed ? null : prev.verifiedSha,
+        verifyProof: changed ? null : prev.verifyProof,
         conflict: changed ? null : prev.conflict,
         landed: changed ? null : prev.landed,
       };
@@ -211,6 +214,7 @@ export function LandingPanel({
         remoteTopicSha: topicSha,
         remoteTrunkSha: trunkSha,
         verifiedSha: topicChanged ? null : prev.verifiedSha,
+        verifyProof: topicChanged ? null : prev.verifyProof,
         conflict:
           topicChanged || trunkChanged ? null : prev.conflict,
         landed: topicChanged ? null : prev.landed,
@@ -343,6 +347,7 @@ export function LandingPanel({
         remoteTopicSha: result.head,
         remoteTrunkSha: prev.remoteTrunkSha,
         verifiedSha: null,
+        verifyProof: null,
         conflict: null,
         landed: null,
       }));
@@ -502,7 +507,11 @@ export function LandingPanel({
       }
       const sha = fetched.sha;
       adoptRemoteTopic(sha);
-      setGate((prev) => ({ ...prev, verifiedSha: null }));
+      setGate((prev) => ({
+        ...prev,
+        verifiedSha: null,
+        verifyProof: null,
+      }));
       const result = await desktop.runVerify(
         crewId,
         channelId,
@@ -532,6 +541,12 @@ export function LandingPanel({
         remoteTopicSha: sha,
         verifiedSha:
           passed && prev.remoteTopicSha === sha ? sha : null,
+        verifyProof:
+          passed &&
+          prev.remoteTopicSha === sha &&
+          typeof result.verifyProof === "string"
+            ? result.verifyProof
+            : null,
       }));
     } catch {
       setError(
@@ -556,6 +571,7 @@ export function LandingPanel({
     gate.remoteTopicSha !== null &&
     verifyRun.sha === gate.remoteTopicSha &&
     gate.verifiedSha === gate.remoteTopicSha &&
+    gate.verifyProof !== null &&
     verifyRun.passed === true;
   const verifyStale =
     verifyRun !== null &&
@@ -572,12 +588,13 @@ export function LandingPanel({
     const t = topic.trim();
     const tr = trunk.trim();
     const expected = gate.remoteTopicSha;
+    const proof = gate.verifyProof;
     if (!t || !tr || !expected) {
       setError("Check the topic and trunk branches first.");
       setConfirmLand(false);
       return;
     }
-    if (!readyToLand) {
+    if (!readyToLand || !proof) {
       setError(
         "Landing needs a clean conflict check and a passing verify for the current topic head.",
       );
@@ -595,6 +612,7 @@ export function LandingPanel({
         t,
         tr,
         expected,
+        proof,
       );
       if (!result.ok) {
         setError(landingFailureMessage(result));

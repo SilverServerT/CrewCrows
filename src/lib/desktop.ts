@@ -132,6 +132,7 @@ export type CrewDesktop = {
     topic: string,
     trunk: string,
     expectedHead?: string,
+    verifyProof?: string,
   ) => Promise<ProjectLandResult>;
   /** Delete a merged remote topic branch (ancestor-guarded, never trunk). */
   deleteRemoteBranch: (
@@ -516,6 +517,8 @@ export type ProjectVerifyResult =
       durationMs: number;
       output: string;
       truncated: boolean;
+      /** Main-process proof token required by project:land for this head. */
+      verifyProof?: string;
     }
   | ProjectOpFailure;
 

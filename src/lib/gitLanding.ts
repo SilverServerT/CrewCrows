@@ -388,6 +388,9 @@ export const LANDING_REFUSAL_MESSAGES: Record<string, string> = {
   "invalid-scratch-name": "That scratch worktree name is invalid.",
   "invalid-argv": "That verify command is invalid.",
   "invalid-expect": "Unexpected landing request.",
+  "verify-required":
+    "Run verify for this exact topic head before landing.",
+  denied: "Landing was not confirmed.",
   "git-failed": "That git action failed — nothing was overwritten.",
 };
 

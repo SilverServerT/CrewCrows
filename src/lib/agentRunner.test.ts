@@ -747,11 +747,14 @@ describe("runAgentJobForConnection: MCP tool-use loop (OpenAI-compatible)", () =
       tool_calls: Array<{ id: string }>;
     };
     expect(assistant.tool_calls[0]?.id).toBe("call_1");
-    expect(secondMessages[3]).toEqual({
+    expect(secondMessages[3]).toMatchObject({
       role: "tool",
       tool_call_id: "call_1",
-      content: "result for cats",
     });
+    expect(String(secondMessages[3]?.content)).toContain(
+      "<<<UNTRUSTED_TOOL_OUTPUT>>>",
+    );
+    expect(String(secondMessages[3]?.content)).toContain("result for cats");
   });
 
   it("tolerates empty/invalid JSON arguments as {}", async () => {
@@ -1014,16 +1017,19 @@ describe("runAgentJobForConnection: MCP tool-use loop (Anthropic)", () => {
       role: "assistant",
       content: toolUseBlocks,
     });
-    expect(secondBody.messages[2]).toEqual({
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_1",
-          content: "result for dogs",
-        },
-      ],
+    const toolMessage = secondBody.messages[2] as {
+      role: string;
+      content: Array<Record<string, unknown>>;
+    };
+    expect(toolMessage.role).toBe("user");
+    expect(toolMessage.content[0]).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "toolu_1",
     });
+    expect(String(toolMessage.content[0]?.content)).toContain(
+      "<<<UNTRUSTED_TOOL_OUTPUT>>>",
+    );
+    expect(String(toolMessage.content[0]?.content)).toContain("result for dogs");
   });
 
   it("tolerates non-object tool input and caps iterations/tool calls", async () => {
@@ -1275,11 +1281,12 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
       messages: Array<Record<string, unknown>>;
     };
     const toolMessages = secondBody.messages.filter((m) => m.role === "tool");
-    expect(toolMessages.map((m) => m.content)).toEqual([
-      "builtin clean",
-      'mcp search {"q":"cats"}',
-      "mcp repo_status {}",
-    ]);
+    const toolContents = toolMessages.map((m) => String(m.content));
+    expect(toolContents[0]).toBe("builtin clean");
+    expect(toolContents[1]).toContain("<<<UNTRUSTED_TOOL_OUTPUT>>>");
+    expect(toolContents[1]).toContain('mcp search {"q":"cats"}');
+    expect(toolContents[2]).toContain("<<<UNTRUSTED_TOOL_OUTPUT>>>");
+    expect(toolContents[2]).toContain("mcp repo_status {}");
   });
 
   it("tolerates malformed and unknown tool calls and still answers", async () => {

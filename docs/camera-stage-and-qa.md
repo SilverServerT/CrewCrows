@@ -93,7 +93,7 @@ other camera stays exactly where it was.
 
 ## QA pipeline (how it is verified)
 
-### 1. Unit tests — `npm test` (753 tests, 64 files)
+### 1. Unit tests — `npm test` (759 tests, 64 files)
 
 Camera-specific coverage:
 
@@ -113,7 +113,7 @@ Camera-specific coverage:
   - existing slot lifecycle (grace period, self seat, audio-only excluded)
     remains covered.
 
-### 2. Electron helper checks — `npm run test:electron` (164 checks)
+### 2. Electron helper checks — `npm run test:electron` (168 checks)
 
 Node-side `node:test` checks for main-process helpers (git runner, build
 room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud
@@ -164,8 +164,8 @@ Camera assertions:
 
 ### Verification status (v1.21.1)
 
-- 753 unit tests / 64 files passed
-- 164 Electron checks passed
+- 759 unit tests / 64 files passed
+- 168 Electron checks passed
 - 28 worker checks passed
 - `npm run lint`: 4 known baseline warnings (no new ones)
 - `npm run build`: green (larger chunk warning only from inlined artwork)

@@ -465,6 +465,33 @@ describe("symlink to .git write guard", () => {
       const nested = writeFile(repo, "meta/new/config", "pwned");
       assert.equal(nested.ok, false);
       assert.equal(fs.existsSync(path.join(repo, ".git", "new", "config")), false);
+
+      // Chat-image push path: `.crewcrows` or `.crewcrows/images` symlinked
+      // into .git is rejected for writes (and mkdir is never reached).
+      fs.symlinkSync(path.join(repo, ".git"), path.join(repo, ".crewcrows"));
+      assert.throws(
+        () =>
+          resolveSafePath(repo, ".crewcrows/images/pic.png", {
+            forWrite: true,
+          }),
+        /path isn't allowed|invalid-path|path-escape/,
+      );
+      assert.equal(fs.existsSync(path.join(repo, ".git", "images")), false);
+
+      fs.unlinkSync(path.join(repo, ".crewcrows"));
+      fs.mkdirSync(path.join(repo, ".crewcrows"));
+      fs.symlinkSync(
+        path.join(repo, ".git"),
+        path.join(repo, ".crewcrows", "images"),
+      );
+      assert.throws(
+        () =>
+          resolveSafePath(repo, ".crewcrows/images/pic.png", {
+            forWrite: true,
+          }),
+        /path isn't allowed|invalid-path|path-escape/,
+      );
+      assert.equal(fs.existsSync(path.join(repo, ".git", "pic.png")), false);
     });
   });
 

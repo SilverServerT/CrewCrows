@@ -14,6 +14,7 @@ const projectSetup = require("./projectSetup.cjs");
 const skillLibrary = require("./skillLibrary.cjs");
 const netHeaders = require("./netHeaders.cjs");
 const commandApproval = require("./commandApproval.cjs");
+const landingGateModule = require("./landingGate.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -343,6 +344,16 @@ function confirmLocalCommandOnce(key, detail, options = {}) {
     ? String(detail || "")
     : String(detail || "").slice(0, 500);
   return commandApprover.approve(key, text, options);
+}
+// Main-process proof gate for project:land: proof tokens are issued only
+// after a passing verify runs in a scratch worktree for that exact head.
+const landingGate = landingGateModule.createLandingGate();
+async function repoKeyFor(repoPath) {
+  try {
+    return await fs.promises.realpath(repoPath);
+  } catch {
+    return path.resolve(repoPath);
+  }
 }
 
 /**
@@ -1276,14 +1287,28 @@ function registerIpc() {
           cwd = scratch.path;
         }
         const result = await gitRunner.runVerify(cwd, argvRaw, timeoutMsRaw);
+        const passed =
+          result.ok === true &&
+          result.exitCode === 0 &&
+          result.timedOut !== true;
+        const verifyProof =
+          passed && scratch
+            ? landingGate.recordVerify({
+                repoKey: await repoKeyFor(bound.repoPath),
+                head: scratch.head,
+                argvKey,
+                passed: true,
+              })
+            : null;
         return {
           ok: true,
-          passed: result.ok,
+          passed,
           exitCode: result.exitCode,
           timedOut: result.timedOut,
           durationMs: result.durationMs,
           output: result.output,
           truncated: result.truncated,
+          ...(verifyProof ? { verifyProof } : {}),
         };
       } catch (err) {
         return landingFailure(
@@ -1313,16 +1338,56 @@ function registerIpc() {
       topicRaw,
       trunkRaw,
       expectedHeadRaw,
+      verifyProofRaw,
     ) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
+      const expectedHead =
+        typeof expectedHeadRaw === "string" ? expectedHeadRaw.trim() : "";
+      const repoKey = await repoKeyFor(bound.repoPath);
+      if (
+        !landingGateModule.normalizeHead(expectedHead) ||
+        !landingGate.checkLandProof({
+          repoKey,
+          head: expectedHead,
+          proof: typeof verifyProofRaw === "string" ? verifyProofRaw : "",
+        })
+      ) {
+        return {
+          ok: false,
+          code: "verify-required",
+          error: "Run verify for this exact topic head before landing.",
+        };
+      }
+      const dialogField = (value) =>
+        String(value || "")
+          .replace(/[\r\n]+/g, " ")
+          .slice(0, 200);
+      const detail = [
+        `Remote: ${dialogField(remoteRaw)}`,
+        `Topic: ${dialogField(topicRaw)}`,
+        `Trunk: ${dialogField(trunkRaw)}`,
+        `Head: ${expectedHead.toLowerCase()}`,
+        "Verified in a scratch worktree. Fast-forward push only (no force).",
+      ].join("\n");
+      if (
+        !confirmLocalCommandOnce(
+          `land:${repoKey}:${String(remoteRaw || "")}:${String(topicRaw || "")}:${String(trunkRaw || "")}:${expectedHead.toLowerCase()}`,
+          detail,
+          {
+            full: true,
+            title: "Confirm landing to trunk",
+            message: "Land this verified topic onto the remote trunk?",
+          },
+        )
+      ) {
+        return {
+          ok: false,
+          code: "denied",
+          error: "Landing was not confirmed.",
+        };
+      }
       try {
-        const expectedHead =
-          expectedHeadRaw === undefined ||
-          expectedHeadRaw === null ||
-          expectedHeadRaw === ""
-            ? undefined
-            : expectedHeadRaw;
         const result = await gitRunner.landTopic(
           bound.repoPath,
           remoteRaw,
@@ -1514,9 +1579,19 @@ function registerIpc() {
       const fileName = `${base}-${hash}.${ext}`;
       const relPath = `.crewcrows/images/${fileName}`;
       try {
+        // Validate before creating directories: a `.crewcrows` or `images`
+        // symlink pointing at .git must be rejected before mkdir follows it.
+        buildRoom.resolveSafePath(bound.repoPath, relPath, {
+          forWrite: true,
+        });
         const repoRoot = await fs.promises.realpath(bound.repoPath);
         const imagesDir = path.join(repoRoot, ".crewcrows", "images");
         await fs.promises.mkdir(imagesDir, { recursive: true });
+        // Re-validate after mkdir so the real directory (including symlinks)
+        // still stays inside the repo and never resolves into .git.
+        buildRoom.resolveSafePath(bound.repoPath, relPath, {
+          forWrite: true,
+        });
         const realImagesDir = await fs.promises.realpath(imagesDir);
         if (!realImagesDir.startsWith(repoRoot + path.sep)) {
           throw new Error("outside-repo");

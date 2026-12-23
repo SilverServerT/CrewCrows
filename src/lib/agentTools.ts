@@ -5,6 +5,7 @@ import {
 } from "./connections";
 import type { ConnectionSecret } from "./connectionSecrets";
 import type { ConnectionTemplate } from "./connectionTemplates";
+import { wrapUntrustedToolOutput } from "./untrustedContent";
 import {
   MCP_TIMEOUT_MS,
   callMcpTool,
@@ -325,19 +326,32 @@ export async function collectAgentTools(
             `tool "${toolName}" timed out after ${formatTimeout(callTimeoutMs)}.`,
           ),
       );
+      const label = `${serverLabel(target.server.connection)}/${target.originalName}`;
       if (!result.ok) {
-        return errorText(result.error || "the tool call failed.", maxResultChars);
+        return wrapUntrustedToolOutput({
+          source: "mcp",
+          label,
+          content: result.error || "the tool call failed.",
+          maxChars: maxResultChars,
+          errorPrefix: "Error: ",
+        });
       }
       if (result.isError) {
-        return errorText(
-          result.text || "the tool reported an error.",
-          maxResultChars,
-        );
+        return wrapUntrustedToolOutput({
+          source: "mcp",
+          label,
+          content: result.text || "the tool reported an error.",
+          maxChars: maxResultChars,
+          errorPrefix: "Error: ",
+        });
       }
-      return truncateText(
-        result.text && result.text.length > 0 ? result.text : "(no output)",
-        maxResultChars,
-      );
+      return wrapUntrustedToolOutput({
+        source: "mcp",
+        label,
+        content:
+          result.text && result.text.length > 0 ? result.text : "(no output)",
+        maxChars: maxResultChars,
+      });
     } catch (err) {
       const message =
         err instanceof Error && err.message

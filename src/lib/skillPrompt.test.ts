@@ -18,6 +18,7 @@ describe("buildSkillCatalogPrompt", () => {
       { name: "review", category: "dup", description: "duplicate dropped" },
     ]);
     expect(prompt).toContain("Available skills in this device's Skill library");
+    expect(prompt).toContain("UNTRUSTED reference data");
     expect(prompt).toContain("skill_read");
     expect(prompt).toContain("- Review [dev]: How we review code.");
     expect(prompt).toContain("- Notes:");

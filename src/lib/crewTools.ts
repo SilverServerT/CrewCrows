@@ -4,6 +4,7 @@ import {
   type AgentToolDefinition,
   type AgentToolset,
 } from "./agentTools";
+import { wrapUntrustedToolOutput } from "./untrustedContent";
 import {
   KNOWLEDGE_AGENTS_FILE,
   KNOWLEDGE_FILE,
@@ -800,7 +801,12 @@ export function buildCrewRepoToolset(
           const desc = skill.description ? `: ${skill.description}` : "";
           return `- ${skill.name}${cat}${desc}`;
         });
-        return truncateText(lines.join("\n"), maxResultChars);
+        return wrapUntrustedToolOutput({
+          source: "skill",
+          label: "skill_list",
+          content: lines.join("\n"),
+          maxChars: maxResultChars,
+        });
       } catch (err) {
         return wrap(err);
       }
@@ -829,10 +835,12 @@ export function buildCrewRepoToolset(
         const header = `# ${result.name}${result.category ? ` [${result.category}]` : ""}`;
         const body = result.text || "(empty skill)";
         const suffix = result.truncated ? "\n(truncated)" : "";
-        return truncateText(
-          `${header}\n\n${body}${suffix}`,
-          maxResultChars,
-        );
+        return wrapUntrustedToolOutput({
+          source: "skill",
+          label: result.name,
+          content: `${header}\n\n${body}${suffix}`,
+          maxChars: maxResultChars,
+        });
       } catch (err) {
         return wrap(err);
       }

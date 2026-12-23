@@ -148,7 +148,7 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       typeof ref === "string" ? ref : "",
     ),
   /** Fast-forward-only land of a topic onto remote trunk (no force). */
-  landTopic: (crewId, channelId, remote, topic, trunk, expectedHead) =>
+  landTopic: (crewId, channelId, remote, topic, trunk, expectedHead, verifyProof) =>
     ipcRenderer.invoke(
       "project:land",
       String(crewId || ""),
@@ -157,6 +157,7 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(topic || ""),
       String(trunk || ""),
       typeof expectedHead === "string" ? expectedHead : "",
+      typeof verifyProof === "string" ? verifyProof : "",
     ),
   /** Delete a merged remote topic branch (ancestor-guarded, never trunk). */
   deleteRemoteBranch: (crewId, channelId, remote, topic, trunk) =>
