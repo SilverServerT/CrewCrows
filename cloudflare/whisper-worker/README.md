@@ -3,10 +3,10 @@
 Cloudflare Worker + Durable Object backend ("crew-whisper-cloud") for Crew's
 private/public agent whispers.
 
-- Worker: `src/index.js` — routes `/whisper`, `/crew`, `/admin/users`, and `/health`.
+- Worker: `src/index.js` — routes `/whisper`, `/mcp`, `/crew`, `/admin/users`, and `/health`.
 - Durable Object: `WhisperHub` (`src/hub.js`), bound as `WHISPER_HUB`, single global
   instance (`idFromName("global")`), SQLite-backed (migration `v1`).
-- Core helpers: `src/core.js` (pure, Workers-compatible, unit-tested in Node).
+- Core helpers: `src/core.js` and `src/mcp.js` (pure, Workers-compatible, unit-tested in Node).
 - Tests: `test/*.check.mjs` (`node --test`, Node 24+; uses global `crypto.subtle`).
 
 ## Security notes
@@ -173,3 +173,51 @@ queue max is 20 per owner (`429`), after pruning jobs older than 10 minutes.
 Statuses: `400` validation, `401` unauthorized, `403` forbidden, `404` not found,
 `405` method not allowed, `413` payload too large, `429` queue full, `503` admin not
 configured.
+
+### `POST /mcp` (remote MCP, Streamable HTTP)
+
+Stateless MCP endpoint for OpenCode / Claude remote MCP clients. Authenticate with
+a `send` token via `Authorization: Bearer <token>` or `X-Whisper-Token: <token>`
+(the same token used for `/whisper`). Supports JSON-RPC `initialize`, `ping`,
+`tools/list`, and `tools/call`; notifications (e.g. `notifications/initialized`)
+return `202`. `GET /mcp` returns `405`.
+
+It exposes one tool:
+
+```json
+{
+  "name": "whisper",
+  "arguments": {
+    "text": "Build finished.",
+    "public": false,
+    "channelId": "general",
+    "sender": "home-assistant"
+  }
+}
+```
+
+`text` is required (1..2500 chars); `public` requires the token's `public`
+permission; `channelId`/`sender` are optional. Delivery uses the same queue and
+`targetOwner` routing as `POST /whisper`.
+
+Example client config:
+
+```text
+Name: crew-whisper
+URL: https://<worker>/mcp
+Header: Authorization: Bearer <token>
+```
+
+Quick check:
+
+```bash
+curl -X POST https://<worker>/mcp \
+  -H "Authorization: Bearer $AGENT" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+Note: active Durable Objects defer code updates by default for up to 5 minutes.
+`wrangler.jsonc` sets `code_update_strategy.mode` to `immediate` so deploys reset
+the active object right away (Crew's `/crew` socket reconnects automatically).

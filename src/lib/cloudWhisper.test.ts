@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCloudWhisperHttpBase,
   buildCloudWhisperSocketUrl,
   normalizeCloudWhisperUrl,
   parseCloudWhisperMessage,
@@ -65,6 +66,21 @@ describe("buildCloudWhisperSocketUrl", () => {
       "ws://127.0.0.1:8787/base/crew",
     );
     expect(buildCloudWhisperSocketUrl("not a url")).toBe("");
+  });
+});
+
+describe("buildCloudWhisperHttpBase", () => {
+  it("returns an HTTP(S) base for agent HTTP/MCP endpoints", () => {
+    expect(buildCloudWhisperHttpBase("https://crew.example.com/crew/")).toBe(
+      "https://crew.example.com",
+    );
+    expect(buildCloudWhisperHttpBase("wss://crew.example.com")).toBe(
+      "https://crew.example.com",
+    );
+    expect(buildCloudWhisperHttpBase("http://127.0.0.1:8787/base")).toBe(
+      "http://127.0.0.1:8787/base",
+    );
+    expect(buildCloudWhisperHttpBase("not a url")).toBe("");
   });
 });
 

@@ -58,6 +58,19 @@ export function normalizeCloudWhisperUrl(input: unknown): string {
   return `${protocol}//${parsed.host}${pathname}`;
 }
 
+/** HTTP(S) base for agent REST/MCP endpoints derived from the same config URL. */
+export function buildCloudWhisperHttpBase(base: unknown): string {
+  const normalized = normalizeCloudWhisperUrl(base);
+  if (!normalized) return "";
+  if (normalized.startsWith("wss://")) {
+    return `https://${normalized.slice("wss://".length)}`;
+  }
+  if (normalized.startsWith("ws://")) {
+    return `http://${normalized.slice("ws://".length)}`;
+  }
+  return "";
+}
+
 export function buildCloudWhisperSocketUrl(base: unknown): string {
   const normalized = normalizeCloudWhisperUrl(base);
   if (!normalized) return "";

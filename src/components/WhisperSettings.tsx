@@ -4,7 +4,8 @@ import {
   type CloudWhisperConfigStatus,
   type WhisperIntakeStatus,
 } from "../lib/desktop";
-import { normalizeCloudWhisperUrl } from "../lib/cloudWhisper";
+import { buildCloudWhisperHttpBase } from "../lib/cloudWhisper";
+import { getCloudWhisperStatus } from "../hooks/useCloudWhisper";
 import { copyText } from "./connections/connectionUtils";
 
 type Props = {
@@ -43,6 +44,8 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
   const [cloudCopied, setCloudCopied] = useState<
     | "token"
     | "endpoint"
+    | "mcp"
+    | "mcpsetup"
     | "prompt"
     | "keys"
     | "keyname"
@@ -52,10 +55,21 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     | null
   >(null);
   const [cloudLink, setCloudLink] = useState<{
+    room: string;
     status: string;
     error?: string;
     ownerName?: string;
-  } | null>(null);
+  } | null>(() => {
+    const current = getCloudWhisperStatus(crewRoom);
+    return current
+      ? {
+          room: crewRoom,
+          status: current.status,
+          ...(current.error ? { error: current.error } : {}),
+          ...(current.ownerName ? { ownerName: current.ownerName } : {}),
+        }
+      : null;
+  });
 
   useEffect(() => {
     if (!desktop) return;
@@ -90,7 +104,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
         setCloudStatus(res);
         if (res.ok) {
           setCloudEnabled(res.enabled);
-          setCloudUrl(res.url);
+          setCloudUrl(buildCloudWhisperHttpBase(res.url) || res.url);
           setCloudToken(res.token);
         } else {
           setCloudError(res.error);
@@ -105,6 +119,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
         | undefined;
       if (!alive || !detail || detail.room !== crewRoom) return;
       setCloudLink({
+        room: crewRoom,
         status: detail.status ?? "off",
         ...(detail.error ? { error: detail.error } : {}),
         ...(detail.ownerName ? { ownerName: detail.ownerName } : {}),
@@ -142,6 +157,8 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     key:
       | "token"
       | "endpoint"
+      | "mcp"
+      | "mcpsetup"
       | "prompt"
       | "keys"
       | "keyname"
@@ -176,7 +193,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     setCloudBusy(false);
     setCloudStatus(res);
     if (res.ok) {
-      setCloudUrl(res.url);
+      setCloudUrl(buildCloudWhisperHttpBase(res.url) || res.url);
       setCloudToken(res.token);
       window.dispatchEvent(new Event("crew-cloud-whisper-changed"));
       setCloudSaved(true);
@@ -231,17 +248,37 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     status?.ok && status.lanUrls.length > 0
       ? status.lanUrls[0]
       : `http://<this-PC>:${status?.ok ? status.port : port}/whisper`;
-  const cloudBase = normalizeCloudWhisperUrl(cloudUrl);
+  const cloudBase = buildCloudWhisperHttpBase(cloudUrl);
   const cloudEndpoint = cloudBase ? `${cloudBase}/whisper` : "https://<worker>/whisper";
+  const cloudMcpEndpoint = cloudBase ? `${cloudBase}/mcp` : "https://<worker>/mcp";
   const cloudTokenValue = cloudToken.trim();
   const cloudAgentSetup = [
     `Crew whisper endpoint: ${cloudEndpoint}`,
+    `MCP endpoint: ${cloudMcpEndpoint}`,
     `Auth header: Authorization: Bearer ${cloudTokenValue || "<token>"}`,
     'POST JSON: {"text":"<message>","sender":"home-assistant"}',
     'Public voice room: add "public":true',
   ].join("\n");
+  const cloudMcpSetup = [
+    "Crew Whisper MCP server",
+    "Name: crew-whisper",
+    `URL: ${cloudMcpEndpoint}`,
+    `Header: Authorization: Bearer ${cloudTokenValue || "<token>"}`,
+    "Tool: whisper (text required; public/channelId/sender optional)",
+  ].join("\n");
+  const storedLink = getCloudWhisperStatus(crewRoom);
+  const shownCloudLink =
+    cloudLink && cloudLink.room === crewRoom
+      ? cloudLink
+      : storedLink
+        ? {
+            status: storedLink.status,
+            ...(storedLink.error ? { error: storedLink.error } : {}),
+            ...(storedLink.ownerName ? { ownerName: storedLink.ownerName } : {}),
+          }
+        : null;
   const cloudOwnerName =
-    cloudLink?.ownerName || ownerName || "<display name>";
+    shownCloudLink?.ownerName || ownerName || "<display name>";
   const cloudKeyNames = [
     `crewId=${crewRoom || "<room>"}`,
     `ownerName=${cloudOwnerName}`,
@@ -249,14 +286,15 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     "permissions=receive,send,public",
     "headers=Authorization: Bearer | X-Whisper-Token | X-Admin-Token",
     "bodyKeys=text,sender,public,channelId,to",
+    `mcpUrl=${cloudMcpEndpoint}`,
   ].join("\n");
-  const cloudLinkLabel = cloudLink
-    ? cloudLink.status === "connected"
-      ? `connected${cloudLink.ownerName ? ` as ${cloudLink.ownerName}` : ""}`
-      : cloudLink.status === "connecting"
+  const cloudLinkLabel = shownCloudLink
+    ? shownCloudLink.status === "connected"
+      ? `connected${shownCloudLink.ownerName ? ` as ${shownCloudLink.ownerName}` : ""}`
+      : shownCloudLink.status === "connecting"
         ? "connecting…"
-        : cloudLink.status === "error"
-          ? `error${cloudLink.error ? ` — ${cloudLink.error}` : ""}`
+        : shownCloudLink.status === "error"
+          ? `error${shownCloudLink.error ? ` — ${shownCloudLink.error}` : ""}`
           : "off"
     : cloudStatus?.ok && cloudStatus.enabled
       ? "saved — starts when Crew connects"
@@ -346,6 +384,28 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
               onClick={() => void copyCloud(cloudEndpoint, "endpoint")}
             >
               {cloudCopied === "endpoint" ? "Copied!" : "Copy endpoint"}
+            </button>
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="cloud-whisper-mcp">
+            MCP endpoint (OpenCode / Claude)
+          </label>
+          <div className="connections__secret">
+            <input
+              id="cloud-whisper-mcp"
+              value={cloudMcpEndpoint}
+              readOnly
+              aria-label="Cloud whisper MCP endpoint URL"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost connections__btn"
+              onClick={() => void copyCloud(cloudMcpEndpoint, "mcp")}
+            >
+              {cloudCopied === "mcp" ? "Copied!" : "Copy MCP endpoint"}
             </button>
           </div>
         </div>
@@ -452,9 +512,9 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
             </>
           ) : null}
         </p>
-        {cloudLink?.error ? (
+        {shownCloudLink?.error ? (
           <p className="gate__error" role="alert">
-            {cloudLink.error}
+            {shownCloudLink.error}
           </p>
         ) : null}
         {cloudError ? (
@@ -487,16 +547,24 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
           <button
             type="button"
             className="btn btn--ghost room-create__btn"
+            onClick={() => void copyCloud(cloudMcpSetup, "mcpsetup")}
+            disabled={!cloudTokenValue || !cloudBase}
+          >
+            {cloudCopied === "mcpsetup" ? "Copied!" : "Copy MCP setup"}
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost room-create__btn"
             onClick={() => void copyCloud(cloudKeyNames, "keys")}
           >
             {cloudCopied === "keys" ? "Copied!" : "Copy key names"}
           </button>
         </div>
         <p className="connections__meta">
-          “Copy agent setup” copies endpoint + token + short POST instructions
-          for pasting into an agent. “Copy key names” copies crewId / ownerName
-          / targetOwner / permissions and header/body key names. Keep both
-          private.
+          For OpenCode / Claude remote MCP forms use the <strong>MCP endpoint</strong>{" "}
+          (<code>{cloudMcpEndpoint}</code>) with header <code>Authorization</code>{" "}
+          → <code>Bearer &lt;token&gt;</code>; the tool name is <code>whisper</code>.
+          “Copy agent setup” is the curl/HTTP alternative. Keep these private.
         </p>
       </form>
 

@@ -16,6 +16,14 @@ import {
   validateHelloMessage,
   validateWhisperPayload,
 } from "./core.js";
+import {
+  MCP_TOOL_NAME,
+  buildInitializeResult,
+  buildToolCallResult,
+  buildToolListResult,
+  mcpError,
+  mcpResult,
+} from "./mcp.js";
 
 const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8" };
 const WS_OPEN = 1;
@@ -66,6 +74,9 @@ export class WhisperHub {
     }
     if (route.kind === "whisper") {
       return this.handleWhisper(request);
+    }
+    if (route.kind === "mcp") {
+      return this.handleMcp(request);
     }
     if (route.kind === "crew") {
       return this.handleCrewSocket(request);
@@ -206,24 +217,24 @@ export class WhisperHub {
     return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
   }
 
-  async handleWhisper(request) {
+  async authenticateSend(request) {
     const token = extractWhisperToken(request.headers);
-    if (!token) return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+    if (!token) return { ok: false, status: 401, error: "unauthorized" };
 
     const tokenHash = await sha256Hex(token);
     const users = await this.readUsers();
     const record = users[tokenHash];
-    if (!isPlainObject(record)) return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+    if (!isPlainObject(record)) return { ok: false, status: 401, error: "unauthorized" };
     if (!hasPermission(record, "send")) {
-      return jsonResponse({ ok: false, error: "forbidden" }, 403);
+      return { ok: false, status: 403, error: "forbidden" };
     }
+    return { ok: true, record };
+  }
 
-    const parsed = await readRequestJson(request, MAX_BODY_BYTES);
-    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
-
-    const validated = validateWhisperPayload(parsed.value, record);
+  async queueWhisper(record, payload) {
+    const validated = validateWhisperPayload(payload, record);
     if (!validated.ok) {
-      return jsonResponse({ ok: false, error: validated.error }, validated.status);
+      return { ok: false, status: validated.status, error: validated.error };
     }
 
     const now = Date.now();
@@ -238,7 +249,7 @@ export class WhisperHub {
     if (ownerPendingCount(pruned, ownerKey) >= PENDING_LIMIT) {
       // Persist cleanup even when rejecting so expired jobs do not linger.
       await this.state.storage.put("pending", pruned);
-      return jsonResponse({ ok: false, error: "queue_full" }, 429);
+      return { ok: false, status: 429, error: "queue_full" };
     }
 
     pruned[job.id] = { job, ownerKey };
@@ -255,7 +266,79 @@ export class WhisperHub {
       }
     }
 
-    return jsonResponse({ ok: true, id: job.id, queued }, 200);
+    return { ok: true, id: job.id, queued, ownerName: targetOwner };
+  }
+
+  async handleWhisper(request) {
+    const auth = await this.authenticateSend(request);
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, error: auth.error }, auth.status);
+    }
+
+    const parsed = await readRequestJson(request, MAX_BODY_BYTES);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+
+    const result = await this.queueWhisper(auth.record, parsed.value);
+    if (!result.ok) {
+      return jsonResponse({ ok: false, error: result.error }, result.status);
+    }
+    return jsonResponse({ ok: true, id: result.id, queued: result.queued }, 200);
+  }
+
+  async handleMcp(request) {
+    const auth = await this.authenticateSend(request);
+    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+
+    const parsed = await readRequestJson(request, MAX_BODY_BYTES);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+
+    const message = parsed.value;
+    const hasId = Object.prototype.hasOwnProperty.call(message, "id");
+    const id = message.id;
+    const method = typeof message.method === "string" ? message.method : "";
+
+    if (!hasId) {
+      // JSON-RPC notification (e.g. notifications/initialized): accept quietly.
+      return new Response(null, { status: 202 });
+    }
+    if (!method) {
+      return jsonResponse(mcpError(id, -32600, "Invalid Request"), 400);
+    }
+
+    if (method === "initialize") {
+      return jsonResponse(
+        mcpResult(id, buildInitializeResult(message.params)),
+        200,
+      );
+    }
+    if (method === "ping") {
+      return jsonResponse(mcpResult(id, {}), 200);
+    }
+    if (method === "tools/list") {
+      return jsonResponse(mcpResult(id, buildToolListResult()), 200);
+    }
+    if (method === "tools/call") {
+      const params = isPlainObject(message.params) ? message.params : {};
+      if (params.name !== MCP_TOOL_NAME) {
+        return jsonResponse(
+          mcpError(id, -32602, `Unknown tool: ${String(params.name ?? "")}`),
+          200,
+        );
+      }
+      const args = isPlainObject(params.arguments) ? params.arguments : {};
+      const result = await this.queueWhisper(auth.record, args);
+      return jsonResponse(
+        mcpResult(id, buildToolCallResult(result)),
+        200,
+      );
+    }
+    if (method === "resources/list") {
+      return jsonResponse(mcpResult(id, { resources: [] }), 200);
+    }
+    if (method === "prompts/list") {
+      return jsonResponse(mcpResult(id, { prompts: [] }), 200);
+    }
+    return jsonResponse(mcpError(id, -32601, `Method not found: ${method}`), 200);
   }
 
   handleCrewSocket(request) {

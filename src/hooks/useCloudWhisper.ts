@@ -27,6 +27,15 @@ type CloudWhisperDesktop = CrewDesktop & {
 const MAX_RETRY_MS = 30_000;
 const BASE_RETRY_MS = 1_000;
 
+const latestStatusByRoom = new Map<string, CloudWhisperStatusDetail>();
+
+/** Latest known connection status for a room (for panels opened later). */
+export function getCloudWhisperStatus(
+  room: string,
+): CloudWhisperStatusDetail | null {
+  return latestStatusByRoom.get(room) ?? null;
+}
+
 function authCloseMessage(code: number): string | null {
   if (code === 4401) return "Cloud whisper authentication failed.";
   if (code === 4403 || code === 4003) {
@@ -84,18 +93,18 @@ export function useCloudWhisper({
       const key = `${nextStatus}|${nextError ?? ""}|${nextOwner ?? ""}`;
       if (key !== lastKey) {
         lastKey = key;
+        const detail: CloudWhisperStatusDetail = {
+          room,
+          status: nextStatus,
+          error: nextError,
+          ownerName: nextOwner,
+        };
+        latestStatusByRoom.set(room, detail);
         if (typeof window !== "undefined") {
           window.dispatchEvent(
             new CustomEvent<CloudWhisperStatusDetail>(
               "crew-cloud-whisper-status",
-              {
-                detail: {
-                  room,
-                  status: nextStatus,
-                  error: nextError,
-                  ownerName: nextOwner,
-                },
-              },
+              { detail },
             ),
           );
         }

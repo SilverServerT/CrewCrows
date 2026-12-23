@@ -323,6 +323,11 @@ export function routeRequest(method, pathname) {
       ? { kind: "whisper" }
       : { kind: "error", status: 405, error: "method_not_allowed" };
   }
+  if (pathname === "/mcp") {
+    return verb === "POST"
+      ? { kind: "mcp" }
+      : { kind: "error", status: 405, error: "method_not_allowed" };
+  }
   if (pathname === "/crew") {
     return verb === "GET"
       ? { kind: "crew" }

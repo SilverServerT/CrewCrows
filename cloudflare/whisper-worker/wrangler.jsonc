@@ -13,7 +13,10 @@
         "name": "WHISPER_HUB",
         "class_name": "WhisperHub"
       }
-    ]
+    ],
+    "code_update_strategy": {
+      "mode": "immediate"
+    }
   },
   "migrations": [
     {
