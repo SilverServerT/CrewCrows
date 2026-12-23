@@ -12,7 +12,7 @@ no accounts, no server to run, no ads, no tracking.
 [![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
-![Tests](https://img.shields.io/badge/tests-537%20unit%20%2B%2086%20Electron%20%2B%2027%20worker-brightgreen)
+![Tests](https://img.shields.io/badge/tests-576%20unit%20%2B%20107%20Electron%20%2B%2027%20worker-brightgreen)
 
 [Crews](#crews--channels) · [Show & tell](#-show--tell) · [AI agents](#-ai-agents-in-the-room) · [Download](#-download) · [Build](#-build-from-source)
 
@@ -271,7 +271,8 @@ camera report, view-links spike).
 | `npm test` | Vitest unit tests |
 | `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store) |
 | `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests |
-| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 17 scenarios): onboarding/invite, stage/4-crow + tiles geometry, build-room edit + end-to-end build & publish, chat/images/lightbox, settings/agents modals, light theme, narrow viewport; screenshot baselines (`--only <id>`, `--list`, `--update-baselines` via `qa:ui:update`) |
+| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, ~20 single-instance scenarios): onboarding/invite, stage/4-crow + tiles geometry, build-room edit + end-to-end build & publish, chat images/lightbox, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
+| `npm run qa:ui:sync` | Two-instance live sync suite (`scripts/ui-qa/sync.mjs`): invite/join, live `crewRooms` catalog sync, presence/chat over real VDO.Ninja signaling with two isolated HOMEs. Needs internet/VDO and is slower — run locally or on demand, not part of the default `qa:ui`/CI gate |
 | `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (required port; URL-redacted) |
 | `npm run lint` | Oxlint |
 | `npm run dist:win` / `dist:linux` | Package installers into `release/` |

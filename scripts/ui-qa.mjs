@@ -48,6 +48,7 @@ import {
   waitForDocument,
   waitForSelector,
 } from "./ui-qa/lib.mjs";
+import { attachConsoleCollector } from "./ui-qa/console.mjs";
 
 const USAGE = `Usage: node scripts/ui-qa.mjs [options]
 
@@ -169,21 +170,24 @@ async function main() {
     app = await launchApp({ display, home, port });
     cdp = await connectCdp(app.page.webSocketDebuggerUrl);
     await cdp.send("Page.enable");
+    let mainFrameId = null;
+    try {
+      const frameTree = await cdp.send("Page.getFrameTree");
+      mainFrameId = frameTree?.frameTree?.frame?.id || null;
+    } catch {
+      // Fall back to context origin/stack classification if unavailable.
+    }
+    const consoleCollector = attachConsoleCollector(cdp, { mainFrameId });
     await cdp.send("Runtime.enable");
     await cdp.send("Log.enable");
     await waitForDocument(cdp);
 
-    const pageExceptions = [];
-    cdp.on("Runtime.exceptionThrown", (params) => {
-      const d = params.exceptionDetails;
-      pageExceptions.push(
-        d.exception?.description || d.text || "uncaught exception",
-      );
-    });
+    const pageExceptions = consoleCollector.exceptions;
 
     for (const def of scenarios) {
       log(`\n▶ ${def.id} — ${def.title || ""}`);
       pageExceptions.length = 0;
+      consoleCollector.reset();
       const artifacts = [];
       const ctx = {
         cdp,
@@ -262,6 +266,15 @@ async function main() {
           pageExceptions.slice(0, 3),
         ),
       );
+      const appConsoleErrors = consoleCollector.appOriginConsoleErrors();
+      checks.push(
+        assert(
+          appConsoleErrors.length === 0,
+          "no app-origin console errors",
+          appConsoleErrors.length > 0 ? appConsoleErrors.slice(0, 3) : undefined,
+        ),
+      );
+      const consoleSummary = consoleCollector.summary();
 
       const failed = checks.filter((c) => !c.ok);
       for (const check of checks) {
@@ -277,6 +290,7 @@ async function main() {
         ok: failed.length === 0,
         checks,
         artifacts: [...new Set(artifacts)],
+        consoleErrors: consoleSummary,
       });
     }
 

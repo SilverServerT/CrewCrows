@@ -930,31 +930,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       .catch(() => setMediaNotice("Couldn't unbind the repo."));
   }, [crew.id, channel?.id, desktop]);
 
-  // Per-room project config (shared with the crew as room metadata) and
-  // owner-device AI repo access toggles (never synced).
-  const updateRoomProject = useCallback(
-    (channelId: string, project: RoomProject) => {
-      const current = crewRef.current;
-      const custom = customChannelsRef.current;
-      const isBuiltin = current.channels.some((c) => c.id === channelId);
-      const nextChannels = isBuiltin
-        ? current.channels.map((c) =>
-            c.id === channelId ? { ...c, project } : c,
-          )
-        : current.channels;
-      const nextCustom = isBuiltin
-        ? custom
-        : custom.map((c) => (c.id === channelId ? { ...c, project } : c));
-      customChannelsRef.current = nextCustom;
-      setCustomChannels(nextCustom);
-      onUpdateCrew({
-        ...current,
-        channels: nextChannels,
-        customChannels: nextCustom,
-      });
-    },
-    [onUpdateCrew],
-  );
 
 
   const savePreview = useCallback(
@@ -1048,10 +1023,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Live room catalog sync: announce rooms + per-room project configs on
   // join/change; merge incoming additions/config updates (LWW by
   // project.updatedAt). Commands still need local approval before running.
-  const sendRoomCatalog = useCallback(() => {
+  const sendRoomCatalog = useCallback((roomsOverride?: Channel[]) => {
+    const rooms = roomsOverride ?? channelsRef.current;
     const catalog = buildCrewRoomCatalog({
       from: sessionRef.current.displayName,
-      rooms: channelsRef.current.map((c) => ({
+      rooms: rooms.map((c) => ({
         id: c.id,
         name: c.name,
         mode: c.mode,
@@ -1062,7 +1038,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     try {
       bridgeRef.current?.send({ sendData: { crewRooms: catalog } });
     } catch {
-      // Transport not ready yet; re-announced on join/change.
+      // Transport not ready yet; re-announced on join/change/interval.
     }
   }, []);
 
@@ -1094,9 +1070,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       lastRoomCatalogSigRef.current = "";
       return;
     }
-    if (lastRoomCatalogSigRef.current === roomsCatalogSig) return;
-    lastRoomCatalogSigRef.current = roomsCatalogSig;
-    sendRoomCatalog();
+    if (lastRoomCatalogSigRef.current !== roomsCatalogSig) {
+      lastRoomCatalogSigRef.current = roomsCatalogSig;
+      sendRoomCatalog();
+    }
+    // VDO sendData only reaches peers in the active channel group, so
+    // re-announce periodically while connected: late joiners or peers
+    // switching into this channel get the current rooms/configs without
+    // needing a change event.
+    const interval = window.setInterval(() => sendRoomCatalog(), 10_000);
+    return () => window.clearInterval(interval);
   }, [connected, roomsCatalogSig, sendRoomCatalog]);
 
   const receiveRoomCatalog = useCallback(
@@ -1120,6 +1103,40 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       });
     },
     [onUpdateCrew],
+  );
+
+  // Per-room project config (shared with the crew as room metadata) and
+  // owner-device AI repo access toggles (never synced).
+  const updateRoomProject = useCallback(
+    (channelId: string, project: RoomProject) => {
+      const current = crewRef.current;
+      const custom = customChannelsRef.current;
+      const isBuiltin = current.channels.some((c) => c.id === channelId);
+      const nextChannels = isBuiltin
+        ? current.channels.map((c) =>
+            c.id === channelId ? { ...c, project } : c,
+          )
+        : current.channels;
+      const nextCustom = isBuiltin
+        ? custom
+        : custom.map((c) => (c.id === channelId ? { ...c, project } : c));
+      customChannelsRef.current = nextCustom;
+      setCustomChannels(nextCustom);
+      // Announce immediately with the fresh config (same-group peers may
+      // not be connected when the post-render effect fires).
+      sendRoomCatalog([
+        ...nextChannels,
+        ...nextCustom.filter(
+          (c) => !nextChannels.some((b) => b.id === c.id),
+        ),
+      ]);
+      onUpdateCrew({
+        ...current,
+        channels: nextChannels,
+        customChannels: nextCustom,
+      });
+    },
+    [onUpdateCrew, sendRoomCatalog],
   );
 
   const chatIdRef = useRef(0);
@@ -3159,10 +3176,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         name: trimmed,
         mode,
       };
+      // Send the catalog while still connected to the current channel's
+      // peers (joining the new empty room would isolate the announcement).
+      sendRoomCatalog([...all, channel]);
       persistCustomChannels([...customChannels, channel]);
       joinChannel(channel);
     },
-    [customChannels, joinChannel, persistCustomChannels],
+    [customChannels, joinChannel, persistCustomChannels, sendRoomCatalog],
   );
 
   const deleteRoom = useCallback(
@@ -3744,7 +3764,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onJoinedRoom: () => {
         setConnected(true);
         // Announce the room catalog (rooms + per-room project configs) so
-        // a room added/changed on one device appears for everyone.
+        // a room added/changed on one device appears for everyone. Reset
+        // the dedupe sig: a (re)join into a group must always announce.
+        lastRoomCatalogSigRef.current = "";
         sendRoomCatalog();
         // Announce our shared agent (if enabled) so peers can ask it jobs.
         if (ownSharedLabelRef.current) {

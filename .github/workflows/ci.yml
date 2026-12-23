@@ -32,8 +32,10 @@ jobs:
           VITE_VDO_PASSWORD: ""
           VITE_INVITE_HASHES: ""
           VITE_GUEST_PASSWORD_HASH: ""
-      # Isolated Electron UI QA (Xvfb + throwaway profile): onboarding/invite,
-      # stage/4-crow + tiles geometry, build-room edit + build & publish,
-      # chat/images/lightbox, settings/agents modals, light theme, narrow layout,
-      # strict screenshot baselines (CI=true).
+      # Isolated Electron UI QA (Xvfb + throwaway profile): modular scenarios
+      # (stage, onboarding, build-room, chat, modals-theme, visual baselines),
+      # console-error budget, and strict screenshot baselines (CI=true fails on
+      # missing/diffed baselines). The two-instance live sync suite
+      # (`npm run qa:ui:sync`) needs external VDO.Ninja signaling and stays a
+      # local/manual optional suite, not a blocking CI step for now.
       - run: npm run qa:ui:run

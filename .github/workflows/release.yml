@@ -42,6 +42,16 @@ jobs:
           VITE_VDO_PASSWORD: ""
           VITE_INVITE_HASHES: ""
           VITE_GUEST_PASSWORD_HASH: ""
+      # Gate tagged releases on UI QA + strict screenshot baselines on Linux
+      # (the UI QA runner spawns its own Xvfb; the script is Linux-only, so
+      # the Windows job skips this gate).
+      - if: runner.os == 'Linux'
+        run: npm run qa:ui:run
+        env:
+          VITE_VDO_ROOM: ""
+          VITE_VDO_PASSWORD: ""
+          VITE_INVITE_HASHES: ""
+          VITE_GUEST_PASSWORD_HASH: ""
       - run: ${{ matrix.build }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

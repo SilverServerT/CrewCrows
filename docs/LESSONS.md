@@ -125,6 +125,10 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   `sharedAgents`, `mentions`, `timeFormat`) are heavily unit-tested; wiring
   (AppShell/ChatPanel/Sidebar) is verified via rig CDP flows + screenshots.
 - **UI QA pipeline (`npm run qa:ui`):** a second safety net for UI regressions — isolated Electron + private Xvfb + seeded fake state, with DOM geometry checks, real-click/type interaction scenarios, screenshots in `qa-out/`, and strict pixel baselines for element crops. It caught the `object-fit: cover` 4-crow crop regression. Keep scenarios modular (`scripts/ui-qa/scenarios/*.mjs`) and never point them at the live profile.
+- **UI QA hardening (2026-12-23):** the console-error budget fails runs on app-origin errors while filtering only narrow documented remote/VDO/`raw.githubusercontent.com` noise; strict baselines (`CI=true`) gate CI and the Linux-only UI QA step in `release.yml` before packaging/publishing. The two-instance sync suite (`npm run qa:ui:sync`) uses real VDO signaling + two isolated HOMEs and stays local/on-demand (needs internet, not in default `qa:ui`/CI). Every run stays on throwaway profiles/data — never the live profile.
+- **What the expanded QA caught (2026-12-23):**
+  - Console-error budget: the hardened CSP `frame-src https://vdo.ninja` blocked CodePanel's own sandboxed preview + hotload iframes; now `frame-src https://vdo.ninja http: https:`. Check `dist/index.html` CSP when touching `vite.config.ts`.
+  - Two-instance sync: VDO `sendData` is group-scoped, so a new room created while auto-joining an empty group didn't reach peers in the old channel. Fixed by announcing the catalog before switching rooms, resetting the dedupe sig on every join, and re-announcing periodically while connected; `npm run qa:ui:sync` covers invite/join + live room/config sync + presence/chat + optional fake-media peer tiles.
 - **Evidence hygiene:** check `git cat-file -t <sha>` and actual test counts;
   one earlier agent returned a fabricated completion report (nonexistent
   commits/report). Always verify claims against the tree.

@@ -22,7 +22,9 @@ function crewCsp(): Plugin {
         "img-src 'self' data: blob: crew-image: https://raw.githubusercontent.com",
         "font-src 'self' data:",
         "media-src 'self' blob: data:",
-        "frame-src https://vdo.ninja",
+        // VDO stage guests + CodePanel's sandboxed preview/hotload iframes
+        // (user's own dev server on http(s), and loopback hotload server).
+        "frame-src https://vdo.ninja http: https:",
         connectSrc,
         "object-src 'none'",
         "base-uri 'self'",
