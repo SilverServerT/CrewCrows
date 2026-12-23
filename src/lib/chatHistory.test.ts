@@ -83,6 +83,28 @@ describe("chat history storage", () => {
     expect(loadChatHistory("voice", s)).toHaveLength(1);
   });
 
+  it("drops legacy Agent error status lines on load and save", () => {
+    const s = fakeStorage();
+    const errorEntry = entry(1, "Agent error: The agent didn't answer in time.", {
+      from: "Owner",
+      self: false,
+      agent: { name: "Ollama6gb", handle: "ollama6gb", model: "qwen3:8b" },
+    });
+    const normal = entry(2, "Alive and cawing.", {
+      from: "Owner",
+      self: false,
+      agent: { name: "OpenCrow", handle: "opencrow" },
+    });
+    const typedByOwner = entry(3, "Agent error: just chatting");
+    s.setItem(
+      "crew.chatHistory.v1",
+      JSON.stringify({ general: [errorEntry, normal, typedByOwner] }),
+    );
+    expect(loadChatHistory("general", s).map((e) => e.id)).toEqual([2, 3]);
+    saveChatHistory("general", [errorEntry, normal], s);
+    expect(loadChatHistory("general", s).map((e) => e.id)).toEqual([2]);
+  });
+
   it("survives corrupt storage", () => {
     const s = fakeStorage();
     s.setItem("crew.chatHistory.v1", "{not json");

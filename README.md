@@ -371,7 +371,7 @@ classes, duplicate rules, cascade-order follow-ups).
 | `npm run dev:electron` | Desktop app against the Vite dev server |
 | `npm run dev` | Browser dev server |
 | `npm run build` | Typecheck + production build |
-| `npm test` | Vitest unit tests (730 at last count) |
+| `npm test` | Vitest unit tests (731 at last count) |
 | `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store; 144 checks) |
 | `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests (27 checks) |
 | `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 40 single-instance scenarios): start/join + invite join + 5-step welcome wizard (complete/skip/replay with live state), default 5 rooms + presets + legacy migration, stage/4-crow + adaptive single-camera/tiles geometry, build-room tabs + join-project + end-to-end build & publish, chat images/lightbox/composer/badges/system lines, provider key links + AI agent names/binding, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI + the Linux release gate (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |

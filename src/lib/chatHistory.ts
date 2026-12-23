@@ -113,6 +113,22 @@ function isBaseEntryValid(value: unknown): value is ChatEntry {
 }
 
 /**
+ * Old builds posted failed agent jobs into chat as `Agent error: …` lines
+ * attributed to the agent. Those statuses must not appear in chat; hide
+ * them on load and strip them on save (new failures never enter chat).
+ */
+export function isLegacyAgentErrorEntry(
+  entry: Pick<ChatEntry, "text" | "self" | "agent">,
+): boolean {
+  return (
+    entry.self !== true &&
+    Boolean(entry.agent) &&
+    typeof entry.text === "string" &&
+    entry.text.startsWith("Agent error: ")
+  );
+}
+
+/**
  * Parse a stored entry, tolerating invalid optional uid/system fields by
  * dropping them rather than discarding the whole message (legacy entries
  * without uid/system stay valid).
@@ -121,12 +137,14 @@ function parseEntry(value: unknown): ChatEntry | null {
   if (!isBaseEntryValid(value)) return null;
   const e = value as Record<string, unknown>;
   const out: ChatEntry = { ...(value as ChatEntry) };
+  if (isLegacyAgentErrorEntry(out)) return null;
   if (!isValidChatUid(e.uid)) delete out.uid;
   if (e.system !== true) delete out.system;
   return out;
 }
 
-function sanitizeEntry(entry: ChatEntry): ChatEntry {
+function sanitizeEntry(entry: ChatEntry): ChatEntry | null {
+  if (isLegacyAgentErrorEntry(entry)) return null;
   const out: ChatEntry = { ...entry };
   if (!isValidChatUid(out.uid)) delete out.uid;
   if (out.system !== true) delete out.system;
@@ -192,7 +210,8 @@ export function saveChatHistory(
     const storable = entries
       .map(sanitizeEntry)
       .filter(
-        (e) => !e.image || isValidStoredImage(e.image),
+        (e): e is ChatEntry =>
+          e !== null && (!e.image || isValidStoredImage(e.image)),
       )
       .slice(-MAX_STORED_PER_CHANNEL);
     if (storable.length === 0) delete all[channelId];
