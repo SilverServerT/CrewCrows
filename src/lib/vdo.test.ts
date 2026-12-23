@@ -153,10 +153,11 @@ describe("buildVdoUrl", () => {
     expect(buildVdoThemeCss("green", false, "tiles")).toContain(
       "grid-template-rows:repeat(4,minmax(0,1fr))",
     );
-    // Stack is adaptive: with live camera holders, grid-auto-rows splits
-    // the stage by holder count; no holders keeps the fixed 4 crow rows.
+    // Stack stays at 4 fixed rows for 0-1 live holders (single camera sits
+    // in row 1 over crow rows 2-4); 2+ holders switch to adaptive equal rows
+    // via grid-auto-rows.
     expect(buildVdoThemeCss("green", false, "stack")).toContain(
-      "#gridlayout:has(>.container_holder_video){grid-template-rows:none}",
+      "#gridlayout:has(>.container_holder_video ~ .container_holder_video){grid-template-rows:none}",
     );
     expect(buildVdoThemeCss("green", false)).not.toContain("#gridlayout{display:grid");
   });

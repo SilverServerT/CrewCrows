@@ -5514,6 +5514,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     (!connected ||
                       (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                 )}
+                singleRowBackdrop={Boolean(
+                  channel && !legacyScreenShareActive,
+                )}
               />
             )}
           </div>

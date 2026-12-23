@@ -10,14 +10,16 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 ## 1. Visual / UX
 
 ### Stage & crow backdrop
-- **Stack is 4 crow slots with zero live cameras, adaptive once a camera lands.**
-  With no live `.container_holder_video` children, grid rows stay
-  `repeat(4, 1fr)` and the 4-crow backdrop shows. Once a live camera tile
-  exists, `#gridlayout:has(>.container_holder_video)` drops the fixed rows so
-  1 camera fills the stage and 2–4 split equal rows; the parent backdrop is
-  suppressed. Separate-view tiles split rows from `Stage`'s `data-tile-count`
-  (`1`–`3`), excluding screen-share layouts (`.stage__tiles--has-screen`).
-  The VDO theme URL stayed at 6827 chars (<7500 guard) after ~100 added chars.
+- **Stack: 4 crow rows stay for 0–1 cameras; 2+ cameras adapt.**
+  Keep grid rows at `repeat(4, 1fr)` for 0–1 live `.container_holder_video`
+  children; a single camera sits in row 1 with parent-rendered crow rows
+  2–4 (`.stage__row-backdrop`, opaque backing so video can't bleed through
+  grid gaps). Only 2+ holders drop the fixed rows via
+  `#gridlayout:has(>.container_holder_video ~ .container_holder_video)` and
+  split equal rows with the backdrop hidden. Tiles preset keeps 4 rows for
+  0–1 tiles (single tile row 1 over backdrop) and equal rows for 2/3/4,
+  excluding screen-share layouts (`.stage__tiles--has-screen`). The VDO
+  theme URL stayed <7500 chars.
 - **Cam-off needs `#container,#videosource`, not just `#videosource`.** The
   disabled self-preview container can still paint a dark box over the holder;
   hide both in the cam-off theme CSS so the crow placeholder is what shows.

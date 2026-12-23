@@ -27,6 +27,11 @@ type Props = {
   /** No cameras connected: show the 4callers stack as the stage background. */
   showSlotsBg?: boolean;
   /**
+   * Stack layout: with exactly one live camera, show crow rows 2-4 behind
+   * the single tile's top-row slot instead of filling the whole stage.
+   */
+  singleRowBackdrop?: boolean;
+  /**
    * `tiles` layout preset: the group guest becomes a hidden offscreen
    * transport (sole audio/chat/publish path) and per-peer muted view
    * iframes render in the parent-owned slot grid over the crow
@@ -90,6 +95,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     iframeSrc,
     popped = false,
     showSlotsBg = false,
+    singleRowBackdrop = false,
     frameKey,
     tilesMode = false,
     tileSlots = [],
@@ -112,12 +118,16 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     ? tileSlots.findIndex((slot) => isScreenShareLabel(slot.label))
     : -1;
   const hasScreenTile = firstScreenIndex >= 0;
-  // In stack mode the parent backdrop only belongs when no live video tile
-  // exists; a single remote camera must not stay hidden behind the 4-crow
-  // overlay while the fixed-slot backdrop condition is still true.
-  const hasLiveVideoTile = tileSlots.some(
+  // Stack layout: 0 live cameras -> full 4-crow backdrop; 1 live camera ->
+  // VDO keeps 4 fixed rows so the tile sits in row 1 while parent crow rows
+  // 2-4 render underneath; 2+ live cameras -> VDO adapts equal rows and the
+  // parent backdrop is hidden.
+  const liveVideoCount = tileSlots.filter(
     (slot) => slot.videoOn && slot.present,
-  );
+  ).length;
+  const showFullBackdrop = showSlotsBg && !popped && liveVideoCount === 0;
+  const showRowBackdrop =
+    singleRowBackdrop && !popped && liveVideoCount === 1;
   return (
     <section className={`stage${tilesActive ? " stage--tiles" : ""}`}>
       {!channel || !iframeSrc ? (
@@ -218,9 +228,10 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             allow="camera;microphone;fullscreen;display-capture;autoplay"
             allowFullScreen
           />
-          {/* Backdrop always behind the (transparent) guest: empty
-              slots/rows reveal the crow bands; tiles cover their own. */}
-          {showSlotsBg && !popped && !hasLiveVideoTile ? (
+          {/* 0 live cameras: full 4-crow backdrop. 1 live camera: VDO keeps
+              the tile in row 1; overlay crow rows 2-4 in the empty grid rows.
+              2+ cameras: adaptive rows fill the stage, no backdrop. */}
+          {showFullBackdrop ? (
             <img
               className="stage__slots-bg"
               src={bgSrc}
@@ -228,6 +239,20 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
               alt=""
               aria-hidden
             />
+          ) : showRowBackdrop ? (
+            <div className="stage__row-backdrop" aria-hidden>
+              {[1, 2, 3].map((row) => (
+                <div
+                  key={row}
+                  className="stage__row-bg"
+                  style={{
+                    gridRow: row + 1,
+                    backgroundImage: `url(${bgSrc})`,
+                    backgroundPositionY: `${(row / 3) * 100}%`,
+                  }}
+                />
+              ))}
+            </div>
           ) : null}
         </>
       )}

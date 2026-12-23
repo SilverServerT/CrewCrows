@@ -358,19 +358,18 @@ function layoutThemeCss(layoutId: string | undefined): string {
     `gap:10px!important;padding:10px;align-content:start;height:100%;overflow-y:auto}` +
     `.container_holder_video{position:relative!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important}` +
     `.holder{position:relative!important;left:auto!important;top:auto!important;width:100%!important;height:auto!important;aspect-ratio:16/9}` +
-    // Stack = 4 fixed crow slots: rows are ALWAYS exactly 1/4 of the
-    // stage height, so a tile is one crow-slot tall even alone (never
-    // stretched to fill) and exits leave an empty dark row with
-    // survivors fixed. Holders full-width, cover-fit video.
+    // Stack = 4 fixed crow slots by default: rows are always exactly 1/4
+    // of the stage height, so a single live camera stays in row 1 over
+    // the parent's crow-row backdrop (rows 2-4) instead of stretching to
+    // fill the stage. With 2+ live holders, drop the fixed rows and let
+    // grid-auto-rows split the stage evenly across 2..4 tiles.
     // (Transparent-guest crow-on-exit was tried: Electron paints the
     // iframe backdrop white here — reverted to opaque guest.)
     (isStack
       ? `#gridlayout{grid-template-rows:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}` +
-        // Live camera tiles are direct .container_holder_video children
-        // (VDO creates none for cam-off peers): drop the fixed 4 rows and
-        // let grid-auto-rows split the stage evenly across 1..N tiles.
-        // No children keeps the 4 fixed crow slots above.
-        `#gridlayout:has(>.container_holder_video){grid-template-rows:none}` +
+        // 2+ direct .container_holder_video children: adaptive equal rows.
+        // 0-1 children: keep the fixed 4 crow-slot rows above.
+        `#gridlayout:has(>.container_holder_video ~ .container_holder_video){grid-template-rows:none}` +
         `.container_holder_video{height:100%!important}` +
         `.holder{height:100%!important;aspect-ratio:auto!important}` +
         `.holder video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important}`

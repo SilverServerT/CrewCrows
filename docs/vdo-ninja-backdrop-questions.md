@@ -24,12 +24,13 @@ instead of disappearing when a camera connects.
 | --- | --- | --- |
 | <img src="images/vdo-backdrop-0-cameras.png" alt="4-crow stack backdrop with no cameras" width="240"> | <img src="images/vdo-current-1-camera.png" alt="Single camera fills the whole stage, backdrop hidden" width="240"> | <img src="images/vdo-current-2-cameras.png" alt="Two cameras stacked in equal rows over dark gaps" width="240"> |
 
-**Important caveat:** the 1-camera screenshot is our own current adaptive CSS
-(1 live tile fills the stage and the parent backdrop is hidden as soon as any
-live video exists) — it is *not* VDO rendering the crow background. That's
-why there's no good current example of cameras-over-crows yet: the overlay
-mockup above is the target, and the green screenshots are only what our
-current grid/backdrop workaround produces with QA fake cameras.
+**Important caveat:** the green screenshots are QA fake-camera captures of our
+current layout workaround, not VDO rendering the background under tiles. A
+single live camera now stays in row 1 over parent-rendered crow rows 2–4
+(fixed 4-row VDO grid + parent row overlay); 2+ live cameras switch to
+adaptive equal rows that fill the stage and hide the backdrop. The overlay
+mockup above is still the target for tiles sitting over the backdrop in
+general.
 
 We also built a separate-view `tiles` layout (one muted `&view=<streamID>`
 iframe per peer in a parent-owned grid over the backdrop) as a workaround:
@@ -62,18 +63,21 @@ our Electron OOPIF, so we reverted to an opaque guest + parent backdrop.)
    WebPs (~2.3 KB total base64) as `.holder` background layers with
    `nth-child(4n+2/3/4)` rules — a `#gridlayout` CSS-grid override then drives
    1–4 adaptive rows. Full image at good quality won't fit.
-3. **Keeping 4 fixed rows underneath breaks as soon as 1 camera joins.** Our
+3. **Keeping 4 fixed rows underneath broke as soon as 1 camera joined.** Our
    first attempt kept `#gridlayout` as `repeat(4, 1fr)` with four crow rows
    behind it. With zero live tiles that looked right (the parent backdrop /
    empty grid showed all 4 crows), but as soon as a single
    `.container_holder_video`/`.holder` appeared, VDO's dynamic holder +
    aspect-ratio/absolute positioning conflicted with the fixed 4-row grid: the
    one live tile stretched/overflowed or collapsed the rows ("borked") and the
-   remaining slots no longer lined up with the backdrop. We worked around it
-   by switching to adaptive rows (`:has(>.container_holder_video)` drops the
-   fixed rows so 1 tile fills / 2–4 split equal rows) and hiding the parent
-   backdrop as soon as any live video exists. That avoids broken layout, but
-   hides the crows — hence this write-up.
+   remaining slots no longer lined up with the backdrop. We now work around
+   this by keeping the fixed 4 rows for 0–1 live holders (single camera in
+   row 1, parent overlay drawing crow rows 2–4 with an opaque backing so the
+   VDO video can't bleed through), and switching 2+ holders to adaptive rows
+   via `:has(>.container_holder_video ~ .container_holder_video)` (which
+   hides the backdrop because tiles fill the stage). That works for 1 camera
+   and avoids broken layout, but tiles are still opaque and 2+ cameras cover
+   the crows — hence this write-up.
 4. **Tiles are opaque and slot mapping is brittle.** `.holder` / `.container_holder_video`
    / `#gridlayout` are styled by us with CSS grid + `:has(>.container_holder_video)`
    for adaptive rows; `.holder` gets a `background-image` crow so a cam-off

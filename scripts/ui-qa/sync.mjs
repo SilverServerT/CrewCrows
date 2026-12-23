@@ -2021,7 +2021,7 @@ const SCENARIOS = [
                 "#gridlayout{grid-template-rows:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}",
               ),
               hasAdaptiveRule: css.includes(
-                "#gridlayout:has(>.container_holder_video){grid-template-rows:none}",
+                "#gridlayout:has(>.container_holder_video ~ .container_holder_video){grid-template-rows:none}",
               ),
               hasAutoRowUnit: css.includes("grid-auto-rows:minmax(0,1fr)"),
               hasHolderHeight: css.includes(
@@ -2042,7 +2042,7 @@ const SCENARIOS = [
             stackTheme.hasAutoRowUnit &&
             stackTheme.hasHolderHeight &&
             stackTheme.hasSingleColumn,
-          "Stack theme CSS splits 1..N live holders into equal auto rows with a 4-row zero-live fallback",
+          "Stack theme CSS keeps 0-1 holders at 4 fixed rows (single camera in row 1) and splits 2..N holders into equal auto rows",
           {
             cssLength: stackTheme.cssLength,
             layoutCssLength: stackTheme.layoutCss.length,
@@ -2128,7 +2128,18 @@ const SCENARIOS = [
         ) {
           return false;
         }
-        for (const n of [1, 2, 3, 4]) {
+        // Single live holder: fixed 4-row grid remains; tile occupies row 1
+        // (one quarter row) and leaves rows 2-4 for the parent crow backdrop.
+        const one = stackFixture["1"];
+        if (!one || one.holders.length !== 1) return false;
+        if (one.explicitRows.length !== 4) return false;
+        const singleRowHeight =
+          (one.gridHeight - one.padTop - one.padBottom - 3 * one.gap) / 4;
+        const single = one.holders[0];
+        if (!near(single.height, singleRowHeight, 2)) return false;
+        if (single.height >= one.gridHeight * 0.35) return false;
+        if (!near(single.height, one.explicitRows[0], 2)) return false;
+        for (const n of [2, 3, 4]) {
           const entry = stackFixture[String(n)];
           if (!entry || entry.holders.length !== n) return false;
           if (!entry.expectedHeight || entry.expectedHeight <= 0) return false;
@@ -2157,7 +2168,7 @@ const SCENARIOS = [
       ctx.check(
         assert(
           stackFixtureOk,
-          "Stack theme CSS fixture resolves 1/2/3/4 live holders into equal full-height rows and 0 holders into 4 fixed rows",
+          "Stack theme CSS fixture keeps single-holder camera in row 1 of 4 fixed rows and splits 2/3/4 holders into equal rows",
           stackFixture,
         ),
       );
@@ -2342,7 +2353,7 @@ const SCENARIOS = [
             const stage = document.querySelector(".stage");
             const specs = [
               { key: "none", count: null, expect: 4, children: 0 },
-              { key: "1", count: "1", expect: 1, children: 1 },
+              { key: "1", count: "1", expect: 4, children: 1 },
               { key: "2", count: "2", expect: 2, children: 2 },
               { key: "3", count: "3", expect: 3, children: 3 },
               { key: "4", count: "4", expect: 4, children: 4 },
@@ -2397,7 +2408,7 @@ const SCENARIOS = [
       ctx.check(
         assert(
           fixtureOk,
-          "Tile grid CSS resolves equal rows for 0/1/2/3/4 live tiles (live stage fixture)",
+          "Tile grid CSS resolves 4 fixed rows for 0-1 live tiles (single tile in row 1) and equal 2/3/4 rows (live stage fixture)",
           tileFixture,
         ),
       );
@@ -2503,22 +2514,27 @@ const SCENARIOS = [
           })())`,
         ),
       );
-      const expectedRows = Math.min(Math.max(tileInfo.tileCount, 1), 4);
+      const expectedRows = 4;
+      const tileRowHeight = rows.length > 0 ? rows[0] : 0;
+      const rowsEqual =
+        rows.length === 4 &&
+        Math.max(...rows) - Math.min(...rows) <= 1.5;
       ctx.check(
         assert(
           tileInfo.tileCount === 1 &&
-            expectedRows === 1 &&
-            rows.length === 1 &&
-            near(rows[0], tileRectsInfo.firstTile?.height ?? 0, 2) &&
+            rowsEqual &&
             tileRectsInfo.grid &&
             tileRectsInfo.firstTile &&
-            tileRectsInfo.firstTile.height >=
-              tileRectsInfo.grid.height - 30 &&
+            near(tileRowHeight, tileRectsInfo.firstTile.height, 2) &&
+            tileRectsInfo.firstTile.height <
+              tileRectsInfo.grid.height * 0.35 &&
+            tileRectsInfo.firstTile.height >
+              tileRectsInfo.grid.height * 0.2 &&
             frameReady &&
             tileRectsInfo.frameReady &&
             tileRectsInfo.frame &&
-            tileRectsInfo.frame.height >= tileRectsInfo.grid.height - 30,
-          "Peer A Tiles grid adapts to 1 live tile and fills the stage height",
+            near(tileRectsInfo.frame.height, tileRectsInfo.firstTile.height, 2),
+          "Peer A Tiles grid keeps a single live tile in row 1 over the crow backdrop",
           {
             gridRows: aMetrics.gridRows,
             parsed: rows,
@@ -2535,7 +2551,7 @@ const SCENARIOS = [
   {
     id: "sync-single-camera-layout",
     title:
-      "Optional/experimental: a single remote camera fills Peer A's stack stage instead of a short top strip",
+      "Optional/experimental: a single remote camera stays in row 1 over Peer A's 3-row crow backdrop",
     requiresPeerTiles: true,
     async run(ctx) {
       await pairFresh(ctx, { layoutA: "stack" });
@@ -2591,15 +2607,33 @@ const SCENARIOS = [
       fs.writeFileSync(afterPath, afterShot.buf);
 
       const green = cameraGreenCoverage(afterShot.buf);
+      const rowBackdropInfo = JSON.parse(
+        await ctx.cdpA.eval(
+          `JSON.stringify((() => {
+            const root = document.querySelector(".stage__row-backdrop");
+            const rows = root ? [...root.querySelectorAll(".stage__row-bg")].map((el) => {
+              const r = el.getBoundingClientRect();
+              return { top: r.top, height: r.height, width: r.width, bg: getComputedStyle(el).backgroundImage.slice(0, 30) };
+            }) : [];
+            const stage = document.querySelector(".stage");
+            const sr = stage ? stage.getBoundingClientRect() : null;
+            return { present: Boolean(root), rows, stage: sr ? { top: sr.top, height: sr.height } : null };
+          })())`,
+        ),
+      );
       ctx.check(
         assert(
           Boolean(diff) &&
             diff.sameSize &&
-            diff.changedPct >= 55 &&
-            green.greenPct >= 45 &&
-            green.bboxHeightPct >= 60 &&
-            green.bboxWidthPct >= 70,
-          "Single remote camera fills most of Peer A's stack stage",
+            diff.changedPct >= 5 &&
+            green.greenPct >= 6 &&
+            green.bboxHeightPct >= 10 &&
+            green.bboxHeightPct <= 35 &&
+            green.bboxWidthPct >= 65 &&
+            rowBackdropInfo.present &&
+            rowBackdropInfo.rows.length === 3 &&
+            rowBackdropInfo.rows.every((r) => /url\(/.test(r.bg)),
+          "Single remote camera stays in row 1 over 3 crow backdrop rows",
           {
             elapsedMs,
             diff,
