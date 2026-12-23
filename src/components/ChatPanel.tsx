@@ -138,6 +138,24 @@ export function ChatPanel({
     [],
   );
 
+  // Scroll pinning helper: re-pin after layout settles (images decode
+  // after the message effect runs, so a text-only scroll misses the last
+  // image row and leaves it below the fold after reopening a channel).
+  const pinBottomSoon = (force = false) => {
+    window.requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      if (!force && !atBottomRef.current) return;
+      el.scrollTop = el.scrollHeight;
+      window.requestAnimationFrame(() => {
+        const el2 = scrollRef.current;
+        if (!el2) return;
+        if (!force && !atBottomRef.current) return;
+        el2.scrollTop = el2.scrollHeight;
+      });
+    });
+  };
+
   // Follow new messages only while pinned to the bottom; when the user
   // has scrolled up, show a jump-to-latest pill instead of yanking them.
   // On a channel change, also drop channel-scoped composer state (draft,
@@ -159,10 +177,11 @@ export function ChatPanel({
       setShowEmoji(false);
       setDragOver(false);
       el.scrollTop = el.scrollHeight;
+      pinBottomSoon(true);
       return;
     }
     if (atBottomRef.current) {
-      el.scrollTop = el.scrollHeight;
+      pinBottomSoon(true);
     } else {
       setShowJump(true);
     }
@@ -182,6 +201,7 @@ export function ChatPanel({
     atBottomRef.current = true;
     setShowJump(false);
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    pinBottomSoon(true);
   }
 
   const canChat = Boolean(channelName);
@@ -537,6 +557,7 @@ export function ChatPanel({
                     src={message.image}
                     alt={message.imageName || "Shared image"}
                     loading="lazy"
+                    onLoad={() => pinBottomSoon()}
                   />
                 </button>
               ) : null}
