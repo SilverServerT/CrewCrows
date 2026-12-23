@@ -76,7 +76,7 @@ Register or rotate a user token. Body:
   returned.
 - `permissions`: optional subset of `["send", "receive", "public"]`; defaults to
   `["receive"]`.
-- Re-registering the same `crewId` + `ownerName` rotates the token (old token removed).
+- Re-registering the same `crewId` + `ownerName` rotates the token (old token removed) and closes that owner's open `/crew` socket with code `4003` (`updated`). Permission changes on POST also close the socket after saving.
 
 Example — register a receiving Crew user:
 
@@ -141,7 +141,7 @@ Ping/pong is supported with `{ "type": "ping" }` → `{ "type": "pong" }`.
 
 - Invalid hello: `{ "type": "error", "error": "unauthorized" }` then close `4401`.
 - New connection for the same owner replaces the old socket: old socket closed `4001`.
-- Removed user: socket closed `4003`.
+- Removed or updated user (token rotation / permission change): socket closed `4003`.
 
 ### `POST /whisper`
 

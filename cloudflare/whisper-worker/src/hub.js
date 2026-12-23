@@ -62,6 +62,18 @@ export class WhisperHub {
     return isPlainObject(pending) ? pending : {};
   }
 
+  /** Close and remove an owner's open /crew socket (admin update/removal). */
+  closeOwnerSocket(ownerKey, reason) {
+    const socket = this.connections.get(ownerKey);
+    if (!socket) return;
+    this.connections.delete(ownerKey);
+    try {
+      socket.close(4003, reason);
+    } catch {
+      // Socket may already be closed.
+    }
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const route = routeRequest(request.method, url.pathname);
@@ -154,6 +166,10 @@ export class WhisperHub {
       await this.state.storage.put("users", users);
       await this.state.storage.put("ownerIndex", ownerIndex);
 
+      // Token rotation / permission changes must not leave the old open
+      // WebSocket receiving whispers: drop and close it after saving.
+      this.closeOwnerSocket(ownerKey, "updated");
+
       // Never echo the token or its hash.
       return jsonResponse(
         {
@@ -203,15 +219,7 @@ export class WhisperHub {
       await this.state.storage.put("ownerIndex", ownerIndex);
       if (pendingChanged) await this.state.storage.put("pending", pending);
 
-      const socket = this.connections.get(ownerKey);
-      if (socket) {
-        this.connections.delete(ownerKey);
-        try {
-          socket.close(4003, "removed");
-        } catch {
-          // Socket may already be closed.
-        }
-      }
+      this.closeOwnerSocket(ownerKey, "removed");
 
       return jsonResponse({ ok: true, ownerName, crewId }, 200);
     }

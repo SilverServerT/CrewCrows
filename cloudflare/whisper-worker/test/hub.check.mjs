@@ -485,6 +485,72 @@ test("GET /crew hello, ready, pending replay, ack, replacement, unauthorized, de
   }
 });
 
+test("admin token rotation closes and removes a live /crew socket", async () => {
+  const restore = installGlobals();
+  try {
+    const state = makeState();
+    const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+    const OLD_TOKEN = "rotate-old-token-0123";
+    const NEW_TOKEN = "rotate-new-token-4567";
+    const bobKey = "room\0Bob";
+    await hub.fetch(
+      adminPost({
+        crewId: "room",
+        ownerName: "Bob",
+        token: OLD_TOKEN,
+        permissions: ["send", "receive", "public"],
+      }),
+    );
+
+    const upgradeReq = () =>
+      req("/crew", { headers: { Upgrade: "websocket" } });
+    await hub.fetch(upgradeReq());
+    const server = lastPair[1];
+    server.receive({ type: "hello", token: OLD_TOKEN, crewId: "room" });
+    await settle();
+    assert.deepEqual(server.sent[0], { type: "ready", ownerName: "Bob", crewId: "room" });
+    assert.equal(hub.connections.has(bobKey), true);
+
+    // Live delivery works before rotation.
+    const before = await (await hub.fetch(whisperPost(OLD_TOKEN, { text: "before" }))).json();
+    assert.equal(before.queued, false);
+    server.receive({ type: "ack", id: before.id });
+    await settle();
+    const sentBefore = server.sent.length;
+
+    // Rotate the token: the old socket must close immediately and be removed.
+    const rotateRes = await hub.fetch(
+      adminPost({
+        crewId: "room",
+        ownerName: "Bob",
+        token: NEW_TOKEN,
+        permissions: ["send", "receive", "public"],
+      }),
+    );
+    assert.equal(rotateRes.status, 200);
+    assert.equal(server.closed.code, 4003);
+    assert.equal(server.closed.reason, "updated");
+    assert.equal(hub.connections.has(bobKey), false);
+
+    // New whispers are queued (not delivered to the closed old socket) and
+    // replay when the new token reconnects.
+    const after = await (await hub.fetch(whisperPost(NEW_TOKEN, { text: "after" }))).json();
+    assert.equal(after.queued, true);
+    await settle();
+    assert.equal(server.sent.length, sentBefore);
+
+    await hub.fetch(upgradeReq());
+    const reconnected = lastPair[1];
+    reconnected.receive({ type: "hello", token: NEW_TOKEN, crewId: "room" });
+    await settle();
+    assert.deepEqual(reconnected.sent[0], { type: "ready", ownerName: "Bob", crewId: "room" });
+    const replayed = reconnected.sent.slice(1).map((m) => m.job.id);
+    assert.deepEqual(replayed, [after.id]);
+  } finally {
+    restore();
+  }
+});
+
 test("POST /whisper and MCP send_image carry bounded agent images", async () => {
   const state = makeState();
   const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
