@@ -21,6 +21,7 @@ import { SidebarCrews } from "./SidebarCrews";
 import { SidebarHeader } from "./SidebarHeader";
 import { SidebarMembers } from "./SidebarMembers";
 import { SidebarSettings } from "./SidebarSettings";
+import { ServerSettingsModal } from "./ServerSettingsModal";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
 import type {
@@ -184,12 +185,8 @@ export function Sidebar({
   const [nameDraft, setNameDraft] = useState(selfName);
   const [copied, setCopied] = useState(false);
   const [creatingRoom, setCreatingRoom] = useState(false);
-  const [creatingCrew, setCreatingCrew] = useState(false);
-  const [newCrewName, setNewCrewName] = useState("");
-  const [joiningCrew, setJoiningCrew] = useState(false);
-  const [joinCodeText, setJoinCodeText] = useState("");
-  const [crewFormError, setCrewFormError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState("appearance");
   const [confirmingRotate, setConfirmingRotate] = useState(false);
@@ -253,42 +250,6 @@ export function Sidebar({
     onCreateRoom(draft.name, draft.mode, draft.preset);
     setCreatingRoom(false);
     setRoomName("");
-  }
-
-  function submitCrew(e: FormEvent) {
-    e.preventDefault();
-    const name = newCrewName.trim();
-    if (!name) return;
-    const result = onCreateCrew(name);
-    if (!result.ok) {
-      setCrewFormError(result.error);
-      return;
-    }
-    setCreatingCrew(false);
-    setNewCrewName("");
-    setCrewFormError(null);
-  }
-
-  function submitJoinCrew(e: FormEvent) {
-    e.preventDefault();
-    const error = onJoinCrew(joinCodeText);
-    if (error) {
-      setCrewFormError(error);
-      return;
-    }
-    setJoiningCrew(false);
-    setJoinCodeText("");
-    setCrewFormError(null);
-  }
-
-  function leaveCrew(crew: Crew) {
-    if (
-      window.confirm(
-        `Leave "${crew.name}"? This device will forget it — rejoin anytime with an invite code.`,
-      )
-    ) {
-      onLeaveCrew(crew.id);
-    }
   }
 
   function startEditName() {
@@ -407,7 +368,7 @@ export function Sidebar({
                 aria-current={isActive ? "true" : undefined}
                 onClick={() => onSwitchCrew(c.id)}
               >
-                {c.name.trim().charAt(0).toUpperCase() || "C"}
+                <CrowAvatar name={c.name} size={28} />
                 {unreadCount > 0 ? (
                   <span
                     className={`rail-btn__badge${mentionCount > 0 ? " rail-btn__badge--mention" : ""}`}
@@ -511,25 +472,22 @@ export function Sidebar({
       <SidebarCrews
         crews={crews}
         activeCrewId={activeCrewId}
-        activeCrew={activeCrew}
         crewUnread={crewUnread}
         onSwitchCrew={onSwitchCrew}
-        state={{
-          creatingCrew,
-          newCrewName,
-          joiningCrew,
-          joinCodeText,
-          crewFormError,
-          setCreatingCrew,
-          setNewCrewName,
-          setJoiningCrew,
-          setJoinCodeText,
-          setCrewFormError,
-          submitCrew,
-          submitJoinCrew,
-          leaveCrew,
-        }}
+        onOpenServerSettings={() => setServerSettingsOpen(true)}
       />
+      {serverSettingsOpen ? (
+        <ServerSettingsModal
+          open
+          onClose={() => setServerSettingsOpen(false)}
+          crews={crews}
+          activeCrew={activeCrew}
+          onJoinCrew={onJoinCrew}
+          onCreateCrew={onCreateCrew}
+          onLeaveCrew={onLeaveCrew}
+          onRotateCrew={onRotateCrew}
+        />
+      ) : null}
 
       <SidebarChannels
         channels={channels}

@@ -66,7 +66,13 @@ export function SidebarMembers({
           <li className="member member--self">
             <span className="member__who">
               <CrowAvatar name={selfName} size={26} />
-              <span className="member__name">{selfName} (you)</span>
+              <span className="member__name">{selfName}</span>
+              <span
+                className="member__agent member__agent--user"
+                title="This is you"
+              >
+                you
+              </span>
             </span>
             <LevelMeter level={selfLevel} />
           </li>
@@ -121,6 +127,7 @@ export function SidebarMembers({
                     offline={offline}
                     title={agent.offlineReason ?? "Offline"}
                   />
+                  <span className="member__agent member__agent--ai">AI</span>
                   <span className="member__namecol">
                     <span className="member__name">{agent.name}</span>
                     <span className="member__sub">
@@ -136,7 +143,6 @@ export function SidebarMembers({
                       {agent.offlineReason ?? "Offline"}
                     </span>
                   ) : null}
-                  <span className="member__agent member__agent--ai">AI</span>
                   {agent.shared ? (
                     <span
                       className="member__agent member__agent--shared"

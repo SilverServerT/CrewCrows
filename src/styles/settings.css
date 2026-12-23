@@ -634,3 +634,91 @@
   font-size: 0.84rem;
   line-height: 1.4;
 }
+
+/* Server settings window (Crews section) */
+.server-settings-popup {
+  width: min(560px, calc(100vw - 2rem));
+  height: auto;
+  max-height: min(720px, calc(100vh - 2rem));
+}
+
+.server-settings-body {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1rem 1.25rem 1.25rem;
+  overflow-y: auto;
+}
+
+.server-settings-current {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+
+.server-settings-current .crow-avatar {
+  border-radius: 11px;
+}
+
+.server-settings-current__meta {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.server-settings-current__name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-settings-current__sub {
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}
+
+.server-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.server-settings-section {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.server-settings-section h3 {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.crew-tile .crow-avatar-frame {
+  display: inline-flex;
+}
+
+.crew-tile .crow-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.rail-btn--crew {
+  padding: 0;
+  overflow: visible;
+}
+
+.rail-btn--crew .crow-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}

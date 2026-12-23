@@ -660,13 +660,18 @@
 
 .member__agent {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 1.25rem;
   max-width: 9.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.68rem;
-  line-height: 1.2;
-  padding: 0.08rem 0.4rem;
+  font-size: 0.64rem;
+  line-height: 1;
+  padding: 0 0.42rem;
   border-radius: 999px;
   border: 1px solid var(--line);
   color: var(--accent-strong, var(--text-dim));
