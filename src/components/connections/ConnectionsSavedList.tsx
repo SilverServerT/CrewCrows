@@ -9,6 +9,7 @@ import {
   templateById,
 } from "../../lib/connectionTemplates";
 import { hasSecret } from "../../lib/connectionSecrets";
+import { agentDisplayName } from "../../lib/agentJobs";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { BANNER_ICONS, KIND_LABELS } from "./connectionUtils";
 
@@ -51,6 +52,8 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
           const scheme = connectionScheme(conn.url);
           const canOpen = scheme === "http" || scheme === "https";
           const keySaved = hasSecret(conn.id);
+          const displayName = agentDisplayName(conn);
+          const hasCustomAgentName = displayName !== conn.name;
           return (
             <li
               key={conn.id}
@@ -65,7 +68,15 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                       ? rowTemplate.label
                       : KIND_LABELS[conn.kind]}
                   </span>
-                  <span className="connections__name">{conn.name}</span>
+                  <span className="connections__name">{displayName}</span>
+                  {hasCustomAgentName ? (
+                    <span
+                      className="connections__binding"
+                      title={`AI agent ${displayName} runs via the ${conn.name} connection`}
+                    >
+                      via {conn.name}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="connections__row-actions">
                   <button

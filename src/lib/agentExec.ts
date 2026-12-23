@@ -7,6 +7,8 @@
  * responses (which may echo prompts or internal URLs).
  */
 
+import { composeAgentSystemPrompt } from "./agentIdentity";
+
 export class AgentExecError extends Error {
   readonly code:
     | "timeout"
@@ -36,6 +38,10 @@ export type RunAgentJobInput = {
   baseUrl: string;
   model: string;
   prompt: string;
+  /** Custom AI agent display name for the identity system prompt. */
+  agentName?: string;
+  /** Crew name for the identity system prompt. */
+  crewName?: string;
 };
 
 export type RunAgentJobDeps = {
@@ -57,6 +63,14 @@ export async function runAgentJob(
   const fetchFn = deps.fetchFn ?? fetch;
   const timeoutMs = deps.timeoutMs ?? AGENT_EXEC_TIMEOUT_MS;
   const base = input.baseUrl.replace(/\/+$/, "");
+  const systemPrompt = composeAgentSystemPrompt({
+    agentName: input.agentName,
+    crewName: input.crewName,
+  });
+  const messages: Array<Record<string, unknown>> = [
+    ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
+    { role: "user", content: input.prompt },
+  ];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
@@ -70,7 +84,7 @@ export async function runAgentJob(
         model: input.model,
         stream: false,
         think: false,
-        messages: [{ role: "user", content: input.prompt }],
+        messages,
       }),
     });
   } catch (err) {

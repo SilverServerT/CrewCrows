@@ -9,6 +9,7 @@ import {
 } from "./agentRunner";
 import { templateById, type ConnectionTemplate } from "./connectionTemplates";
 import type { ConnectionEntry } from "./connections";
+import { clearOpenCodeSessionCache } from "./opencodeExec";
 
 type Call = {
   url: string;
@@ -1437,5 +1438,229 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
     expect(calls).toHaveLength(5);
     expect(builtin.calls).toHaveLength(4);
     expect(mcp.calls).toHaveLength(4);
+  });
+});
+
+describe("runAgentJobForConnection: agent identity prompt", () => {
+  const identity =
+    'You are a Crow named Crowly and are part of the Crow Crew "Night Watch".';
+
+  it("sends identity as a single system message for OpenAI-compatible, with optional tools", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, {
+        choices: [{ message: { role: "assistant", content: "hello" } }],
+      }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "openai-id",
+          url: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          templateId: "openai",
+        }),
+        prompt: "say hi",
+        agentName: "Crowly",
+        crewName: "Night Watch",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("hello");
+    const body = JSON.parse(String(calls[0]?.body)) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    expect(body.messages).toEqual([
+      { role: "system", content: identity },
+      { role: "user", content: "say hi" },
+    ]);
+
+    const toolsFetch = makeFetch(() =>
+      jsonResponse(200, {
+        choices: [{ message: { role: "assistant", content: "tool done" } }],
+      }),
+    );
+    const builtin = builtinToolset([{ name: "ping" }], () => "pong");
+    await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "openai-id-tools",
+          url: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          templateId: "openai",
+        }),
+        prompt: "use a tool",
+        agentName: "Crowly",
+        crewName: "Night Watch",
+      },
+      { fetchFn: toolsFetch.fetchFn, builtinTools: builtin.toolset },
+    );
+    const toolBody = JSON.parse(
+      String(toolsFetch.calls[0]?.body),
+    ) as { messages: Array<{ role: string; content: string }> };
+    const systemMessages = toolBody.messages.filter(
+      (m) => m.role === "system",
+    );
+    expect(systemMessages).toHaveLength(1);
+    expect(systemMessages[0]?.content).toContain(identity);
+    expect(systemMessages[0]?.content).toContain(
+      "You can call the provided tools",
+    );
+    expect(toolBody.messages.filter((m) => m.role === "user")).toEqual([
+      { role: "user", content: "use a tool" },
+    ]);
+  });
+
+  it("sends identity as a system message for Ollama (templates and legacy)", async () => {
+    for (const templateId of ["ollama", undefined]) {
+      const { fetchFn, calls } = makeFetch(() =>
+        jsonResponse(200, { message: { content: "local" } }),
+      );
+      const text = await runAgentJobForConnection(
+        {
+          connection: conn({
+            id: `ollama-id-${templateId ?? "legacy"}`,
+            url: "http://localhost:11434",
+            model: "qwen3:8b",
+            templateId,
+          }),
+          prompt: "hello",
+          agentName: "Crowly",
+          crewName: "Night Watch",
+        },
+        { fetchFn },
+      );
+      expect(text).toBe("local");
+      const body = JSON.parse(String(calls[0]?.body)) as {
+        messages: Array<Record<string, unknown>>;
+      };
+      expect(body.messages).toEqual([
+        { role: "system", content: identity },
+        { role: "user", content: "hello" },
+      ]);
+    }
+  });
+
+  it("sends identity as Anthropic's top-level system field, never as a user message", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, { content: [{ type: "text", text: "claude" }] }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "anthropic-id",
+          url: "https://api.anthropic.com/v1",
+          model: "claude-3-5-sonnet",
+          templateId: "anthropic",
+        }),
+        secret: { secret: "sk-ant-key" },
+        prompt: "say hi",
+        agentName: "Crowly",
+        crewName: "Night Watch",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("claude");
+    const body = JSON.parse(String(calls[0]?.body)) as {
+      system?: string;
+      messages: Array<Record<string, unknown>>;
+    };
+    expect(body.system).toBe(identity);
+    expect(body.messages).toEqual([{ role: "user", content: "say hi" }]);
+
+    const toolsFetch = makeFetch(() =>
+      jsonResponse(200, { content: [{ type: "text", text: "tools" }] }),
+    );
+    const builtin = builtinToolset([{ name: "ping" }], () => "pong");
+    await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "anthropic-id-tools",
+          url: "https://api.anthropic.com/v1",
+          model: "claude-3-5-sonnet",
+          templateId: "anthropic",
+        }),
+        prompt: "use tool",
+        agentName: "Crowly",
+        crewName: "Night Watch",
+      },
+      { fetchFn: toolsFetch.fetchFn, builtinTools: builtin.toolset },
+    );
+    const toolBody = JSON.parse(String(toolsFetch.calls[0]?.body)) as {
+      system?: string;
+      messages: Array<Record<string, unknown>>;
+    };
+    expect(toolBody.system).toContain(identity);
+    expect(toolBody.system).toContain("You can call the provided tools");
+    expect(toolBody.messages).toEqual([{ role: "user", content: "use tool" }]);
+  });
+
+  it("prepends identity to the OpenCode job prompt", async () => {
+    clearOpenCodeSessionCache();
+    let promptCount = 0;
+    const { fetchFn, calls } = makeFetch((call) => {
+      if (call.url.endsWith("/api/info")) {
+        return jsonResponse(200, { version: "2.4.2" });
+      }
+      if (call.method === "POST" && call.url.endsWith("/api/session")) {
+        return jsonResponse(200, { data: { id: "ses_identity" } });
+      }
+      if (call.url.includes("/api/session/ses_identity/prompt")) {
+        promptCount += 1;
+        return jsonResponse(200, {
+          data: {
+            id: `msg_u${promptCount}`,
+            time: { created: promptCount * 1000 },
+          },
+        });
+      }
+      if (call.url.includes("/api/session/ses_identity/permission")) {
+        return jsonResponse(200, { data: [] });
+      }
+      if (call.url.includes("/api/session/ses_identity/message")) {
+        return jsonResponse(200, {
+          data: [
+            {
+              id: "msg_i1",
+              type: "idle",
+              outcome: "succeeded",
+              time: { created: 1030 },
+            },
+            {
+              id: "msg_a1",
+              type: "assistant",
+              time: { created: 1010 },
+              content: [{ type: "text", text: "identity answer" }],
+            },
+            {
+              id: `msg_u${promptCount}`,
+              type: "user",
+              time: { created: promptCount * 1000 },
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected ${call.method} ${call.url}`);
+    });
+
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "oc-identity-conn",
+          name: "OpenCode",
+          kind: "agent",
+          url: "http://127.0.0.1:4096",
+          templateId: "opencode",
+        }),
+        prompt: "hello opencode",
+        agentName: "Crowly",
+        crewName: "Night Watch",
+      },
+      { fetchFn, pollIntervalMs: 1 },
+    );
+    expect(text).toBe("identity answer");
+    const promptCall = calls.find((c) => c.url.endsWith("/prompt"));
+    expect(JSON.parse(String(promptCall?.body))).toEqual({
+      text: `${identity}\n\nhello opencode`,
+    });
   });
 });

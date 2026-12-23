@@ -148,3 +148,53 @@ describe("parseModelChatCommand", () => {
     ).toBeNull();
   });
 });
+
+describe("parseModelChatCommand with custom agent names", () => {
+  const named: ConnectionEntry[] = [
+    {
+      id: "named-1",
+      name: "Ollama PC2",
+      agentName: "Crowly",
+      kind: "llm",
+      url: "http://localhost:11434/",
+      model: "qwen3.5:9b",
+      templateId: "ollama",
+    },
+  ];
+
+  it("accepts @AgentName and keeps the underlying connection name", () => {
+    expect(
+      parseModelChatCommand("@Crowly switch to qwen3:8b", named),
+    ).toEqual({
+      kind: "switch",
+      model: "qwen3:8b",
+      connectionId: "named-1",
+      connectionName: "Ollama PC2",
+      handle: "crowly",
+    });
+    expect(parseModelChatCommand("@crowly models", named)).toEqual({
+      kind: "list",
+      connectionId: "named-1",
+      connectionName: "Ollama PC2",
+      handle: "crowly",
+    });
+  });
+
+  it("still accepts the legacy connection name and derived handle", () => {
+    expect(
+      parseModelChatCommand("@Ollama PC2 switch to qwen3:8b", named),
+    ).toEqual({
+      kind: "switch",
+      model: "qwen3:8b",
+      connectionId: "named-1",
+      connectionName: "Ollama PC2",
+      handle: "crowly",
+    });
+    expect(parseModelChatCommand("@Ollama PC2 help", named)).toEqual({
+      kind: "help",
+      connectionId: "named-1",
+      connectionName: "Ollama PC2",
+      handle: "crowly",
+    });
+  });
+});

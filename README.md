@@ -12,7 +12,7 @@ no accounts, no server to run, no ads, no tracking.
 [![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
-![Tests](https://img.shields.io/badge/tests-~635%20unit%20%2B%20115%2B%20Electron%20%2B%2027%20worker-brightgreen)
+![Tests](https://img.shields.io/badge/tests-697%20unit%20%2B%20115%20Electron%20%2B%2027%20worker-brightgreen)
 
 [Crews](#crews--channels) · [Show & tell](#-show--tell) · [AI agents](#-ai-agents-in-the-room) · [Download](#-download) · [Build](#-build-from-source)
 
@@ -48,7 +48,11 @@ One window: crews and rooms on the left, chat with rich AI cards in the middle,
 and the crow stage on the right. Pop the stage out, pin it on top, or leave it
 docked — CrewCrows remembers the layout per device.
 
-<img src="docs/images/app-main.png" alt="CrewCrows main window: Crew Hangout sidebar, chat with AI image card, and stacked crow stage" width="100%">
+| First-run welcome tour | Build Room: Join project + saved config |
+| --- | --- |
+| <img src="docs/images/onboarding.png" alt="CrewCrows 5-step welcome tour with FLUX illustration" width="100%"> | <img src="docs/images/build-room.png" alt="Build Room with Project/Build/Agent/Preview tabs, Join this project card, and saved project config" width="100%"> |
+| **Settings: Appearance, Video & camera, replay tour** | **Agents & models: AI agent name + connection binding** |
+| <img src="docs/images/settings.png" alt="Settings popup showing Appearance, Video & camera sections and Replay welcome tour" width="100%"> | <img src="docs/images/agents-room.png" alt="Agents & models modal showing custom AI agent name Builder bound via Ollama12gb" width="100%"> |
 
 ### Make images together, right in chat
 
@@ -64,22 +68,33 @@ The result lands as a **real chat image card** with prompt/provider attribution
 and a full-size viewer/download — just like the crow game-night illustration on
 the right, generated in-chat with FLUX.1 schnell.
 
-Save it to the channel, let a shared agent caption it, or let an external AI
-send its own generation to the crew with the `send_image` whisper/MCP tool.
+The dedicated **ImageGen** room is video/audio-capable and opens the AI image
+composer right in chat:
+
+<img src="docs/images/imagegen.png" alt="ImageGen room with AI image composer and generated crow image card" width="100%">
+
+Save an image to the channel, let a shared agent caption it, or let an external
+AI send its own generation to the crew with the `send_image` whisper/MCP tool.
 
 <br clear="right">
 
+More screenshots: [start / join screen](docs/images/start-screen.png) ·
+[narrow 1024×768 layout](docs/images/narrow.png).
+
 ### Things people do with it
 
-- **Friends & game night** — fresh crews start with General (video), Hangout
-  (video/voice + cam), AFK (the only idle/muted room), Build Room (code,
-  `build-room` preset), and ImageGen (video/audio-capable AI image room,
-  `image-gen` preset); one-click room presets add Game Night (voice), extra
-  Build Rooms / ImageGen rooms, and a Coming-soon Watch Party. Preset cards
-  number duplicate names automatically (`Game Night 2`, `Build Room 2`,
-  `ImageGen 2`). Existing crews without a code room or ImageGen room gain
-  the missing defaults on load (old idle ImageGen rooms upgrade to video);
-  the legacy default Voice room is removed.
+- **Friends & game night** — fresh crews start with General (video),
+  Hangout (video/voice + cam), AFK (the only idle/muted room), Build Room
+  (code, `</>` preset), and ImageGen (video/audio-capable AI image room, 🎨
+  preset); one-click room presets add Game Night (voice, 🎮), extra Build
+  Rooms / ImageGen rooms, and a disabled/Soon Watch Party (screen-share audio
+  is video-only today), while Custom keeps the existing name/type form.
+  Preset cards number duplicate names automatically (`Game Night 2`,
+  `Build Room 2`, `ImageGen 2`). Existing crews without a code room or
+  ImageGen room gain the missing defaults on load (old idle ImageGen rooms
+  upgrade to video; custom/renamed rooms are preserved); the legacy default
+  Voice room is removed. Room lists and project configs sync additively
+  between crewmates over `crewRooms`.
 - **A tiny dev team** — every `code` room can be its own **build room** bound
   to any GitHub/Git repo (one repo per room, its own branch/build/verify
   settings). The Project tab walks joiners through opening GitHub, managing
@@ -106,6 +121,15 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
   servers become LLM tools for every runnable adapter (including Ollama), and
   in build rooms the owner can opt in to built-in repo tools (`repo_status`,
   `repo_list`, `repo_read`, plus `repo_write` / `repo_build` when enabled).
+- **AI agent names & identity** — give an agent its own display name (e.g.
+  **Builder**) separate from its connection label and endpoint. Names are unique
+  per device; chat, roster, mentions and announcements show the agent name with
+  a subtle `via <connection>` binding, legacy connection-name matching keeps
+  working, and every runnable adapter (Ollama, OpenAI-compatible, Anthropic,
+  OpenCode) gets the identity prompt
+  `You are a Crow named <name> and are part of the Crow Crew "<crew>".`
+  Editing a saved connection no longer renames it when switching provider
+  templates.
 - **AI speech** — owner-only ElevenLabs text-to-speech; click 🔊 on any message,
   or enable “Speak replies publicly in the voice room” for shared agents.
 - **Whisper intake** — a token-gated LAN endpoint or cloud Cloudflare Worker
@@ -134,8 +158,10 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 
 - **Crews & channels** — multiple private servers per device; default General /
   Hangout / AFK / Build Room (code) / ImageGen (video/audio AI image) rooms;
-  video, voice, chat-only idle (AFK) and code channels; room presets; custom
-  rooms; owner can rotate a crew's room key & password if one leaks
+  video, voice, chat-only idle (AFK) and code channels; room presets (Game
+  Night, Build Room, ImageGen, disabled Watch Party, Custom form), custom
+  rooms, additive `crewRooms` sync; owner can rotate a crew's room key &
+  password if one leaks
 - **Chat that keeps up** — history per crew/channel, images (paste, drag, or
   attach; saved locally on disk as content-addressed refs), links (long ones
   shortened visually, full href kept), compact composer icons (Image / Screen /
@@ -172,12 +198,19 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 - **Build rooms & git** — per-room Project / Build / Agent / Preview tabs
   (saved summary + Edit project, Build & publish + hotload controls, shared
   agent ask + AI repo-read/write toggles, preview iframe + URL/Topic/Head),
-  join-project onboarding (Open on GitHub, Manage collaborators, Clone repo…,
-  Use existing folder…, Skip for chat & audio), per-room local clone bind, git
-  sync/landing safety rails, and actionable top-right toasts
+  join-project onboarding (Open on GitHub, Manage collaborators on GitHub,
+  Clone repo… via fixed-argv system git/SSH with auto-bind, Use existing
+  folder…, Skip — just here for chat & audio persisted per device under
+  `crew.projectJoinSkip.v1`, Copy crew invite, New on GitHub), repo-less
+  members still get chat, audio and shared agents (camera video isn't shown in
+  code rooms), per-room local clone bind, git sync/landing safety rails, and
+  actionable top-right toasts
 - **Connections panel** — device-local endpoints for LLM/agent/MCP/image/TTS
-  providers with sealed local secrets, external key-page links per template
-  (GitHub MCP steers to a repo-scoped fine-grained token), manual Test / Fetch
+  providers with sealed local secrets, optional custom **AI agent name**
+  independent of the connection label, external key-page links per template
+  (GitHub MCP steers to a repo-scoped fine-grained token with the classic token
+  as a warned secondary link; OpenAI, Gemini, Anthropic, Groq, OpenRouter,
+  Together, Mistral, Cloudflare and ElevenLabs too), manual Test / Fetch
   models / probe, and JSON export for your own tooling
 - **Welcome tour** — first entry into each crew walks through the welcome,
   crew basics, optional AI connections (with live status + Open Connections),
@@ -277,9 +310,11 @@ these values.
 - **Electron** shell (windows, tray, pin/pop-out stage, protocol handler,
   updater no-op, local chat-image store) — `electron/`
 - **React + TypeScript + Vite** UI — `src/components/` (including
-  `CrewOnboardingWizard`), domain hooks in `src/hooks/` (`useScreenShare`,
-  `useAgentChat`, `useChatImageGen`, `useCloudWhisper`), logic in `src/lib/`
-  (`chatSync`, `chatRead`, `joinAnnouncements`, `roomPresets`, `onboarding`)
+  `CrewOnboardingWizard`, `AgentsRoom`, `ConnectionsSettings`), domain hooks in
+  `src/hooks/` (`useScreenShare`, `useAgentChat`, `useChatImageGen`,
+  `useCloudWhisper`), logic in `src/lib/` (`chatSync`, `chatRead`,
+  `joinAnnouncements`, `roomPresets`, `onboarding`, `agentJobs`,
+  `agentIdentity`)
 - **Electron** shell — also `electron/projectSetup.cjs` for fixed-argv
   `git clone` safety and `electron/projectSetup.check.cjs` checks
 - **Styles** — `src/index.css` is a thin ordered `@import` entry for
@@ -291,7 +326,9 @@ these values.
   room); presence counts via a hidden director observer
 - **Cloudflare Worker + Durable Object** whisper hub (optional) —
   `cloudflare/whisper-worker/`
-- **electron-builder** packaging; Vitest + node:test checks
+- **electron-builder** packaging; Vitest + node:test checks; isolated UI QA
+  harness under `scripts/ui-qa/` (including `capture-docs.mjs` for the
+  screenshots above)
 
 Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff) ·
 [`docs/TECHNICAL.md`](docs/TECHNICAL.md) (architecture, storage, flows, build
@@ -310,10 +347,11 @@ classes, duplicate rules, cascade-order follow-ups).
 | `npm run dev:electron` | Desktop app against the Vite dev server |
 | `npm run dev` | Browser dev server |
 | `npm run build` | Typecheck + production build |
-| `npm test` | Vitest unit tests (~635 at last count) |
-| `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store; 115+ checks) |
-| `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests |
-| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 27 single-instance scenarios): onboarding/invite + 3-step welcome wizard, default rooms + presets, stage/4-crow + adaptive single-camera/tiles geometry, build-room tabs + join-project edit + end-to-end build & publish, chat images/lightbox/composer, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI + the Linux release gate (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
+| `npm test` | Vitest unit tests (697 at last count) |
+| `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store; 115 checks) |
+| `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests (27 checks) |
+| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 33 single-instance scenarios): start/join + invite join + 5-step welcome wizard (complete/skip/replay with live state), default 5 rooms + presets + legacy migration, stage/4-crow + adaptive single-camera/tiles geometry, build-room tabs + join-project + end-to-end build & publish, chat images/lightbox/composer/badges/system lines, provider key links + AI agent names/binding, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI + the Linux release gate (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
+| `node scripts/ui-qa/capture-docs.mjs` | Regenerate `docs/images/` screenshots from fake seed data in an isolated Electron profile (after `npm run build`; Linux Xvfb + Python/Pillow for the demo image resize; never touches the live profile) |
 | `npm run qa:ui:sync` | Two-instance live sync suite (`scripts/ui-qa/sync.mjs`): invite/join + rooms, presence/chat, chat catch-up (`sync-chat-catchup`), optional `--peer-tiles` peer-tiles + adaptive single-camera layout over real VDO.Ninja signaling with two isolated HOMEs. Needs internet/VDO and is slower — run locally or on demand, not part of the default `qa:ui`/CI gate |
 | `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (required port; URL-redacted) |
 | `npm run lint` | Oxlint |

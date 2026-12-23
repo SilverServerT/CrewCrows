@@ -332,4 +332,42 @@ describe("knownPeerAgents", () => {
       "Cara/Cara Agent",
     ]);
   });
+
+  it("dedupes renames by stable agentId keeping the newest name and preserves agentId", () => {
+    const agents = knownPeerAgents(
+      [
+        {
+          owner: "Alice",
+          detail: buildSharedAgentDetail({
+            name: "Builder",
+            handle: "builder",
+            model: "qwen3:8b",
+            agentId: "conn-1",
+          }),
+          ts: now - 5000,
+        },
+        {
+          owner: "Alice",
+          detail: buildSharedAgentDetail({
+            name: "Crowbert",
+            handle: "crowbert",
+            model: "qwen3:8b",
+            agentId: "conn-1",
+          }),
+          ts: now - 1000,
+        },
+      ],
+      now,
+    );
+    expect(agents).toEqual([
+      {
+        agent: "Crowbert",
+        owner: "Alice",
+        handle: "crowbert",
+        model: "qwen3:8b",
+        agentId: "conn-1",
+        online: true,
+      },
+    ]);
+  });
 });

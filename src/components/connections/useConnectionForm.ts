@@ -58,6 +58,7 @@ export function useConnectionForm() {
   const [enabledFlag, setEnabledFlag] = useState(true);
   const [publicSpeech, setPublicSpeech] = useState(false);
   const [agentHandle, setAgentHandle] = useState("");
+  const [agentName, setAgentName] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
   const secretInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
@@ -113,6 +114,11 @@ export function useConnectionForm() {
   function persist(next: ConnectionEntry[]) {
     setConnections(next);
     saveConnections(next);
+    try {
+      window.dispatchEvent(new Event("crew-connections-changed"));
+    } catch {
+      // Notification is best-effort (non-browser test environments).
+    }
   }
 
   function toggleConnectionEnabled(conn: ConnectionEntry) {
@@ -137,6 +143,7 @@ export function useConnectionForm() {
     setEnabledFlag(true);
     setPublicSpeech(false);
     setAgentHandle("");
+    setAgentName("");
     setError(null);
     setTemplateId(CUSTOM_TEMPLATE_ID);
     setSecretInput("");
@@ -180,11 +187,14 @@ export function useConnectionForm() {
       setUrl("");
     }
     setBasicUsername(resolved.auth.basicUser ?? "");
-    if (!name || !nameTouchedRef.current) {
+    // Editing an existing connection must never rewrite its name (or
+    // explicit model) just because the provider template changed — the
+    // connection label is the user's identity for that endpoint.
+    if (!editingId && (!name || !nameTouchedRef.current)) {
       setName(resolved.label);
       prefillNameRef.current = resolved.label;
     }
-    if (!model || !modelTouchedRef.current) {
+    if (!editingId && (!model || !modelTouchedRef.current)) {
       setModel(resolved.defaultModel ?? "");
     }
     // Bring the provider's fields (URL, auth, model) into view instead of
@@ -221,6 +231,7 @@ export function useConnectionForm() {
       publicSpeech,
       ...(existingConn?.shared === true ? { shared: true } : {}),
       agentHandle: agentHandle.trim() || undefined,
+      agentName: agentName.trim() || undefined,
       url: resolveFormUrl(template, url),
       note: note || undefined,
       crewId: crewId || undefined,
@@ -273,12 +284,13 @@ export function useConnectionForm() {
     setUrl(conn.url);
     setNote(conn.note ?? "");
     setModel(conn.model ?? "");
-    modelTouchedRef.current = false;
+    modelTouchedRef.current = true;
     setCrewId(conn.crewId ?? "");
     setTagsText((conn.tags ?? []).join(", "));
     setEnabledFlag(isConnectionEnabled(conn));
     setPublicSpeech(conn.publicSpeech === true);
     setAgentHandle(conn.agentHandle ?? "");
+    setAgentName(conn.agentName ?? "");
     setError(null);
     setConfirmDeleteId(null);
     setOpenActionsId(null);
@@ -297,7 +309,9 @@ export function useConnectionForm() {
     setFormTest(null);
     setFormTools([]);
     prefillNameRef.current = "";
-    nameTouchedRef.current = false;
+    // Existing connections keep their custom name/model across template switches.
+    nameTouchedRef.current = true;
+    modelTouchedRef.current = true;
     setDetailsOpen(true);
     focusOnEditRef.current = true;
   }
@@ -571,6 +585,7 @@ export function useConnectionForm() {
     enabledFlag,
     publicSpeech,
     agentHandle,
+    agentName,
     nameInputRef,
     secretInputRef,
     urlInputRef,
@@ -604,6 +619,7 @@ export function useConnectionForm() {
     setEnabledFlag,
     setPublicSpeech,
     setAgentHandle,
+    setAgentName,
     setSecretInput,
     setShowSecret,
     setBasicUsername,

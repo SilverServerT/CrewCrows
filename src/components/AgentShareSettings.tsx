@@ -11,6 +11,7 @@ import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
 import {
+  agentDisplayName,
   agentHandleFor,
   type AgentShareSettings as AgentShareSettingsType,
 } from "../lib/agentJobs";
@@ -103,12 +104,17 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
           aria-label="Shared agent connection"
         >
           <option value="">— pick a connection —</option>
-          {runnable.map((conn) => (
-            <option key={conn.id} value={conn.id}>
-              {conn.name} ({conn.kind}
-              {conn.model ? ` · ${conn.model}` : ""})
-            </option>
-          ))}
+          {runnable.map((conn) => {
+            const displayName = agentDisplayName(conn);
+            return (
+              <option key={conn.id} value={conn.id}>
+                {displayName}
+                {displayName !== conn.name ? ` via ${conn.name}` : ""} (
+                {conn.kind}
+                {conn.model ? ` · ${conn.model}` : ""})
+              </option>
+            );
+          })}
         </select>
       </label>
       {runnable.length === 0 ? (
@@ -120,7 +126,11 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
       ) : null}
       {selected ? (
         <p className="connections__meta">
-          Chat mention: <code>@{agentHandleFor(selected)}</code>
+          Shared as <strong>{agentDisplayName(selected)}</strong>
+          {agentDisplayName(selected) !== selected.name
+            ? ` via ${selected.name}`
+            : ""}{" "}
+          · Chat mention: <code>@{agentHandleFor(selected)}</code>
         </p>
       ) : null}
       {selected ? (

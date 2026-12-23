@@ -62,7 +62,9 @@ import {
 } from "../lib/buildRoomAccess";
 import { isVirtualCamera } from "../lib/obsCamera";
 import {
+  agentDisplayName,
   agentHandleFor,
+  agentMatchesLabel,
   buildCrewAgentJob,
   buildCrewAgentResult,
   IdDedupe,
@@ -95,6 +97,7 @@ import {
   buildSharedAgentDetail,
   mergeSharedAgents,
   parseSharedAgentDetail,
+  sharedAnnouncementKey,
   sharedConnectionsForCrew,
   type SharedAgentOwnEntry,
 } from "../lib/sharedAgents";
@@ -697,6 +700,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const refreshConnections = useCallback(() => {
     setConnectionsVersion((v) => v + 1);
   }, []);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("crew-connections-changed", refreshConnections);
+    return () =>
+      window.removeEventListener(
+        "crew-connections-changed",
+        refreshConnections,
+      );
+  }, [refreshConnections]);
 
   const [agentsRoomOpen, setAgentsRoomOpen] = useState(false);
   const closeAgentsRoom = useCallback(() => setAgentsRoomOpen(false), []);
@@ -1697,14 +1709,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     agentShareRef.current = agentShare;
   }, [agentShare]);
-  const [ownSharedLabel, setOwnSharedLabel] = useState<string | null>(() => {
-    const initial = loadAgentShareSettings();
-    if (!initial.enabled) return null;
-    return (
-      loadConnections().find((c) => c.id === initial.connectionId)?.name ??
-      null
+  const ownSharedLabel = (() => {
+    if (!agentShare.enabled) return null;
+    const conn = loadConnections().find(
+      (c) => c.id === agentShare.connectionId,
     );
-  });
+    return conn ? agentDisplayName(conn) : null;
+  })();
   const ownSharedLabelRef = useRef(ownSharedLabel);
   useEffect(() => {
     ownSharedLabelRef.current = ownSharedLabel;
@@ -1718,11 +1729,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const saved = saveAgentShareSettings(settings);
       if (!saved.ok) return saved.error;
       setAgentShare(saved.value);
-      const label = saved.value.enabled
-        ? (loadConnections().find((c) => c.id === saved.value.connectionId)
-            ?.name ?? null)
-        : null;
-      setOwnSharedLabel(label);
       return null;
     },
     [],
@@ -1821,7 +1827,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           sharedConn &&
           runnable(sharedConn) &&
           isConnectionEnabled(sharedConn) &&
-          sharedConn.name === job.agent &&
+          agentMatchesLabel(sharedConn, job.agent) &&
           (!settings.crewId || settings.crewId === crewRef.current.id)
         ) {
           conn = sharedConn;
@@ -1835,21 +1841,24 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             runnable(c) &&
             isConnectionEnabled(c) &&
             c.shared === true &&
-            c.name === job.agent &&
+            agentMatchesLabel(c, job.agent) &&
             (!c.crewId || c.crewId === crewRef.current.id),
         );
       }
       if (!conn && isSelfJob) {
         conn = allConns.find(
           (c) =>
-            runnable(c) && isConnectionEnabled(c) && c.name === job.agent,
+            runnable(c) &&
+            isConnectionEnabled(c) &&
+            agentMatchesLabel(c, job.agent),
         );
       }
       if (!conn) return;
       const sharedDetail = buildSharedAgentDetail({
-        name: conn.name,
+        name: agentDisplayName(conn),
         handle: agentHandleFor(conn),
         model: conn.model,
+        agentId: conn.id,
       });
 
       sendAgentStatus("thinking", sharedDetail);
@@ -1985,6 +1994,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               connection: conn,
               secret: getSecret(conn.id),
               prompt: job.prompt,
+              agentName: agentDisplayName(conn),
+              crewName: crewRef.current.name,
             },
             { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
           );
@@ -1998,7 +2009,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       sendAgentStatus(errorText ? "error" : "done", sharedDetail);
       const result = buildCrewAgentResult({
         jobId: job.jobId,
-        from: conn.name,
+        from: agentDisplayName(conn),
         owner: sessionRef.current.displayName,
         handle: agentHandleFor(conn),
         model: conn.model?.trim() || undefined,
@@ -2026,7 +2037,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           } catch {
             // Chain follow-up is best-effort.
           }
-          if (next.agent === conn.name) {
+          if (agentMatchesLabel(conn, next.agent)) {
             // Same-owner chain: execute inline instead of relying on
             // VDO loopback delivery of our own job envelope back to
             // this client (rig-verified lossy). Dedupe first so the
@@ -2045,11 +2056,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // (rig-verified), and enabling share mid-session must also announce.
   useEffect(() => {
     if (!ownSharedLabel || !channel) return;
-    const ownConn = loadConnections().find((c) => c.name === ownSharedLabel);
+    const settings = agentShareRef.current;
+    const all = loadConnections();
+    const ownConn =
+      (settings.enabled
+        ? all.find((c) => c.id === settings.connectionId)
+        : undefined) ?? all.find((c) => agentMatchesLabel(c, ownSharedLabel));
     const detail = buildSharedAgentDetail({
-      name: ownSharedLabel,
+      name: ownConn ? agentDisplayName(ownConn) : ownSharedLabel,
       handle: ownConn ? agentHandleFor(ownConn) : undefined,
       model: ownConn?.model,
+      agentId: ownConn?.id,
     });
     sendAgentStatus("thinking", detail);
     const interval = window.setInterval(() => {
@@ -2066,9 +2083,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   )
     .map((c) =>
       buildSharedAgentDetail({
-        name: c.name,
+        name: agentDisplayName(c),
         handle: agentHandleFor(c),
         model: c.model,
+        agentId: c.id,
       }),
     )
     .sort()
@@ -2080,9 +2098,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       crewRef.current.id,
     ).map((c) =>
       buildSharedAgentDetail({
-        name: c.name,
+        name: agentDisplayName(c),
         handle: agentHandleFor(c),
         model: c.model,
+        agentId: c.id,
       }),
     );
     if (details.length === 0) return;
@@ -4271,13 +4290,33 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         if (status.detail.startsWith("shared:")) {
           // Shared-agent presence is background metadata only: it feeds
           // the roster/room visual indicator, never a visible status or
-          // chat notice.
+          // chat notice. Key by stable connection id when present so a
+          // rename replaces the peer's old entry instead of duplicating it.
           const parsed = parseSharedAgentDetail(status.detail);
-          const key = `${status.from}\u0000${parsed?.agent ?? status.detail}`;
-          setPeerSharedAnnouncements((prev) => ({
-            ...prev,
-            [key]: { owner: status.from, detail: status.detail, ts: status.ts },
-          }));
+          const key = parsed
+            ? sharedAnnouncementKey(status.from, parsed)
+            : `${status.from}\u0000${status.detail}`;
+          setPeerSharedAnnouncements((prev) => {
+            const existing = prev[key];
+            if (existing && existing.ts > status.ts) return prev;
+            const next = { ...prev };
+            if (parsed?.agentId) {
+              // Once a peer announces a stable id, drop any pre-upgrade
+              // legacy (id-less) entries from that same owner.
+              for (const [otherKey, entry] of Object.entries(next)) {
+                if (otherKey === key || entry.owner !== status.from) continue;
+                if (!parseSharedAgentDetail(entry.detail)?.agentId) {
+                  delete next[otherKey];
+                }
+              }
+            }
+            next[key] = {
+              owner: status.from,
+              detail: status.detail,
+              ts: status.ts,
+            };
+            return next;
+          });
           return;
         }
         setAgentStatusByFrom((prev) => {
@@ -4302,13 +4341,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Announce our shared agent (if enabled) so peers can ask it jobs.
         if (ownSharedLabelRef.current) {
           const label = ownSharedLabelRef.current;
-          const conn = loadConnections().find((c) => c.name === label);
+          const all = loadConnections();
+          const settings = agentShareRef.current;
+          const conn =
+            (settings.enabled
+              ? all.find((c) => c.id === settings.connectionId)
+              : undefined) ??
+            all.find((c) => agentMatchesLabel(c, label));
           sendAgentStatus(
             "thinking",
             buildSharedAgentDetail({
-              name: label,
+              name: conn ? agentDisplayName(conn) : label,
               handle: conn ? agentHandleFor(conn) : undefined,
               model: conn?.model,
+              agentId: conn?.id,
             }),
           );
         }
@@ -4319,9 +4365,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           sendAgentStatus(
             "thinking",
             buildSharedAgentDetail({
-              name: c.name,
+              name: agentDisplayName(c),
               handle: agentHandleFor(c),
               model: c.model,
+              agentId: c.id,
             }),
           );
         }
@@ -4572,18 +4619,24 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   for (const c of sharedConnectionsForCrew(loadConnections(), crew.id)) {
     ownSharedEntries.push({
       owner: session.displayName,
-      agent: c.name,
+      agent: agentDisplayName(c),
       handle: agentHandleFor(c),
       model: c.model?.trim() || undefined,
+      agentId: c.id,
     });
   }
   if (ownSharedLabel) {
-    const ownConn = loadConnections().find((c) => c.name === ownSharedLabel);
+    const all = loadConnections();
+    const ownConn =
+      (agentShare.enabled
+        ? all.find((c) => c.id === agentShare.connectionId)
+        : undefined) ?? all.find((c) => agentMatchesLabel(c, ownSharedLabel));
     ownSharedEntries.push({
       owner: session.displayName,
-      agent: ownSharedLabel,
+      agent: ownConn ? agentDisplayName(ownConn) : ownSharedLabel,
       handle: ownConn ? agentHandleFor(ownConn) : undefined,
       model: ownConn?.model?.trim() || undefined,
+      agentId: ownConn?.id,
     });
   }
   const sharedAgents = mergeSharedAgents(
@@ -4610,7 +4663,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const localMentionAgents = localAgentConnections
     .filter((c) => isConnectionEnabled(c) && isConnectionRunnable(c))
-    .map((c) => ({ name: c.name, handle: agentHandleFor(c) }));
+    .map((c) => ({
+      name: agentDisplayName(c),
+      handle: agentHandleFor(c),
+    }));
   // Agents shown as channel members: own llm/agent connections (even
   // when offline, with an honest reason) plus shared agents from peers
   // (fresh or stale, deduped by owner+name; local wins same identity).
@@ -4626,7 +4682,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const seenSidebarAgents = new Set<string>();
   const selfOwnerKey = session.displayName.trim().toLowerCase();
   for (const conn of localAgentConnections) {
-    const key = `${selfOwnerKey}\u0000${conn.name.toLowerCase()}`;
+    const agentName = agentDisplayName(conn);
+    const key = `${selfOwnerKey}\u0000${agentName.toLowerCase()}`;
     if (seenSidebarAgents.has(key)) continue;
     seenSidebarAgents.add(key);
     const availability = connectionAvailability(
@@ -4634,7 +4691,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       Boolean(getSecret(conn.id)?.secret),
     );
     sidebarAgents.push({
-      name: conn.name,
+      name: agentName,
       handle: agentHandleFor(conn),
       online: availability.online,
       shared:
@@ -4645,7 +4702,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     });
   }
   for (const shared of knownPeerAgentList) {
-    const key = `${shared.owner.trim().toLowerCase()}\u0000${shared.agent.toLowerCase()}`;
+    const sharedOwnerKey = shared.owner.trim().toLowerCase();
+    const key = shared.agentId
+      ? `${sharedOwnerKey}\u0000id:${shared.agentId}`
+      : `${sharedOwnerKey}\u0000${shared.agent.toLowerCase()}`;
     if (seenSidebarAgents.has(key)) continue;
     seenSidebarAgents.add(key);
     sidebarAgents.push({
@@ -4661,7 +4721,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Keep the ref used by sendChat (defined earlier) in sync with the
   // current shared-agent list without reading a ref during render.
   const sharedAgentsKey = sharedAgents
-    .map((s) => `${s.owner}\u0000${s.agent}`)
+    .map(
+      (s) =>
+        `${s.owner}\u0000${s.agentId ?? s.agent}\u0000${s.agent}\u0000${s.handle}\u0000${s.model ?? ""}`,
+    )
     .join("\u0001");
   useEffect(() => {
     sharedAgentsRef.current = sharedAgents;

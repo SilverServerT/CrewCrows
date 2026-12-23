@@ -1,0 +1,393 @@
+/**
+ * Connections provider key-page links + GitHub repo-scoped token guidance.
+ * All state is fake local data; no external links are clicked and no network
+ * requests are triggered.
+ */
+import { assert, seedState } from "../lib.mjs";
+
+const GITHUB_FINE_URL =
+  "https://github.com/settings/personal-access-tokens/new";
+const GITHUB_CLASSIC_URL =
+  "https://github.com/settings/tokens/new?scopes=repo,read:org,read:user&description=CrewCrows%20MCP";
+const OPENAI_KEYS_URL = "https://platform.openai.com/api-keys";
+const SECRETS_KEY = "crew.connections.secrets.v1";
+
+async function openConnectionsSettings(ctx) {
+  await ctx.clickByText("button", "Settings");
+  const opened = await ctx.waitForSelector(
+    '.settings-popup[role="dialog"][aria-label="Settings"]',
+    3000,
+  );
+  if (!opened) throw new Error("Settings dialog did not open");
+  await ctx.clickByText(".settings-nav-btn", "Connections", { exact: true });
+  const visible = await ctx.waitFor(
+    `(() => {
+      const el = document.getElementById("settings-section-connections");
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    })()`,
+    3000,
+  );
+  if (!visible) throw new Error("Connections section did not become visible");
+  await ctx.sleep(200);
+}
+
+async function selectProvider(ctx, label) {
+  const index = await ctx.evaluate(`(() => {
+    const want = ${JSON.stringify(label)};
+    return [...document.querySelectorAll(".connections__provider")].findIndex((el) => {
+      const name = el.querySelector(".connections__provider-name");
+      return name && (name.textContent || "").replace(/\\s+/g, " ").trim() === want;
+    });
+  })()`);
+  if (typeof index !== "number" || index < 0) {
+    throw new Error(`Provider chooser has no "${label}" template`);
+  }
+  await ctx.click(".connections__provider", index);
+  await ctx.sleep(220);
+  return index;
+}
+
+async function readFormSnapshot(ctx) {
+  return JSON.parse(
+    await ctx.evaluate(`JSON.stringify((() => {
+      const norm = (v) => String(v || "").replace(/\\s+/g, " ").trim();
+      const authSection = document.querySelector(
+        'section[aria-labelledby="connections-step-auth"]'
+      );
+      const providerSection = document.querySelector(
+        'section[aria-labelledby="connections-step-provider"]'
+      );
+      const scroller = document.querySelector(".settings-scroll");
+      const keylinks = authSection
+        ? authSection.querySelector(".connections__keylinks")
+        : null;
+      const links = authSection
+        ? [...authSection.querySelectorAll("a.connections__keylink")].map((a) => ({
+            href: a.getAttribute("href"),
+            target: a.getAttribute("target"),
+            rel: a.getAttribute("rel"),
+            text: norm(a.textContent),
+            secondary: a.classList.contains("connections__keylink--secondary"),
+          }))
+        : [];
+      const notes = authSection
+        ? [...authSection.querySelectorAll(".connections__note")].map((el) => norm(el.textContent))
+        : [];
+      const help = authSection
+        ? [...authSection.querySelectorAll(".connections__keylink-help")].map((el) => norm(el.textContent))
+        : [];
+      const checkedProvider = document.querySelector(
+        'input[name="connections-provider"]:checked'
+      );
+      const secretInput = document.getElementById("connections-secret");
+      const urlInput = providerSection
+        ? providerSection.querySelector(".field input")
+        : null;
+      const nameInput = document.querySelector('input[aria-label="Connection name"]');
+      const popup = document.querySelector(".settings-popup");
+      const popupRect = popup ? popup.getBoundingClientRect() : null;
+      const linksRect = keylinks ? keylinks.getBoundingClientRect() : null;
+      const scrollerRect = scroller ? scroller.getBoundingClientRect() : null;
+      const visibleInScroll = (r) => Boolean(
+        r && scrollerRect &&
+        r.width > 0 && r.height > 0 &&
+        r.bottom > scrollerRect.top + 1 && r.top < scrollerRect.bottom - 1
+      );
+      return {
+        provider: checkedProvider ? checkedProvider.value : null,
+        url: urlInput ? urlInput.value : null,
+        name: nameInput ? nameInput.value : null,
+        secretValue: secretInput ? secretInput.value : null,
+        secretFieldPresent: Boolean(secretInput),
+        authText: authSection ? norm(authSection.textContent) : "",
+        notes,
+        help,
+        links,
+        linksVisible: Boolean(
+          keylinks &&
+          linksRect &&
+          linksRect.width > 0 &&
+          linksRect.height > 0 &&
+          visibleInScroll(linksRect)
+        ),
+        linksRect: linksRect
+          ? { x: linksRect.x, y: linksRect.y, width: linksRect.width, height: linksRect.height }
+          : null,
+        popupFits: Boolean(
+          popupRect &&
+          popupRect.x >= -1 &&
+          popupRect.right <= window.innerWidth + 1 &&
+          popupRect.y >= -1 &&
+          popupRect.bottom <= window.innerHeight + 1
+        ),
+        docScrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        locationHref: location.href,
+        storedSecrets: localStorage.getItem(${JSON.stringify(SECRETS_KEY)}),
+      };
+    })())`),
+  );
+}
+
+function relHasNoopenerNoreferrer(rel) {
+  const tokens = String(rel || "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  return tokens.includes("noopener") && tokens.includes("noreferrer");
+}
+
+export default [
+  {
+    id: "connections-token-links-1440x900",
+    title:
+      "Connections provider key links and GitHub fine-grained repo-scoped token guidance render correctly",
+    async run(ctx) {
+      await ctx.seed(
+        seedState({ layout: "stack", lastChannel: "general" }),
+        { width: 1440, height: 900 },
+      );
+      const checks = [];
+      const initialHref = await ctx.evaluate("location.href");
+      const initialOrigin = await ctx.evaluate("location.origin");
+
+      await openConnectionsSettings(ctx);
+      checks.push(
+        assert(
+          await ctx.waitForSelector(
+            'form[aria-label="Add a connection"] .connections__provider',
+            3000,
+          ),
+          "Settings → Connections shows the Add a connection provider chooser",
+        ),
+      );
+
+      // --- GitHub (MCP): fine-grained primary + classic secondary guidance ---
+      await selectProvider(ctx, "GitHub (MCP)");
+      await ctx.evaluate(`(() => {
+        const el = document.querySelector(".connections__keylinks");
+        if (el) el.scrollIntoView({ block: "center", behavior: "instant" });
+      })()`);
+      await ctx.sleep(200);
+      const gh = await readFormSnapshot(ctx);
+      const fine = gh.links.find((l) => l.href === GITHUB_FINE_URL);
+      const classic = gh.links.find((l) => l.href?.startsWith("https://github.com/settings/tokens/new"));
+      const classicUrl = classic ? new URL(classic.href) : null;
+      const scopes = classicUrl ? classicUrl.searchParams.get("scopes") : null;
+      const description = classicUrl
+        ? classicUrl.searchParams.get("description")
+        : null;
+      const ghHelpPrimary = gh.help.find((h) =>
+        h.includes("Create a key, then paste it here"),
+      );
+      const ghHelpClassic = gh.help.find((h) =>
+        h.includes("Classic repo scope covers all your repositories"),
+      );
+
+      checks.push(
+        assert(
+          gh.provider === "github-mcp" &&
+            gh.url === "https://api.githubcopilot.com/mcp/" &&
+            gh.name === "GitHub (MCP)" &&
+            gh.secretFieldPresent &&
+            gh.secretValue === "",
+          "Selecting GitHub (MCP) prefills URL/name and shows the empty token field",
+          {
+            provider: gh.provider,
+            url: gh.url,
+            name: gh.name,
+            secretFieldPresent: gh.secretFieldPresent,
+            secretValue: gh.secretValue,
+          },
+        ),
+      );
+      checks.push(
+        assert(
+          Boolean(fine) &&
+            fine.target === "_blank" &&
+            relHasNoopenerNoreferrer(fine.rel) &&
+            /fine-grained/i.test(fine.text) &&
+            /repo-scoped/i.test(fine.text),
+          "GitHub fine-grained primary link has exact href, new-tab target, noopener noreferrer, and repo-scoped label",
+          fine ?? gh.links,
+        ),
+      );
+      checks.push(
+        assert(
+          gh.authText.includes("Only select repositories") &&
+            gh.authText.includes("Metadata: Read") &&
+            gh.authText.includes("Contents: Read and write") &&
+            gh.authText.includes("Pull requests") &&
+            gh.authText.includes("Issues: Read and write"),
+          "GitHub guidance explains Only select repositories, Metadata: Read, Contents, and optional PR/Issues permissions",
+          { authText: gh.authText },
+        ),
+      );
+      checks.push(
+        assert(
+          gh.notes.some((n) => n.includes("Only select repositories")) &&
+            gh.notes.some((n) => n.includes("Metadata: Read")) &&
+            gh.notes.some((n) => n.includes("Contents: Read and write")) &&
+            gh.notes.some((n) => n.includes("Pull requests")) &&
+            gh.notes.some((n) => n.includes("Issues: Read and write")) &&
+            gh.notes.some((n) => /never stores git credentials/i.test(n)) &&
+            gh.notes.some((n) => /system git\/SSH/i.test(n)),
+          "GitHub auth notes cover fine-grained permissions and state git credentials are never stored",
+          { notes: gh.notes },
+        ),
+      );
+      checks.push(
+        assert(
+          Boolean(ghHelpPrimary) &&
+            /sealed on this device/i.test(ghHelpPrimary || ""),
+          "Primary key-link help notes the key stays sealed on this device",
+          { help: gh.help },
+        ),
+      );
+      checks.push(
+        assert(
+          Boolean(classic) &&
+            classic.secondary === true &&
+            classic.target === "_blank" &&
+            relHasNoopenerNoreferrer(classic.rel) &&
+            /classic/i.test(classic.text) &&
+            /broad account access/i.test(classic.text),
+          "GitHub classic secondary link has new-tab target, noopener noreferrer, and classic/broad-account label",
+          classic ?? gh.links,
+        ),
+      );
+      checks.push(
+        assert(
+          classic?.href === GITHUB_CLASSIC_URL &&
+            scopes === "repo,read:org,read:user" &&
+            description === "CrewCrows MCP",
+          "GitHub classic link URL carries prefilled scopes and CrewCrows MCP description",
+          { href: classic?.href ?? null, scopes, description },
+        ),
+      );
+      checks.push(
+        assert(
+          Boolean(ghHelpClassic) &&
+            /prefer a fine-grained token/i.test(ghHelpClassic || ""),
+          "Classic link warning explains broad account access and recommends fine-grained tokens",
+          { help: gh.help },
+        ),
+      );
+      checks.push(
+        assert(
+          gh.linksVisible &&
+            gh.links.length === 2 &&
+            /Paste a GitHub personal access token/i.test(gh.authText),
+          "Both GitHub token links are visible in the auth step and token note renders",
+          { linksVisible: gh.linksVisible, linksRect: gh.linksRect, links: gh.links },
+        ),
+      );
+      checks.push(
+        assert(
+          gh.locationHref === initialHref &&
+            gh.locationHref.includes("/dist/index.html") &&
+            !gh.locationHref.includes("github.com") &&
+            gh.locationHref.startsWith(initialOrigin),
+          "Inspecting token links does not navigate the app away from its page",
+          { initialHref, locationHref: gh.locationHref },
+        ),
+      );
+
+      // Typing a fake token must stay only in form state, then clear on provider switch.
+      await ctx.fill("#connections-secret", "ghp_fakeQaTokenNotReal");
+      const typed = await ctx.evaluate(
+        `document.getElementById("connections-secret")?.value ?? ""`,
+      );
+      const noSecretsStored = (await ctx.readStorage(SECRETS_KEY)) === null;
+      checks.push(
+        assert(
+          typed === "ghp_fakeQaTokenNotReal" && noSecretsStored,
+          "Fake token stays in the auth input and is never persisted before Save",
+          { typedLength: typed.length, noSecretsStored },
+        ),
+      );
+
+      // --- OpenAI: provider key page link renders ---
+      await selectProvider(ctx, "OpenAI");
+      const openai = await readFormSnapshot(ctx);
+      const openaiLink = openai.links.find((l) => l.href === OPENAI_KEYS_URL);
+      checks.push(
+        assert(
+          Boolean(openaiLink) &&
+            openai.links.length === 1 &&
+            openaiLink.target === "_blank" &&
+            relHasNoopenerNoreferrer(openaiLink.rel) &&
+            openaiLink.secondary === false &&
+            openaiLink.text === "Open OpenAI API keys page ↗",
+          "OpenAI provider renders the platform.openai.com/api-keys link with safe new-tab attrs",
+          openai.links,
+        ),
+      );
+      checks.push(
+        assert(
+          openai.provider === "openai" &&
+            openai.url === "https://api.openai.com/v1" &&
+            openai.name === "OpenAI" &&
+            openai.secretValue === "" &&
+            !openai.authText.includes("Only select repositories") &&
+            !openai.authText.includes("Metadata: Read") &&
+            !openai.authText.includes("github.com") &&
+            !openai.notes.some((n) => /fine-grained|repositories|git credentials/i.test(n)) &&
+            openai.help.some((h) =>
+              h.includes("Create a key, then paste it here"),
+            ),
+          "Switching to OpenAI resets the form, clears typed token, and drops GitHub-only guidance",
+          {
+            provider: openai.provider,
+            url: openai.url,
+            name: openai.name,
+            secretValue: openai.secretValue,
+            notes: openai.notes,
+            help: openai.help,
+          },
+        ),
+      );
+
+      // --- Ollama: local provider shows no key link ---
+      await selectProvider(ctx, "Ollama");
+      const ollama = await readFormSnapshot(ctx);
+      checks.push(
+        assert(
+          ollama.provider === "ollama" &&
+            ollama.url === "http://localhost:11434" &&
+            ollama.name === "Ollama" &&
+            ollama.secretFieldPresent === false &&
+            ollama.links.length === 0 &&
+            !ollama.authText.includes("Open API key page") &&
+            ollama.authText.includes("No key or token needed for this provider."),
+          "Local Ollama provider shows no key page link and only the no-key notice",
+          {
+            provider: ollama.provider,
+            url: ollama.url,
+            name: ollama.name,
+            links: ollama.links,
+            authText: ollama.authText,
+          },
+        ),
+      );
+      checks.push(
+        assert(
+          ollama.popupFits &&
+            ollama.docScrollWidth <= ollama.innerWidth + 1 &&
+            ollama.storedSecrets === null,
+          "Connections form stays in viewport without overflow and never stores the fake token",
+          {
+            popupFits: ollama.popupFits,
+            docScrollWidth: ollama.docScrollWidth,
+            innerWidth: ollama.innerWidth,
+            storedSecrets: ollama.storedSecrets,
+          },
+        ),
+      );
+
+      return { checks };
+    },
+  },
+];

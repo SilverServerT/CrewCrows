@@ -1,4 +1,5 @@
 import type { CrewStorage } from "./crews";
+import { normalizeAgentName } from "./connections";
 
 /**
  * Group-shared agent jobs (`crewAgentJob` / `crewAgentResult` sendData
@@ -41,12 +42,46 @@ export function normalizeAgentHandle(value: unknown): string {
   return h;
 }
 
-/** Short handle for a connection: explicit short name, else derived. */
+/**
+ * AI agent display name: trimmed valid custom agentName when set, else the
+ * connection's stored label (`name`). Independent of the connection identity.
+ */
+export function agentDisplayName(conn: {
+  name: string;
+  agentName?: string;
+}): string {
+  const custom = normalizeAgentName(conn?.agentName);
+  if (custom) return custom;
+  return typeof conn?.name === "string" ? conn.name.trim() : "";
+}
+
+/** Short handle for a connection: explicit short name, else derived from the agent display name. */
 export function agentHandleFor(conn: {
   name: string;
+  agentName?: string;
   agentHandle?: string;
 }): string {
-  return normalizeAgentHandle(conn.agentHandle) || defaultAgentHandle(conn.name);
+  return (
+    normalizeAgentHandle(conn.agentHandle) ||
+    defaultAgentHandle(agentDisplayName(conn))
+  );
+}
+
+/**
+ * Whether an incoming job label addresses this connection: matches its AI
+ * agent display name or its legacy connection `name` (case-insensitive,
+ * trimmed). Handles are resolved to labels before routing, so they are not
+ * matched here.
+ */
+export function agentMatchesLabel(
+  conn: { name: string; agentName?: string; agentHandle?: string },
+  label: string,
+): boolean {
+  const wanted = typeof label === "string" ? label.trim().toLowerCase() : "";
+  if (!wanted) return false;
+  const display = agentDisplayName(conn).toLowerCase();
+  const legacy = typeof conn?.name === "string" ? conn.name.trim().toLowerCase() : "";
+  return wanted === display || (legacy !== "" && wanted === legacy);
 }
 
 export type AgentShareSettings = {

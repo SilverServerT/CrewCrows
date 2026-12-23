@@ -53,6 +53,8 @@ export type ConnectionEntry = {
   enabled?: boolean;
   /** Short @mention handle for shared/chat agents (optional; derived from name when absent). */
   agentHandle?: string;
+  /** Custom AI agent display name (independent of the connection label in `name`). */
+  agentName?: string;
   /** Opt-in to per-connection group sharing (llm/agent only; absent = off). */
   shared?: boolean;
   /** Agent replies spoken publicly into the active VDO room (absent = owner-only whisper). */
@@ -70,6 +72,7 @@ export type ConnectionInput = {
   templateId?: string;
   enabled?: boolean;
   agentHandle?: string;
+  agentName?: string;
   shared?: boolean;
   publicSpeech?: boolean;
 };
@@ -81,6 +84,7 @@ export type ConnectionValidation =
 export const CONNECTIONS_KEY = "crew.connections.v1";
 
 const NAME_MAX_LENGTH = 60;
+export const AGENT_NAME_MAX_LENGTH = 60;
 const URL_MAX_LENGTH = 2048;
 const NOTE_MAX_LENGTH = 280;
 const MODEL_MAX_LENGTH = 128;
@@ -124,6 +128,29 @@ function cleanOptional(
     return { error: `${label} is too long (max ${maxLength}).` };
   }
   return { value: trimmed };
+}
+
+function hasControlChars(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code < 32 || code === 127 || code === 0x2028 || code === 0x2029) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Normalize a candidate AI agent display name: trimmed, capped, and free
+ * of control characters/newlines. Invalid or empty input returns "".
+ * Used both by strict validation and fail-soft stored-entry parsing.
+ */
+export function normalizeAgentName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > AGENT_NAME_MAX_LENGTH) return "";
+  if (hasControlChars(trimmed)) return "";
+  return trimmed;
 }
 
 /**
@@ -250,6 +277,28 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       agentHandle = h;
     }
   }
+  let agentName: string | undefined;
+  if (input.agentName !== undefined) {
+    if (typeof input.agentName !== "string") {
+      return { ok: false, error: "AI agent name is invalid." };
+    }
+    const trimmed = input.agentName.trim();
+    if (trimmed) {
+      if (trimmed.length > AGENT_NAME_MAX_LENGTH) {
+        return {
+          ok: false,
+          error: `AI agent name is too long (max ${AGENT_NAME_MAX_LENGTH}).`,
+        };
+      }
+      if (hasControlChars(trimmed)) {
+        return {
+          ok: false,
+          error: "AI agent name can't contain newlines or control characters.",
+        };
+      }
+      agentName = trimmed;
+    }
+  }
 
   let tags: string[] | undefined;
   if (input.tags !== undefined) {
@@ -289,6 +338,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(templateId ? { templateId } : {}),
       ...(enabledOff ? { enabled: false } : {}),
       ...(agentHandle ? { agentHandle } : {}),
+      ...(agentName ? { agentName } : {}),
       ...(sharedOn ? { shared: true } : {}),
       ...(publicSpeechOn ? { publicSpeech: true } : {}),
     },
@@ -308,6 +358,30 @@ function duplicateKey(entry: {
   url: string;
 }): string {
   return `${entry.kind}\u0000${entry.url}\u0000${entry.name.toLowerCase()}`;
+}
+
+/** Case-insensitive labels a connection answers to: agent display + legacy name. */
+function agentIdentityKeys(conn: {
+  name: string;
+  agentName?: string;
+}): string[] {
+  const display = (normalizeAgentName(conn.agentName) || conn.name).trim();
+  const name = conn.name.trim();
+  return [...new Set([display.toLowerCase(), name.toLowerCase()].filter(Boolean))];
+}
+
+function hasAgentNameConflict(
+  connections: ConnectionEntry[],
+  candidate: { name: string; agentName?: string },
+  excludeId?: string,
+): boolean {
+  const candidateKeys = agentIdentityKeys(candidate);
+  if (candidateKeys.length === 0) return false;
+  const candidateSet = new Set(candidateKeys);
+  return connections.some((c) => {
+    if (excludeId !== undefined && c.id === excludeId) return false;
+    return agentIdentityKeys(c).some((key) => candidateSet.has(key));
+  });
 }
 
 function parseStoredConnection(value: unknown): ConnectionEntry | null {
@@ -332,6 +406,8 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
     templateId: storedTemplateId,
     enabled: typeof c.enabled === "boolean" ? c.enabled : undefined,
     agentHandle: typeof c.agentHandle === "string" ? c.agentHandle : undefined,
+    // A malformed agentName is dropped, never grounds to lose the entry.
+    agentName: normalizeAgentName(c.agentName) || undefined,
     shared: typeof c.shared === "boolean" ? c.shared : undefined,
     publicSpeech:
       typeof c.publicSpeech === "boolean" ? c.publicSpeech : undefined,
@@ -413,6 +489,12 @@ export function addConnection(
   if (connections.some((c) => duplicateKey(c) === key)) {
     return { ok: false, error: "That connection already exists." };
   }
+  if (hasAgentNameConflict(connections, checked.value)) {
+    return {
+      ok: false,
+      error: "Another connection already uses that AI agent name.",
+    };
+  }
   const connection: ConnectionEntry = {
     id: newConnectionId(connections.map((c) => c.id)),
     ...checked.value,
@@ -434,6 +516,12 @@ export function updateConnection(
     connections.some((c) => c.id !== id && duplicateKey(c) === key)
   ) {
     return { ok: false, error: "That connection already exists." };
+  }
+  if (hasAgentNameConflict(connections, checked.value, id)) {
+    return {
+      ok: false,
+      error: "Another connection already uses that AI agent name.",
+    };
   }
   const connection: ConnectionEntry = { id, ...checked.value };
   return {

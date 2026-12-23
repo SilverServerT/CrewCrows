@@ -21,7 +21,11 @@ import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
 import { connectionAvailability } from "../lib/agentAvailability";
-import { agentHandleFor, defaultAgentHandle } from "../lib/agentJobs";
+import {
+  agentDisplayName,
+  agentHandleFor,
+  defaultAgentHandle,
+} from "../lib/agentJobs";
 import { CrowAvatar } from "./CrowAvatar";
 import {
   filterModelOptions,
@@ -113,6 +117,7 @@ function connectionToInput(
     templateId: conn.templateId,
     enabled: isConnectionEnabled(conn),
     agentHandle: conn.agentHandle,
+    agentName: conn.agentName || undefined,
     publicSpeech: conn.publicSpeech === true ? true : undefined,
     shared: (conn as LooseConn).shared === true ? true : undefined,
     ...overrides,
@@ -440,7 +445,9 @@ function AgentsRoomPanel({
   }
 
   const ownAgents = connections.filter(isAgentKind);
-  const ownNames = new Set(ownAgents.map((c) => c.name.toLowerCase()));
+  const ownNames = new Set(
+    ownAgents.map((c) => agentDisplayName(c).toLowerCase()),
+  );
   const crewAgents = sharedAgents.filter(
     (s) => s.owner !== selfName && !ownNames.has(s.agent.toLowerCase()),
   );
@@ -469,7 +476,7 @@ function AgentsRoomPanel({
       Boolean(getSecret(c.id)?.secret),
     );
     if (!availability.online) continue;
-    addAskOption(c.name);
+    addAskOption(agentDisplayName(c));
   }
   for (const s of sharedAgents) {
     if (s.online === false) continue;
@@ -606,6 +613,8 @@ function AgentsRoomPanel({
                 const draftTrim = draft.trim();
                 const favIsOn = (id: string) =>
                   isModelFavorite(modelFavorites, conn.id, id);
+                const displayName = agentDisplayName(conn);
+                const hasCustomAgentName = displayName !== conn.name;
                 return (
                   <li
                     key={conn.id}
@@ -616,7 +625,7 @@ function AgentsRoomPanel({
                     <div className="agents-room__row-head">
                       <div className="agents-room__identity">
                         <CrowAvatar
-                          name={`agent-${conn.name}`}
+                          name={`agent-${displayName}`}
                           size={34}
                           offline={offline}
                           title={offlineReason}
@@ -624,7 +633,7 @@ function AgentsRoomPanel({
                         <div className="agents-room__namecol">
                           <div className="agents-room__name-line">
                             <span className="agents-room__name">
-                              {conn.name}
+                              {displayName}
                             </span>
                             <span className="member__agent member__agent--ai">
                               AI
@@ -651,6 +660,7 @@ function AgentsRoomPanel({
                           </div>
                           <span className="agents-room__handle">
                             @{agentHandleFor(conn)}
+                            {hasCustomAgentName ? ` · via ${conn.name}` : ""}
                           </span>
                         </div>
                       </div>
@@ -661,7 +671,7 @@ function AgentsRoomPanel({
                             type="button"
                             role="switch"
                             aria-checked={enabled}
-                            aria-label={`Toggle enabled ${conn.name}`}
+                            aria-label={`Toggle enabled ${displayName}`}
                             title={
                               enabled
                                 ? "On — available to agents and sharing"
@@ -687,7 +697,7 @@ function AgentsRoomPanel({
                             type="button"
                             role="switch"
                             aria-checked={shared}
-                            aria-label={`Toggle share ${conn.name}`}
+                            aria-label={`Toggle share ${displayName}`}
                             title={SHARE_TOOLTIP}
                             disabled={!enabled || !runnable}
                             className={`connections__switch${
@@ -704,7 +714,7 @@ function AgentsRoomPanel({
                         <button
                           type="button"
                           className="btn btn--primary connections__btn agents-room__test-btn"
-                          aria-label={`Test ${conn.name}`}
+                          aria-label={`Test ${displayName}`}
                           disabled={test?.status === "pending"}
                           onClick={() => void handleTest(conn)}
                         >
@@ -740,7 +750,7 @@ function AgentsRoomPanel({
                         }}
                         placeholder={template?.modelHint ?? "Model id"}
                         list={modelsListId}
-                        aria-label={`Model for ${conn.name}`}
+                        aria-label={`Model for ${displayName}`}
                         autoComplete="off"
                         spellCheck={false}
                       />
@@ -753,7 +763,7 @@ function AgentsRoomPanel({
                         }`}
                         aria-label={`Favorite model ${
                           draftTrim || "(empty)"
-                        } for ${conn.name}`}
+                        } for ${displayName}`}
                         aria-pressed={Boolean(draftTrim && favIsOn(draftTrim))}
                         title={
                           draftTrim && favIsOn(draftTrim)
@@ -773,7 +783,7 @@ function AgentsRoomPanel({
                       <button
                         type="button"
                         className="btn btn--ghost connections__btn agents-room__model-btn"
-                        aria-label={`Fetch models for ${conn.name}`}
+                        aria-label={`Fetch models for ${displayName}`}
                         disabled={modelsState?.pending === true}
                         onClick={() => void handleFetchModels(conn)}
                       >
@@ -800,7 +810,7 @@ function AgentsRoomPanel({
                     {favIds.length > 0 ? (
                       <div
                         className="agents-room__fav-row"
-                        aria-label={`Favorite models for ${conn.name}`}
+                        aria-label={`Favorite models for ${displayName}`}
                       >
                         <span className="agents-room__fav-label">★ Quick</span>
                         {favIds.map((m) => (
@@ -812,7 +822,7 @@ function AgentsRoomPanel({
                                 ? " agents-room__fav-chip--active"
                                 : ""
                             }`}
-                            aria-label={`Use favorite model ${m} for ${conn.name}`}
+                            aria-label={`Use favorite model ${m} for ${displayName}`}
                             onClick={() => {
                               setModelDrafts((prev) => ({
                                 ...prev,
@@ -830,7 +840,7 @@ function AgentsRoomPanel({
                     {allOptions.length > 0 ? (
                       <div
                         className="agents-room__model-list"
-                        aria-label={`Available models for ${conn.name}`}
+                        aria-label={`Available models for ${displayName}`}
                       >
                         {visibleOptions.length === 0 ? (
                           <p className="agents-room__muted-note">
@@ -847,7 +857,7 @@ function AgentsRoomPanel({
                                     ? " agents-room__model-pick--active"
                                     : ""
                                 }`}
-                                aria-label={`Use model ${m.id} for ${conn.name}`}
+                                aria-label={`Use model ${m.id} for ${displayName}`}
                                 onClick={() => {
                                   setModelDrafts((prev) => ({
                                     ...prev,
@@ -874,7 +884,7 @@ function AgentsRoomPanel({
                                 className={`agents-room__fav-btn${
                                   favIsOn(m.id) ? " agents-room__fav-btn--on" : ""
                                 }`}
-                                aria-label={`Favorite model ${m.id} for ${conn.name}`}
+                                aria-label={`Favorite model ${m.id} for ${displayName}`}
                                 aria-pressed={favIsOn(m.id)}
                                 title={
                                   favIsOn(m.id)

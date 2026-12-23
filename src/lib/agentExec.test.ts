@@ -101,3 +101,55 @@ describe("runAgentJob", () => {
     ).rejects.toMatchObject({ code: "network" });
   });
 });
+
+describe("runAgentJob identity", () => {
+  it("includes the identity system message only when a name or crew is provided", async () => {
+    const withIdentity = async (input: {
+      agentName?: string;
+      crewName?: string;
+    }) => {
+      const calls: Array<{ body: Record<string, unknown> }> = [];
+      await runAgentJob(
+        {
+          baseUrl: "http://localhost:11434",
+          model: "qwen3",
+          prompt: "hello",
+          ...input,
+        },
+        {
+          fetchFn: async (_url, init) => {
+            calls.push({
+              body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+            });
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ message: { content: "hi" } }),
+            } as unknown as Response;
+          },
+        },
+      );
+      return calls[0]?.body;
+    };
+
+    expect(await withIdentity({})).toEqual({
+      model: "qwen3",
+      stream: false,
+      think: false,
+      messages: [{ role: "user", content: "hello" }],
+    });
+
+    const identified = await withIdentity({
+      agentName: "Crowly",
+      crewName: "Night Watch",
+    });
+    expect(identified?.messages).toEqual([
+      {
+        role: "system",
+        content:
+          'You are a Crow named Crowly and are part of the Crow Crew "Night Watch".',
+      },
+      { role: "user", content: "hello" },
+    ]);
+  });
+});

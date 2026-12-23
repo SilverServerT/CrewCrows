@@ -26,6 +26,12 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
     setPublicSpeech,
     agentHandle,
     setAgentHandle,
+    agentName,
+    setAgentName,
+    editingId,
+    connections,
+    url,
+    model,
     template,
     crewId,
     setCrewId,
@@ -34,6 +40,15 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
     note,
     setNote,
   } = controller;
+
+  const editingConn = editingId
+    ? connections.find((c) => c.id === editingId)
+    : undefined;
+  const bindingName = name || editingConn?.name || "…";
+  const bindingDetail = [
+    url || editingConn?.url,
+    model || editingConn?.model,
+  ].filter(Boolean);
 
   return (
     <details
@@ -49,7 +64,11 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
           Optional details
         </span>
         <span className="connections__optional-hint">
-          {name ? name : "Name, crew link, tags, note"}
+          {agentName.trim()
+            ? `${agentName.trim()} · ${bindingName}`
+            : name
+              ? name
+              : "Name, agent name, crew link, tags, note"}
         </span>
       </summary>
       <div className="connections__optional-body">
@@ -58,6 +77,7 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             <span>Name (required)</span>
             <input
               ref={nameInputRef}
+              aria-label="Connection name"
               value={name}
               onChange={(e) => {
                 nameTouchedRef.current = true;
@@ -87,6 +107,32 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             </select>
           </label>
         </div>
+        <label className="field">
+          <span>AI agent name (optional)</span>
+          <input
+            aria-label="AI agent name"
+            value={agentName}
+            onChange={(e) => setAgentName(e.target.value)}
+            placeholder="e.g. Builder (defaults to connection name)"
+            maxLength={60}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <span className="connections__meta">
+            How this AI introduces itself and appears in chat, the roster and
+            announcements. Its connection stays bound to this provider endpoint
+            and model.
+          </span>
+          <span className="connections__meta">
+            {editingId
+              ? `Connection: ${bindingName}${
+                  bindingDetail.length > 0
+                    ? ` · ${bindingDetail.join(" · ")}`
+                    : ""
+                }`
+              : `Connection label: ${bindingName}`}
+          </span>
+        </label>
         <label className="audio-filter">
           <input
             type="checkbox"
@@ -114,13 +160,13 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
           <input
             value={agentHandle}
             onChange={(e) => setAgentHandle(e.target.value)}
-            placeholder={`auto: ${defaultAgentHandle(name || template.label)}`}
+            placeholder={`auto: ${defaultAgentHandle(agentName.trim() || name || template.label)}`}
             maxLength={24}
             autoComplete="off"
             spellCheck={false}
           />
           <span className="connections__meta">
-            Used as @handle in chat (e.g. @{defaultAgentHandle(agentHandle || name || template.label)}). Leave blank to derive from the name.
+            Used as @handle in chat (e.g. @{defaultAgentHandle(agentHandle || agentName.trim() || name || template.label)}). Leave blank to derive from the AI agent name or connection name.
           </span>
         </label>
         <label className="field">

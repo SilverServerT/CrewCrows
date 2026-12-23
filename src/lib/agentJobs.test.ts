@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentDisplayName,
   agentHandleFor,
+  agentMatchesLabel,
   buildCrewAgentJob,
   defaultAgentHandle,
   normalizeAgentHandle,
@@ -361,5 +363,56 @@ describe("nextJobAfterResult prompt budgeting", () => {
     expect(next).not.toBeNull();
     expect(next!.prompt.length).toBeLessThanOrEqual(8192);
     expect(next!.prompt).toContain("PREVIOUS_OUTPUT_MARKER");
+  });
+});
+
+describe("agent display names and label matching", () => {
+  it("prefers a trimmed valid agentName and falls back to the connection name", () => {
+    expect(agentDisplayName({ name: "Ollama PC2" })).toBe("Ollama PC2");
+    expect(
+      agentDisplayName({ name: "Ollama PC2", agentName: "  Crowly  " }),
+    ).toBe("Crowly");
+    expect(
+      agentDisplayName({ name: "Ollama PC2", agentName: "  " }),
+    ).toBe("Ollama PC2");
+    expect(
+      agentDisplayName({ name: "Ollama PC2", agentName: "Bad\nName" }),
+    ).toBe("Ollama PC2");
+    expect(
+      agentDisplayName({ name: "Ollama PC2", agentName: "x".repeat(61) }),
+    ).toBe("Ollama PC2");
+  });
+
+  it("derives handles from the agent display name unless explicitly overridden", () => {
+    expect(
+      agentHandleFor({ name: "Ollama PC2", agentName: "Crowly" }),
+    ).toBe("crowly");
+    expect(
+      agentHandleFor({
+        name: "Ollama PC2",
+        agentName: "Crowly",
+        agentHandle: "crow",
+      }),
+    ).toBe("crow");
+    expect(agentHandleFor({ name: "Ollama PC2", agentHandle: "bad!" })).toBe(
+      "ollama-pc2",
+    );
+  });
+
+  it("matches incoming labels against display name or legacy connection name only", () => {
+    const conn = {
+      name: "Ollama PC2",
+      agentName: "Crowly",
+      agentHandle: "crow",
+    };
+    expect(agentMatchesLabel(conn, "Crowly")).toBe(true);
+    expect(agentMatchesLabel(conn, "  crowly  ")).toBe(true);
+    expect(agentMatchesLabel(conn, "ollama pc2")).toBe(true);
+    expect(agentMatchesLabel(conn, "CROWLY")).toBe(true);
+    // Handles are resolved to labels before routing; not matched here.
+    expect(agentMatchesLabel(conn, "crow")).toBe(false);
+    expect(agentMatchesLabel(conn, "someone else")).toBe(false);
+    expect(agentMatchesLabel(conn, "   ")).toBe(false);
+    expect(agentMatchesLabel({ name: "Plain Agent" }, "plain agent")).toBe(true);
   });
 });

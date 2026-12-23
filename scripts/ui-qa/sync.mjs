@@ -70,6 +70,9 @@ Scenarios:
                           chat delivery from A to B
   sync-chat-catchup       Peer A sends messages in General before Peer B joins;
                           B catches up missed text (stable uids, no duplicates)
+  sync-agent-rename       Peer A shares a named agent, renames its connection
+                          agentName, and Peer B replaces the old name with the
+                          same single shared agent (stable connection id)
   sync-peer-tiles         (optional, requires --peer-tiles) Remote camera tile
                           appears in Peer A's Tiles layout grid and its rows
                           adapt to the live tile count
@@ -131,8 +134,10 @@ function randomSuffix() {
 function basicChannels() {
   return [
     { id: "general", name: "General", mode: "video" },
-    { id: "voice", name: "Voice", mode: "voice" },
+    { id: "hangout", name: "Hangout", mode: "video" },
     { id: "afk", name: "AFK", mode: "idle" },
+    { id: "build-room", name: "Build Room", mode: "code", preset: "build-room" },
+    { id: "image-gen", name: "ImageGen", mode: "video", preset: "image-gen" },
   ];
 }
 
@@ -574,11 +579,9 @@ async function pairFresh(ctx, { layoutA = "stack", suffix = randomSuffix() } = {
   await applySeedAndReload(ctx.cdpA, seedA, VIEWPORT);
   const aInfo = await readActiveCrewInfo(ctx.cdpA);
   const aCrew = aInfo.crew;
-  const channelIds = (aCrew?.channels || []).map((c) => c.id);
-  const channelModes = (aCrew?.channels || []).map((c) => c.mode);
+  const expectedChannels = basicChannels();
   const onlyBasic =
-    JSON.stringify(channelIds) === JSON.stringify(["general", "voice", "afk"]) &&
-    JSON.stringify(channelModes) === JSON.stringify(["video", "voice", "idle"]);
+    JSON.stringify(aCrew?.channels || []) === JSON.stringify(expectedChannels);
   ctx.check(
     assert(
       Boolean(aCrew) &&
@@ -587,7 +590,7 @@ async function pairFresh(ctx, { layoutA = "stack", suffix = randomSuffix() } = {
         aCrew.room.startsWith("crew-ui-qa-sync-") &&
         typeof aCrew.password === "string" &&
         aCrew.password.startsWith("qa-sync-pass-"),
-      "Peer A seeded crew has only basic channels and fake sync room",
+      "Peer A seeded crew has current default channels and fake sync room",
       aCrew
         ? {
             id: aCrew.id,
@@ -1542,6 +1545,266 @@ const SCENARIOS = [
           uidMatch,
           "Caught-up messages preserve Peer A's stable uids",
           uidDetail,
+        ),
+      );
+    },
+  },
+  {
+    id: "sync-agent-rename",
+    title:
+      "Peer A shares a custom-named agent, renames it, and Peer B shows the new name once with the old name gone",
+    async run(ctx) {
+      await pairFresh(ctx, { layoutA: "stack" });
+
+      const seedConnectionsExpr = (agentName) => `(() => {
+        const conns = [{
+          id: "conn-qa-ollama",
+          name: "Ollama12gb",
+          agentName: ${JSON.stringify(agentName)},
+          kind: "llm",
+          url: "http://localhost:11434/",
+          templateId: "ollama",
+          model: "qwen3:8b",
+          enabled: true,
+          shared: true,
+        }];
+        localStorage.setItem("crew.connections.v1", JSON.stringify(conns));
+        window.dispatchEvent(new Event("crew-connections-changed"));
+        return localStorage.getItem("crew.connections.v1");
+      })()`;
+
+      const peerSharedAgentSnapshotExpr = `(() => {
+        const members = [...document.querySelectorAll(".sidebar .member--agent")].map((el) => ({
+          name: (el.querySelector(".member__name")?.textContent || "").trim(),
+          sub: (el.querySelector(".member__sub")?.textContent || "").replace(/\\s+/g, " ").trim(),
+          shared: Boolean(el.querySelector(".member__agent--shared")),
+        }));
+        return JSON.stringify({
+          members,
+          names: members.map((m) => m.name),
+          hasBuilder: members.some((m) => m.name === "Builder"),
+          hasCrowbert: members.some((m) => m.name === "Crowbert"),
+        });
+      })()`;
+
+      // Wait until both VDO peers know each other in the roster before the
+      // first shared-agent announcement; otherwise the early sendData can be
+      // dropped and only the 15s re-announce interval delivers it.
+      const bSeesA = await waitFor(
+        ctx.cdpB,
+        `[...document.querySelectorAll(".sidebar .member .member__name")].some(
+          (el) => (el.textContent || "").trim() === "Alex"
+        )`,
+        20000,
+      );
+      const aSeesB = await waitFor(
+        ctx.cdpA,
+        `[...document.querySelectorAll(".sidebar .member .member__name")].some(
+          (el) => (el.textContent || "").trim() === "Bella"
+        )`,
+        20000,
+      );
+      ctx.check(
+        assert(
+          bSeesA && aSeesB,
+          "Both peers see each other in the In-channel roster before sharing an agent",
+          {
+            bSeesA,
+            aSeesB,
+            peerA: aSeesB
+              ? undefined
+              : await peerDiagnostics(ctx.cdpA, ctx.appA, "A"),
+            peerB: bSeesA
+              ? undefined
+              : await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+          },
+        ),
+      );
+
+      // Seed Peer A's shared agent while already connected; the event makes
+      // AppShell reload connections and announce immediately.
+      await ctx.cdpA.eval(seedConnectionsExpr("Builder"));
+      const persistedBuilder = JSON.parse(
+        await ctx.cdpA.eval(`JSON.stringify(JSON.parse(localStorage.getItem("crew.connections.v1") || "[]"))`),
+      );
+      ctx.check(
+        assert(
+          Array.isArray(persistedBuilder) &&
+            persistedBuilder.length === 1 &&
+            persistedBuilder[0]?.id === "conn-qa-ollama" &&
+            persistedBuilder[0]?.agentName === "Builder" &&
+            persistedBuilder[0]?.shared === true,
+          "Peer A seeded one shared connection with custom agentName Builder",
+          persistedBuilder,
+        ),
+      );
+
+      const builderSidebarExpr = `(() => {
+        const snap = JSON.parse(${peerSharedAgentSnapshotExpr});
+        return snap.hasBuilder && snap.members.length === 1;
+      })()`;
+      const builderStarted = Date.now();
+      const bSawBuilder = await waitFor(ctx.cdpB, builderSidebarExpr, 15000);
+      const bBuilderElapsedMs = Date.now() - builderStarted;
+      const bBuilderSnap = JSON.parse(
+        await ctx.cdpB.eval(peerSharedAgentSnapshotExpr),
+      );
+      ctx.check(
+        assert(
+          bSawBuilder &&
+            bBuilderSnap.members.length === 1 &&
+            bBuilderSnap.members[0]?.name === "Builder" &&
+            bBuilderSnap.members[0]?.sub === "@builder · via Alex" &&
+            bBuilderSnap.members[0]?.shared === true,
+          "Peer B In-channel roster shows shared agent Builder (@builder · via Alex) once",
+          {
+            bSawBuilder,
+            elapsedMs: bBuilderElapsedMs,
+            ...bBuilderSnap,
+            peerB: bSawBuilder
+              ? undefined
+              : await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+          },
+        ),
+      );
+
+      // Open Agents & models on Peer B and verify the Crew agents list too.
+      await clickByText(ctx.cdpB, ".sidebar__agents-room", "Agents & models");
+      await waitForSelector(ctx.cdpB, ".agents-room__panel", 3000);
+      await waitFor(
+        ctx.cdpB,
+        `Boolean(document.querySelector(".agents-room__crew-row"))`,
+        3000,
+      );
+      const bRoomBefore = JSON.parse(
+        await ctx.cdpB.eval(
+          `JSON.stringify((() => {
+            const rows = [...document.querySelectorAll(".agents-room__crew-row")].map((row) => ({
+              name: (row.querySelector(".agents-room__name")?.textContent || "").trim(),
+              handle: (row.querySelector(".agents-room__handle")?.textContent || "").replace(/\\s+/g, " ").trim(),
+              model: (row.querySelector(".agents-room__model-chip")?.textContent || "").trim(),
+            }));
+            return {
+              rows,
+              count: (document.querySelector('.agents-room__section[aria-label="Crew agents"] .agents-room__count')?.textContent || "").trim(),
+              body: (document.querySelector('.agents-room__section[aria-label="Crew agents"]')?.textContent || "").replace(/\\s+/g, " ").trim(),
+            };
+          })())`,
+        ),
+      );
+      ctx.check(
+        assert(
+          bRoomBefore.rows.length === 1 &&
+            bRoomBefore.rows[0]?.name === "Builder" &&
+            bRoomBefore.rows[0]?.handle === "@builder · via Alex" &&
+            bRoomBefore.rows[0]?.model === "qwen3:8b" &&
+            bRoomBefore.count === "1",
+          "Peer B Agents & models Crew agents shows Builder once with handle/model/owner",
+          bRoomBefore,
+        ),
+      );
+      await clickElement(ctx.cdpB, ".agents-room__close");
+      await waitFor(ctx.cdpB, `!document.querySelector(".agents-room")`, 3000);
+
+      // Rename on Peer A (same connection id) and dispatch the save event.
+      await ctx.cdpA.eval(seedConnectionsExpr("Crowbert"));
+      const persistedCrowbert = JSON.parse(
+        await ctx.cdpA.eval(`JSON.stringify(JSON.parse(localStorage.getItem("crew.connections.v1") || "[]"))`),
+      );
+      ctx.check(
+        assert(
+          persistedCrowbert[0]?.agentName === "Crowbert" &&
+            persistedCrowbert[0]?.id === "conn-qa-ollama",
+          "Peer A renamed the same shared connection to agentName Crowbert",
+          persistedCrowbert,
+        ),
+      );
+
+      const crowdSidebarExpr = `(() => {
+        const snap = JSON.parse(${peerSharedAgentSnapshotExpr});
+        return (
+          snap.hasCrowbert &&
+          !snap.hasBuilder &&
+          snap.members.length === 1 &&
+          snap.members[0]?.sub === "@crowbert · via Alex"
+        );
+      })()`;
+      const renameStarted = Date.now();
+      const bSawCrowbert = await waitFor(ctx.cdpB, crowdSidebarExpr, 15000);
+      const bRenameElapsedMs = Date.now() - renameStarted;
+      const bAfterSnap = JSON.parse(
+        await ctx.cdpB.eval(peerSharedAgentSnapshotExpr),
+      );
+      ctx.check(
+        assert(
+          bSawCrowbert &&
+            bAfterSnap.members.length === 1 &&
+            bAfterSnap.members[0]?.name === "Crowbert" &&
+            bAfterSnap.members[0]?.sub === "@crowbert · via Alex" &&
+            !bAfterSnap.hasBuilder,
+          "Peer B roster replaces Builder with Crowbert (no duplicate old name)",
+          {
+            bSawCrowbert,
+            elapsedMs: bRenameElapsedMs,
+            ...bAfterSnap,
+            peerB: bSawCrowbert
+              ? undefined
+              : await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+          },
+        ),
+      );
+
+      // Peer B Agents & models must also show only the new name.
+      await clickByText(ctx.cdpB, ".sidebar__agents-room", "Agents & models");
+      await waitForSelector(ctx.cdpB, ".agents-room__panel", 3000);
+      await waitFor(
+        ctx.cdpB,
+        `Boolean(document.querySelector(".agents-room__crew-row"))`,
+        3000,
+      );
+      const bRoomAfter = JSON.parse(
+        await ctx.cdpB.eval(
+          `JSON.stringify((() => {
+            const rows = [...document.querySelectorAll(".agents-room__crew-row")].map((row) => ({
+              name: (row.querySelector(".agents-room__name")?.textContent || "").trim(),
+              handle: (row.querySelector(".agents-room__handle")?.textContent || "").replace(/\\s+/g, " ").trim(),
+              model: (row.querySelector(".agents-room__model-chip")?.textContent || "").trim(),
+            }));
+            return {
+              rows,
+              count: (document.querySelector('.agents-room__section[aria-label="Crew agents"] .agents-room__count')?.textContent || "").trim(),
+              body: (document.querySelector('.agents-room__section[aria-label="Crew agents"]')?.textContent || "").replace(/\\s+/g, " ").trim(),
+            };
+          })())`,
+        ),
+      );
+      ctx.check(
+        assert(
+          bRoomAfter.rows.length === 1 &&
+            bRoomAfter.rows[0]?.name === "Crowbert" &&
+            bRoomAfter.rows[0]?.handle === "@crowbert · via Alex" &&
+            bRoomAfter.rows[0]?.model === "qwen3:8b" &&
+            bRoomAfter.count === "1" &&
+            !bRoomAfter.body.includes("Builder"),
+          "Peer B Agents & models replaces Builder with Crowbert (single crew agent)",
+          bRoomAfter,
+        ),
+      );
+      await clickElement(ctx.cdpB, ".agents-room__close");
+      await waitFor(ctx.cdpB, `!document.querySelector(".agents-room")`, 3000);
+
+      // Peer A still shows its own renamed agent once.
+      const aOwnExpr = `(() => {
+        const snap = JSON.parse(${peerSharedAgentSnapshotExpr});
+        return snap.hasCrowbert && !snap.hasBuilder && snap.members.length === 1;
+      })()`;
+      const aOwnSeen = await waitFor(ctx.cdpA, aOwnExpr, 5000);
+      const aOwnSnap = JSON.parse(await ctx.cdpA.eval(peerSharedAgentSnapshotExpr));
+      ctx.check(
+        assert(
+          aOwnSeen,
+          "Peer A sidebar shows its own agent under the new name Crowbert once",
+          { aOwnSeen, ...aOwnSnap },
         ),
       );
     },

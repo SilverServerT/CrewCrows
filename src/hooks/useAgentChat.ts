@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef } from "react";
-import { agentHandleFor } from "../lib/agentJobs";
+import {
+  agentDisplayName,
+  agentHandleFor,
+  agentMatchesLabel,
+  defaultAgentHandle,
+} from "../lib/agentJobs";
 import { connectionAvailability } from "../lib/agentAvailability";
 import {
   parseModelChatCommand,
@@ -163,6 +168,7 @@ export function useAgentChat({
         return;
       }
       const nextModel = nextModelRaw.trim();
+      const displayName = agentDisplayName(conn);
       const updated = updateConnection(all, conn.id, {
         name: conn.name,
         kind: conn.kind,
@@ -174,13 +180,14 @@ export function useAgentChat({
         templateId: conn.templateId,
         enabled: isConnectionEnabled(conn),
         agentHandle: conn.agentHandle,
+        agentName: conn.agentName,
         publicSpeech: conn.publicSpeech,
         shared: conn.shared,
       });
       if (!updated.ok) {
         appendLocalAgentReply(
           channelId,
-          conn.name,
+          displayName,
           handle,
           undefined,
           `Couldn't switch model: ${updated.error}`,
@@ -190,14 +197,14 @@ export function useAgentChat({
       saveConnections(updated.connections);
       refreshConnections();
       lastAgentAnswerRef.current[channelId] = {
-        agent: conn.name,
+        agent: displayName,
         owner: sessionRef.current.displayName,
         ts: Date.now(),
       };
       if (conn.templateId === "ollama") {
         appendLocalAgentReply(
           channelId,
-          conn.name,
+          displayName,
           handle,
           nextModel,
           `Switching to ${nextModel} — loading…`,
@@ -213,7 +220,7 @@ export function useAgentChat({
         if (loaded.ok) {
           appendLocalAgentReply(
             channelId,
-            conn.name,
+            displayName,
             handle,
             nextModel,
             `Switched to ${nextModel} — loaded and ready.`,
@@ -221,7 +228,7 @@ export function useAgentChat({
         } else {
           appendLocalAgentReply(
             channelId,
-            conn.name,
+            displayName,
             handle,
             nextModel,
             `Switched to ${nextModel}, but loading failed: ${loaded.error}`,
@@ -231,7 +238,7 @@ export function useAgentChat({
       }
       appendLocalAgentReply(
         channelId,
-        conn.name,
+        displayName,
         handle,
         nextModel,
         `Model set to ${nextModel}.`,
@@ -301,21 +308,28 @@ export function useAgentChat({
     async (cmd: ConnectionModelCommand) => {
       const channelId = channelIdRef.current;
       if (!channelId) return;
-      const reply = (text: string, model?: string) => {
+      const all = loadConnections();
+      const conn = all.find((c) => c.id === cmd.connectionId);
+      if (!conn) {
         appendLocalAgentReply(
           channelId,
           cmd.connectionName,
+          cmd.handle,
+          undefined,
+          "That agent connection is no longer available on this device.",
+        );
+        return;
+      }
+      const displayName = agentDisplayName(conn);
+      const reply = (text: string, model?: string) => {
+        appendLocalAgentReply(
+          channelId,
+          displayName,
           cmd.handle,
           model,
           text,
         );
       };
-      const all = loadConnections();
-      const conn = all.find((c) => c.id === cmd.connectionId);
-      if (!conn) {
-        reply("That agent connection is no longer available on this device.");
-        return;
-      }
       const template = templateById(conn.templateId ?? undefined) ?? undefined;
       const secret = getSecret(conn.id);
       const fetchDeps = {
@@ -325,9 +339,10 @@ export function useAgentChat({
       };
       if (cmd.kind === "help") {
         const currentModel = conn.model?.trim() || "not set";
-        const example = /^ollama$/i.test(cmd.handle)
-          ? "qwen3.5:9b"
-          : "<model>";
+        const example =
+          conn.templateId === "ollama" || /^ollama$/i.test(agentHandleFor(conn))
+            ? "qwen3.5:9b"
+            : "<model>";
         reply(
           [
             `Current model: ${currentModel}.`,
@@ -374,12 +389,12 @@ export function useAgentChat({
         modelPickerRef.current = {
           channelId,
           connectionId: conn.id,
-          connectionName: conn.name,
+          connectionName: displayName,
           handle: cmd.handle,
           options,
           ts: Date.now(),
         };
-        reply(formatModelPickerPrompt(conn.name, options));
+        reply(formatModelPickerPrompt(displayName, options));
         return;
       }
       if (cmd.kind === "all") {
@@ -417,14 +432,14 @@ export function useAgentChat({
         modelPickerRef.current = {
           channelId,
           connectionId: conn.id,
-          connectionName: conn.name,
+          connectionName: displayName,
           handle: cmd.handle,
           options,
           ts: Date.now(),
         };
         reply(
           formatModelListPrompt(
-            conn.name,
+            displayName,
             options,
             infos.length,
             cmd.handle,
@@ -453,7 +468,7 @@ export function useAgentChat({
       }
       await switchLocalAgentModel(
         conn.id,
-        conn.name,
+        displayName,
         cmd.handle,
         nextModel,
         channelId,
@@ -509,6 +524,9 @@ export function useAgentChat({
         local?: boolean;
       }> = [];
       const seenAgents = new Set<string>();
+      const localAgentConnections = loadConnections().filter(
+        (c) => c.kind === "llm" || c.kind === "agent",
+      );
       const addDirectoryAgent = (entry: {
         agent: string;
         handle: string;
@@ -521,16 +539,32 @@ export function useAgentChat({
         seenAgents.add(key);
         directory.push(entry);
       };
-      for (const c of loadConnections()) {
-        if (c.kind !== "llm" && c.kind !== "agent") continue;
+      for (const c of localAgentConnections) {
         const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
+        const displayName = agentDisplayName(c);
+        const handle = agentHandleFor(c);
         addDirectoryAgent({
-          agent: c.name,
-          handle: agentHandleFor(c),
+          agent: displayName,
+          handle,
           owner: sessionRef.current.displayName,
           online: av.online,
           local: true,
         });
+        // Back-compat alias for the legacy connection label/handle when a
+        // custom AI agent name is set (jobs match both via agentMatchesLabel).
+        const legacyHandle = defaultAgentHandle(c.name);
+        if (
+          displayName.trim().toLowerCase() !== c.name.trim().toLowerCase() &&
+          legacyHandle !== handle
+        ) {
+          addDirectoryAgent({
+            agent: c.name,
+            handle: legacyHandle,
+            owner: sessionRef.current.displayName,
+            online: av.online,
+            local: true,
+          });
+        }
       }
       for (const s of sharedAgentsRef.current) {
         addDirectoryAgent({
@@ -565,13 +599,16 @@ export function useAgentChat({
         );
       }
       for (const target of route.targets) {
-        dispatchAgentJob(
-          target.agent,
-          route.prompt,
-          undefined,
-          false,
-          target.owner,
-        );
+        // Always send the AI agent display name in job envelopes; legacy
+        // connection-name mentions still route through the alias above.
+        let agent = target.agent;
+        if (!target.owner || target.owner === sessionRef.current.displayName) {
+          const local = localAgentConnections.find((c) =>
+            agentMatchesLabel(c, agent),
+          );
+          if (local) agent = agentDisplayName(local);
+        }
+        dispatchAgentJob(agent, route.prompt, undefined, false, target.owner);
       }
     },
     [

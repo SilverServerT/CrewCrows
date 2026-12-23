@@ -7,6 +7,7 @@ import {
 import {
   SHARED_AGENT_FRESH_MS,
   parseSharedAgentDetail,
+  sharedAnnouncementKey,
 } from "./sharedAgents";
 
 /**
@@ -85,6 +86,7 @@ export type KnownPeerAgent = {
   owner: string;
   handle: string;
   model?: string;
+  agentId?: string;
   online: boolean;
   reason?: string;
 };
@@ -97,7 +99,8 @@ export type PeerAnnouncementInput = {
 
 /**
  * Every peer-shared agent we've heard about (fresh or stale), deduped
- * by owner+agent (case-insensitive) keeping the newest announcement.
+ * by stable owner+connection id when present (falling back to legacy
+ * owner+agent, case-insensitive) keeping the newest announcement.
  */
 export function knownPeerAgents(
   announcements: PeerAnnouncementInput[],
@@ -109,6 +112,7 @@ export function knownPeerAgents(
     agent: string;
     handle: string;
     model?: string;
+    agentId?: string;
   };
   const winners = new Map<string, Entry>();
   for (const announcement of announcements ?? []) {
@@ -126,7 +130,7 @@ export function knownPeerAgents(
     if (!owner) continue;
     const parsed = parseSharedAgentDetail(announcement.detail);
     if (!parsed) continue;
-    const key = `${owner.toLowerCase()}\u0000${parsed.agent.toLowerCase()}`;
+    const key = sharedAnnouncementKey(owner, parsed);
     const prev = winners.get(key);
     if (prev && prev.ts >= announcement.ts) continue;
     winners.set(key, {
@@ -135,6 +139,7 @@ export function knownPeerAgents(
       agent: parsed.agent,
       handle: parsed.handle,
       ...(parsed.model ? { model: parsed.model } : {}),
+      ...(parsed.agentId ? { agentId: parsed.agentId } : {}),
     });
   }
   return [...winners.values()].map((entry) => {
@@ -144,6 +149,7 @@ export function knownPeerAgents(
       owner: entry.owner,
       handle: entry.handle,
       ...(entry.model ? { model: entry.model } : {}),
+      ...(entry.agentId ? { agentId: entry.agentId } : {}),
       online: availability.online,
       ...(availability.reason ? { reason: availability.reason } : {}),
     };

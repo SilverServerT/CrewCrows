@@ -1,0 +1,568 @@
+#!/usr/bin/env node
+/**
+ * Capture the README / docs screenshots into `docs/images/` using the same
+ * isolated Electron harness as UI QA (`scripts/ui-qa/lib.mjs`):
+ *
+ *   - private Xvfb display + throwaway `HOME` profile under /tmp/opencode
+ *   - never touches the live CrewCrows profile (`~/.config/crewcrows`)
+ *   - all crews/rooms/messages/connections are fake local seed data
+ *     (no real room ids, invite codes, API keys, repo paths or endpoints)
+ *
+ * Usage:
+ *   npm run build
+ *   node scripts/ui-qa/capture-docs.mjs
+ *
+ * Requires Linux with Xvfb, a built `dist/`, and Python + Pillow to
+ * downscale `docs/images/flux-demo.jpg` to a storable chat-image data URL.
+ */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  ROOT,
+  applySeedAndReload,
+  applySeedAny,
+  captureElement,
+  captureFull,
+  clickByText,
+  clickElement,
+  connectCdp,
+  fillInput,
+  findFreeDisplay,
+  freePort,
+  launchApp,
+  pressKey,
+  sleep,
+  startXvfb,
+  tempRoot,
+  waitFor,
+  waitForDocument,
+  waitForSelector,
+} from "./lib.mjs";
+
+const OUT_DIR = path.join(ROOT, "docs", "images");
+const FLUX_SRC = path.join(OUT_DIR, "flux-demo.jpg");
+const FIXED_TIME = Date.UTC(2026, 11, 23, 17, 30);
+const CREW_ID = "qa-crew";
+const CONNECTIONS_KEY = "crew.connections.v1";
+
+const SEEDED_PROJECT = {
+  repoUrl: "https://github.com/example/crew-site",
+  defaultBranch: "main",
+  buildCommand: "npm run build",
+  outputDir: "dist",
+  verifyCommand: "npm test",
+  updatedAt: 1766500000000,
+};
+
+const DEFAULT_CHANNELS = [
+  { id: "general", name: "General", mode: "video" },
+  { id: "hangout", name: "Hangout", mode: "video" },
+  { id: "afk", name: "AFK", mode: "idle" },
+  {
+    id: "build-room",
+    name: "Build Room",
+    mode: "code",
+    preset: "build-room",
+    project: { ...SEEDED_PROJECT },
+  },
+  {
+    id: "image-gen",
+    name: "ImageGen",
+    mode: "video",
+    preset: "image-gen",
+  },
+];
+
+const BUILDER_CONNECTION = {
+  id: "conn-ollama12",
+  name: "Ollama12gb",
+  kind: "llm",
+  url: "http://localhost:11434",
+  templateId: "ollama",
+  model: "qwen3.5:9b",
+  enabled: true,
+  agentName: "Builder",
+  agentHandle: "builder",
+  shared: true,
+};
+
+const SECOND_CONNECTION = {
+  id: "conn-ollama6",
+  name: "Ollama6gb",
+  kind: "llm",
+  url: "http://localhost:11435",
+  templateId: "ollama",
+  model: "qwen3:8b",
+  enabled: true,
+};
+
+const COMFY_CONNECTION = {
+  id: "conn-comfy-local",
+  name: "Local ComfyUI",
+  kind: "image",
+  url: "http://127.0.0.1:8188",
+  templateId: "comfyui-image",
+  model: "sdxl-turbo",
+  enabled: true,
+};
+
+function log(...args) {
+  console.log(...args);
+}
+
+/** Downscale docs/images/flux-demo.jpg into a chat-storable data URL (<60k chars). */
+function loadFluxDataUrl(home) {
+  const fallback =
+    "data:image/webp;base64,UklGRq4BAABXRUJQVlA4IKIBAADwCwCdASpgADQAPtVmplEoJSMjprM7WQAaiWcAzYgMIgLb5GWG7Yd3kNwZ/2lhH8kyiofU/Z8iFAnTbZQ4F/4Oc0PISvHQWT+ZC+QZqW1jADDBsHQNU4uwnBNkHrYVpYkwnMaIT8A14AD++frOrQAFMQQnQZDU5+ASw7vQPSoPnvqOBKC/60cZKsxEJeA7mkC09BwWsukHHeJ/IHzczcG192Z2Xhx/InSu0fWB0tfkdyMS8+VJgplh5jOihB89DbqKsNbFha/sXjc8V1NoMjChw/UstgEKNBFITbxrdhWizrJTrGPUc5eoGUhetfRWxFDMvi0n5P7hR3mNrpcnQkvUVmX7IGm3havSzeNpZGQPnd3oiu0cpCEEXpFmPnpcuQckxmZMHmhDg6jbKFFahkvzgMwObBAfsP8ulGip/YL4m+HIg7a3bPOw/4yd98JTrrN68886iNVhQMTsmglQYj0cURsLSk0HvhTsaKMSfDxRpTU7v1jlCHeQg4JMvhN8kdYnpTUK6BeZgY1IZ+PS6NdyCJHFB9G8fDWGb+oTFQSlXkAA";
+  if (!fs.existsSync(FLUX_SRC)) return fallback;
+  const out = path.join(home, "flux-docs.jpg");
+  try {
+    execFileSync(
+      "python3",
+      [
+        "-c",
+        `from PIL import Image; im=Image.open(${JSON.stringify(FLUX_SRC)}).convert("RGB"); ` +
+          `im.thumbnail((512,512)); im.save(${JSON.stringify(out)}, "JPEG", quality=72, optimize=True)`,
+      ],
+      { stdio: "ignore", timeout: 15000 },
+    );
+    const data = fs.readFileSync(out);
+    const url = `data:image/jpeg;base64,${data.toString("base64")}`;
+    if (url.length <= 59000) return url;
+    log(`flux data URL too large (${url.length} chars) — using fallback`);
+  } catch (err) {
+    log(`flux downscale unavailable (${err?.message || err}) — using fallback`);
+  }
+  return fallback;
+}
+
+function baseSeed(fluxDataUrl, overrides = {}) {
+  const now = Date.now();
+  const channels = overrides.channels ?? DEFAULT_CHANNELS;
+  const crew = {
+    id: CREW_ID,
+    name: "Crew Hangout",
+    room: "crew-docs-fake-room",
+    password: "docs-fake-password",
+    owned: true,
+    channels,
+    customChannels: [],
+  };
+  const chatHistory = overrides.chatHistory ?? {};
+  const seed = {
+    "crew.session.v1": JSON.stringify({
+      local: true,
+      displayName: "Alex",
+      expiresAt: now + 365 * 86400000,
+    }),
+    "crew.crews.v1": JSON.stringify([crew]),
+    "crew.activeCrew.v1": CREW_ID,
+    ...(overrides.lastChannel === null
+      ? {}
+      : {
+          "crew.lastChannel.v1": JSON.stringify({
+            [CREW_ID]: overrides.lastChannel ?? "general",
+          }),
+        }),
+    "crew.themeMode.v1": overrides.themeMode ?? "dark",
+    "crew.accent.v1": overrides.accent ?? "green",
+    "crew.layoutPreset.v1": overrides.layout ?? "stack",
+    ...(overrides.onboardingComplete !== false
+      ? {
+          "crew.onboarding.v1": JSON.stringify({
+            [CREW_ID]: { version: 1, completedAt: FIXED_TIME },
+          }),
+        }
+      : {}),
+    "crew.chatHistory.v1": JSON.stringify(chatHistory),
+  };
+  if (overrides.connections) {
+    seed[CONNECTIONS_KEY] = JSON.stringify(overrides.connections);
+  }
+  if (overrides.extra) Object.assign(seed, overrides.extra);
+  return seed;
+}
+
+function mainChat(fluxDataUrl) {
+  return {
+    [`${CREW_ID}:general`]: [
+      {
+        id: 101,
+        uid: "docs-101",
+        text: "Maya joined General",
+        from: "Crew",
+        self: false,
+        time: FIXED_TIME,
+        system: true,
+      },
+      {
+        id: 102,
+        uid: "docs-102",
+        text: "Game night is on — bring snacks 🍿",
+        from: "Maya",
+        self: false,
+        time: FIXED_TIME + 60000,
+      },
+      {
+        id: 103,
+        uid: "docs-103",
+        text: "I'll queue up a playlist.",
+        from: "Sam",
+        self: false,
+        time: FIXED_TIME + 120000,
+      },
+      {
+        id: 104,
+        uid: "docs-104",
+        text: "Can the AI drop a poster in here?",
+        from: "Alex",
+        self: true,
+        time: FIXED_TIME + 180000,
+      },
+      {
+        id: 105,
+        uid: "docs-105",
+        text: "On it — a cozy crow game-night poster coming right up.",
+        from: "Alex",
+        self: false,
+        time: FIXED_TIME + 210000,
+        agent: { name: "Builder", handle: "builder", model: "qwen3.5:9b" },
+      },
+      {
+        id: 106,
+        uid: "docs-106",
+        text: "",
+        from: "Alex",
+        self: true,
+        time: FIXED_TIME + 300000,
+        image: fluxDataUrl,
+        imageName: "crow-game-night.jpg",
+        aiImage: {
+          prompt: "Cozy crow friends gathered around a laptop, warm cabin light",
+          connection: "Cloudflare Workers AI",
+          model: "flux-1-schnell",
+        },
+      },
+    ],
+  };
+}
+
+async function captureScreenshot(cdp, name, selector) {
+  let buf;
+  if (selector) {
+    const shot = await captureElement(cdp, selector);
+    if (!shot) throw new Error(`${name}: element not found: ${selector}`);
+    buf = shot.buf;
+  } else {
+    buf = await captureFull(cdp);
+  }
+  const out = path.join(OUT_DIR, `${name}.png`);
+  fs.writeFileSync(out, buf);
+  log(`  wrote ${path.relative(ROOT, out)} (${Math.round(buf.length / 1024)} KB)`);
+}
+
+async function main() {
+  if (!fs.existsSync(path.join(ROOT, "dist", "index.html"))) {
+    throw new Error("dist/index.html missing — run `npm run build` first.");
+  }
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+
+  const display = findFreeDisplay();
+  const xvfb = await startXvfb(display);
+  const home = tempRoot();
+  const port = await freePort();
+  let app = null;
+  let cdp = null;
+
+  try {
+    log(`Docs capture: display ${display}, isolated HOME ${home}, CDP ${port}`);
+    app = await launchApp({ display, home, port });
+    cdp = await connectCdp(app.page.webSocketDebuggerUrl);
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    await waitForDocument(cdp);
+
+    const fluxDataUrl = loadFluxDataUrl(home);
+    const withReloadRetry = async (fn) => {
+      try {
+        return await fn();
+      } catch (err) {
+        log(`  reload retry after: ${err?.message || err}`);
+        await sleep(500);
+        return await fn();
+      }
+    };
+    const seed = (data, viewport) =>
+      withReloadRetry(() => applySeedAndReload(cdp, data, viewport));
+    const seedAny = (data, viewport) =>
+      withReloadRetry(() => applySeedAny(cdp, data, viewport));
+    const click = (selector, index = 0) => clickElement(cdp, selector, index);
+    const clickText = (selector, text, opts) =>
+      clickByText(cdp, selector, text, opts);
+    const fill = (selector, value, index = 0) =>
+      fillInput(cdp, selector, value, index);
+    const wait = (expr, ms) => waitFor(cdp, expr, ms);
+    const waitSel = (sel, ms) => waitForSelector(cdp, sel, ms);
+    const shot = (name, selector) => captureScreenshot(cdp, name, selector);
+    const imagesLoaded = async () => {
+      await wait(
+        `(() => {
+          const imgs = [...document.images];
+          return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+        })()`,
+        8000,
+      );
+      await sleep(500);
+    };
+
+    // 1) Start / join screen (fresh profile, nothing seeded)
+    log("▶ start-screen");
+    await seedAny({}, { width: 1440, height: 960 });
+    await waitSel(".start-panel", 5000);
+    await fill('input[placeholder="What should people call you?"]', "Alex");
+    await fill('input[placeholder="e.g. Game Night"]', "Crew Hangout");
+    await sleep(300);
+    await shot("start-screen");
+
+    // 2) First-run onboarding wizard (FLUX welcome illustration)
+    log("▶ onboarding");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        onboardingComplete: false,
+        connections: [BUILDER_CONNECTION],
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".wizard", 5000);
+    await imagesLoaded();
+    await shot("onboarding");
+
+    // 3) Main app shell: 5 default rooms, fake chat + AI image card + agent
+    log("▶ app-main");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        connections: [BUILDER_CONNECTION],
+        chatHistory: mainChat(fluxDataUrl),
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".shell", 5000);
+    await imagesLoaded();
+    await sleep(900);
+    await shot("app-main");
+
+    // 4) Build Room: tabs + Join project card + saved project summary
+    log("▶ build-room");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "build-room",
+        connections: [BUILDER_CONNECTION],
+        chatHistory: {
+          [`${CREW_ID}:build-room`]: [
+            {
+              id: 201,
+              uid: "docs-201",
+              text: "Pushed the new header — try Build & publish when you're ready.",
+              from: "Maya",
+              self: false,
+              time: FIXED_TIME,
+            },
+            {
+              id: 202,
+              uid: "docs-202",
+              text: "Nice! Preview is looking sharp.",
+              from: "Alex",
+              self: true,
+              time: FIXED_TIME + 60000,
+            },
+          ],
+        },
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".codepanel", 5000);
+    await clickText(".codepanel__main-tab", "Project", { exact: true });
+    await waitSel(".codepanel__join, .codepanel__project-summary", 5000);
+    await imagesLoaded();
+    await sleep(600);
+    await shot("build-room");
+
+    // 5) ImageGen room: AI image composer + generated image card
+    log("▶ imagegen");
+    const genChat = {
+      [`${CREW_ID}:image-gen`]: [
+        {
+          id: 301,
+          uid: "docs-301",
+          text: "Make something cozy for game night?",
+          from: "Maya",
+          self: false,
+          time: FIXED_TIME,
+        },
+        {
+          id: 302,
+          uid: "docs-302",
+          text: "",
+          from: "Alex",
+          self: true,
+          time: FIXED_TIME + 60000,
+          image: fluxDataUrl,
+          imageName: "crow-game-night.jpg",
+          aiImage: {
+            prompt: "Cozy crow friends gathered around a laptop, warm cabin light",
+            connection: "Local ComfyUI",
+            model: "sdxl-turbo",
+          },
+        },
+      ],
+    };
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "image-gen",
+        connections: [BUILDER_CONNECTION, COMFY_CONNECTION],
+        chatHistory: genChat,
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".shell", 5000);
+    await click('button[aria-label="Generate an AI image"]');
+    await waitSel("#chat-image-gen", 3000);
+    await fill(
+      ".chat__genprompt",
+      "A cozy crow wearing headphones in warm studio light",
+    );
+    await imagesLoaded();
+    await sleep(500);
+    await shot("imagegen");
+
+    // 6) Settings popup: Appearance section + Replay welcome tour in header
+    log("▶ settings");
+    // No active channel so VDO never queries the host device list; the
+    // camera dropdown shows a seeded fake device from the local cache.
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: null,
+        connections: [BUILDER_CONNECTION],
+        chatHistory: mainChat(fluxDataUrl),
+        extra: {
+          "crew.videoDevices.v1": JSON.stringify([
+            {
+              deviceId: "demo-camera-id",
+              kind: "videoinput",
+              label: "Demo Camera",
+            },
+          ]),
+          "crew.camSelection.v1": JSON.stringify({
+            deviceId: "demo-camera-id",
+            label: "Demo Camera",
+          }),
+        },
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".shell", 5000);
+    await wait(
+      `[...document.querySelectorAll("button")].some((b) => (b.textContent || "").includes("Settings"))`,
+      3000,
+    );
+    await clickText("button", "Settings");
+    await waitSel('.settings-popup[role="dialog"][aria-label="Settings"]', 3000);
+    await clickText(".settings-nav-btn", "Appearance", { exact: true });
+    await wait(
+      `(() => {
+        const el = document.getElementById("settings-section-appearance");
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })()`,
+      3000,
+    );
+    await sleep(500);
+    await shot("settings", ".settings-popup");
+    await pressKey(cdp, "Escape");
+    await wait('!document.querySelector(".settings-popup")', 2000);
+
+    // 7) Agents & models modal: custom AI agent name + connection binding
+    log("▶ agents-room");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        connections: [BUILDER_CONNECTION, SECOND_CONNECTION],
+        chatHistory: mainChat(fluxDataUrl),
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".shell", 5000);
+    await clickText(".sidebar__agents-room", "Agents & models");
+    await waitSel('.agents-room[role="dialog"] .agents-room__panel', 3000);
+    await waitSel(".agents-room__row", 3000);
+    await sleep(500);
+    await shot("agents-room", ".agents-room__panel");
+
+    // 8) Narrow 1024x768 shell layout
+    log("▶ narrow");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        connections: [BUILDER_CONNECTION],
+        chatHistory: {
+          [`${CREW_ID}:general`]: [
+            {
+              id: 401,
+              uid: "docs-401",
+              text: "Game night is on — bring snacks 🍿",
+              from: "Maya",
+              self: false,
+              time: FIXED_TIME,
+            },
+            {
+              id: 402,
+              uid: "docs-402",
+              text: "I'll queue up a playlist.",
+              from: "Sam",
+              self: false,
+              time: FIXED_TIME + 60000,
+            },
+            {
+              id: 403,
+              uid: "docs-403",
+              text: "Nice — say hi in chat while I get the stage ready.",
+              from: "Alex",
+              self: true,
+              time: FIXED_TIME + 120000,
+            },
+          ],
+        },
+      }),
+      { width: 1024, height: 768 },
+    );
+    await waitSel(".shell", 5000);
+    await imagesLoaded();
+    await sleep(600);
+    await shot("narrow");
+
+    log("\nDocs screenshots captured into docs/images/.");
+  } finally {
+    try {
+      cdp?.ws?.close();
+    } catch {}
+    try {
+      if (app?.child && app.child.exitCode === null) app.child.kill("SIGTERM");
+    } catch {}
+    try {
+      if (xvfb && xvfb.exitCode === null) xvfb.kill("SIGTERM");
+    } catch {}
+    await sleep(250);
+    try {
+      fs.rmSync(home, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
+main().catch((err) => {
+  console.error(err?.stack || err);
+  process.exit(1);
+});

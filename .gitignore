@@ -13,7 +13,7 @@ watermarked_img_*.jpg
 4callers.png
 
 node_modules
-qa-out
+qa-out*/
 dist
 dist-ssr
 release

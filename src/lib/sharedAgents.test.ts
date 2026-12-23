@@ -4,6 +4,7 @@ import {
   buildSharedAgentDetail,
   mergeSharedAgents,
   parseSharedAgentDetail,
+  sharedAnnouncementKey,
   sharedConnectionsForCrew,
   SHARED_AGENT_DETAIL_MAX_LENGTH,
   SHARED_AGENT_FRESH_MS,
@@ -113,6 +114,140 @@ describe("buildSharedAgentDetail / parseSharedAgentDetail", () => {
     expect(parsed).not.toBeNull();
     expect(parsed?.handle).toBe("or");
     expect(parsed?.agent.length).toBeGreaterThan(0);
+  });
+
+  it("round-trips an optional stable agent id in the 4th segment", () => {
+    const withModel = buildSharedAgentDetail({
+      name: "Builder",
+      handle: "builder",
+      model: "qwen3:8b",
+      agentId: "conn-qa-ollama",
+    });
+    expect(withModel).toBe(
+      "shared:Builder · @builder · qwen3:8b · id=conn-qa-ollama",
+    );
+    expect(parseSharedAgentDetail(withModel)).toEqual({
+      agent: "Builder",
+      handle: "builder",
+      model: "qwen3:8b",
+      agentId: "conn-qa-ollama",
+    });
+
+    const noModel = buildSharedAgentDetail({
+      name: "Crowbert",
+      handle: "crowbert",
+      agentId: "conn-qa-ollama",
+    });
+    expect(noModel).toBe(
+      "shared:Crowbert · @crowbert ·  · id=conn-qa-ollama",
+    );
+    expect(parseSharedAgentDetail(noModel)).toEqual({
+      agent: "Crowbert",
+      handle: "crowbert",
+      agentId: "conn-qa-ollama",
+    });
+  });
+
+  it("ignores invalid or unfitting ids without corrupting name/handle/model", () => {
+    expect(
+      parseSharedAgentDetail(
+        "shared:Builder · @builder · qwen3:8b · id=bad id!",
+      ),
+    ).toEqual({
+      agent: "Builder",
+      handle: "builder",
+      model: "qwen3:8b",
+    });
+    expect(
+      buildSharedAgentDetail({
+        name: "Builder",
+        handle: "builder",
+        model: "qwen3:8b",
+        agentId: "bad id!",
+      }),
+    ).toBe("shared:Builder · @builder · qwen3:8b");
+
+    const hugeId = "x".repeat(128);
+    const omitted = buildSharedAgentDetail({
+      name: "Builder",
+      handle: "builder",
+      model: "qwen3:8b",
+      agentId: hugeId,
+    });
+    expect(omitted.length).toBeLessThanOrEqual(SHARED_AGENT_DETAIL_MAX_LENGTH);
+    expect(parseSharedAgentDetail(omitted)).toEqual({
+      agent: "Builder",
+      handle: "builder",
+      model: "qwen3:8b",
+    });
+  });
+
+  it("does not confuse a model with an id segment", () => {
+    expect(parseSharedAgentDetail("shared:X · @x · id=abc")).toEqual({
+      agent: "X",
+      handle: "x",
+      model: "id=abc",
+    });
+    expect(
+      parseSharedAgentDetail("shared:X · @x · id=abc · id=real-id"),
+    ).toEqual({
+      agent: "X",
+      handle: "x",
+      model: "id=abc",
+      agentId: "real-id",
+    });
+  });
+
+  it("truncates the model tail while preserving the stable id", () => {
+    const model = "m".repeat(300);
+    const detail = buildSharedAgentDetail({
+      name: "Long Model",
+      handle: "lm",
+      model,
+      agentId: "conn-1",
+    });
+    expect(detail.length).toBeLessThanOrEqual(SHARED_AGENT_DETAIL_MAX_LENGTH);
+    const parsed = parseSharedAgentDetail(detail);
+    expect(parsed?.agent).toBe("Long Model");
+    expect(parsed?.handle).toBe("lm");
+    expect(parsed?.agentId).toBe("conn-1");
+    expect(parsed?.model?.length).toBeGreaterThan(0);
+    expect(model.startsWith(parsed!.model!)).toBe(true);
+
+    const longName = buildSharedAgentDetail({
+      name: "N".repeat(300),
+      handle: "or",
+      agentId: "conn-1",
+    });
+    expect(longName.length).toBeLessThanOrEqual(SHARED_AGENT_DETAIL_MAX_LENGTH);
+    const parsedLong = parseSharedAgentDetail(longName);
+    expect(parsedLong?.handle).toBe("or");
+    expect(parsedLong?.agentId).toBe("conn-1");
+    expect(parsedLong?.agent.length).toBeGreaterThan(0);
+  });
+});
+
+describe("sharedAnnouncementKey", () => {
+  it("uses owner+connection id when present and stays stable across renames", () => {
+    const before = parseSharedAgentDetail(
+      buildSharedAgentDetail({ name: "Builder", agentId: "conn-1" }),
+    )!;
+    const after = parseSharedAgentDetail(
+      buildSharedAgentDetail({ name: "Crowbert", agentId: "conn-1" }),
+    )!;
+    expect(sharedAnnouncementKey("Alex", before)).toBe(
+      "alex\u0000id:conn-1",
+    );
+    expect(sharedAnnouncementKey("Alex", after)).toBe(
+      sharedAnnouncementKey("Alex", before),
+    );
+  });
+
+  it("falls back to the legacy owner+agent key without an id", () => {
+    expect(
+      sharedAnnouncementKey("Alex", { agent: "Gemini Free" }),
+    ).toBe("alex\u0000gemini free");
+    expect(sharedAnnouncementKey("Alex", null)).toBe("alex\u0000");
   });
 });
 
@@ -325,6 +460,101 @@ describe("mergeSharedAgents", () => {
     expect(merged).toEqual([
       { agent: "Legacy", owner: "Maya", handle: "legacy" },
       { agent: "With Handle", owner: "Maya", handle: "wh" },
+    ]);
+  });
+
+  it("dedupes peer renames by stable owner+id and lets the latest ts win", () => {
+    const merged = mergeSharedAgents(
+      [],
+      [
+        {
+          owner: "Maya",
+          detail: buildSharedAgentDetail({
+            name: "Builder",
+            handle: "builder",
+            model: "qwen3:8b",
+            agentId: "conn-1",
+          }),
+          ts: now - 1000,
+        },
+        {
+          owner: "maya",
+          detail: buildSharedAgentDetail({
+            name: "Crowbert",
+            handle: "crowbert",
+            model: "qwen3:8b",
+            agentId: "conn-1",
+          }),
+          ts: now - 500,
+        },
+        {
+          owner: "Maya",
+          detail: buildSharedAgentDetail({
+            name: "Other",
+            handle: "other",
+            agentId: "conn-2",
+          }),
+          ts: now - 200,
+        },
+      ],
+      { now },
+    );
+    expect(merged).toEqual([
+      {
+        agent: "Crowbert",
+        owner: "maya",
+        handle: "crowbert",
+        model: "qwen3:8b",
+        agentId: "conn-1",
+      },
+      {
+        agent: "Other",
+        owner: "Maya",
+        handle: "other",
+        agentId: "conn-2",
+      },
+    ]);
+  });
+
+  it("lets own entries win same owner+id even when the peer name changed", () => {
+    const merged = mergeSharedAgents(
+      [
+        {
+          owner: "Me",
+          agent: "Crowbert",
+          handle: "crowbert",
+          agentId: "conn-1",
+        },
+      ],
+      [
+        {
+          owner: "Me",
+          detail: buildSharedAgentDetail({
+            name: "Builder",
+            handle: "builder",
+            agentId: "conn-1",
+          }),
+          ts: now,
+        },
+        {
+          owner: "Me",
+          detail: buildSharedAgentDetail({
+            name: "Crowbert",
+            handle: "legacy-crowbert",
+          }),
+          ts: now,
+        },
+      ],
+      { now },
+    );
+    expect(merged).toEqual([
+      {
+        agent: "Crowbert",
+        owner: "Me",
+        handle: "crowbert",
+        agentId: "conn-1",
+        local: true,
+      },
     ]);
   });
 });

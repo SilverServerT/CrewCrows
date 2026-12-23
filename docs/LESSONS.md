@@ -1,4 +1,4 @@
-# Lessons Learned — 2026-12-22 marathon session
+# Lessons Learned — 2026-12-22/23 sessions
 
 A running retro for the CrewCrows build-out: what worked
 visually, how we QA'd it, what failed (and why), and the patterns worth
@@ -26,7 +26,9 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   links via `setWindowOpenHandler` without touching form state. GitHub MCP must
   steer to the fine-grained repo-scoped token page (“Only select repositories”
   + Metadata/Contents/PR/Issues guidance, no stored git credentials), with the
-  broad classic prefilled token as a clearly warned secondary link.
+  broad classic prefilled token as a clearly warned secondary link. The same
+  mechanism covers OpenAI, Gemini (AI Studio), Anthropic, Groq, OpenRouter,
+  Together, Mistral, Cloudflare and ElevenLabs.
 - **Backdrop gating must count *remote* video, not "any video".** The old
   "any video visible" flag counted the user's own cam-off disabled-preview
   stream, so the backdrop hid itself and exposed a blurry placeholder + dark
@@ -57,22 +59,34 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   users say "can't edit key". Focus + `scrollIntoView({ block: "center" })`
   the key input itself. (Scrolling the form container with `block: "start"`
   did not move the dialog's own scroll container.)
-- **Provider switch should rename untouched names.** Editing a Gemini
-  connection and clicking OpenAI kept "Gemini Free (text)" as the Name; track
-  whether the user typed a custom name (`nameTouchedRef`) and otherwise
-  follow the template label. Also scroll to the provider's URL/auth fields
-  after picking a provider card.
+- **Provider switch prefill is for new connections only; edits keep their
+  identity.** New connections follow the template label/model while untouched
+  (`nameTouchedRef`/`modelTouchedRef`); editing an existing connection must
+  keep its stored label, endpoint and model when the provider template is
+  switched (renaming it broke the user's binding). Also scroll to the
+  provider's URL/auth fields after picking a provider card.
+- **Separate the AI agent's identity from its connection.** `agentName` is an
+  optional display name (≤60 chars, unique per device, fallback to connection
+  `name`) shown in chat/roster/agents with a subtle `via <connection>` binding;
+  `agentDisplayName`/`agentMatchesLabel` keep legacy connection-name matching
+  working for routing/mentions, and `agentIdentity.ts` tells the model
+  `You are a Crow named <name> and are part of the Crow Crew "<crew>".`
+  across Ollama/OpenAI-compatible/Anthropic/OpenCode (Anthropic uses top-level
+  `system`, OpenCode prepends the prompt). Don't conflate the agent's name
+  with the endpoint label in forms or chat attribution.
 - **Setup UI wants provider cards, not a giant form.** Grouped cards
   (On this network / Cloud APIs / Agents / MCP servers / Custom) with a
   one-line summary + **FREE** badge, numbered steps, inline result banner,
   discovered MCP tools list, switch toggles, collapsible optional details.
 - **Agents are users.** Roster ("In channel") shows local enabled runnable
   connections + shared peer agents with `@handle`, **AI** badge, owner
-  ("via X") and live status. Counts include them.
-- **Short handles beat long names.** Auto-derive `@handle` from connection
-  name (`Gemini Free (text)` → `gemini-free`, `OpenRouter` → `openrouter`);
-  allow override; mention autocomplete offers handles; full names still
-  match. Handles travel in `shared:<name> · @<handle> · <model>` announcements.
+  ("via X") and live status; custom agent names appear with a subtle
+  `via <connection>` binding. Counts include them.
+- **Short handles beat long names.** Auto-derive `@handle` from the AI agent
+  display name (custom `agentName`, else connection name: `Gemini Free (text)`
+  → `gemini-free`, `OpenRouter` → `openrouter`); allow override; mention
+  autocomplete offers handles; full display/legacy names still match. Handles
+  travel in `shared:<name> · @<handle> · <model>` announcements.
 - **Chat attribution: owner + AI badge, agent details as meta.** AI replies
   render `[AI] OwnerName:` with muted `@handle · model` after the name — one
   bot identity per human, but you can tell which agent spoke. Store the agent
@@ -121,11 +135,12 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   people-count loading `…`.
 - **Onboarding replay must use live state and never overwrite completion.**
   Store `{version:1, completedAt, skipped?}` per crew under
-  `crew.onboarding.v1`; replay reopens the wizard reading current connections
-  (Connected vs Configured (off)) and leaves the saved record intact. Suspend
-  when opening Connections and resume on close; corrupt records fail soft to
-  “show again”. Use `public/onboarding/{welcome,ai,build}.webp` with bundled
-  fallback.
+  `crew.onboarding.v1`; replay reopens the wizard (Settings header **Replay
+  welcome tour**) reading current connections (Connected vs Configured (off))
+  and settings state, leaves the saved record and settings untouched, and
+  never mutates connections. Suspend when opening Connections and resume on
+  close; corrupt records fail soft to “show again”. Use
+  `public/onboarding/{welcome,ai,build}.webp` with bundled fallback.
 - **Room defaults are General/Hangout/AFK/Build Room (code) + ImageGen (video,
   AI image room); presets are additive.** AFK is the only muted/`idle` default
   room; ImageGen supports chat, voice and camera like a normal video room.
@@ -210,7 +225,9 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 - **Evidence hygiene:** check `git cat-file -t <sha>` and actual test counts;
   one earlier agent returned a fabricated completion report (nonexistent
   commits/report). Always verify claims against the tree.
-- **Gates:** Vitest (~635 tests at last count; see `PROJECT.md` §11 for verified counts) + `npm run test:electron` node:test checks (115+) + `npm run lint` (4 known baseline warnings — no new ones allowed) + `CI=true node scripts/ui-qa.mjs` (27 single-instance scenarios) + generic `npm run build` + CI workflow on every push/PR + release workflow running the same checks before publish. Interactive/network sync checks: `npm run qa:ui:sync` (`sync-invite-join-rooms`, `sync-chat-catchup`, optional `--peer-tiles` peer-tiles + `sync-single-camera-layout`).
+- **Gates:** Vitest (697 tests at last count; see `PROJECT.md` §11 for verified counts) + `npm run test:electron` node:test checks (115) + `npm --prefix cloudflare/whisper-worker test` (27 checks) + `npm run lint` (4 known baseline warnings — no new ones allowed) + `CI=true node scripts/ui-qa.mjs` (33 single-instance scenarios incl. `agents.mjs`, `chat-badges.mjs`, `connections.mjs`) + generic `npm run build` + CI workflow on every push/PR + release workflow running the same checks before publish. Interactive/network sync checks: `npm run qa:ui:sync` (`sync-invite-join-rooms`, `sync-presence-chat`, `sync-chat-catchup`, `sync-agent-rename`, optional `--peer-tiles` peer-tiles + `sync-single-camera-layout`).
+- **Docs screenshots should use the QA harness, not the live app.**
+  `node scripts/ui-qa/capture-docs.mjs` spawns its own Xvfb + throwaway HOME and seeds fake crews/messages/connections (including a downscaled `docs/images/flux-demo.jpg` chat image) before writing `docs/images/*`. Seed a fake camera device with no active channel for the Settings shot so the host device list never leaks into docs; never capture the live profile/room/invite.
 - **Release gotchas:** CI runners lack git identity (`gitRunner.check.cjs`
   failed on rebase tests until the test rig set user.name/email and
   `core.autocrlf=false`); Linux/Windows matrices need CRLF-safe reads.
@@ -238,7 +255,8 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 | Cloudflare Workers AI 405 | GET `/ai/v1/models` doesn't exist (405) | Probe+Fetch via `/ai/models/search`; chat via `/ai/v1/chat/completions` (`execPath`) |
 | GitHub Models template dead | GitHub retired GitHub Models Jul 30 2026 | Removed template; GitHub MCP remains |
 | Gemini "free image" assumption | All Gemini image models have **no free API tier** (billing required); `gemini-2.5-flash-image` deprecated (shutdown Mar 2027) | Default to `gemini-3.1-flash-lite-image`; hint says paid only; separate free/billed text connections |
-| Can't edit key / old name stuck / no scroll after provider pick | Edit focused details at bottom; provider switch kept name; field below fold | Focus+center the key input; rename untouched names; scroll to URL field on template pick |
+| Can't edit key / old name stuck / no scroll after provider pick | Edit focused details at bottom; provider switch auto-renamed existing connection; field below fold | Focus+center the key input; prefill untouched name/model only for new connections, never rename an existing edit; scroll to URL field on template pick; separate AI display identity via optional `agentName` |
+| Two connections fighting over the same agent name | `agentName` is a display identity, not just a label alias | Validate uniqueness per device case-insensitively across display+legacy names; reject duplicate saves clearly; keep `via <connection>` binding |
 | LAN probes blocked by CORS | Renderer fetch subject to CORS | Main-process `net:fetch` proxy (GET/POST, header caps, coded errors) |
 | Image response truncated | `net:fetch` cap 1 MB | Raised to 12 MB for base64 image replies |
 | Model list actually fetched every time | Refetched on every panel open | 24 h per-connection cache with URL/template/key signature; explicit refresh |

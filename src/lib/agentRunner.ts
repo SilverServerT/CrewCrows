@@ -28,6 +28,7 @@ import {
   OPENCODE_EXEC_TIMEOUT_MS,
   runOpenCodeJob,
 } from "./opencodeExec";
+import { composeAgentSystemPrompt } from "./agentIdentity";
 
 export type {
   AgentMcpServer,
@@ -57,6 +58,15 @@ export type RunAgentJobForConnectionInput = {
   connection: ConnectionEntry;
   secret?: ConnectionSecret;
   prompt: string;
+  /** Custom AI agent display name injected into the identity system prompt. */
+  agentName?: string;
+  /** Crew name injected into the identity system prompt. */
+  crewName?: string;
+};
+
+type RunAgentIdentity = {
+  agentName?: string;
+  crewName?: string;
 };
 
 export type RunAgentJobForConnectionDeps = AgentTransportDeps & {
@@ -208,6 +218,7 @@ async function runOllamaAdapter(
   prompt: string,
   deps: RunAgentJobForConnectionDeps,
   toolset?: AgentToolset,
+  identity: RunAgentIdentity = {},
 ): Promise<string> {
   const model = requireModel(connection);
   const base = connection.url.replace(/\/+$/, "");
@@ -217,12 +228,15 @@ async function runOllamaAdapter(
   };
   const hasTools = Boolean(toolset && toolset.definitions.length > 0);
   const tools = toolset?.definitions ?? [];
-  const messages: Array<Record<string, unknown>> = hasTools
-    ? [
-        { role: "system", content: TOOL_SYSTEM_PROMPT },
-        { role: "user", content: prompt },
-      ]
-    : [{ role: "user", content: prompt }];
+  const systemPrompt = composeAgentSystemPrompt({
+    agentName: identity.agentName,
+    crewName: identity.crewName,
+    extra: hasTools ? TOOL_SYSTEM_PROMPT : undefined,
+  });
+  const messages: Array<Record<string, unknown>> = [
+    ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
+    { role: "user", content: prompt },
+  ];
   let totalToolCalls = 0;
 
   for (let iteration = 0; iteration < MAX_AGENT_TOOL_ITERATIONS; iteration += 1) {
@@ -491,6 +505,7 @@ async function runOpenAiCompatAdapter(
   prompt: string,
   deps: RunAgentJobForConnectionDeps,
   toolset?: AgentToolset,
+  identity: RunAgentIdentity = {},
 ): Promise<string> {
   const model = requireModel(connection);
   const url = openAiCompatChatUrl(connection.url, template);
@@ -500,12 +515,15 @@ async function runOpenAiCompatAdapter(
   };
   const hasTools = Boolean(toolset && toolset.definitions.length > 0);
   const tools = toolset?.definitions ?? [];
-  const messages: Array<Record<string, unknown>> = hasTools
-    ? [
-        { role: "system", content: TOOL_SYSTEM_PROMPT },
-        { role: "user", content: prompt },
-      ]
-    : [{ role: "user", content: prompt }];
+  const systemPrompt = composeAgentSystemPrompt({
+    agentName: identity.agentName,
+    crewName: identity.crewName,
+    extra: hasTools ? TOOL_SYSTEM_PROMPT : undefined,
+  });
+  const messages: Array<Record<string, unknown>> = [
+    ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
+    { role: "user", content: prompt },
+  ];
   let totalToolCalls = 0;
 
   for (let iteration = 0; iteration < MAX_AGENT_TOOL_ITERATIONS; iteration += 1) {
@@ -618,6 +636,7 @@ async function runAnthropicAdapter(
   prompt: string,
   deps: RunAgentJobForConnectionDeps,
   toolset?: AgentToolset,
+  identity: RunAgentIdentity = {},
 ): Promise<string> {
   const model = requireModel(connection);
   const url = anthropicMessagesUrl(connection.url);
@@ -634,6 +653,17 @@ async function runAnthropicAdapter(
   };
   const hasTools = Boolean(toolset && toolset.definitions.length > 0);
   const tools = toolset?.definitions ?? [];
+  const identityPrompt = composeAgentSystemPrompt({
+    agentName: identity.agentName,
+    crewName: identity.crewName,
+  });
+  const systemPrompt = identityPrompt
+    ? composeAgentSystemPrompt({
+        agentName: identity.agentName,
+        crewName: identity.crewName,
+        extra: hasTools ? TOOL_SYSTEM_PROMPT : undefined,
+      })
+    : undefined;
   const messages: Array<Record<string, unknown>> = [
     { role: "user", content: prompt },
   ];
@@ -644,6 +674,7 @@ async function runAnthropicAdapter(
       model,
       max_tokens: 2048,
       messages,
+      ...(systemPrompt ? { system: systemPrompt } : {}),
     };
     if (hasTools) {
       body.tools = tools.map((tool) => ({
@@ -740,6 +771,10 @@ export async function runAgentJobForConnection(
   const { connection, secret, prompt } = input;
   const template = resolveTemplate(connection, deps);
   const adapter = connectionExecAdapter(connection, template);
+  const identity: RunAgentIdentity = {
+    agentName: input.agentName,
+    crewName: input.crewName,
+  };
   switch (adapter) {
     case "ollama": {
       const toolset = await collectJobToolset(deps);
@@ -750,6 +785,7 @@ export async function runAgentJobForConnection(
         prompt,
         deps,
         toolset,
+        identity,
       );
     }
     case "openai-compat": {
@@ -761,6 +797,7 @@ export async function runAgentJobForConnection(
         prompt,
         deps,
         toolset,
+        identity,
       );
     }
     case "anthropic": {
@@ -772,14 +809,22 @@ export async function runAgentJobForConnection(
         prompt,
         deps,
         toolset,
+        identity,
       );
     }
-    case "opencode":
+    case "opencode": {
+      const identityPrompt = composeAgentSystemPrompt({
+        agentName: input.agentName,
+        crewName: input.crewName,
+      });
+      const jobPrompt = identityPrompt
+        ? `${identityPrompt}\n\n${prompt}`
+        : prompt;
       return runOpenCodeJob(
         {
           baseUrl: connection.url,
           connectionId: connection.id,
-          prompt,
+          prompt: jobPrompt,
           model: connection.model?.trim() || undefined,
           secret: secret?.secret,
           username: secret?.username,
@@ -793,6 +838,7 @@ export async function runAgentJobForConnection(
           sleep: deps.sleep,
         },
       );
+    }
     case "mcp":
       throw new AgentExecError(
         "unsupported",

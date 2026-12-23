@@ -1146,3 +1146,178 @@ describe("joinUrlPath query preservation", () => {
     );
   });
 });
+
+describe("connection agentName", () => {
+  it("trims a custom AI agent name, omits empty, and rejects invalid values", () => {
+    const ok = validateConnection({
+      ...baseInput,
+      kind: "llm",
+      agentName: "  Crowly  ",
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value.agentName).toBe("Crowly");
+
+    const empty = validateConnection({
+      ...baseInput,
+      kind: "llm",
+      agentName: "   ",
+    });
+    expect(empty.ok).toBe(true);
+    if (empty.ok) expect(empty.value).not.toHaveProperty("agentName");
+
+    expect(
+      validateConnection({
+        ...baseInput,
+        kind: "llm",
+        agentName: "x".repeat(61),
+      }),
+    ).toEqual({ ok: false, error: "AI agent name is too long (max 60)." });
+
+    for (const bad of ["Line\nBreak", "Tab\tName", "Null\u0000Byte", "Bell\u0007"]) {
+      const res = validateConnection({
+        ...baseInput,
+        kind: "llm",
+        agentName: bad,
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: "AI agent name can't contain newlines or control characters.",
+      });
+    }
+
+    expect(
+      validateConnection({
+        ...baseInput,
+        kind: "llm",
+        agentName: 42 as unknown as string,
+      }),
+    ).toEqual({ ok: false, error: "AI agent name is invalid." });
+  });
+
+  it("round-trips agentName through storage and drops invalid stored values fail-soft", () => {
+    const added = addConnection([], {
+      name: "Ollama PC",
+      kind: "llm",
+      url: "http://localhost:11434",
+      agentName: "  Crowly  ",
+    });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.connection.agentName).toBe("Crowly");
+    const store = fakeStorage();
+    saveConnections(added.connections, store);
+    expect(loadConnections(store)[0]?.agentName).toBe("Crowly");
+    expect(connectionToBridgeExport(added.connection)).not.toHaveProperty(
+      "agentName",
+    );
+
+    for (const badAgentName of ["Bad\nName", "x".repeat(61), 99]) {
+      const badStore = fakeStorage({
+        "crew.connections.v1": JSON.stringify([
+          {
+            id: "conn-1",
+            name: "Kept",
+            kind: "llm",
+            url: "https://kept.example/v1",
+            agentName: badAgentName,
+          },
+        ]),
+      });
+      const loaded = loadConnections(badStore);
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0]?.name).toBe("Kept");
+      expect(loaded[0]?.agentName).toBeUndefined();
+    }
+  });
+
+  it("rejects duplicate agent display names case-insensitively on add/update", () => {
+    const first = addConnection([], {
+      name: "Endpoint A",
+      kind: "llm",
+      url: "https://a.example/v1",
+      agentName: "Crowly",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    const dupeAgent = addConnection(first.connections, {
+      name: "Endpoint B",
+      kind: "llm",
+      url: "https://b.example/v1",
+      agentName: " crowly ",
+    });
+    expect(dupeAgent).toEqual({
+      ok: false,
+      error: "Another connection already uses that AI agent name.",
+    });
+
+    const collidesWithName = addConnection(first.connections, {
+      name: "Different Endpoint",
+      kind: "llm",
+      url: "https://c.example/v1",
+      agentName: "Endpoint A",
+    });
+    expect(collidesWithName).toEqual({
+      ok: false,
+      error: "Another connection already uses that AI agent name.",
+    });
+
+    const plain = addConnection(first.connections, {
+      name: "Plain Agent",
+      kind: "llm",
+      url: "https://plain.example/v1",
+    });
+    expect(plain.ok).toBe(true);
+    if (!plain.ok) return;
+
+    const fallbackCollides = addConnection(plain.connections, {
+      name: "Another",
+      kind: "llm",
+      url: "https://another.example/v1",
+      agentName: "plain agent",
+    });
+    expect(fallbackCollides).toEqual({
+      ok: false,
+      error: "Another connection already uses that AI agent name.",
+    });
+
+    // Updating self without changing its agent name is allowed.
+    const selfUpdate = updateConnection(
+      plain.connections,
+      plain.connection.id,
+      {
+        name: "Plain Agent",
+        kind: "llm",
+        url: "https://plain.example/v1",
+        note: "still mine",
+      },
+    );
+    expect(selfUpdate.ok).toBe(true);
+
+    const collideOnUpdate = updateConnection(
+      plain.connections,
+      plain.connection.id,
+      {
+        name: "Plain Agent",
+        kind: "llm",
+        url: "https://plain.example/v1",
+        agentName: "Crowly",
+      },
+    );
+    expect(collideOnUpdate).toEqual({
+      ok: false,
+      error: "Another connection already uses that AI agent name.",
+    });
+
+    // Existing kind+url+name duplicate detection still takes precedence.
+    const exactDupe = addConnection(first.connections, {
+      name: "endpoint a",
+      kind: "llm",
+      url: "https://a.example/v1",
+    });
+    expect(exactDupe).toEqual({
+      ok: false,
+      error: "That connection already exists.",
+    });
+  });
+});

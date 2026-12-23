@@ -114,6 +114,12 @@
   overflow-wrap: anywhere;
 }
 
+.connections__binding {
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
 .connections__url {
   display: block;
   overflow: hidden;
