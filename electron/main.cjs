@@ -400,15 +400,19 @@ function setMainPinned(pinned) {
   return mainPinned;
 }
 
+const MAIN_WINDOW_MIN_WIDTH = 1020;
+
 function createMainWindow(pinned) {
   mainPinned = pinned;
   const win = new BrowserWindow({
     title: "CrewCrows",
-    width: cli.width || 1180,
+    // Enforce the chat-minimum layout rule at launch too (sidebar 280 +
+    // locked stage 380 + chat minimum 300 = 960 content px).
+    width: Math.max(cli.width || 1180, MAIN_WINDOW_MIN_WIDTH),
     height: cli.height || 760,
     ...(cli.x !== null ? { x: cli.x } : {}),
     ...(cli.y !== null ? { y: cli.y } : {}),
-    minWidth: 1020,
+    minWidth: MAIN_WINDOW_MIN_WIDTH,
     minHeight: 520,
     icon: resolveIcon(),
     backgroundColor: "#14211c",

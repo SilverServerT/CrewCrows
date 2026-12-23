@@ -696,6 +696,14 @@ export default [
       });
       const wide = await ctx.stageMetrics();
       await ctx.cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 1600,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await ctx.waitFor(`window.innerWidth === 1600`, 2500);
+      const wider = await ctx.stageMetrics();
+      await ctx.cdp.send("Emulation.setDeviceMetricsOverride", {
         width: 1024,
         height: 768,
         deviceScaleFactor: 1,
@@ -706,22 +714,39 @@ export default [
       const resizer = await ctx.evaluate(
         `getComputedStyle(document.querySelector(".chat__resizer")).display`,
       );
+      // Collapsed sidebar: stage stays locked, chat takes the extra width.
+      const collapseIndex = await ctx.evaluate(
+        `[...document.querySelectorAll(".sidebar button")].findIndex((b) => b.getAttribute("aria-label") === "Collapse sidebar")`,
+      );
+      let collapsed = null;
+      let collapsedStage = null;
+      if (collapseIndex >= 0) {
+        await ctx.click(".sidebar button", collapseIndex);
+        await ctx.waitFor(
+          `Boolean(document.querySelector(".shell--collapsed"))`,
+          2500,
+        );
+        collapsed = await ctx.evaluate(
+          `getComputedStyle(document.querySelector(".chat__resizer")).display`,
+        );
+        collapsedStage = await ctx.stageMetrics();
+      }
       return {
         checks: [
           assert(
-            wide.stage && narrow.stage && near(wide.stage.width, 380, 2) && near(narrow.stage.width, 380, 2),
-            "camera stage width stays locked at 380px across window widths",
-            { wideStage: wide.stage?.width, narrowStage: narrow.stage?.width },
+            wide.stage && wider.stage && narrow.stage && near(wide.stage.width, 380, 2) && near(wider.stage.width, 380, 2) && near(narrow.stage.width, 380, 2),
+            "camera stage width stays locked at 380px across 1024/1440/1600px windows",
+            { wideStage: wide.stage?.width, widerStage: wider.stage?.width, narrowStage: narrow.stage?.width },
           ),
           assert(
-            wide.chat && narrow.chat && wide.chat.width > narrow.chat.width + 50,
-            "chat column absorbs the window resize (shrinks with window)",
-            { wideChat: wide.chat?.width, narrowChat: narrow.chat?.width },
+            wide.chat && wider.chat && narrow.chat && wider.chat.width > wide.chat.width + 100 && wide.chat.width > narrow.chat.width + 50,
+            "chat column grows and shrinks with the window instead of the stage",
+            { narrowChat: narrow.chat?.width, wideChat: wide.chat?.width, widerChat: wider.chat?.width },
           ),
           assert(
-            narrow.chat && narrow.chat.width >= 300 && near(narrow.chat.width, narrow.stageRow.width - narrow.stage.width, 2),
-            "chat column keeps its 300px logical minimum and fills remaining row width",
-            { chat: narrow.chat?.width, row: narrow.stageRow?.width, stage: narrow.stage?.width },
+            narrow.chat && narrow.chat.width >= 300 && near(narrow.chat.width, narrow.stageRow.width - narrow.stage.width, 2) && wider.chat && near(wider.chat.width, wider.stageRow.width - wider.stage.width, 2),
+            "chat column fills remaining row width and keeps its 300px logical minimum",
+            { chat: narrow.chat?.width, row: narrow.stageRow?.width, stage: narrow.stage?.width, widerChat: wider.chat?.width },
           ),
           assert(
             narrow.doc.scrollWidth <= narrow.viewport.width + 1 && narrow.controls && narrow.controls.bottom <= narrow.viewport.height + 1,
@@ -732,6 +757,20 @@ export default [
             resizer === "none",
             "manual chat resizer is hidden while the stage width is locked",
             { resizer },
+          ),
+          assert(
+            collapsedStage &&
+              near(collapsedStage.stage.width, 380, 2) &&
+              collapsedStage.chat.width > narrow.chat.width + 150 &&
+              collapsedStage.doc.scrollWidth <= collapsedStage.viewport.width + 1 &&
+              collapsed === "none",
+            "Collapsing the sidebar grows chat while stage remains locked at 380px",
+            {
+              collapsed,
+              stage: collapsedStage?.stage?.width,
+              chat: collapsedStage?.chat?.width,
+              doc: collapsedStage?.doc,
+            },
           ),
         ],
       };
