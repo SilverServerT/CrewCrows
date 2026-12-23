@@ -116,6 +116,11 @@ Done and committed (verify via `git log` in each repo; recent first):
   Whisper): optional token-gated LAN `POST /whisper` endpoint for external
   agents (e.g. Home Assistant OpenCode CLI) — text only, owner-private playback
   via ElevenLabs by default, `public: true` publishes to the active VDO channel.
+  **Crew sounds** (`src/lib/uiSounds.ts` + `public/sounds/{whisper,startup}.mp3`):
+  soft crow/woodland-themed ElevenLabs Sound Effects (whisper/agent-reply chime
+  + app-startup jingle) with Settings → Audio master toggle, volume, per-sound
+  toggles and Test previews; other events stay silent.
+
   **Cloud whisper** (`cloudflare/whisper-worker/` + `useCloudWhisper` /
   `cloudWhisperConfig`): Cloudflare Worker + Durable Object, per-crew outbound
   WSS from Crew with per-user tokens (`send`/`receive`/`public`, `targetOwner`
@@ -149,7 +154,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: **520 Vitest** (fork) / **517** (Crew) + 80 `node:test` checks
+Tests: **526 Vitest** (fork) / **523** (Crew) + 80 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
 only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
@@ -308,7 +313,7 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 520 Vitest (fork) / 517 (Crew) +
+  verified in Crew. Every commit green: 526 Vitest (fork) / 523 (Crew) +
   80 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
@@ -368,5 +373,5 @@ Known loose ends:
   available, plaintext fallback otherwise.
 - **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
   local backup bundles in `~/Projects/crew-backups/`.
-- Tests: 520 Vitest (fork) / 517 (Crew) + 80 node:test checks, lint 4 baseline
+- Tests: 526 Vitest (fork) / 523 (Crew) + 80 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

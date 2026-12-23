@@ -15,6 +15,7 @@ import { SidebarHeader } from "./SidebarHeader";
 import { SidebarMembers } from "./SidebarMembers";
 import { SidebarSettings } from "./SidebarSettings";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
+import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
 import type {
   AudioFilters,
   VdoDevice,
@@ -53,6 +54,9 @@ type Props = {
   copyLink: string;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
+  soundSettings: UiSoundSettings;
+  onChangeSoundSettings: (settings: UiSoundSettings) => void;
+  onTestSound: (event: UiSoundEvent) => void;
   videoDevices: VdoDevice[];
   selectedCamId: string | null;
   onSelectCam: (deviceId: string | null, label: string | null) => void;
@@ -113,6 +117,9 @@ export function Sidebar({
   copyLink,
   audioFilters,
   onToggleAudioFilter,
+  soundSettings,
+  onChangeSoundSettings,
+  onTestSound,
   videoDevices,
   selectedCamId,
   onSelectCam,
@@ -437,6 +444,9 @@ export function Sidebar({
           onSelectMic={onSelectMic}
           audioFilters={audioFilters}
           onToggleAudioFilter={onToggleAudioFilter}
+          soundSettings={soundSettings}
+          onChangeSoundSettings={onChangeSoundSettings}
+          onTestSound={onTestSound}
           videoDevices={videoDevices}
           selectedCamId={selectedCamId}
           onSelectCam={onSelectCam}

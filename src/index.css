@@ -1630,6 +1630,58 @@ button {
   cursor: not-allowed;
 }
 
+.sound-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
+.sound-volume {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.sound-volume input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent-text, var(--accent));
+}
+
+.sound-volume input[type="range"]:disabled {
+  opacity: 0.45;
+}
+
+.sound-volume__value {
+  min-width: 2.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sound-events {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.sound-event-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sound-event-test {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.74rem;
+}
+
 .name-edit {
   display: flex;
   flex-wrap: wrap;

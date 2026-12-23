@@ -4,6 +4,7 @@ import { applyAccent, loadAccent } from "./lib/accent";
 import { applyThemeMode, loadThemeMode, resolveTheme } from "./lib/theme";
 import { config } from "./config";
 import { getDesktop } from "./lib/desktop";
+import { loadUiSoundSettings, playUiSound } from "./lib/uiSounds";
 import { AppShell } from "./components/AppShell";
 import { InviteGate } from "./components/InviteGate";
 import { StartScreen } from "./components/StartScreen";
@@ -48,6 +49,14 @@ export default function App() {
     const mode = loadThemeMode();
     applyAccent(loadAccent(), resolveTheme(mode));
     applyThemeMode(mode);
+  }, []);
+
+  // One-shot crow jingle on app startup (respects Settings → Audio toggles).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      playUiSound("startup", loadUiSoundSettings());
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {

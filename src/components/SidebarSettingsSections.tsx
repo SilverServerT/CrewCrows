@@ -10,6 +10,11 @@ import type { VideoQualityId } from "../lib/vdo";
 import { MicTester } from "./MicTester";
 import type { AudioFilters, VdoDevice } from "../lib/vdo";
 import { isVirtualCamera } from "../lib/obsCamera";
+import {
+  UI_SOUND_EVENT_META,
+  type UiSoundEvent,
+  type UiSoundSettings,
+} from "../lib/uiSounds";
 
 // Radiogroup keyboard pattern: only the checked option is a tab stop;
 // arrow/Home/End keys move focus and selection together (wraps).
@@ -263,6 +268,9 @@ type AudioProps = {
   onSelectMic: (deviceId: string | null, label: string | null) => void;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
+  soundSettings: UiSoundSettings;
+  onChangeSoundSettings: (settings: UiSoundSettings) => void;
+  onTestSound: (event: UiSoundEvent) => void;
 };
 
 export function AudioSection({
@@ -271,6 +279,9 @@ export function AudioSection({
   onSelectMic,
   audioFilters,
   onToggleAudioFilter,
+  soundSettings,
+  onChangeSoundSettings,
+  onTestSound,
 }: AudioProps) {
   return (
     <div className="sidebar__section" id="settings-section-audio">
@@ -335,6 +346,79 @@ export function AudioSection({
             <span>Pro audio</span>
           </label>
         </div>
+      <h3 className="sidebar__label">Crew sounds</h3>
+      <p className="sound-hint">
+        Soft notification sounds generated with ElevenLabs.
+      </p>
+      <div className="audio-filters">
+        <label className="audio-filter">
+          <input
+            type="checkbox"
+            checked={soundSettings.enabled}
+            onChange={(e) =>
+              onChangeSoundSettings({
+                ...soundSettings,
+                enabled: e.target.checked,
+              })
+            }
+          />
+          <span>Notification sounds</span>
+        </label>
+      </div>
+      <div className="sound-volume">
+        <label htmlFor="crew-sound-volume">Volume</label>
+        <input
+          id="crew-sound-volume"
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={Math.round(soundSettings.volume * 100)}
+          disabled={!soundSettings.enabled}
+          aria-label="Notification sound volume"
+          onChange={(e) =>
+            onChangeSoundSettings({
+              ...soundSettings,
+              volume: Number(e.target.value) / 100,
+            })
+          }
+        />
+        <span className="sound-volume__value">
+          {Math.round(soundSettings.volume * 100)}%
+        </span>
+      </div>
+      <div className="sound-events">
+        {UI_SOUND_EVENT_META.map((meta) => (
+          <div className="sound-event-row" key={meta.id}>
+            <label className="audio-filter" title={meta.description}>
+              <input
+                type="checkbox"
+                checked={soundSettings.events[meta.id]}
+                disabled={!soundSettings.enabled}
+                onChange={(e) =>
+                  onChangeSoundSettings({
+                    ...soundSettings,
+                    events: {
+                      ...soundSettings.events,
+                      [meta.id]: e.target.checked,
+                    },
+                  })
+                }
+              />
+              <span>{meta.label}</span>
+            </label>
+            <button
+              type="button"
+              className="btn btn--ghost sound-event-test"
+              onClick={() => onTestSound(meta.id)}
+              disabled={!soundSettings.enabled}
+              aria-label={`Test ${meta.label} sound`}
+            >
+              Test
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

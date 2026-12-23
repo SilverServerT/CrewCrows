@@ -113,6 +113,13 @@ import {
   type MediaCapReason,
 } from "../lib/mediaCaps";
 import {
+  loadUiSoundSettings,
+  playUiSound,
+  saveUiSoundSettings,
+  type UiSoundEvent,
+  type UiSoundSettings,
+} from "../lib/uiSounds";
+import {
   reconcileTileSlots,
   TILE_ABSENT_GRACE_MS,
   type TileSlot,
@@ -432,6 +439,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     selectedMainCam?.deviceId ?? physicalVideoDevices[0]?.deviceId;
   const [typingUsers, setTypingUsers] = useState<Record<string, number>>({});
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
+  const [uiSoundSettings, setUiSoundSettings] =
+    useState<UiSoundSettings>(loadUiSoundSettings);
+  const uiSoundSettingsRef = useRef(uiSoundSettings);
+  useEffect(() => {
+    uiSoundSettingsRef.current = uiSoundSettings;
+  }, [uiSoundSettings]);
+  const playSound = useCallback((event: UiSoundEvent) => {
+    playUiSound(event, uiSoundSettingsRef.current);
+  }, []);
+  const changeUiSoundSettings = useCallback((next: UiSoundSettings) => {
+    const saved = saveUiSoundSettings(next);
+    uiSoundSettingsRef.current = saved;
+    setUiSoundSettings(saved);
+  }, []);
+  const testUiSound = useCallback((event: UiSoundEvent) => {
+    playUiSound(event, uiSoundSettingsRef.current, { force: true });
+  }, []);
   const [videoAspect, setVideoAspect] = useState<string | null>(() => {
     try {
       return localStorage.getItem("crew.videoAspect.v1") || null;
@@ -1041,9 +1065,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         },
         channelId,
       );
+      if (result.owner === sessionRef.current.displayName) {
+        playSound("whisper");
+      }
       agentSpeechRef.current?.(result);
     },
-    [appendChat],
+    [appendChat, playSound],
   );
 
   const executeAgentJob = useCallback(
@@ -2066,6 +2093,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       whisperSeenRef.current.add(job.id);
       const text = job.text.trim();
       if (!text) return;
+      playSound("whisper");
       void (async () => {
         if (job.public) {
           const channelId = job.channelId ?? channelIdRef.current;
@@ -2094,7 +2122,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
       })();
     },
-    [desktop, speakAuto, speakPublic],
+    [desktop, playSound, speakAuto, speakPublic],
   );
 
   useEffect(() => {
@@ -3635,6 +3663,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onToggleFaceCrop={toggleFaceCrop}
         audioFilters={audioFilters}
         onToggleAudioFilter={toggleAudioFilter}
+        soundSettings={uiSoundSettings}
+        onChangeSoundSettings={changeUiSoundSettings}
+        onTestSound={testUiSound}
         selfName={session.displayName}
         onSelectChannel={joinChannel}
         onSignOut={handleSignOut}

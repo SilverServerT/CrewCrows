@@ -19,6 +19,7 @@ import type {
   AudioFilters,
   VdoDevice,
 } from "../lib/vdo";
+import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
 import {
   AppearanceSection,
   AudioSection,
@@ -50,6 +51,9 @@ type Props = {
   onSelectMic: (deviceId: string | null, label: string | null) => void;
   audioFilters: AudioFilters;
   onToggleAudioFilter: (key: keyof AudioFilters, enabled: boolean) => void;
+  soundSettings: UiSoundSettings;
+  onChangeSoundSettings: (settings: UiSoundSettings) => void;
+  onTestSound: (event: UiSoundEvent) => void;
   videoDevices: VdoDevice[];
   selectedCamId: string | null;
   onSelectCam: (deviceId: string | null, label: string | null) => void;
@@ -89,6 +93,9 @@ export function SidebarSettings({
   onSelectMic,
   audioFilters,
   onToggleAudioFilter,
+  soundSettings,
+  onChangeSoundSettings,
+  onTestSound,
   videoDevices,
   selectedCamId,
   onSelectCam,
@@ -268,6 +275,9 @@ export function SidebarSettings({
             onSelectMic={onSelectMic}
             audioFilters={audioFilters}
             onToggleAudioFilter={onToggleAudioFilter}
+            soundSettings={soundSettings}
+            onChangeSoundSettings={onChangeSoundSettings}
+            onTestSound={onTestSound}
           />
 
           <div className="settings-group" id="settings-section-connections">
