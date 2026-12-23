@@ -542,6 +542,15 @@ export function isScreenShareLabel(label?: string): boolean {
 }
 
 /**
+ * Dedicated screen guests join a sibling group (`<channel>:screen`) so the
+ * main webcam mixer never renders them as an extra participant/tile; direct
+ * view URLs (chat preview, pop-out, tiles layout) still resolve them.
+ */
+export function screenGroupFor(channelId: string): string {
+  return `${channelId}:screen`;
+}
+
+/**
  * Hidden second-guest URL that publishes the OBS Virtual Camera device as
  * a camera feed (1080p tier for sharp text), separate from the main webcam
  * guest. Used for the OBS screen-share fallback without changing webcam.
@@ -557,7 +566,7 @@ export function buildObsShareUrl(opts: {
   url.searchParams.set("room", opts.room ?? config.vdoRoom);
   url.searchParams.set("password", opts.password ?? config.vdoPassword);
   url.searchParams.set("label", screenShareLabel(opts.displayName));
-  url.searchParams.set("group", opts.channel.id);
+  url.searchParams.set("group", screenGroupFor(opts.channel.id));
   url.searchParams.set("groupmode", "");
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");
@@ -596,7 +605,7 @@ export function buildScreenShareUrl(opts: {
   url.searchParams.set("room", opts.room ?? config.vdoRoom);
   url.searchParams.set("password", opts.password ?? config.vdoPassword);
   url.searchParams.set("label", screenShareLabel(opts.displayName));
-  url.searchParams.set("group", opts.channel.id);
+  url.searchParams.set("group", screenGroupFor(opts.channel.id));
   url.searchParams.set("groupmode", "");
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");

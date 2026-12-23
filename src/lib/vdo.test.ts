@@ -885,7 +885,7 @@ describe("dedicated screen-share guest", () => {
       }),
     );
     expect(url.searchParams.get("label")).toBe("Sam (screen)");
-    expect(url.searchParams.get("group")).toBe("general");
+    expect(url.searchParams.get("group")).toBe("general:screen");
     expect(url.searchParams.has("screenshare")).toBe(true);
     expect(url.searchParams.has("push")).toBe(true);
     expect(url.searchParams.get("audiodevice")).toBe("0");
@@ -966,7 +966,7 @@ describe("OBS second-guest screen fallback", () => {
       }),
     );
     expect(url.searchParams.get("label")).toBe("Sam (screen)");
-    expect(url.searchParams.get("group")).toBe("general");
+    expect(url.searchParams.get("group")).toBe("general:screen");
     expect(url.searchParams.get("videodevice")).toBe("obs-dev-123");
     expect(url.searchParams.has("webcam")).toBe(true);
     expect(url.searchParams.has("push")).toBe(true);

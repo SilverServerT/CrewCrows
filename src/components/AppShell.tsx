@@ -112,6 +112,7 @@ import {
   buildVdoUrl,
   isAgentGuest,
   isScreenShareLabel,
+  screenGroupFor,
   screenShareLabel,
   loadLayoutPreset,
   saveLayoutPreset,
@@ -430,10 +431,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       return humans;
     }
     return humans.filter((p) => {
+      const screenGroup = screenGroupFor(channel.id);
+      const inGroup = (groups: string[]) =>
+        groups.includes(channel.id) ||
+        (isScreenShareLabel(p.label) && groups.includes(screenGroup));
       const byId = p.streamID ? byStream[p.streamID] : undefined;
-      if (byId) return byId.includes(channel.id);
+      if (byId) return inGroup(byId);
       const byName = p.label ? byLabel[p.label.toLowerCase()] : undefined;
-      if (byName) return byName.includes(channel.id);
+      if (byName) return inGroup(byName);
       return true;
     });
   }, [peers, presenceGroups, channel]);
@@ -2940,7 +2945,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     if (!channel) return false;
     if (screenSharing) return true;
     return Object.values(presenceScreenStreams).some(
-      (s) => s.groups.includes(channel.id) && (s.active || s.screenshareUrl),
+      (s) =>
+        (s.groups.includes(channel.id) ||
+          s.groups.includes(screenGroupFor(channel.id))) &&
+        (s.active || s.screenshareUrl),
     );
   }, [channel, screenSharing, presenceScreenStreams]);
 
@@ -2950,8 +2958,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     if (!channel) return null;
     const ownLabel = screenShareLabel(session.displayName);
     const ownLower = ownLabel.toLowerCase();
+    const screenGroup = screenGroupFor(channel.id);
     const inChannel = Object.entries(presenceScreenStreams)
-      .filter(([, s]) => s.groups.includes(channel.id))
+      .filter(
+        ([, s]) =>
+          s.groups.includes(channel.id) || s.groups.includes(screenGroup),
+      )
       .map(([id, s]) => ({ id, ...s }));
     const ownPresence = inChannel.find(
       (s) => (s.label ?? "").toLowerCase() === ownLower,
@@ -4603,7 +4615,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           stagePopped={desktop ? stagePopped : null}
           onToggleStage={desktop ? toggleStage : null}
           onShareWindow={toggleShareWindow}
-          screenSharing={screenSharing}
+          screenSharing={screenMode === "native" && screenSharing}
           onToggleObsShare={toggleObsScreenShare}
           obsCamSharing={obsCamSharing}
         />
