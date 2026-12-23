@@ -21,6 +21,7 @@ import { shortBuildId } from "../lib/hotload";
 import {
   validateRoomProjectDraft,
 } from "../lib/roomProject";
+import { externalRepoLink, repoHostInfo } from "../lib/repoHost";
 import { LandingPanel } from "./LandingPanel";
 
 /** One preview tab: the dev-server tab, our published build, or a peer's. */
@@ -188,79 +189,6 @@ function saveProjectJoinSkip(map: Record<string, boolean>): void {
   }
 }
 
-type GithubRepoInfo = { owner: string; repo: string; webUrl: string };
-
-/** Parse github.com owner/repo from https/http or scp-like addresses. */
-function parseGithubRepo(repoUrl: string): GithubRepoInfo | null {
-  const raw = repoUrl.trim();
-  let owner = "";
-  let repo = "";
-  const scp = /^git@github\.com:([^/\s]+)\/([^/\s]+)$/i.exec(raw);
-  if (scp) {
-    owner = scp[1];
-    repo = scp[2];
-  } else {
-    try {
-      const parsed = new URL(raw);
-      if (
-        (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-        !parsed.username &&
-        !parsed.password &&
-        (parsed.hostname === "github.com" ||
-          parsed.hostname === "www.github.com")
-      ) {
-        const parts = parsed.pathname.split("/").filter(Boolean);
-        if (parts.length >= 2) {
-          owner = parts[0];
-          repo = parts[1];
-        }
-      }
-    } catch {
-      // Not a URL.
-    }
-  }
-  repo = repo.replace(/\.git$/i, "");
-  if (!owner || !repo) return null;
-  if (
-    !/^[A-Za-z0-9_.-]+$/.test(owner) ||
-    !/^[A-Za-z0-9_.-]+$/.test(repo) ||
-    owner === "." ||
-    owner === ".." ||
-    repo === "." ||
-    repo === ".."
-  ) {
-    return null;
-  }
-  return {
-    owner,
-    repo,
-    webUrl: `https://github.com/${owner}/${repo}`,
-  };
-}
-
-/** Safe external href for http/https repo URLs (github scp converted to https). */
-function safeExternalRepoLink(
-  repoUrl: string,
-): { href: string; label: string } | null {
-  const github = parseGithubRepo(repoUrl);
-  if (github) return { href: github.webUrl, label: "Open on GitHub ↗" };
-  const raw = repoUrl.trim();
-  if (!raw || /^git@/i.test(raw)) return null;
-  try {
-    const parsed = new URL(raw);
-    if (
-      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-      parsed.hostname &&
-      !parsed.username &&
-      !parsed.password
-    ) {
-      return { href: parsed.href, label: "Open repo ↗" };
-    }
-  } catch {
-    // Not a URL.
-  }
-  return null;
-}
 
 /**
  * Presentational live-preview panel for `code` channels. Embeds the
@@ -412,10 +340,9 @@ export function CodePanel({
   const showJoinSkipNotice = Boolean(
     canJoinProject && projectStatus == null && joinSkipped,
   );
-  const githubRepo = showJoinCard ? parseGithubRepo(repoUrl) : null;
-  const externalRepoLink = showJoinCard
-    ? safeExternalRepoLink(repoUrl)
-    : null;
+  const joinRepoInfo = showJoinCard ? repoHostInfo(repoUrl) : null;
+  const draftRepoInfo = repoHostInfo(projectDraft.repoUrl);
+  const joinRepoLink = showJoinCard ? externalRepoLink(repoUrl) : null;
   const joinCrew =
     showJoinCard && crewId
       ? (loadCrews().find((crew) => crew.id === crewId) ?? null)
@@ -440,7 +367,7 @@ export function CodePanel({
         if (!result.ok) {
           setCloneError(
             result.error ||
-              "Couldn't clone the repo — check your GitHub access and system git/SSH credentials. Choose another folder.",
+              "Couldn't clone the repo — check your repo access and system git/SSH credentials. Choose another folder.",
           );
           return;
         }
@@ -450,7 +377,7 @@ export function CodePanel({
       })
       .catch(() => {
         setCloneError(
-          "Couldn't clone the repo — check your GitHub access and system git/SSH credentials. Choose another folder.",
+          "Couldn't clone the repo — check your repo access and system git/SSH credentials. Choose another folder.",
         );
       })
       .finally(() => setCloningRepo(false));
@@ -796,14 +723,14 @@ export function CodePanel({
               </div>
               <div className="codepanel__join-repo">
                 <code className="codepanel__join-url">{repoUrl}</code>
-                {externalRepoLink ? (
+                {joinRepoLink ? (
                   <a
                     className="codepanel__link"
-                    href={externalRepoLink.href}
+                    href={joinRepoLink.href}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {externalRepoLink.label}
+                    {joinRepoLink.label}
                   </a>
                 ) : null}
               </div>
@@ -848,18 +775,36 @@ export function CodePanel({
                   {cloneError}
                 </p>
               ) : null}
-              {githubRepo ? (
+              {joinRepoInfo?.provider === "github" ? (
                 <p className="codepanel__join-note">
                   Private repo? Each crewmate needs GitHub access to it —{" "}
                   <a
                     className="codepanel__link"
-                    href={`https://github.com/${githubRepo.owner}/${githubRepo.repo}/settings/access`}
+                    href={joinRepoInfo.collaboratorUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
                     Manage collaborators on GitHub ↗
                   </a>
                   . CrewCrows never stores git credentials.
+                </p>
+              ) : joinRepoInfo?.provider === "gitea" ? (
+                <p className="codepanel__join-note">
+                  Private repo? Each crewmate needs Gitea access to it —{" "}
+                  <a
+                    className="codepanel__link"
+                    href={joinRepoInfo.collaboratorUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Manage collaborators on Gitea ↗
+                  </a>
+                  . CrewCrows never stores git credentials.
+                </p>
+              ) : joinRepoInfo ? (
+                <p className="codepanel__join-note">
+                  Private repo? Each crewmate needs repo access on this Git
+                  host. CrewCrows never stores git credentials.
                 </p>
               ) : null}
               {joinCrew ? (
@@ -873,8 +818,13 @@ export function CodePanel({
                   </button>
                   <p className="codepanel__join-note">
                     They join the crew, open this room, clone/bind the repo (or
-                    skip for chat/audio), and need GitHub collaborator access if
-                    private.
+                    skip for chat/audio), and need{" "}
+                    {joinRepoInfo?.provider === "github"
+                      ? "GitHub collaborator access"
+                      : joinRepoInfo?.provider === "gitea"
+                        ? "Gitea collaborator access"
+                        : "repo access"}{" "}
+                    if private.
                   </p>
                 </div>
               ) : null}
@@ -901,13 +851,13 @@ export function CodePanel({
                   onSubmit={handleSaveProject}
                 >
                 <label className="field">
-                  <span>Repo URL (this room only — any GitHub/Git repo)</span>
+                  <span>Repo URL (this room only — GitHub, Gitea or any Git host)</span>
                   <input
                     type="text"
                     inputMode="url"
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder="https://github.com/owner/project"
+                    placeholder="https://git.example/owner/project"
                     value={projectDraft.repoUrl}
                     onChange={(event) =>
                       setProjectDraft((d) => ({ ...d, repoUrl: event.target.value }))
@@ -1007,14 +957,36 @@ export function CodePanel({
                 <p className="codepanel__repo-status">
                   Shared with the crew as room metadata. Commands only run on this
                   device after you approve them here.{" "}
-                  <a
-                    className="codepanel__link"
-                    href="https://github.com/new"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    New on GitHub ↗
-                  </a>
+                  {draftRepoInfo?.provider === "gitea" ? (
+                    <a
+                      className="codepanel__link"
+                      href={draftRepoInfo.newRepoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      New on Gitea ↗
+                    </a>
+                  ) : draftRepoInfo && draftRepoInfo.provider !== "github" ? (
+                    draftRepoInfo.webUrl ? (
+                      <a
+                        className="codepanel__link"
+                        href={draftRepoInfo.webUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open repo ↗
+                      </a>
+                    ) : null
+                  ) : (
+                    <a
+                      className="codepanel__link"
+                      href="https://github.com/new"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      New on GitHub ↗
+                    </a>
+                  )}
                 </p>
                 </form>
               ) : (
