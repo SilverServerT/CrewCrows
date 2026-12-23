@@ -3891,16 +3891,36 @@ button {
   flex: none;
   display: inline-flex;
   align-items: center;
-  padding: 0.04rem 0.34rem;
-  margin-right: 0.12rem;
-  border-radius: 999px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-right: 0.4rem;
+  border-radius: 50%;
   border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
-  font-size: 0.62rem;
+  font-size: 0.56rem;
   font-weight: 800;
-  letter-spacing: 0.05em;
-  line-height: 1.2;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.chat__msg-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+
+.chat__msg-head .crow-avatar {
+  margin-right: 0;
+}
+
+.chat__msg-head .chat__ai-badge,
+.chat__msg-head .chat__time {
+  margin-right: 0;
 }
 .chat__agent-meta {
   margin-right: 0.35rem;
@@ -4368,6 +4388,10 @@ button {
 }
 
 .chat__ai-badge--image {
+  width: auto;
+  height: auto;
+  padding: 0.04rem 0.34rem;
+  border-radius: 999px;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }

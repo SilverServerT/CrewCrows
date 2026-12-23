@@ -494,28 +494,30 @@ export function ChatPanel({
               key={message.id}
               className={`chat__msg${message.self ? " chat__msg--self" : ""}`}
             >
-              <CrowAvatar name={message.from || "Peer"} size={24} />
-              <span className="chat__time">
-                {formatChatTime(message.time, time24h)}
+              <span className="chat__msg-head">
+                <CrowAvatar name={message.from || "Peer"} size={24} />
+                {message.agent ? (
+                  <span className="chat__ai-badge" title="AI agent">
+                    AI
+                  </span>
+                ) : null}
+                {message.aiImage ? (
+                  <span
+                    className="chat__ai-badge chat__ai-badge--image"
+                    title={
+                      message.aiImage.prompt
+                        ? `AI-generated image — prompt: ${message.aiImage.prompt}`
+                        : "AI-generated image"
+                    }
+                  >
+                    AI image
+                  </span>
+                ) : null}
+                <span className="chat__time">
+                  {formatChatTime(message.time, time24h)}
+                </span>
+                <span className="chat__from">{message.from}: </span>
               </span>
-              {message.agent ? (
-                <span className="chat__ai-badge" title="AI agent">
-                  AI
-                </span>
-              ) : null}
-              {message.aiImage ? (
-                <span
-                  className="chat__ai-badge chat__ai-badge--image"
-                  title={
-                    message.aiImage.prompt
-                      ? `AI-generated image — prompt: ${message.aiImage.prompt}`
-                      : "AI-generated image"
-                  }
-                >
-                  AI image
-                </span>
-              ) : null}
-              <span className="chat__from">{message.from}: </span>
               {message.agent ? (
                 <span
                   className="chat__agent-meta"
