@@ -13,6 +13,7 @@ import {
   useChatImageGen,
 } from "../hooks/useChatImageGen";
 import { useChatTts } from "../hooks/useChatTts";
+import { useAgentVoice } from "../hooks/useAgentVoice";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
 import {
@@ -979,6 +980,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const agentJobDedupeRef = useRef(new IdDedupe());
   const agentResultDedupeRef = useRef(new IdDedupe());
+  const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
+    null,
+  );
   // Serial execution chain: each job appends to the tail promise, so a
   // job arriving mid-execution (e.g. a chained follow-up from the job
   // currently running) can never be dropped by a busy-flag race.
@@ -1034,6 +1038,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         },
         channelId,
       );
+      agentSpeechRef.current?.(result);
     },
     [appendChat],
   );
@@ -1132,6 +1137,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         handle: agentHandleFor(conn),
         model: conn.model?.trim() || undefined,
         channelId: job.channelId,
+        public: conn.publicSpeech === true,
         text: errorText ? undefined : text,
         error: errorText,
         hops: job.hops,
@@ -2008,7 +2014,41 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
-  const { speakMessage, speakingMessageId, ttsError } = useChatTts();
+  const { speakMessage, speakAuto, speakingMessageId, ttsError } =
+    useChatTts();
+  const { speakPublic, voiceError } = useAgentVoice(
+    channel ? `${crew.id}:${channel.id}` : null,
+  );
+  const handleAgentSpeech = useCallback(
+    (result: CrewAgentResult) => {
+      const text = result.text?.trim();
+      if (!text) return;
+      if (result.owner !== sessionRef.current.displayName) return;
+      if (result.public) {
+        const channelId = result.channelId ?? channelIdRef.current;
+        if (!channelId) return;
+        const currentCrew = crewRef.current;
+        void speakPublic(
+          {
+            room: currentCrew.room,
+            password: currentCrew.password,
+            channelId,
+            agentName: result.from,
+          },
+          text,
+        );
+      } else {
+        void speakAuto(text);
+      }
+    },
+    [speakAuto, speakPublic],
+  );
+  useEffect(() => {
+    agentSpeechRef.current = handleAgentSpeech;
+    return () => {
+      agentSpeechRef.current = null;
+    };
+  }, [handleAgentSpeech]);
   // Consented screenshot sharing (desktop only): explicit composer
   // click → Chromium getDisplayMedia picker (the reliable path on
   // Linux; desktopCapturer enumeration proved flaky-to-hanging here,
@@ -3591,7 +3631,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onWarmImageConnections={desktop ? warmImageConnection : undefined}
             onSpeakMessage={desktop ? speakMessage : undefined}
             speakingMessageId={speakingMessageId}
-            ttsError={ttsError}
+            ttsError={ttsError || voiceError}
             getImageConnections={
               desktop
                 ? () =>

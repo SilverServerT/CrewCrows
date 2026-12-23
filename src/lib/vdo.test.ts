@@ -14,6 +14,8 @@ import {
   isLegacyScreenShareInGroup,
   isScreenStreamActive,
   isAgentGuest,
+  agentVoiceLabel,
+  isAgentVoiceLabel,
   isScreenShareLabel,
   screenShareLabel,
   buildObsShareUrl,
@@ -852,11 +854,18 @@ describe("agent guests are not people", () => {
     s4: { group: ["ai-chat"], label: "Bob", videoVisible: true },
   };
 
-  it("recognises legacy bridge/agent guest labels", () => {
+  it("recognises legacy bridge/agent guest labels and public agent voice", () => {
     expect(isAgentGuest("CrowAi", "CrowAi")).toBe(true);
     expect(isAgentGuest(undefined, "Ollama")).toBe(true);
     expect(isAgentGuest("s1", "Alice")).toBe(false);
     expect(isAgentGuest()).toBe(false);
+    expect(agentVoiceLabel("Ollama")).toBe("Ollama (voice)");
+    expect(isAgentVoiceLabel("Ollama (voice)")).toBe(true);
+    expect(isAgentGuest("crewvoice_1", "Ollama (voice)")).toBe(true);
+    expect(parsePresenceCounts({
+      ...details,
+      voice: { group: ["general"], label: "Ollama (voice)" },
+    })).toEqual({ general: 1, "ai-chat": 1 });
   });
 
   it("excludes agent guests from people and video counts", () => {

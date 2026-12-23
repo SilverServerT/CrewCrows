@@ -305,6 +305,27 @@ describe("agent job/result channelId attribution", () => {
     expect(parsed).not.toHaveProperty("channelId");
   });
 
+  it("round-trips the public speech flag on result envelopes", () => {
+    const result = buildCrewAgentResult({
+      jobId: "job-pub-1",
+      from: "Ollama",
+      owner: "Alice",
+      public: true,
+      text: "hello room",
+    });
+    expect(result?.public).toBe(true);
+    expect(parseCrewAgentResult({ sendData: { crewAgentResult: result } })).toEqual(
+      result,
+    );
+    const privateResult = buildCrewAgentResult({
+      jobId: "job-pub-2",
+      from: "Ollama",
+      owner: "Alice",
+      text: "just me",
+    });
+    expect(privateResult).not.toHaveProperty("public");
+  });
+
   it("carries channelId to chained follow-up jobs", () => {
     const base = buildCrewAgentJob({
       jobId: "job-chan-5",

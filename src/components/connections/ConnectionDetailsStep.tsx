@@ -22,6 +22,8 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
     setKind,
     enabledFlag,
     setEnabledFlag,
+    publicSpeech,
+    setPublicSpeech,
     agentHandle,
     setAgentHandle,
     template,
@@ -95,6 +97,18 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             Enabled — available to shared agents, image generation and speech
           </span>
         </label>
+        {kind === "llm" || kind === "agent" ? (
+          <label className="audio-filter">
+            <input
+              type="checkbox"
+              checked={publicSpeech}
+              onChange={(e) => setPublicSpeech(e.target.checked)}
+            />
+            <span>
+              Speak replies publicly in the voice room (VDO) — off = owner-only whisper
+            </span>
+          </label>
+        ) : null}
         <label className="field">
           <span>Short name for @mentions (optional)</span>
           <input

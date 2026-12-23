@@ -199,6 +199,8 @@ export type CrewAgentResult = {
   model?: string;
   /** Origin channel id echoed from the job (optional, newer clients). */
   channelId?: string;
+  /** True when this agent's replies are spoken publicly into the VDO room. */
+  public?: boolean;
   text: string;
   hops: number;
   ts: number;
@@ -298,6 +300,7 @@ export function buildCrewAgentResult(input: {
   handle?: string;
   model?: string;
   channelId?: string;
+  public?: boolean;
   text?: string;
   error?: string;
   hops?: number;
@@ -337,6 +340,7 @@ export function buildCrewAgentResult(input: {
     ...(handle ? { handle } : {}),
     ...(model ? { model } : {}),
     ...(channelId ? { channelId } : {}),
+    ...(input?.public === true ? { public: true } : {}),
     text,
     hops,
     ts,
@@ -391,6 +395,7 @@ export function parseCrewAgentResult(
     handle: typeof e.handle === "string" ? e.handle : undefined,
     model: typeof e.model === "string" ? e.model : undefined,
     channelId: typeof e.channelId === "string" ? e.channelId : undefined,
+    public: e.public === true,
     text: typeof e.text === "string" ? e.text : undefined,
     error: typeof e.error === "string" ? e.error : undefined,
     hops: typeof e.hops === "number" ? e.hops : undefined,

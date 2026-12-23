@@ -8,7 +8,15 @@
  * falling back to renderer fetch in browser/dev/tests.
  */
 
-import { joinUrlPath, type NetFetchFn } from "./connections";
+import { getSecret } from "./connectionSecrets";
+import {
+  isConnectionEnabled,
+  joinUrlPath,
+  loadConnections,
+  type ConnectionEntry,
+  type NetFetchFn,
+} from "./connections";
+import { templateById } from "./connectionTemplates";
 
 export const ELEVENLABS_TTS_MODEL = "eleven_multilingual_v2";
 export const ELEVENLABS_OUTPUT_FORMAT = "mp3_44100_128";
@@ -35,6 +43,30 @@ export type SynthesizeElevenLabsDeps = {
 export type SynthesizeElevenLabsResult =
   | { ok: true; audioBase64: string }
   | { ok: false; error: string };
+
+export type ReadySpeechResult =
+  | { ok: true; audioBase64: string; connection: ConnectionEntry }
+  | { ok: false; error: string };
+
+/**
+ * TTS connections usable for speech: enabled, ElevenLabs, and with a saved
+ * key (the template requires one).
+ */
+export function isTtsConnectionReady(c: ConnectionEntry): boolean {
+  if (c.kind !== "tts" || !isConnectionEnabled(c)) return false;
+  const template = templateById(c.templateId ?? undefined);
+  if (template?.auth.type === "none") return true;
+  return Boolean(getSecret(c.id)?.secret);
+}
+
+/** First enabled ElevenLabs connection with a saved key on this device. */
+export function findReadyTtsConnection(): ConnectionEntry | null {
+  return (
+    loadConnections().find(
+      (c) => c.templateId === "elevenlabs" && isTtsConnectionReady(c),
+    ) ?? null
+  );
+}
 
 export function elevenLabsSpeechEndpoint(
   baseUrl: string,
@@ -109,6 +141,47 @@ function statusError(status: number): string {
     return "rate limited (HTTP 429) — try again shortly.";
   }
   return `ElevenLabs answered HTTP ${status}.`;
+}
+
+/**
+ * Synthesize speech using a specific connection or the first ready ElevenLabs
+ * TTS connection on this device. Shared by chat speaker clicks, owner-only
+ * agent whispers, and public VDO room voice.
+ */
+export async function synthesizeReadySpeech(
+  text: string,
+  deps: SynthesizeElevenLabsDeps & { connection?: ConnectionEntry | null } = {},
+): Promise<ReadySpeechResult> {
+  const connection =
+    deps.connection === undefined ? findReadyTtsConnection() : deps.connection;
+  if (!connection) {
+    return {
+      ok: false,
+      error:
+        "Add an ElevenLabs TTS connection in Settings → Connections first (owner-only — runs on this device).",
+    };
+  }
+  const secret = getSecret(connection.id);
+  if (!secret?.secret) {
+    return {
+      ok: false,
+      error:
+        "That TTS connection has no API key saved — edit it in Settings → Connections.",
+    };
+  }
+  const result = await synthesizeElevenLabsSpeech(
+    {
+      baseUrl: connection.url,
+      voiceId:
+        (connection.model ?? "").trim() || DEFAULT_ELEVENLABS_VOICE_ID,
+      apiKey: secret.secret,
+      text,
+      modelId: ELEVENLABS_TTS_MODEL,
+    },
+    deps,
+  );
+  if (!result.ok) return result;
+  return { ...result, connection };
 }
 
 export async function synthesizeElevenLabsSpeech(

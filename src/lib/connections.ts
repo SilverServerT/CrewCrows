@@ -55,6 +55,8 @@ export type ConnectionEntry = {
   agentHandle?: string;
   /** Opt-in to per-connection group sharing (llm/agent only; absent = off). */
   shared?: boolean;
+  /** Agent replies spoken publicly into the active VDO room (absent = owner-only whisper). */
+  publicSpeech?: boolean;
 };
 
 export type ConnectionInput = {
@@ -69,6 +71,7 @@ export type ConnectionInput = {
   enabled?: boolean;
   agentHandle?: string;
   shared?: boolean;
+  publicSpeech?: boolean;
 };
 
 export type ConnectionValidation =
@@ -227,6 +230,10 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     return { ok: false, error: "Shared flag is invalid." };
   }
   const sharedOn = input.shared === true;
+  if (input.publicSpeech !== undefined && typeof input.publicSpeech !== "boolean") {
+    return { ok: false, error: "Public speech flag is invalid." };
+  }
+  const publicSpeechOn = input.publicSpeech === true;
   let agentHandle: string | undefined;
   if (input.agentHandle !== undefined) {
     if (typeof input.agentHandle !== "string") {
@@ -283,6 +290,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(enabledOff ? { enabled: false } : {}),
       ...(agentHandle ? { agentHandle } : {}),
       ...(sharedOn ? { shared: true } : {}),
+      ...(publicSpeechOn ? { publicSpeech: true } : {}),
     },
   };
 }
@@ -325,6 +333,8 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
     enabled: typeof c.enabled === "boolean" ? c.enabled : undefined,
     agentHandle: typeof c.agentHandle === "string" ? c.agentHandle : undefined,
     shared: typeof c.shared === "boolean" ? c.shared : undefined,
+    publicSpeech:
+      typeof c.publicSpeech === "boolean" ? c.publicSpeech : undefined,
   });
   if (!checked.ok) return null;
   return { id: c.id, ...checked.value };

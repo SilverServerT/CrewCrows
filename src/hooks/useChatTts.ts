@@ -1,35 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getSecret } from "../lib/connectionSecrets";
-import {
-  isConnectionEnabled,
-  loadConnections,
-  type ConnectionEntry,
-} from "../lib/connections";
-import { templateById } from "../lib/connectionTemplates";
-import {
-  DEFAULT_ELEVENLABS_VOICE_ID,
-  ELEVENLABS_TTS_MODEL,
-  synthesizeElevenLabsSpeech,
-} from "../lib/tts";
-
-/**
- * TTS connections usable for the chat speaker button: enabled, ElevenLabs,
- * and with a saved key (the template requires one).
- */
-export function isTtsConnectionReady(c: ConnectionEntry): boolean {
-  if (c.kind !== "tts" || !isConnectionEnabled(c)) return false;
-  const template = templateById(c.templateId ?? undefined);
-  if (template?.auth.type === "none") return true;
-  return Boolean(getSecret(c.id)?.secret);
-}
+import { synthesizeReadySpeech } from "../lib/tts";
 
 export type SpeakMessageResult = { ok: boolean; error?: string };
 
 /**
- * Owner-only chat speech: calls ElevenLabs with this device's saved key
- * only on an explicit speaker click, plays the returned audio locally,
- * and stops/replaces any previous utterance. Never shares the key or
- * sends anything to the crew.
+ * Owner-only chat speech: calls ElevenLabs with this device's saved key,
+ * plays the returned audio locally, and stops/replaces any previous
+ * utterance. Used for explicit speaker clicks and automatic owner-only
+ * agent whispers. Never shares the key or sends anything to the crew.
  */
 export function useChatTts() {
   const [speakingMessageId, setSpeakingMessageId] = useState<number | null>(
@@ -65,52 +43,27 @@ export function useChatTts() {
     [],
   );
 
-  const speakMessage = useCallback(
-    async (messageId: number, rawText: string): Promise<SpeakMessageResult> => {
-      if (speakingMessageId === messageId) {
-        stop();
-        return { ok: true };
-      }
+  const startSpeech = useCallback(
+    async (
+      rawText: string,
+      messageId: number | null,
+      opts: { silent?: boolean } = {},
+    ): Promise<SpeakMessageResult> => {
       stop();
       const text = typeof rawText === "string" ? rawText.trim() : "";
       if (!text) {
         const error = "Nothing to speak.";
-        setTtsError(error);
+        if (!opts.silent) setTtsError(error);
         return { ok: false, error };
       }
-      const all = loadConnections();
-      const conn = all.find(
-        (c) => c.templateId === "elevenlabs" && isTtsConnectionReady(c),
-      );
-      if (!conn) {
-        const error =
-          "Add an ElevenLabs TTS connection in Settings → Connections first (owner-only — runs on this device).";
-        setTtsError(error);
-        return { ok: false, error };
-      }
-      const secret = getSecret(conn.id);
-      if (!secret?.secret) {
-        const error =
-          "That TTS connection has no API key saved — edit it in Settings → Connections.";
-        setTtsError(error);
-        return { ok: false, error };
-      }
-      const voiceId =
-        (conn.model ?? "").trim() || DEFAULT_ELEVENLABS_VOICE_ID;
       const seq = ++seqRef.current;
       setTtsError(null);
-      setSpeakingMessageId(messageId);
-      const result = await synthesizeElevenLabsSpeech({
-        baseUrl: conn.url,
-        voiceId,
-        apiKey: secret.secret,
-        text,
-        modelId: ELEVENLABS_TTS_MODEL,
-      });
+      if (messageId !== null) setSpeakingMessageId(messageId);
+      const result = await synthesizeReadySpeech(text);
       if (seq !== seqRef.current) return { ok: true };
       if (!result.ok) {
-        setSpeakingMessageId(null);
-        setTtsError(result.error);
+        if (messageId !== null) setSpeakingMessageId(null);
+        if (!opts.silent) setTtsError(result.error);
         return { ok: false, error: result.error };
       }
       const audio = new Audio(`data:audio/mpeg;base64,${result.audioBase64}`);
@@ -125,7 +78,7 @@ export function useChatTts() {
         if (seqRef.current === seq) {
           audioRef.current = null;
           setSpeakingMessageId(null);
-          setTtsError("Couldn't play the audio.");
+          if (!opts.silent) setTtsError("Couldn't play the audio.");
         }
       };
       try {
@@ -134,17 +87,36 @@ export function useChatTts() {
         if (seqRef.current === seq) {
           audioRef.current = null;
           setSpeakingMessageId(null);
-          setTtsError("Couldn't play the audio.");
+          if (!opts.silent) setTtsError("Couldn't play the audio.");
         }
         return { ok: false, error: "Couldn't play the audio." };
       }
       return { ok: true };
     },
-    [speakingMessageId, stop],
+    [stop],
+  );
+
+  const speakMessage = useCallback(
+    async (messageId: number, rawText: string): Promise<SpeakMessageResult> => {
+      if (speakingMessageId === messageId) {
+        stop();
+        return { ok: true };
+      }
+      return startSpeech(rawText, messageId);
+    },
+    [speakingMessageId, startSpeech, stop],
+  );
+
+  /** Auto-whisper a Crew-native agent result to its owner (silent if no TTS). */
+  const speakAuto = useCallback(
+    (rawText: string): Promise<SpeakMessageResult> =>
+      startSpeech(rawText, null, { silent: true }),
+    [startSpeech],
   );
 
   return {
     speakMessage,
+    speakAuto,
     stopSpeaking: stop,
     speakingMessageId,
     ttsError,

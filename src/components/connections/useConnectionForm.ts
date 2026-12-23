@@ -56,6 +56,7 @@ export function useConnectionForm() {
   const [crewId, setCrewId] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [enabledFlag, setEnabledFlag] = useState(true);
+  const [publicSpeech, setPublicSpeech] = useState(false);
   const [agentHandle, setAgentHandle] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
   const secretInputRef = useRef<HTMLInputElement>(null);
@@ -134,6 +135,7 @@ export function useConnectionForm() {
     setCrewId("");
     setTagsText("");
     setEnabledFlag(true);
+    setPublicSpeech(false);
     setAgentHandle("");
     setError(null);
     setTemplateId(CUSTOM_TEMPLATE_ID);
@@ -213,6 +215,7 @@ export function useConnectionForm() {
       name,
       kind,
       enabled: enabledFlag,
+      publicSpeech,
       agentHandle: agentHandle.trim() || undefined,
       url: resolveFormUrl(template, url),
       note: note || undefined,
@@ -270,6 +273,7 @@ export function useConnectionForm() {
     setCrewId(conn.crewId ?? "");
     setTagsText((conn.tags ?? []).join(", "));
     setEnabledFlag(isConnectionEnabled(conn));
+    setPublicSpeech(conn.publicSpeech === true);
     setAgentHandle(conn.agentHandle ?? "");
     setError(null);
     setConfirmDeleteId(null);
@@ -561,6 +565,7 @@ export function useConnectionForm() {
     crewId,
     tagsText,
     enabledFlag,
+    publicSpeech,
     agentHandle,
     nameInputRef,
     secretInputRef,
@@ -593,6 +598,7 @@ export function useConnectionForm() {
     setCrewId,
     setTagsText,
     setEnabledFlag,
+    setPublicSpeech,
     setAgentHandle,
     setSecretInput,
     setShowSecret,

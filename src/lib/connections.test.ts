@@ -1014,6 +1014,47 @@ describe("connection shared flag", () => {
   });
 });
 
+describe("connection publicSpeech flag", () => {
+  it("round-trips publicSpeech: true and omits it from the bridge export", () => {
+    const added = addConnection([], {
+      ...baseInput,
+      kind: "llm",
+      templateId: "ollama",
+      publicSpeech: true,
+    });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.connection.publicSpeech).toBe(true);
+    expect(connectionToBridgeExport(added.connection)).not.toHaveProperty(
+      "publicSpeech",
+    );
+    const loaded = loadConnections(
+      fakeStorage({ "crew.connections.v1": JSON.stringify(added.connections) }),
+    );
+    expect(loaded[0]?.publicSpeech).toBe(true);
+  });
+
+  it("defaults publicSpeech off, omits false, and rejects non-boolean", () => {
+    const absent = validateConnection({ ...baseInput, kind: "llm" });
+    expect(absent.ok).toBe(true);
+    if (absent.ok) expect(absent.value).not.toHaveProperty("publicSpeech");
+    const off = validateConnection({
+      ...baseInput,
+      kind: "llm",
+      publicSpeech: false,
+    });
+    expect(off.ok).toBe(true);
+    if (off.ok) expect(off.value).not.toHaveProperty("publicSpeech");
+    expect(
+      validateConnection({
+        ...baseInput,
+        kind: "llm",
+        publicSpeech: "yes" as unknown as boolean,
+      }).ok,
+    ).toBe(false);
+  });
+});
+
 describe("fetchModelOptions", () => {
   it("classifies free/paid from OpenRouter pricing and :free ids", async () => {
     const { fetchFn } = captureFetch({

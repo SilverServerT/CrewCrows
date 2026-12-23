@@ -107,6 +107,11 @@ Done and committed (verify via `git log` in each repo; recent first):
   kind + ElevenLabs template (key sealed locally, explicit-click probe/fetch
   voices), speaker button on chat messages → ElevenLabs
   `/v1/text-to-speech/{voice_id}` MP3 played in-app; no auto-speak, never shared.
+  **Agent whispers** (`useChatTts` + `useAgentVoice`/`vdoVoice`): successful
+  Crew-native agent results auto-speak on the owner device only; per-connection
+  `publicSpeech` (Connections → Optional details) adds `public:true` to
+  `crewAgentResult` and publishes an audio-only VDO publisher into the channel's
+  group (`<agent> (voice)`, hidden from people counts) so everyone hears it live.
 - **Camera cap done right:** counts *actual cameras* via director
   `videoVisible` (not raw streams), 4-cam cap per video channel; at cap,
   cam is denied and the peer gets a **live audio-only seat** (mic on)
@@ -134,7 +139,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: **502 Vitest** (fork) / **499** (Crew) + 73 `node:test` checks
+Tests: **507 Vitest** (fork) / **504** (Crew) + 73 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
 only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
@@ -293,7 +298,7 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 502 Vitest (fork) / 499 (Crew) +
+  verified in Crew. Every commit green: 507 Vitest (fork) / 504 (Crew) +
   73 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
@@ -353,5 +358,5 @@ Known loose ends:
   available, plaintext fallback otherwise.
 - **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
   local backup bundles in `~/Projects/crew-backups/`.
-- Tests: 502 Vitest (fork) / 499 (Crew) + 73 node:test checks, lint 4 baseline
+- Tests: 507 Vitest (fork) / 504 (Crew) + 73 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

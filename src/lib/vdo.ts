@@ -544,6 +544,17 @@ export function isScreenShareLabel(label?: string): boolean {
   return /\(screen\)\s*$/i.test((label ?? "").trim());
 }
 
+/** Dedicated public agent voice publisher label (VDO room audio). */
+export function agentVoiceLabel(agentName: string): string {
+  const base = (agentName ?? "").trim() || "Agent";
+  return `${base.slice(0, 40)} (voice)`;
+}
+
+/** True for the public agent voice publisher label. */
+export function isAgentVoiceLabel(label?: string): boolean {
+  return /\(voice\)\s*$/i.test((label ?? "").trim());
+}
+
 /**
  * Dedicated screen guests join a sibling group (`<channel>:screen`) so the
  * main webcam mixer never renders them as an extra participant/tile; direct
@@ -665,12 +676,13 @@ function detailLabel(detail: object): string {
   return typeof label === "string" ? label.trim().toLowerCase() : "";
 }
 
-/** True when a director stream / VDO peer is a legacy AI agent guest. */
+/** True when a director stream / VDO peer is a legacy AI agent guest or public agent voice publisher. */
 export function isAgentGuest(streamID?: string, label?: string): boolean {
   const id = (streamID ?? "").trim().toLowerCase();
   const name = (label ?? "").trim().toLowerCase();
   if (id && AGENT_GUEST_LABELS.has(id)) return true;
   if (name && AGENT_GUEST_LABELS.has(name)) return true;
+  if (isAgentVoiceLabel(label)) return true;
   return false;
 }
 

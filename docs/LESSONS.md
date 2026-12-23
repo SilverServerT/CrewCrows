@@ -76,6 +76,14 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   speech replaces it for explicit message playback. The old "beep" was
   PipeWire link churn + Chromium fake-mic test tones, not speech audio.
 
+### Public agent voice via VDO (2026-12-23)
+- A VDO.Ninja SDK audio publisher only reaches Crew `&groupmode` guests when
+  its publisher-info includes `initial_group=<channelId>`; the SDK whitelists
+  metadata, so seed `_pendingInfo.initial_group` before `publish()` (live-verified
+  with a VDO.Ninja room guest seeing `group: ["general"]` + live audio track).
+- Label the hidden audio-only publisher `<agent> (voice)` and classify it as AI
+  presence so it never counts as a person/member/camera.
+
 ### Screenshare & stage (2026-12-23)
 - **Screen guests need a sibling group, not the channel group.** A hidden
   `&screenshare` guest joined to the same `group=<channel>` gets rendered by
