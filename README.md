@@ -1,77 +1,196 @@
 <div align="center">
 
-<img src="build-resources/icon.png" alt="CrewCrows logo" width="170">
+<img src="build-resources/icon.png" alt="CrewCrows logo" width="160">
 
 # CrewCrows
 
 **Happy to communicate!**
 
-Private Discord-like voice, camera and chat rooms for a small group of friends —
-no accounts, no server to run, no data leaving your devices except the calls themselves.
+Private voice, camera, chat, and AI-agent rooms for a small group of friends —
+no accounts, no server to run, no ads, no tracking.
 
 [![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
+![Tests](https://img.shields.io/badge/tests-537%20unit%20%2B%2086%20Electron%20%2B%2027%20worker-brightgreen)
+
+[Crews](#crews--channels) · [Show & tell](#-show--tell) · [AI agents](#-ai-agents-in-the-room) · [Download](#-download) · [Build](#-build-from-source)
 
 </div>
 
-<img src="docs/images/app-main.png" alt="CrewCrows desktop app: crew and channel sidebar, chat, and video stage" width="100%">
+<img src="docs/images/app-main.png" alt="CrewCrows desktop app showing a crew sidebar, chat with an AI-generated image card, and the crow stage" width="100%">
 
-## 👋 What is this?
+## 👋 What is CrewCrows?
 
-CrewCrows is a desktop app (Linux + Windows) for **small private groups** who want to hang out over voice/camera and chat — think a tiny Discord server that lives entirely under your control:
+CrewCrows is a desktop app (Linux + Windows) for **small private groups** who want
+to hang out over voice/camera and chat — think a tiny Discord server that lives
+entirely under your control:
 
-- **Crews = servers.** Each crew is its own private room with its own channels. Create one in seconds, or join with an invite code a friend sends you. Switch between crews from the sidebar.
-- **Video stays small by design** (a handful of cameras, stacked tiles), while **voice scales higher** — Discord-style channels with a stage that fits a second monitor.
-- **Chat-first joins.** Entering a channel starts with mic and camera *off* — chat works immediately, and you enable media yourself when you’re ready.
-- **Nothing is baked in.** Downloaded builds contain no rooms, passwords or invite codes. Your crews, channels and history live only in your device’s local storage.
+- **Crews = servers.** Each crew is its own private room with its own channels.
+  Create one in seconds, or join with an invite code a friend sends you.
+- **Chat-first joins.** Entering a channel starts with mic and camera *off* —
+  chat works immediately, and you enable media when you are ready.
+- **Video stays small by design** (a handful of cameras, stacked crow tiles),
+  while **voice scales higher** — Discord-style channels with a stage that fits
+  a second monitor.
+- **Nothing is baked in.** Builds contain no rooms, passwords, or invite codes.
+  Your crews, channels, and history live only in your device's local storage.
 
-Under the hood, media runs through [VDO.Ninja](https://vdo.ninja) (WebRTC) inside a custom Electron shell — CrewCrows adds the crew/channel management, themed stage, chat, presence counts, and desktop window tricks (pin-on-top, pop-out stage, tray).
+Under the hood, media runs through [VDO.Ninja](https://vdo.ninja) (WebRTC) inside
+a custom Electron shell — CrewCrows adds the crew/channel management, themed
+stage, chat, presence counts, AI agents, and desktop window tricks.
+
+## 🎬 Show & tell
+
+### A crew that feels like yours
+
+One window: crews and rooms on the left, chat with rich AI cards in the middle,
+and the crow stage on the right. Pop the stage out, pin it on top, or leave it
+docked — CrewCrows remembers the layout per device.
+
+<img src="docs/images/app-main.png" alt="CrewCrows main window: Crew Hangout sidebar, chat with AI image card, and stacked crow stage" width="100%">
+
+### Make images together, right in chat
+
+<img src="docs/images/flux-demo.jpg" alt="Cozy illustration of five crow friends gathered around a laptop, generated with FLUX.1 schnell" width="420" align="right">
+
+Ask for an image in chat and CrewCrows generates it with your chosen provider:
+
+- **Cloudflare Workers AI** — FLUX.1 schnell (free neuron pool)
+- **Gemini** — image generation
+- **ComfyUI** — local checkpoints on your own GPU
+
+The result lands as a **real chat image card** with prompt/provider attribution
+and a full-size viewer/download — just like the crow game-night illustration on
+the right, generated in-chat with FLUX.1 schnell.
+
+Save it to the channel, let a shared agent caption it, or let an external AI
+send its own generation to the crew with the `send_image` whisper/MCP tool.
+
+<br clear="right">
+
+### Things people do with it
+
+- **Friends & game night** — General for text, Voice for hanging out, AFK for
+  lurkers, and a custom Game Night room that can be rotated when the invite leaks.
+- **A tiny dev team** — a `code` room with LivePanel preview, hotload build
+  cards, and git bind/sync/landing safety rails on each device.
+- **AI-assisted brainstorming** — shared agents answer in chat, speak replies
+  aloud (owner-only or into the voice room), and generate images.
+- **An AI hub** — external agents (Home Assistant, OpenCode, scripts) can send
+  text whispers or generated images straight into CrewCrows over MCP/HTTP.
+
+## 🤖 AI agents in the room
+
+Bring your own connections — nothing is contacted until you click Test/Ask:
+
+- **Chat agents** — Ollama / LM Studio / vLLM, OpenAI-compatible, Anthropic,
+  OpenCode, and MCP servers. Agents are room members with `@handle` + AI badge,
+  owner-aware routing (`@handle@Owner`), shared execution on the owner's device,
+  and chat model switching (`@ollama models`, `@ollama use <model>`).
+- **AI speech** — owner-only ElevenLabs text-to-speech; click 🔊 on any message,
+  or enable “Speak replies publicly in the voice room” for shared agents.
+- **Whisper intake** — a token-gated LAN endpoint or cloud Cloudflare Worker
+  lets external agents speak short messages and post generated images:
+
+  ```bash
+  # text whisper
+  curl -X POST "https://<worker>/whisper" \
+    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d '{"text":"Build finished.","sender":"Agent"}'
+
+  # finished an image generation? post it to Crew chat
+  curl -X POST "https://<worker>/whisper" \
+    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d '{"image":"data:image/png;base64,...","caption":"Poster ready!","name":"poster.png","sender":"Agent"}'
+  ```
+
+  Remote MCP endpoint `/mcp` exposes `whisper` and `send_image` tools.
+- **Privacy** — connection secrets are stored separately from connection
+  metadata, sealed with Electron `safeStorage` when the OS keyring is available,
+  and never exported, logged, or put in invites.
+
+## ✨ Features
+
+### Crews, channels & chat
+
+- **Crews & channels** — multiple private servers per device; video, voice,
+  chat-only (idle), and code channels; custom rooms; owner can rotate a crew's
+  room key & password if one leaks
+- **Chat that keeps up** — history per crew/channel, images (paste, drag, or
+  attach; saved locally on disk as content-addressed refs), links, emoji picker
+  (the 🙂 button in the message field), `@mention` autocomplete, typing
+  indicators, smart scroll + jump-to-latest
+- **AI image cards** — styled provider panel, prompt/provider attribution,
+  full-size viewer/download, and local image persistence
+
+### Stage & media
+
+- **Stacked crow stage** — Stack / Grid 2×2 / Single-row / featured Tiles
+  layouts, per-tile placeholder crows when a camera is off, empty-room crow
+  backdrop, pop-out floating stage, always-on-top pin, system tray, and tray
+  notifications for joins/mentions
+- **Screenshare + OBS fallback** — native VDO screenshare via a separate screen
+  guest (your camera stays live), compact screen preview above chat with a
+  larger pop-out window, or `Share via OBS` using OBS Virtual Camera
+- **Audio controls** — device selection, echo cancellation, noise suppression,
+  gain, noise gate, compressor, limiter, and a built-in Mic Tester
+- **Privacy-first joins** — every join is media-off until you enable mic/cam
+
+### Power tools
+
+- **Code channels & git** — LivePanel preview, hotload build cards, project bind
+  + git sync/landing safety rails
+- **Connections panel** — device-local endpoints for LLM/agent/MCP/image/TTS
+  providers with sealed local secrets, manual Test / Fetch models / probe, and
+  JSON export for your own tooling
+- **Your look** — 15 accent colors that retint backgrounds; Auto follows your
+  OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow
+  profile pictures per display name
+- **Deep links** — packaged builds register `crew://join/<code>` so an invite
+  link opens the app and imports the crew
+
+## 🔒 How privacy works (honestly)
+
+- **Invite codes are the credential.** A `crew1.…` code carries the crew's room
+  + password — anyone with the code can join. Send them privately, and rotate
+  the room key if one leaks.
+- **Your data stays on your device.** Crews, history, and settings are in local
+  storage. There is no CrewCrows server, no analytics, no accounts.
+- **Connection secrets stay on-device.** API keys/passwords live under their own
+  local key, sealed with Electron `safeStorage` when an OS keyring is available
+  (plaintext fallback where OS encryption is unavailable or sealing fails); they
+  never appear in Connections exports, invites, or logs.
+- **WebRTC mesh:** calls are peer-to-peer via VDO.Ninja's signalling —
+  participants in a small trusted group can see each other's IP addresses, as
+  with any WebRTC call. Keep groups small and trusted.
+- **No-shows:** people who never enable mic/cam don't appear as tiles (that's
+  VDO.Ninja behaviour); the empty-room stage shows the placeholder crows instead.
 
 ## ⬇️ Download
 
 Grab the latest build from [**GitHub Releases**](https://github.com/SilverServerT/CrewCrows/releases/latest):
 
-- **Windows:** NSIS installer (`Crew-Crows-Setup-<version>-x64.exe`) — unsigned, so SmartScreen may warn (*More info → Run anyway*)
-- **Linux:** AppImage (`Crew-Crows-<version>.AppImage`) or `.deb`
+- **Windows:** NSIS installer (`CrewCrows-Setup-<version>-x64.exe`) — unsigned, so
+  SmartScreen may warn (*More info → Run anyway*)
+- **Linux:** AppImage (`CrewCrows-<version>.AppImage`) or `.deb`
 
-Installed builds check GitHub Releases for updates and prompt you in-app when a new version is ready.
+Tagged releases are built by GitHub Actions (`.github/workflows/release.yml`).
+This build does not pull auto-updates from a feed — download the latest release
+when you want to upgrade.
 
 ## 🚀 Getting started
 
 1. Launch CrewCrows and pick a display name.
-2. **Create your own crew** — a fresh private room + password are generated on your device — or **join a crew** by pasting an invite code a friend sent you.
-3. Click a channel to join. You start muted and camera-off; toggle mic/cam from the control bar when you want in.
-4. Share your crew with *Copy invite* in the sidebar. Treat invite codes like passwords — DM them, don’t post them publicly.
+2. **Create your own crew** — a fresh private room + password are generated on
+   your device — or **join a crew** by pasting an invite code a friend sent you.
+3. Click a channel to join. You start muted and camera-off; toggle mic/cam from
+   the control bar when you want in.
+4. Share your crew with *Invite* in the sidebar. Treat invite codes like
+   passwords — DM them, don't post them publicly.
 
-No account is ever created. Leaving a crew (the × on its row) removes it from your device only.
-
-## ✨ Features
-
-- **Crews & channels** — multiple private servers per device; video, voice, and chat-only (idle) channels; custom rooms; owner can rotate a crew’s room key & password if one leaks
-- **Chat that keeps up** — history per crew/channel, images (paste, drag, or attach), links, emoji picker (the 🙂 button in the message field), `@mention` autocomplete with suggestions, typing indicators, smart scroll
-- **Stage & controls** — stacked camera tiles (Stack / Grid 2×2 / Single-row / featured Tiles layouts), per-tile placeholder crows when a camera is off, pop-out floating stage, always-on-top pin, system tray, tray notifications for joins/mentions
-- **Screenshare + OBS fallback** — native VDO screenshare via a separate screen guest (your camera stays live), compact screen preview above chat with a dedicated larger pop-out window, or `Share via OBS` using OBS Virtual Camera as a separate stream
-- **Agents & models** — bring-your-own connections (Ollama/LM Studio/vLLM, OpenAI-compatible, Anthropic, OpenCode, MCP servers); agents are room members with `@handle` + AI badge, owner-aware routing (`@handle@Owner`), share with crew (execution stays on the owner’s device/key), free-only/favorites model picking, and chat model switching (`@ollama models`, `@ollama use <model>`, etc.)
-- **AI images** — owner-only image generation in chat with Gemini, Cloudflare Workers AI (flux-1-schnell), or local ComfyUI; styled AI image panel (multi-line prompt, provider selector, busy/error states), AI image cards with prompt/provider attribution and a full-size viewer/download
-- **AI speech** — owner-only ElevenLabs text-to-speech: add a TTS connection in Settings → Connections (API key sealed locally), then click the speaker on any chat message to hear it
-- **Crew sounds** — soft ElevenLabs-generated crow-themed sounds: a whisper/agent-reply chime and an app-startup jingle, with master toggle, volume, per-sound switches, and Test previews in Settings → Audio
-- **Agent whispers** — Crew-native agent replies are spoken to their owner automatically via the owner's ElevenLabs connection; enable “Speak replies publicly in the voice room” on an agent connection to publish its voice into the channel's VDO room so everyone hears it live
-- **Whisper intake** — optional token-gated LAN endpoint (Settings → Whisper) lets external agents like Home Assistant's OpenCode CLI POST short text whispers or generated images; Crew speaks text with ElevenLabs on your device (or into the voice room when `public: true`) and posts images to Crew chat
-- **Cloud whisper (Cloudflare Worker)** — per-crew outbound WSS connection with per-user, crew-scoped tokens (send/receive/public permissions); Home Assistant/OpenCode agents can POST to `/whisper` or connect as a remote MCP server at `/mcp` (tools `whisper` and `send_image`) — no LAN binding or agent-side VDO software; private whispers play only on the owner device, public ones into the VDO room, and generated images can be posted straight to Crew chat
-- **Code channels & git** — LivePanel preview, hotload build cards, project bind + git sync/landing safety rails
-- **Privacy-first joins** — every join is media-off until you enable mic/cam; device selection and audio filters (echo cancellation, noise suppression, gain, gate/compressor/limiter) live in Settings
-- **Your look** — 15 accent colors (light→deep in five hues) that retint backgrounds; Auto follows your OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow profile pictures per display name
-- **Connections panel** — device-local endpoints for LLM/agent/MCP/image/TTS providers with separate local secrets sealed at rest with the OS keychain (`safeStorage`) in the desktop app when available (legacy plaintext migrates on read; plaintext fallback on systems without OS encryption) and never exported/logged; manual Test/Fetch models/probe, and JSON export for your own tooling; never contacted automatically
-- **Deep links** — packaged builds register `crew://join/<code>` so an invite link opens the app and imports the crew
-
-## 🔒 How privacy works (honestly)
-
-- **Invite codes are the credential.** A `crew1.…` code carries the crew’s room + password — anyone with the code can join. Send them privately, and rotate the room key if one leaks.
-- **Your data stays on your device.** Crews, history and settings are in local storage. There is no CrewCrows server, no analytics, no accounts.
-- **Connection secrets stay on-device.** API keys/passwords live under their own local key, sealed with Electron `safeStorage` when an OS keyring is available (Basic usernames remain plaintext; plaintext fallback where OS encryption is unavailable or sealing fails); they never appear in Connections exports, invites, or logs.
-- **WebRTC mesh:** calls are peer-to-peer via VDO.Ninja’s signalling — participants in a small trusted group can see each other’s IP addresses, as with any WebRTC call. Keep groups small and trusted.
-- **No-shows:** people who never enable mic/cam don’t appear as tiles (that’s VDO.Ninja behaviour); the empty-room stage shows the four placeholder crows instead.
+No account is ever created. Leaving a crew (the × on its row) removes it from
+your device only.
 
 ## 🛠️ Build from source
 
@@ -85,7 +204,8 @@ npm run dev:electron         # Vite + Electron together (generic builds start em
 npm run dev                  # browser dev server at http://localhost:5173
 ```
 
-The generic build is the normal path: first run opens the start screen (display name → create/join crew). Nothing needs configuring.
+The generic build is the normal path: first run opens the start screen (display
+name → create/join crew). Nothing needs configuring.
 
 Production builds:
 
@@ -96,26 +216,35 @@ npm run dist:linux           # Linux AppImage + .deb into release/
 npm run dist:generic         # friend-ready Windows build, secrets cleared + verified absent
 ```
 
-Releases are published by tagging (`vX.Y.Z`) — the GitHub Actions workflow builds generic installers and publishes them with the update feeds the in-app updater reads.
-
 ### Legacy baked-in builds
 
 For a single-server deployment you can bake a room into the build via
-`.env.local` (`VITE_VDO_ROOM`, `VITE_VDO_PASSWORD`, `VITE_CHANNELS=id:Label:video|voice|idle,...`,
-plus optional invite-hash gating with `npm run invite`). That built-in server appears as a “builtin” crew.
-**Never commit `.env.local`** — it’s gitignored, and generic/release builds clear these values.
+`.env.local` (`VITE_VDO_ROOM`, `VITE_VDO_PASSWORD`,
+`VITE_CHANNELS=id:Label:video|voice|idle,...`, plus optional invite-hash gating
+with `npm run invite`). That built-in server appears as a “builtin” crew.
+**Never commit `.env.local`** — it's gitignored, and generic/release builds clear
+these values.
 
 ## 🧱 Stack & structure
 
-- **Electron** shell (windows, tray, pin/pop-out stage, protocol handler, auto-update) — `electron/`
-- **React + TypeScript + Vite** UI — `src/components/`, domain hooks in `src/hooks/` (`useScreenShare`, `useAgentChat`, `useChatImageGen`), logic in `src/lib/` (`crews`, `vdo`, `accent`, `theme`, `connections`)
-- **VDO.Ninja** iframe for media (each channel = a VDO group inside the crew room); presence counts via a hidden director observer
-- **electron-builder** packaging; **electron-updater** + GitHub Releases for updates
+- **Electron** shell (windows, tray, pin/pop-out stage, protocol handler,
+  updater no-op, local chat-image store) — `electron/`
+- **React + TypeScript + Vite** UI — `src/components/`, domain hooks in
+  `src/hooks/` (`useScreenShare`, `useAgentChat`, `useChatImageGen`,
+  `useCloudWhisper`), logic in `src/lib/`
+- **VDO.Ninja** iframe for media (each channel = a VDO group inside the crew
+  room); presence counts via a hidden director observer
+- **Cloudflare Worker + Durable Object** whisper hub (optional) —
+  `cloudflare/whisper-worker/`
+- **electron-builder** packaging; Vitest + node:test checks
 
 Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff) ·
-[`docs/TECHNICAL.md`](docs/TECHNICAL.md) (architecture, storage, flows, build recipes, hard-won lessons) ·
-[`docs/passkey-lobby-plan.md`](docs/passkey-lobby-plan.md) (planned passkey admission design) ·
-[`docs/design/`](docs/design/) (connections, hotload, git landing/merge-master, camera report, view-links spike).
+[`docs/TECHNICAL.md`](docs/TECHNICAL.md) (architecture, storage, flows, build
+recipes, hard-won lessons) ·
+[`docs/passkey-lobby-plan.md`](docs/passkey-lobby-plan.md) (planned passkey
+admission design) ·
+[`docs/design/`](docs/design/) (connections, hotload, git landing/merge-master,
+camera report, view-links spike).
 
 ## 📜 Scripts
 
@@ -126,6 +255,7 @@ Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff)
 | `npm run build` | Typecheck + production build |
 | `npm test` | Vitest unit tests |
 | `npm run test:electron` | Electron helper checks (`node:test`: git runner, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store) |
+| `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests |
 | `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (required port; URL-redacted) |
 | `npm run lint` | Oxlint |
 | `npm run dist:win` / `dist:linux` | Package installers into `release/` |
