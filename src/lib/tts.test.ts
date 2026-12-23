@@ -7,6 +7,7 @@ import {
   TTS_MAX_TEXT_LENGTH,
   elevenLabsSpeechEndpoint,
   synthesizeElevenLabsSpeech,
+  summarizeForSpeech,
   validateTtsText,
 } from "./tts";
 
@@ -184,5 +185,28 @@ describe("synthesizeElevenLabsSpeech", () => {
       ok: false,
       error: "network — couldn't reach ElevenLabs.",
     });
+  });
+});
+
+describe("summarizeForSpeech", () => {
+  it("keeps short replies intact and leaves chat text untouched", () => {
+    expect(summarizeForSpeech("OpenCode is ready.")).toBe("OpenCode is ready.");
+    expect(summarizeForSpeech("  Hello   crew!  ")).toBe("Hello crew!");
+  });
+
+  it("cuts long replies to at most two short sentences with an ellipsis", () => {
+    const long = "First sentence is short. Second sentence is also fairly short. Third sentence would make the voice reply far too long to listen to in a call.";
+    const out = summarizeForSpeech(long);
+    expect(out).toBe("First sentence is short. Second sentence is also fairly short. …");
+    expect(out.length).toBeLessThanOrEqual(260 + 2);
+  });
+
+  it("strips code blocks/markdown/URLs and hard-caps long single sentences", () => {
+    const text = "## Heading\n```ts\nconst secret = 1;\n```\nLots of words " + "word ".repeat(100);
+    const out = summarizeForSpeech(text, 80);
+    expect(out).not.toContain("const secret");
+    expect(out).not.toContain("##");
+    expect(out.length).toBeLessThanOrEqual(82);
+    expect(out.endsWith("…")).toBe(true);
   });
 });

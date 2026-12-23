@@ -68,6 +68,54 @@ export function findReadyTtsConnection(): ConnectionEntry | null {
   );
 }
 
+/** Spoken agent replies are capped to a short summary (chat keeps full text). */
+export const SPOKEN_AGENT_MAX_CHARS = 260;
+export const SPOKEN_AGENT_MAX_SENTENCES = 2;
+
+function stripForSpeech(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, " (code block omitted) ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " (image) ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/gi, " (link) ")
+    .replace(/^[-#>*]+\s*/gm, "")
+    .replace(/[*_~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Turn a long agent reply into a brief spoken summary: up to two sentences /
+ * ~260 chars (ellipsis when cut). Chat still shows the full answer.
+ */
+export function summarizeForSpeech(
+  rawText: string,
+  maxChars: number = SPOKEN_AGENT_MAX_CHARS,
+  maxSentences: number = SPOKEN_AGENT_MAX_SENTENCES,
+): string {
+  const clean = stripForSpeech(typeof rawText === "string" ? rawText : "");
+  if (!clean) return "";
+  const sentences = clean.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g) ?? [clean];
+  let summary = "";
+  for (let i = 0; i < Math.min(maxSentences, sentences.length); i += 1) {
+    const sentence = (sentences[i] ?? "").trim();
+    if (!sentence) continue;
+    const next = summary ? `${summary} ${sentence}` : sentence;
+    if (next.length > maxChars) break;
+    summary = next;
+  }
+  if (!summary) {
+    const slice = clean.slice(0, maxChars).trimEnd();
+    const boundary = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf(","), slice.lastIndexOf(";"));
+    const cut = boundary > maxChars * 0.5 ? slice.slice(0, boundary) : slice;
+    summary = `${cut.replace(/[,;:]$/, "")}…`;
+  } else if (summary.length < clean.length) {
+    summary = `${summary.replace(/\s+$/, "")} …`;
+  }
+  return summary;
+}
+
 export function elevenLabsSpeechEndpoint(
   baseUrl: string,
   voiceId?: string,

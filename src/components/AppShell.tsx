@@ -223,6 +223,7 @@ import {
 } from "../lib/chatRead";
 import { isChatImageRef, persistChatImage } from "../lib/chatImageStore";
 import { buildPushedImagesPrompt } from "../lib/pushedImages";
+import { summarizeForSpeech } from "../lib/tts";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
@@ -3540,6 +3541,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const text = result.text?.trim();
       if (!text) return;
       if (result.owner !== sessionRef.current.displayName) return;
+      // Voice gets a short summary (first 1-2 sentences); chat keeps the full reply.
+      const spoken = summarizeForSpeech(text) || text;
       if (result.public) {
         const channelId = result.channelId ?? channelIdRef.current;
         if (!channelId) return;
@@ -3551,10 +3554,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             channelId,
             agentName: result.from,
           },
-          text,
+          spoken,
         );
       } else {
-        void speakAuto(text);
+        void speakAuto(spoken);
       }
     },
     [speakAuto, speakPublic],
