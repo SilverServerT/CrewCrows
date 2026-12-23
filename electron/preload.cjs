@@ -350,4 +350,20 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       return null;
     }
   },
+  /** Read-only AnySkill GitHub skill library status (no token/path). */
+  getSkillLibrary: () => ipcRenderer.invoke("skills:get"),
+  /** Save skill library settings; token is sealed in the main process. */
+  saveSkillLibrary: (input) =>
+    ipcRenderer.invoke("skills:save", {
+      enabled: input?.enabled === true,
+      repo: String(input?.repo || ""),
+      branch: String(input?.branch || ""),
+      token: typeof input?.token === "string" ? input.token : "",
+      clearToken: input?.clearToken === true,
+      demo: input?.demo === true,
+    }),
+  /** Sync the skill index from the configured repo/branch (explicit click). */
+  syncSkillLibrary: () => ipcRenderer.invoke("skills:sync"),
+  /** Read one synced skill's markdown (cached; bounded). */
+  readSkill: (name) => ipcRenderer.invoke("skills:read", String(name || "")),
 });

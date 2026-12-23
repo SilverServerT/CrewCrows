@@ -269,7 +269,62 @@ export type CrewDesktop = {
   sealSecret: (plain: string) => string | null;
   /** Unseal a stored connection secret; null on failure/unavailable. */
   unsealSecret: (sealed: string) => string | null;
+  /** Read-only AnySkill GitHub skill library status (no token/path). */
+  getSkillLibrary: () => Promise<SkillLibraryStatus>;
+  /** Save skill library settings; token is sealed in the main process. */
+  saveSkillLibrary: (input: SkillLibrarySaveInput) => Promise<SkillLibraryResult>;
+  /** Sync the skill index from the configured repo/branch (explicit click). */
+  syncSkillLibrary: () => Promise<SkillLibraryResult>;
+  /** Read one synced skill's markdown (cached; bounded). */
+  readSkill: (name: string) => Promise<SkillReadResult>;
 };
+
+export type SkillSummary = {
+  name: string;
+  description: string;
+  category: string;
+  path: string;
+  files?: string[];
+};
+
+export type SkillLibraryStatus = {
+  enabled: boolean;
+  /** True when the built-in 3-skill demo library is active. */
+  demo: boolean;
+  repo: string;
+  branch: string;
+  hasToken: boolean;
+  commitSha: string | null;
+  syncedAt: number | null;
+  skills: SkillSummary[];
+  cached: boolean;
+};
+
+export type SkillLibrarySaveInput = {
+  enabled: boolean;
+  repo: string;
+  branch: string;
+  token?: string;
+  clearToken?: boolean;
+  /** Activate the built-in demo skills (no repo/token needed). */
+  demo?: boolean;
+};
+
+export type SkillLibraryResult =
+  | { ok: true; status: SkillLibraryStatus }
+  | { ok: false; error: string; code?: string; status?: SkillLibraryStatus };
+
+export type SkillReadResult =
+  | {
+      ok: true;
+      name: string;
+      category: string;
+      description: string;
+      text: string;
+      truncated?: boolean;
+      commitSha: string;
+    }
+  | { ok: false; error: string };
 
 export type ProjectBranch = {
   name: string;

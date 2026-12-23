@@ -10,6 +10,7 @@ const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const chatImageStore = require("./chatImageStore.cjs");
 const buildRoom = require("./buildRoom.cjs");
 const projectSetup = require("./projectSetup.cjs");
+const skillLibrary = require("./skillLibrary.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -2246,6 +2247,482 @@ function registerIpc() {
     } catch {
       event.returnValue = null;
     }
+  });
+
+  // Read-only AnySkill-compatible GitHub skill library (v1).
+  // Config/cache live in userData with mode 0600; the GitHub token is only
+  // ever sealed via safeStorage and never returned to the renderer or logged.
+  const skillConfigPath = () =>
+    path.join(app.getPath("userData"), "skilllibrary.json");
+  const skillCachePath = () =>
+    path.join(app.getPath("userData"), "skilllibrary-cache.json");
+  const SKILL_CONTENT_CACHE_MAX = 50;
+  const skillContentCache = new Map();
+
+  const writePrivateJson = (target, payload) => {
+    try {
+      const dir = path.dirname(target);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${target}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
+      try {
+        fs.chmodSync(tmp, 0o600);
+      } catch {
+        // Best-effort permissions on filesystems without chmod.
+      }
+      fs.renameSync(tmp, target);
+      try {
+        fs.chmodSync(target, 0o600);
+      } catch {
+        // Best-effort permissions on filesystems without chmod.
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const loadSkillConfig = () => {
+    let raw = null;
+    try {
+      raw = JSON.parse(fs.readFileSync(skillConfigPath(), "utf8"));
+    } catch {
+      raw = null;
+    }
+    const cfg = { v: 1, enabled: false, repo: "", branch: "main", demo: false };
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return cfg;
+    cfg.enabled = raw.enabled === true;
+    cfg.demo = raw.demo === true;
+    if (typeof raw.repo === "string" && raw.repo.trim()) {
+      const repo = skillLibrary.validateSkillRepo(raw.repo);
+      if (repo.ok) cfg.repo = repo.repo;
+    }
+    if (typeof raw.branch === "string" && raw.branch.trim()) {
+      const branch = skillLibrary.validateSkillBranch(raw.branch);
+      if (branch.ok) cfg.branch = branch.branch;
+    }
+    if (
+      typeof raw.tokenSealed === "string" &&
+      raw.tokenSealed.length > 0 &&
+      raw.tokenSealed.length <= 65536
+    ) {
+      cfg.tokenSealed = raw.tokenSealed;
+    }
+    if (cfg.enabled && !cfg.repo && !cfg.demo) cfg.enabled = false;
+    return cfg;
+  };
+
+  const saveSkillConfig = (cfg) => {
+    const payload = {
+      v: 1,
+      enabled: cfg.enabled === true,
+      repo: cfg.repo || "",
+      branch: cfg.branch || "main",
+      ...(cfg.demo === true ? { demo: true } : {}),
+    };
+    if (typeof cfg.tokenSealed === "string" && cfg.tokenSealed) {
+      payload.tokenSealed = cfg.tokenSealed;
+    }
+    return writePrivateJson(skillConfigPath(), payload);
+  };
+
+  const loadSkillCache = () => {
+    let raw = null;
+    try {
+      raw = JSON.parse(fs.readFileSync(skillCachePath(), "utf8"));
+    } catch {
+      raw = null;
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    if (raw.v !== 1) return null;
+    const repo = skillLibrary.validateSkillRepo(raw.repo);
+    const branch = skillLibrary.validateSkillBranch(raw.branch);
+    if (!repo.ok || !branch.ok) return null;
+    if (
+      typeof raw.commitSha !== "string" ||
+      !/^[0-9a-f]{40}$/.test(raw.commitSha)
+    ) {
+      return null;
+    }
+    if (typeof raw.syncedAt !== "number" || !Number.isFinite(raw.syncedAt)) {
+      return null;
+    }
+    const parsed = skillLibrary.parseSkillIndex(
+      Array.isArray(raw.skills) ? raw.skills : [],
+    );
+    if (!parsed.ok) return null;
+    return {
+      v: 1,
+      repo: repo.repo,
+      branch: branch.branch,
+      commitSha: raw.commitSha,
+      syncedAt: raw.syncedAt,
+      skills: parsed.skills,
+    };
+  };
+
+  const saveSkillCache = (cache) => {
+    return writePrivateJson(skillCachePath(), {
+      v: 1,
+      repo: cache.repo,
+      branch: cache.branch,
+      commitSha: cache.commitSha,
+      syncedAt: cache.syncedAt,
+      skills: cache.skills,
+    });
+  };
+
+  const clearSkillCache = () => {
+    try {
+      fs.rmSync(skillCachePath(), { force: true });
+    } catch {
+      // Best-effort cache removal.
+    }
+    skillContentCache.clear();
+  };
+
+  const sealSkillToken = (plain) => {
+    if (
+      typeof plain !== "string" ||
+      plain.length === 0 ||
+      !safeStorageUsable()
+    ) {
+      return null;
+    }
+    try {
+      const encrypted = safeStorage.encryptString(plain);
+      return Buffer.isBuffer(encrypted) && encrypted.length > 0
+        ? encrypted.toString("base64")
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const unsealSkillToken = (sealed) => {
+    if (typeof sealed !== "string" || !sealed || sealed.length > 65536) {
+      return null;
+    }
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return null;
+      const buf = Buffer.from(sealed, "base64");
+      if (buf.length === 0) return null;
+      const plain = safeStorage.decryptString(buf);
+      return typeof plain === "string" && plain.length > 0 ? plain : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const currentSkillCache = (config) => {
+    const cache = loadSkillCache();
+    if (
+      !config.repo ||
+      !cache ||
+      cache.repo !== config.repo ||
+      cache.branch !== config.branch
+    ) {
+      return null;
+    }
+    return cache;
+  };
+
+  const skillStatus = () => {
+    const config = loadSkillConfig();
+    if (config.demo) {
+      const demoSkills = skillLibrary.demoSkillSummaries();
+      return {
+        enabled: config.enabled === true,
+        demo: true,
+        repo: config.repo || "",
+        branch: config.branch || "main",
+        hasToken: Boolean(config.tokenSealed),
+        commitSha: null,
+        syncedAt: null,
+        skills: demoSkills,
+        cached: demoSkills.length > 0,
+      };
+    }
+    const cache = currentSkillCache(config);
+    const matches = Boolean(cache);
+    return {
+      enabled: config.enabled === true,
+      demo: false,
+      repo: config.repo || "",
+      branch: config.branch || "main",
+      hasToken: Boolean(config.tokenSealed),
+      commitSha: matches ? cache.commitSha : null,
+      syncedAt: matches ? cache.syncedAt : null,
+      skills: matches ? cache.skills : [],
+      cached: matches && cache.skills.length > 0,
+    };
+  };
+
+  ipcHandle("skills:get", () => skillStatus());
+
+  ipcHandle("skills:save", (_event, args) => {
+    const input =
+      args && typeof args === "object" && !Array.isArray(args) ? args : {};
+    const enabled = input.enabled === true;
+    const demo = input.demo === true;
+    const rawRepo = typeof input.repo === "string" ? input.repo.trim() : "";
+    if (!rawRepo && enabled && !demo) {
+      return {
+        ok: false,
+        error:
+          "Add a GitHub repo like owner/my-skills before enabling the skill library.",
+        status: skillStatus(),
+      };
+    }
+    let repo = "";
+    if (rawRepo) {
+      const checkedRepo = skillLibrary.validateSkillRepo(rawRepo);
+      if (!checkedRepo.ok) {
+        return {
+          ok: false,
+          error: checkedRepo.error,
+          status: skillStatus(),
+        };
+      }
+      repo = checkedRepo.repo;
+    }
+    const rawBranch =
+      typeof input.branch === "string" ? input.branch.trim() : "";
+    const checkedBranch = skillLibrary.validateSkillBranch(
+      rawBranch || "main",
+    );
+    if (!checkedBranch.ok) {
+      return {
+        ok: false,
+        error: checkedBranch.error,
+        status: skillStatus(),
+      };
+    }
+    const branch = checkedBranch.branch;
+    const existing = loadSkillConfig();
+    const clearToken = input.clearToken === true;
+    let tokenSealed = existing.tokenSealed;
+    const rawToken =
+      typeof input.token === "string" && input.token.length > 0
+        ? input.token
+        : "";
+    if (clearToken) tokenSealed = undefined;
+    if (rawToken) {
+      const checkedToken = skillLibrary.validateSkillToken(rawToken);
+      if (!checkedToken.ok) {
+        return {
+          ok: false,
+          error: checkedToken.error,
+          status: skillStatus(),
+        };
+      }
+      if (checkedToken.token) {
+        if (!safeStorageUsable()) {
+          return {
+            ok: false,
+            error:
+              "Secure token storage isn't available on this device — use a public repo or enable the system keyring.",
+            status: skillStatus(),
+          };
+        }
+        const sealed = sealSkillToken(checkedToken.token);
+        if (!sealed) {
+          return {
+            ok: false,
+            error:
+              "Secure token storage isn't available on this device — use a public repo or enable the system keyring.",
+            status: skillStatus(),
+          };
+        }
+        tokenSealed = sealed;
+      }
+    }
+    const nextConfig = { v: 1, enabled, repo, branch, demo };
+    if (tokenSealed) nextConfig.tokenSealed = tokenSealed;
+    if (!saveSkillConfig(nextConfig)) {
+      return {
+        ok: false,
+        error:
+          "Couldn't save the skill library settings — check the disk and try again.",
+        status: skillStatus(),
+      };
+    }
+    if (
+      !demo &&
+      (existing.repo !== repo || existing.branch !== branch || existing.demo)
+    ) {
+      clearSkillCache();
+    }
+    return { ok: true, status: skillStatus() };
+  });
+
+  ipcHandle("skills:sync", async () => {
+    const config = loadSkillConfig();
+    if (config.demo) {
+      return { ok: true, status: skillStatus() };
+    }
+    if (!config.repo) {
+      return {
+        ok: false,
+        error: "Save a GitHub repo first.",
+        status: skillStatus(),
+      };
+    }
+    let token = "";
+    if (config.tokenSealed) {
+      const plain = unsealSkillToken(config.tokenSealed);
+      if (!plain) {
+        return {
+          ok: false,
+          error: "Saved token couldn't be read — remove it and paste it again.",
+          status: skillStatus(),
+        };
+      }
+      token = plain;
+    }
+    let result;
+    try {
+      result = await skillLibrary.syncSkillLibrary({
+        repo: config.repo,
+        branch: config.branch || "main",
+        token,
+      });
+    } catch {
+      result = {
+        ok: false,
+        code: "github",
+        error: "GitHub couldn't answer that request — try again.",
+      };
+    }
+    if (!result || result.ok !== true) {
+      const code =
+        result && typeof result.code === "string" ? result.code : "github";
+      console.warn(`[skills:sync] ${code}`);
+      return {
+        ok: false,
+        error:
+          result && typeof result.error === "string"
+            ? result.error
+            : "GitHub couldn't answer that request — try again.",
+        code,
+        status: skillStatus(),
+      };
+    }
+    const cache = {
+      v: 1,
+      repo: config.repo,
+      branch: config.branch || "main",
+      commitSha: result.commitSha,
+      syncedAt: result.syncedAt,
+      skills: result.skills,
+    };
+    if (!saveSkillCache(cache)) {
+      return {
+        ok: false,
+        error:
+          "Couldn't save the synced skill library — check the disk and try again.",
+        status: skillStatus(),
+      };
+    }
+    skillContentCache.clear();
+    return { ok: true, status: skillStatus() };
+  });
+
+  ipcHandle("skills:read", async (_event, nameRaw) => {
+    if (typeof nameRaw !== "string") {
+      return { ok: false, error: "That skill name isn't valid." };
+    }
+    const name = nameRaw.trim();
+    if (!name || name.length > 80) {
+      return { ok: false, error: "That skill name isn't valid." };
+    }
+    const config = loadSkillConfig();
+    if (config.demo) {
+      const demo = skillLibrary.demoSkillContent(name);
+      if (!demo) {
+        return {
+          ok: false,
+          error: "Unknown demo skill — check the name and try again.",
+        };
+      }
+      const summary = skillLibrary
+        .demoSkillSummaries()
+        .find((item) => item.name.toLowerCase() === name.toLowerCase());
+      return {
+        ok: true,
+        name: summary ? summary.name : name,
+        category: summary ? summary.category : "",
+        description: summary ? summary.description : "",
+        text: demo.text,
+        truncated: demo.truncated === true,
+        commitSha: "demo",
+      };
+    }
+    const cache = currentSkillCache(config);
+    if (!cache) {
+      return { ok: false, error: "Sync the skill library first." };
+    }
+    const lowerName = name.toLowerCase();
+    const skill = cache.skills.find(
+      (item) => item.name.toLowerCase() === lowerName,
+    );
+    if (!skill) {
+      return {
+        ok: false,
+        error: "Unknown skill — refresh the skill library and check the name.",
+      };
+    }
+    const cacheKey = `${cache.commitSha}:${skill.name}`;
+    const cached = skillContentCache.get(cacheKey);
+    if (cached) return { ok: true, ...cached };
+    let token = "";
+    if (config.tokenSealed) {
+      const plain = unsealSkillToken(config.tokenSealed);
+      if (!plain) {
+        return {
+          ok: false,
+          error: "Saved token couldn't be read — remove it and paste it again.",
+        };
+      }
+      token = plain;
+    }
+    let result;
+    try {
+      result = await skillLibrary.readSkillContent({
+        repo: config.repo,
+        token,
+        commitSha: cache.commitSha,
+        path: skill.path,
+      });
+    } catch {
+      result = {
+        ok: false,
+        error: "GitHub couldn't answer that request — try again.",
+      };
+    }
+    if (!result || result.ok !== true) {
+      return {
+        ok: false,
+        error:
+          result && typeof result.error === "string"
+            ? result.error
+            : "GitHub couldn't answer that request — try again.",
+      };
+    }
+    const entry = {
+      name: skill.name,
+      category: skill.category,
+      description: skill.description,
+      text: result.text,
+      truncated: result.truncated === true,
+      commitSha: cache.commitSha,
+    };
+    if (skillContentCache.size >= SKILL_CONTENT_CACHE_MAX) {
+      const oldest = skillContentCache.keys().next().value;
+      if (oldest !== undefined) skillContentCache.delete(oldest);
+    }
+    skillContentCache.set(cacheKey, entry);
+    return { ok: true, ...entry };
   });
 }
 

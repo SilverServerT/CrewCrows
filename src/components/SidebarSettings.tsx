@@ -14,6 +14,7 @@ import type { VideoQualityId } from "../lib/vdo";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import { WhisperSettings } from "./WhisperSettings";
 import { AgentShareSettings } from "./AgentShareSettings";
+import { SkillLibrarySettings } from "./SkillLibrarySettings";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type {
   AudioFilters,
@@ -123,6 +124,7 @@ export function SidebarSettings({
     { id: "video", label: "Video" },
     { id: "audio", label: "Audio" },
     { id: "connections", label: "Connections" },
+    { id: "skills", label: "Skills" },
     { id: "whisper", label: "Whisper" },
     { id: "agents", label: "Agent share" },
     ...(canRotate && activeCrew
@@ -300,6 +302,11 @@ export function SidebarSettings({
           <div className="settings-group" id="settings-section-connections">
             <h2 className="sidebar__label">Connections</h2>
             <ConnectionsSettings crews={crews} />
+          </div>
+
+          <div className="settings-group" id="settings-section-skills">
+            <h2 className="sidebar__label">Skill library</h2>
+            <SkillLibrarySettings />
           </div>
 
           <div className="settings-group" id="settings-section-whisper">

@@ -313,6 +313,53 @@ describe("buildCrewRepoToolset", () => {
     ).toContain("unknown tool");
   });
 
+  it("lists and reads skill-library skills on demand", async () => {
+    const readSkill = vi.fn(async (name: string) =>
+      name.toLowerCase() === "review"
+        ? {
+            ok: true as const,
+            name: "Review",
+            category: "dev",
+            text: "Check tests before landing.",
+          }
+        : { ok: false as const, error: "Unknown skill." },
+    );
+    const callbacks = makeCallbacks({
+      listSkills: vi.fn(async () => ({
+        ok: true as const,
+        skills: [
+          { name: "Review", category: "dev", description: "Code review checklist" },
+          { name: "Notes", description: "Note format" },
+        ],
+      })),
+      readSkill,
+    });
+    const toolset = buildCrewRepoToolset({ callbacks });
+    expect(toolset.definitions.map((d) => d.name)).toContain("skill_list");
+    expect(toolset.definitions.map((d) => d.name)).toContain("skill_read");
+    expect(await toolset.callTool("skill_list", {})).toBe(
+      "- Review [dev]: Code review checklist\n- Notes: Note format",
+    );
+    expect(await toolset.callTool("skill_read", { name: " Review " })).toBe(
+      "# Review [dev]\n\nCheck tests before landing.",
+    );
+    expect(readSkill).toHaveBeenCalledWith("Review");
+    expect(await toolset.callTool("skill_read", { name: "nope" })).toBe(
+      "Error: Unknown skill.",
+    );
+    expect(await toolset.callTool("skill_read", { name: " " })).toContain(
+      "invalid arguments",
+    );
+    const empty = buildCrewRepoToolset({
+      callbacks: makeCallbacks({
+        listSkills: async () => ({ ok: true, skills: [] }),
+      }),
+    });
+    expect(await empty.callTool("skill_list", {})).toBe(
+      "(no skills in the library yet)",
+    );
+  });
+
   it("handles clean commits, empty logs, and validates git/chat args", async () => {
     const callbacks = makeCallbacks({
       log: vi.fn(async () => ({ ok: true as const, entries: [] })),

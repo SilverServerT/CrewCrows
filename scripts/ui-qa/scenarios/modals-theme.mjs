@@ -30,6 +30,12 @@ const SETTINGS_SECTIONS = [
     control: 'form[aria-label="Add a connection"]',
   },
   {
+    id: "skills",
+    label: "Skills",
+    heading: "Skill library",
+    control: 'input[aria-label="Skill repo"]',
+  },
+  {
     id: "whisper",
     label: "Whisper",
     heading: "Whisper",

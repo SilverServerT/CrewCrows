@@ -142,6 +142,7 @@ function startStubOllama() {
     toolLists: {},
     errors: [],
     knowledgeSeen: { coder: false, reviewer: false },
+    skillCatalogSeen: { coder: false, reviewer: false },
   };
   const server = http.createServer((req, res) => {
     const send = (status, body) => {
@@ -198,6 +199,13 @@ function startStubOllama() {
       ) {
         if (isCoder) log.knowledgeSeen.coder = true;
         if (isReviewer) log.knowledgeSeen.reviewer = true;
+      }
+      if (
+        system.includes("Available skills in this device's Skill library") &&
+        system.includes("code-review")
+      ) {
+        if (isCoder) log.skillCatalogSeen.coder = true;
+        if (isReviewer) log.skillCatalogSeen.reviewer = true;
       }
       const userTexts = messages
         .filter((m) => m && m.role === "user")
@@ -511,6 +519,12 @@ async function main() {
       try {
         fs.chmodSync(bindsPath, 0o600);
       } catch {}
+      // Built-in demo skill library (no GitHub/token needed).
+      fs.writeFileSync(
+        path.join(userData, "skilllibrary.json"),
+        JSON.stringify({ v: 1, enabled: true, demo: true, repo: "", branch: "main" }),
+        { mode: 0o600 },
+      );
     }
 
     log(
@@ -798,13 +812,17 @@ async function main() {
             coderTools.includes("repo_push") &&
             coderTools.includes("knowledge_read") &&
             coderTools.includes("knowledge_write") &&
+            coderTools.includes("skill_list") &&
+            coderTools.includes("skill_read") &&
             reviewerTools.includes("crew_chat") &&
             reviewerTools.includes("repo_pull") &&
             reviewerTools.includes("repo_write") &&
             reviewerTools.includes("repo_commit") &&
             reviewerTools.includes("repo_push") &&
             reviewerTools.includes("knowledge_read") &&
-            reviewerTools.includes("knowledge_write"),
+            reviewerTools.includes("knowledge_write") &&
+            reviewerTools.includes("skill_list") &&
+            reviewerTools.includes("skill_read"),
           "Stub run observed git + crew_chat + shared-knowledge tools exposed to both agents",
           { coderTools, reviewerTools, errors: stub.log.errors },
         ),
@@ -814,6 +832,13 @@ async function main() {
           stub.log.knowledgeSeen.coder && stub.log.knowledgeSeen.reviewer,
           "Both agents received the repo's shared knowledge injected in their system prompt",
           stub.log.knowledgeSeen,
+        ),
+      );
+      check(
+        assert(
+          stub.log.skillCatalogSeen.coder && stub.log.skillCatalogSeen.reviewer,
+          "Both agents received the demo Skill library catalog in their system prompt",
+          stub.log.skillCatalogSeen,
         ),
       );
       const toolCalls = stub.log.requests.map((r) => `${r.jobKey}#${r.toolCount}@${r.agent}`);

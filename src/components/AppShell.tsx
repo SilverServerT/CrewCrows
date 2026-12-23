@@ -82,6 +82,7 @@ import {
   KNOWLEDGE_FILE,
   buildSharedKnowledgePrompt,
 } from "../lib/sharedKnowledge";
+import { buildSkillCatalogPrompt } from "../lib/skillPrompt";
 import { AgentExecError } from "../lib/agentExec";
 import {
   connectionAllowsEmptyModel,
@@ -1958,6 +1959,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 primary: knowledgePrimary,
                 agents: knowledgeAgents,
               });
+              let skillLibraryOn = false;
+              try {
+                const library = await desktop.getSkillLibrary();
+                if (library.enabled) {
+                  skillLibraryOn = true;
+                  const catalog = buildSkillCatalogPrompt(library.skills);
+                  if (catalog) {
+                    systemContext = systemContext
+                      ? `${systemContext}\n\n${catalog}`
+                      : catalog;
+                  }
+                }
+              } catch {
+                // Skill library is optional; ignore status errors.
+              }
               const agentNameNow = agentDisplayName(conn);
               const agentHandleNow = agentHandleFor(conn);
               const agentModelNow = conn.model?.trim() || undefined;
@@ -2098,6 +2114,42 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                         : "Message posted.",
                     };
                   },
+                  ...(skillLibraryOn
+                    ? {
+                        listSkills: async () => {
+                          const status = await desktop.getSkillLibrary();
+                          if (!status.enabled) {
+                            return {
+                              ok: false as const,
+                              error:
+                                "Skill library is off on this device — enable it in Settings → Skills.",
+                            };
+                          }
+                          return {
+                            ok: true as const,
+                            skills: status.skills.map((s) => ({
+                              name: s.name,
+                              description: s.description,
+                              category: s.category,
+                              path: s.path,
+                            })),
+                          };
+                        },
+                        readSkill: async (name: string) => {
+                          const r = await desktop.readSkill(name);
+                          return r.ok
+                            ? {
+                                ok: true as const,
+                                name: r.name,
+                                category: r.category,
+                                description: r.description,
+                                text: r.text,
+                                ...(r.truncated ? { truncated: true } : {}),
+                              }
+                            : { ok: false as const, error: r.error };
+                        },
+                      }
+                    : {}),
                   ...(access.write
                     ? {
                         writeFile: async (relPath: string, content: string) => {
