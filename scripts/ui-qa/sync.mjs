@@ -59,8 +59,8 @@ Options:
   --out <dir>           Artifact output dir (default: qa-out)
   --only <substring>    Run only scenarios whose id/title contains substring
   --keep-temp           Keep the isolated HOME profile dirs on exit
-  --peer-tiles          Also run the optional experimental peer-tiles scenario
-                        (launches both apps with fake media devices)
+  --peer-tiles          Also run the optional experimental peer-tiles and
+                        single-camera scenarios
   --help, -h            Show this help
 
 Scenarios:
@@ -73,6 +73,10 @@ Scenarios:
   sync-agent-rename       Peer A shares a named agent, renames its connection
                           agentName, and Peer B replaces the old name with the
                           same single shared agent (stable connection id)
+  sync-two-camera-layout  Both peers enable fake cameras; Peer A's stack
+                          splits into two equal live rows, Tiles layout shows
+                          two equal half-height tiles, and tile CSS resolves
+                          equal rows for 0/1/2/3/4 tiles
   sync-peer-tiles         (optional, requires --peer-tiles) Remote camera tile
                           appears in Peer A's Tiles layout grid and its rows
                           adapt to the live tile count
@@ -82,7 +86,8 @@ Scenarios:
                           short strip
 
 The suite always starts its own private Xvfb display and two isolated HOME
-profiles. It never attaches to the live app profile, display, or CDP ports.`;
+profiles with fake media devices. It never attaches to the live app profile,
+display, or CDP ports.`;
 
 const FORBIDDEN_PORTS = new Set([9321, 9226, 5173]);
 
@@ -697,12 +702,12 @@ async function ensurePeersInGeneral(ctx) {
 }
 
 /**
- * Turn on Peer B's fake-media camera and verify the control flips. Shared by
- * the peer-tiles and single-camera layout scenarios.
+ * Turn on a peer's fake-media camera and verify the control flips. Shared by
+ * the peer-tiles, single-camera and multi-camera layout scenarios.
  */
-async function enablePeerBCamera(ctx) {
-  const bDevicesReady = await waitFor(
-    ctx.cdpB,
+async function enablePeerCamera(ctx, { cdp, app, label }) {
+  const devicesReady = await waitFor(
+    cdp,
     `(() => {
       try {
         const raw = localStorage.getItem("crew.videoDevices.v1");
@@ -713,7 +718,7 @@ async function enablePeerBCamera(ctx) {
     })()`,
     10000,
   );
-  const bCamButton = await ctx.cdpB.eval(
+  const camButton = await cdp.eval(
     `JSON.stringify((() => {
       const btn = document.querySelector('.controls button[aria-label="Camera on"]');
       return {
@@ -724,25 +729,25 @@ async function enablePeerBCamera(ctx) {
       };
     })())`,
   );
-  const bCamInfo = JSON.parse(bCamButton);
-  if (!bDevicesReady || !bCamInfo.found || bCamInfo.disabled) {
+  const camInfo = JSON.parse(camButton);
+  if (!devicesReady || !camInfo.found || camInfo.disabled) {
     throw new Error(
-      `Peer B camera control/device not ready: ${JSON.stringify({
-        bDevicesReady,
-        bCamInfo,
-        peerB: await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+      `Peer ${label} camera control/device not ready: ${JSON.stringify({
+        devicesReady,
+        camInfo,
+        peer: await peerDiagnostics(cdp, app, label),
       })}`,
     );
   }
 
-  await clickElement(ctx.cdpB, '.controls button[aria-label="Camera on"]');
+  await clickElement(cdp, '.controls button[aria-label="Camera on"]');
   const camEnabled = await waitFor(
-    ctx.cdpB,
+    cdp,
     `Boolean(document.querySelector('.controls button[aria-label="Camera off"]'))`,
     12000,
   );
-  const bCamState = JSON.parse(
-    await ctx.cdpB.eval(
+  const camState = JSON.parse(
+    await cdp.eval(
       `JSON.stringify((() => {
         const cam = document.querySelector('.controls button[aria-label="Camera off"]') ||
           document.querySelector('.controls button[aria-label="Camera on"]');
@@ -756,21 +761,29 @@ async function enablePeerBCamera(ctx) {
     ),
   );
   ctx.check(
-    assert(camEnabled, "Peer B enabled camera with fake media device", {
+    assert(camEnabled, `Peer ${label} enabled camera with fake media device`, {
       camEnabled,
-      bCamState,
-      bDevicesReady,
+      camState,
+      devicesReady,
     }),
   );
   if (!camEnabled) {
     throw new Error(
-      `Peer B camera did not enable: ${JSON.stringify({
-        bCamState,
-        peerB: await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+      `Peer ${label} camera did not enable: ${JSON.stringify({
+        camState,
+        peer: await peerDiagnostics(cdp, app, label),
       })}`,
     );
   }
-  return { bDevicesReady, bCamState };
+  return { devicesReady, camState };
+}
+
+async function enablePeerBCamera(ctx) {
+  return enablePeerCamera(ctx, {
+    cdp: ctx.cdpB,
+    app: ctx.appB,
+    label: "B",
+  });
 }
 
 /**
@@ -864,6 +877,141 @@ function cameraGreenCoverage(buf) {
     bboxWidthPct: (bboxW / width) * 100,
     bboxHeightPct: (bboxH / height) * 100,
   };
+}
+
+/**
+ * Analyze a stage screenshot for N stacked camera rows: every expected row
+ * band must be dominated by fake-camera green, and each internal row boundary
+ * must show a low-green gap (the dark grid gap between holders/tiles). This
+ * distinguishes real N-row splitting from a single camera stretched full-height.
+ */
+function cameraGreenRowAnalysis(buf, expectedRows) {
+  const img = decodePng(buf);
+  const { width, height, channels, data } = img;
+  const rowFrac = new Float64Array(height);
+  let greenCount = 0;
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    let rowGreen = 0;
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * channels;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      // Fake camera is saturated green across a brightness gradient; the
+      // backdrop/crow art and dark gaps are desaturated and fail this.
+      if (g >= 45 && g >= r * 2 && g >= b * 2) {
+        rowGreen++;
+        greenCount++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    rowFrac[y] = rowGreen / width;
+  }
+  const bands = [];
+  for (let i = 0; i < expectedRows; i++) {
+    // Sample the central 60% of each row band so the inter-row gaps do not
+    // dilute the coverage measurement.
+    const top = Math.max(0, Math.floor(((i + 0.2) * height) / expectedRows));
+    const bottom = Math.min(
+      height,
+      Math.floor(((i + 0.8) * height) / expectedRows),
+    );
+    let sum = 0;
+    let samples = 0;
+    let minRow = 1;
+    for (let y = top; y < bottom; y++) {
+      sum += rowFrac[y];
+      samples++;
+      if (rowFrac[y] < minRow) minRow = rowFrac[y];
+    }
+    bands.push({
+      index: i,
+      top,
+      bottom,
+      meanGreenPct: samples > 0 ? (sum / samples) * 100 : 0,
+      minRowGreenPct: minRow * 100,
+    });
+  }
+  const boundaries = [];
+  for (let k = 1; k < expectedRows; k++) {
+    const expectedY = (k / expectedRows) * height;
+    const radius = Math.max(4, Math.round(height * 0.045));
+    const from = Math.max(0, Math.floor(expectedY - radius));
+    const to = Math.min(height - 1, Math.ceil(expectedY + radius));
+    let minYBoundary = -1;
+    let minGreen = 1;
+    let lowRows = 0;
+    for (let y = from; y <= to; y++) {
+      if (rowFrac[y] < minGreen) {
+        minGreen = rowFrac[y];
+        minYBoundary = y;
+      }
+      if (rowFrac[y] < 0.25) lowRows++;
+    }
+    boundaries.push({
+      boundary: k,
+      expectedY: Math.round(expectedY),
+      minGreenRowY: minYBoundary,
+      minGreenPct: minGreen * 100,
+      lowRows,
+    });
+  }
+  const bboxW = maxX >= 0 ? maxX - minX + 1 : 0;
+  const bboxH = maxY >= 0 ? maxY - minY + 1 : 0;
+  const greenPct = (greenCount / (width * height)) * 100;
+  const bboxWidthPct = (bboxW / width) * 100;
+  const bboxHeightPct = (bboxH / height) * 100;
+  const ok =
+    greenPct >= 45 &&
+    bboxWidthPct >= 80 &&
+    bboxHeightPct >= 75 &&
+    bands.every((b) => b.meanGreenPct >= 50) &&
+    boundaries.every((b) => b.minGreenPct <= 15 && b.lowRows >= 3);
+  return {
+    width,
+    height,
+    expectedRows,
+    ok,
+    greenPct,
+    bboxWidthPct,
+    bboxHeightPct,
+    bands,
+    boundaries,
+  };
+}
+
+/**
+ * Poll the peer's .stage screenshot until it shows N stable green camera rows.
+ * Used for stack layouts where the VDO grid is a cross-origin iframe.
+ */
+async function waitForGreenStageRows(cdp, expectedRows, timeoutMs = 30000) {
+  const started = Date.now();
+  let shot = null;
+  let analysis = null;
+  let okSince = 0;
+  while (Date.now() < started + timeoutMs) {
+    const next = await captureElement(cdp, ".stage");
+    if (next) {
+      const nextAnalysis = cameraGreenRowAnalysis(next.buf, expectedRows);
+      shot = next;
+      analysis = nextAnalysis;
+      if (nextAnalysis.ok) {
+        if (!okSince) okSince = Date.now();
+        if (Date.now() - okSince >= 1200) break;
+      } else {
+        okSince = 0;
+      }
+    }
+    await sleep(450);
+  }
+  return { shot, analysis, elapsedMs: Date.now() - started };
 }
 
 async function ensureProjectDetailsOpen(cdp) {
@@ -1810,6 +1958,455 @@ const SCENARIOS = [
     },
   },
   {
+    id: "sync-two-camera-layout",
+    title:
+      "Both peers enable fake cameras: Peer A's stack splits into two equal live rows and Tiles layout shows two half-height tiles",
+    async run(ctx) {
+      await pairFresh(ctx, { layoutA: "stack" });
+
+      // Enable both cameras (A self + B remote). A enabling its camera
+      // reloads A's guest iframe to publish, so wait until the stage settles.
+      await enablePeerBCamera(ctx);
+      await enablePeerCamera(ctx, {
+        cdp: ctx.cdpA,
+        app: ctx.appA,
+        label: "A",
+      });
+
+      const stack = await waitForGreenStageRows(ctx.cdpA, 2, 35000);
+      if (!stack.shot) {
+        throw new Error("Peer A .stage not found for two-camera stack layout");
+      }
+      const stackPath = path.join(
+        ctx.outDir,
+        "sync-two-camera-layout-stack-stage.png",
+      );
+      fs.writeFileSync(stackPath, stack.shot.buf);
+      ctx.check(
+        assert(
+          Boolean(stack.analysis?.ok),
+          "Peer A stack shows two live camera rows (top and bottom green, gap at mid-stage)",
+          {
+            elapsedMs: stack.elapsedMs,
+            analysis: stack.analysis,
+            clip: stack.shot.clip,
+            peerAState: await peerDiagnostics(ctx.cdpA, ctx.appA, "A"),
+            peerBState: await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+          },
+        ),
+      );
+
+      // The adaptive stack rule lives in the VDO theme CSS carried in the
+      // iframe URL's base64css param: verify it is present (1..N equal rows
+      // via grid-auto-rows once any live holder exists, 4 crow rows when 0).
+      const stackTheme = JSON.parse(
+        await ctx.cdpA.eval(
+          `JSON.stringify((() => {
+            const frame = document.querySelector(".stage .stage__frame");
+            const src = frame ? frame.getAttribute("src") : "";
+            let css = "";
+            try {
+              const u = new URL(src, location.href);
+              css = atob(u.searchParams.get("base64css") || "");
+            } catch {}
+            const layoutStart = css.indexOf("#gridlayout{display:grid!important;");
+            return {
+              cssLength: css.length,
+              layoutCss: layoutStart >= 0 ? css.slice(layoutStart) : "",
+              hasFixedFourRows: css.includes(
+                "#gridlayout{grid-template-rows:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}",
+              ),
+              hasAdaptiveRule: css.includes(
+                "#gridlayout:has(>.container_holder_video){grid-template-rows:none}",
+              ),
+              hasAutoRowUnit: css.includes("grid-auto-rows:minmax(0,1fr)"),
+              hasHolderHeight: css.includes(
+                ".container_holder_video{height:100%!important}",
+              ),
+              hasSingleColumn: css.includes(
+                "grid-template-columns:minmax(0,1fr)",
+              ),
+            };
+          })())`,
+        ),
+      );
+      ctx.check(
+        assert(
+          stackTheme.cssLength > 0 &&
+            stackTheme.hasFixedFourRows &&
+            stackTheme.hasAdaptiveRule &&
+            stackTheme.hasAutoRowUnit &&
+            stackTheme.hasHolderHeight &&
+            stackTheme.hasSingleColumn,
+          "Stack theme CSS splits 1..N live holders into equal auto rows with a 4-row zero-live fallback",
+          {
+            cssLength: stackTheme.cssLength,
+            layoutCssLength: stackTheme.layoutCss.length,
+            hasFixedFourRows: stackTheme.hasFixedFourRows,
+            hasAdaptiveRule: stackTheme.hasAdaptiveRule,
+            hasAutoRowUnit: stackTheme.hasAutoRowUnit,
+            hasHolderHeight: stackTheme.hasHolderHeight,
+            hasSingleColumn: stackTheme.hasSingleColumn,
+          },
+        ),
+      );
+
+      // Exercise the shipped stack theme CSS in an isolated shadow-root
+      // fixture (3/4 live peers would mean 4 heavy Electron instances) to
+      // prove 1/2/3/4 holders become equal 1/N stage rows and 0 holders keeps
+      // the fixed 4 crow rows.
+      const stackFixture = JSON.parse(
+        await ctx.cdpA.eval(
+          `JSON.stringify((() => {
+            const layoutCss = ${JSON.stringify(stackTheme.layoutCss)};
+            const host = document.createElement("div");
+            host.style.cssText =
+              "position:fixed;left:-9999px;top:0;width:600px;height:400px;pointer-events:none";
+            const shadow = host.attachShadow({ mode: "open" });
+            const style = document.createElement("style");
+            style.textContent =
+              ":host{display:block;width:600px;height:400px}" + layoutCss;
+            const grid = document.createElement("div");
+            grid.id = "gridlayout";
+            shadow.append(style, grid);
+            document.body.appendChild(host);
+            const out = {};
+            for (const holdersCount of [0, 1, 2, 3, 4]) {
+              grid.innerHTML = "";
+              for (let i = 0; i < holdersCount; i++) {
+                const holder = document.createElement("div");
+                holder.className = "container_holder_video";
+                const inner = document.createElement("div");
+                inner.className = "holder";
+                holder.appendChild(inner);
+                grid.appendChild(holder);
+              }
+              const gcs = getComputedStyle(grid);
+              const gr = grid.getBoundingClientRect();
+              const gap = parseFloat(gcs.rowGap) || 0;
+              const padTop = parseFloat(gcs.paddingTop) || 0;
+              const padBottom = parseFloat(gcs.paddingBottom) || 0;
+              const explicitRows = gcs.gridTemplateRows
+                .trim()
+                .split(/\\s+/)
+                .map(parseFloat)
+                .filter(Number.isFinite);
+              const holders = [...grid.children].map((el) => {
+                const r = el.getBoundingClientRect();
+                return { x: r.x, y: r.y, width: r.width, height: r.height };
+              });
+              const expectedHeight =
+                holdersCount > 0
+                  ? (gr.height - padTop - padBottom - (holdersCount - 1) * gap) /
+                    holdersCount
+                  : null;
+              out[String(holdersCount)] = {
+                gridHeight: gr.height,
+                gap,
+                padTop,
+                padBottom,
+                explicitRows,
+                holders,
+                expectedHeight,
+              };
+            }
+            host.remove();
+            return out;
+          })())`,
+        ),
+      );
+      const stackFixtureOk = (() => {
+        const zero = stackFixture["0"];
+        if (
+          !zero ||
+          zero.explicitRows.length !== 4 ||
+          !near(zero.explicitRows[0], zero.explicitRows[3], 1.5)
+        ) {
+          return false;
+        }
+        for (const n of [1, 2, 3, 4]) {
+          const entry = stackFixture[String(n)];
+          if (!entry || entry.holders.length !== n) return false;
+          if (!entry.expectedHeight || entry.expectedHeight <= 0) return false;
+          const top = entry.holders[0];
+          for (let i = 0; i < n; i++) {
+            const tile = entry.holders[i];
+            if (!near(tile.height, entry.expectedHeight, 2)) return false;
+            if (!near(tile.width, top.width, 1)) return false;
+            if (!near(tile.x, top.x, 1)) return false;
+            if (i > 0) {
+              const prev = entry.holders[i - 1];
+              if (!near(tile.y, prev.y + prev.height + entry.gap, 2)) {
+                return false;
+              }
+            }
+          }
+          const sum =
+            entry.holders.reduce((acc, h) => acc + h.height, 0) +
+            (n - 1) * entry.gap +
+            entry.padTop +
+            entry.padBottom;
+          if (!near(sum, entry.gridHeight, 3)) return false;
+        }
+        return true;
+      })();
+      ctx.check(
+        assert(
+          stackFixtureOk,
+          "Stack theme CSS fixture resolves 1/2/3/4 live holders into equal full-height rows and 0 holders into 4 fixed rows",
+          stackFixture,
+        ),
+      );
+
+      // Switch Peer A to the Tiles layout via the real Settings radio group.
+      await clickByText(ctx.cdpA, "button", "Settings");
+      const settingsOpen = await waitForSelector(
+        ctx.cdpA,
+        '.settings-popup[role="dialog"][aria-label="Settings"]',
+        3000,
+      );
+      if (!settingsOpen) {
+        throw new Error("Peer A Settings dialog did not open");
+      }
+      await clickByText(
+        ctx.cdpA,
+        '[role="radiogroup"][aria-label="Mixer layout"] button',
+        "Tiles",
+        { exact: true },
+      );
+      const tilesActive = await waitFor(
+        ctx.cdpA,
+        `localStorage.getItem("crew.layoutPreset.v1") === "tiles" && Boolean(document.querySelector(".stage--tiles"))`,
+        5000,
+      );
+      await clickElement(ctx.cdpA, ".settings-close");
+      await waitFor(ctx.cdpA, `!document.querySelector(".settings-popup")`, 2000);
+      if (!tilesActive) {
+        throw new Error("Peer A did not switch to Tiles layout");
+      }
+
+      const twoTilesExpr = `(() => {
+        const grid = document.querySelector(".stage__tiles");
+        if (!grid || grid.getAttribute("data-tile-count") !== "2") return false;
+        const tiles = [...grid.querySelectorAll(".stage__tile")];
+        if (tiles.length !== 2) return false;
+        return (
+          tiles.every(
+            (t) =>
+              t.getAttribute("data-tile-video") === "on" &&
+              t.getAttribute("data-tile-present") === "yes",
+          ) &&
+          tiles.some((t) => t.getAttribute("data-tile-self") === "yes") &&
+          tiles.some((t) => t.getAttribute("data-tile-self") !== "yes")
+        );
+      })()`;
+      const twoTilesSeen = await waitFor(ctx.cdpA, twoTilesExpr, 35000);
+      if (twoTilesSeen) {
+        await waitFor(
+          ctx.cdpA,
+          `(() => {
+            const frames = [...document.querySelectorAll(".stage__tiles .stage__tile-frame")];
+            return (
+              frames.length === 2 &&
+              frames.every((f) => f.classList.contains("stage__tile-frame--ready"))
+            );
+          })()`,
+          10000,
+        );
+      }
+
+      const tilesGreen = await waitForGreenStageRows(ctx.cdpA, 2, 20000);
+      if (!tilesGreen.shot) {
+        throw new Error("Peer A .stage not found for two-camera tiles layout");
+      }
+      const tilesPath = path.join(
+        ctx.outDir,
+        "sync-two-camera-layout-tiles-stage.png",
+      );
+      fs.writeFileSync(tilesPath, tilesGreen.shot.buf);
+
+      const tilesDom = JSON.parse(
+        await ctx.cdpA.eval(
+          `JSON.stringify((() => {
+            const grid = document.querySelector(".stage__tiles");
+            const stage = document.querySelector(".stage");
+            if (!grid) return null;
+            const cs = getComputedStyle(grid);
+            const gr = grid.getBoundingClientRect();
+            const tiles = [...grid.querySelectorAll(".stage__tile")].map((el) => {
+              const r = el.getBoundingClientRect();
+              const frame = el.querySelector(".stage__tile-frame");
+              const fr = frame ? frame.getBoundingClientRect() : null;
+              return {
+                self: el.getAttribute("data-tile-self"),
+                present: el.getAttribute("data-tile-present"),
+                video: el.getAttribute("data-tile-video"),
+                frameReady: Boolean(
+                  frame && frame.classList.contains("stage__tile-frame--ready"),
+                ),
+                rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+                frameRect: fr
+                  ? { x: fr.x, y: fr.y, width: fr.width, height: fr.height }
+                  : null,
+              };
+            });
+            return {
+              stageClass: stage ? stage.className : null,
+              dataTileCount: grid.getAttribute("data-tile-count"),
+              gridRows: cs.gridTemplateRows,
+              gridCols: cs.gridTemplateColumns,
+              rowGap: parseFloat(cs.rowGap) || 0,
+              paddingTop: parseFloat(cs.paddingTop) || 0,
+              paddingBottom: parseFloat(cs.paddingBottom) || 0,
+              grid: { x: gr.x, y: gr.y, width: gr.width, height: gr.height },
+              tiles,
+            };
+          })())`,
+        ),
+      );
+      const rows = parseGridRows(tilesDom?.gridRows);
+      const [tileTop, tileBottom] = tilesDom?.tiles || [];
+      const expectedTileHeight =
+        tilesDom &&
+        (tilesDom.grid.height -
+          2 * tilesDom.paddingTop -
+          tilesDom.rowGap) /
+          2;
+      ctx.check(
+        assert(
+          twoTilesSeen &&
+            tilesDom &&
+            tilesDom.dataTileCount === "2" &&
+            tilesDom.tiles.length === 2 &&
+            tilesDom.tiles.every(
+              (t) =>
+                t.present === "yes" &&
+                t.video === "on" &&
+                t.frameReady &&
+                t.frameRect &&
+                near(t.frameRect.height, t.rect.height, 2) &&
+                near(t.frameRect.width, t.rect.width, 2),
+            ) &&
+            tilesDom.tiles.filter((t) => t.self === "yes").length === 1 &&
+            rows.length === 2 &&
+            near(rows[0], rows[1], 2) &&
+            near(rows[0], expectedTileHeight, 3) &&
+            tileTop &&
+            tileBottom &&
+            near(tileTop.rect.height, rows[0], 3) &&
+            near(tileBottom.rect.height, rows[1], 3) &&
+            near(tileTop.rect.x, tileBottom.rect.x, 2) &&
+            near(tileTop.rect.width, tileBottom.rect.width, 2) &&
+            tileBottom.rect.y > tileTop.rect.y + tileTop.rect.height - 2 &&
+            near(
+              tileTop.rect.height +
+                tileBottom.rect.height +
+                tilesDom.rowGap +
+                tilesDom.paddingTop +
+                tilesDom.paddingBottom,
+              tilesDom.grid.height,
+              4,
+            ),
+          "Peer A Tiles layout with 2 live cameras: data-tile-count=2, two equal half-height rows (self + remote)",
+          {
+            twoTilesSeen,
+            elapsedMs: tilesGreen.elapsedMs,
+            tilesDom,
+            parsedRows: rows,
+            expectedTileHeight,
+          },
+        ),
+      );
+      ctx.check(
+        assert(
+          Boolean(tilesGreen.analysis?.ok),
+          "Peer A two-camera Tiles stage fills both halves with green camera video",
+          {
+            analysis: tilesGreen.analysis,
+            clip: tilesGreen.shot.clip,
+          },
+        ),
+      );
+
+      // CSS fixture for 0/1/2/3/4 tile counts (3/4 are covered without the
+      // cost/flake of four concurrent Electron peers): append a temporary
+      // .stage__tiles grid to the live stage, read computed row tracks, and
+      // remove it synchronously before paint.
+      const tileFixture = JSON.parse(
+        await ctx.cdpA.eval(
+          `JSON.stringify((() => {
+            const stage = document.querySelector(".stage");
+            const specs = [
+              { key: "none", count: null, expect: 4, children: 0 },
+              { key: "1", count: "1", expect: 1, children: 1 },
+              { key: "2", count: "2", expect: 2, children: 2 },
+              { key: "3", count: "3", expect: 3, children: 3 },
+              { key: "4", count: "4", expect: 4, children: 4 },
+            ];
+            const out = {};
+            for (const spec of specs) {
+              const grid = document.createElement("div");
+              grid.className = "stage__tiles";
+              if (spec.count) grid.setAttribute("data-tile-count", spec.count);
+              for (let i = 0; i < spec.children; i++) {
+                const tile = document.createElement("div");
+                tile.className = "stage__tile";
+                grid.appendChild(tile);
+              }
+              stage.appendChild(grid);
+              const cs = getComputedStyle(grid);
+              const rows = cs.gridTemplateRows
+                .trim()
+                .split(/\\s+/)
+                .map(parseFloat)
+                .filter(Number.isFinite);
+              const children = [...grid.children].map((el) => {
+                const r = el.getBoundingClientRect();
+                return { height: r.height, width: r.width, top: r.top };
+              });
+              grid.remove();
+              out[spec.key] = {
+                expectedRows: spec.expect,
+                rows,
+                rowCount: rows.length,
+                maxRowDiff:
+                  rows.length > 0 ? Math.max(...rows) - Math.min(...rows) : null,
+                children,
+              };
+            }
+            return out;
+          })())`,
+        ),
+      );
+      const fixtureOk = ["none", "1", "2", "3", "4"].every((key) => {
+        const entry = tileFixture[key];
+        if (!entry) return false;
+        if (entry.rowCount !== entry.expectedRows) return false;
+        if (!(entry.maxRowDiff <= 1.5)) return false;
+        if (key !== "none" && entry.children.length > 0) {
+          return entry.children.every(
+            (c) => Math.abs(c.height - entry.rows[0]) <= 2,
+          );
+        }
+        return true;
+      });
+      ctx.check(
+        assert(
+          fixtureOk,
+          "Tile grid CSS resolves equal rows for 0/1/2/3/4 live tiles (live stage fixture)",
+          tileFixture,
+        ),
+      );
+
+      return {
+        artifacts: [
+          path.relative(ROOT, stackPath),
+          path.relative(ROOT, tilesPath),
+        ],
+      };
+    },
+  },
+  {
     id: "sync-peer-tiles",
     title:
       "Optional/experimental: Peer B enables camera and Peer A's Tiles layout shows a remote peer tile",
@@ -2070,9 +2667,12 @@ async function main() {
   let appB = null;
   let cdpA = null;
   let cdpB = null;
-  const extraArgs = OPTS.peerTiles
-    ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
-    : [];
+  // Fake media devices are always available (no camera starts until the
+  // user/QA toggles it) so default scenarios can cover multi-camera layout.
+  const extraArgs = [
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ];
   const report = {
     startedAt: new Date().toISOString(),
     mode: OPTS.peerTiles ? "peer-tiles-enabled" : "default",
@@ -2083,7 +2683,7 @@ async function main() {
 
   try {
     log(
-      `Sync UI QA: display ${display}, HOME A ${homeA}, HOME B ${homeB}, CDP ${portA}/${portB}${OPTS.peerTiles ? " (--peer-tiles, fake media devices)" : ""}`,
+      `Sync UI QA: display ${display}, HOME A ${homeA}, HOME B ${homeB}, CDP ${portA}/${portB}${OPTS.peerTiles ? " (--peer-tiles)" : ""} (fake media devices)`,
     );
     appA = await launchElectron({
       display,
