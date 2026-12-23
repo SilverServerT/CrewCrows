@@ -37,6 +37,9 @@ export function WhisperSettings({ crewRoom }: Props) {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudSaved, setCloudSaved] = useState(false);
   const [cloudShowToken, setCloudShowToken] = useState(false);
+  const [cloudCopied, setCloudCopied] = useState<
+    "token" | "endpoint" | "prompt" | null
+  >(null);
   const [cloudLink, setCloudLink] = useState<{
     status: string;
     error?: string;
@@ -109,6 +112,20 @@ export function WhisperSettings({ crewRoom }: Props) {
         Whisper intake and Cloudflare whisper are desktop-only.
       </p>
     );
+  }
+
+  async function copyCloud(
+    text: string,
+    key: "token" | "endpoint" | "prompt",
+  ) {
+    if (!text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCloudCopied(key);
+      window.setTimeout(() => setCloudCopied(null), 1600);
+    } catch {
+      setCloudError("Copy failed — select the value and copy it manually.");
+    }
   }
 
   async function saveCloud(e: FormEvent) {
@@ -185,6 +202,13 @@ export function WhisperSettings({ crewRoom }: Props) {
       : `http://<this-PC>:${status?.ok ? status.port : port}/whisper`;
   const cloudBase = normalizeCloudWhisperUrl(cloudUrl);
   const cloudEndpoint = cloudBase ? `${cloudBase}/whisper` : "https://<worker>/whisper";
+  const cloudTokenValue = cloudToken.trim();
+  const cloudAgentSetup = [
+    `Crew whisper endpoint: ${cloudEndpoint}`,
+    `Auth header: Authorization: Bearer ${cloudTokenValue || "<token>"}`,
+    'POST JSON: {"text":"<message>","sender":"home-assistant"}',
+    'Public voice room: add "public":true',
+  ].join("\n");
   const cloudLinkLabel = cloudLink
     ? cloudLink.status === "connected"
       ? `connected${cloudLink.ownerName ? ` as ${cloudLink.ownerName}` : ""}`
@@ -254,6 +278,34 @@ export function WhisperSettings({ crewRoom }: Props) {
             >
               {cloudShowToken ? "Hide" : "Show"}
             </button>
+            <button
+              type="button"
+              className="btn btn--ghost connections__btn"
+              onClick={() => void copyCloud(cloudTokenValue, "token")}
+              disabled={!cloudTokenValue}
+            >
+              {cloudCopied === "token" ? "Copied!" : "Copy token"}
+            </button>
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="cloud-whisper-endpoint">Agent endpoint</label>
+          <div className="connections__secret">
+            <input
+              id="cloud-whisper-endpoint"
+              value={cloudEndpoint}
+              readOnly
+              aria-label="Cloud whisper endpoint URL"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost connections__btn"
+              onClick={() => void copyCloud(cloudEndpoint, "endpoint")}
+            >
+              {cloudCopied === "endpoint" ? "Copied!" : "Copy endpoint"}
+            </button>
           </div>
         </div>
         <p className="connections__meta">
@@ -276,7 +328,7 @@ export function WhisperSettings({ crewRoom }: Props) {
           </p>
         ) : null}
         <p className="connections__meta">
-          Agent endpoint:{" "}
+          Agent curl:{" "}
           <code>
             {`curl -X POST ${cloudEndpoint} -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"text":"Build finished."}'`}
           </code>
@@ -289,7 +341,19 @@ export function WhisperSettings({ crewRoom }: Props) {
           >
             {cloudSaved ? "Saved!" : "Save cloud whisper"}
           </button>
+          <button
+            type="button"
+            className="btn btn--ghost room-create__btn"
+            onClick={() => void copyCloud(cloudAgentSetup, "prompt")}
+            disabled={!cloudTokenValue || !cloudBase}
+          >
+            {cloudCopied === "prompt" ? "Copied!" : "Copy agent setup"}
+          </button>
         </div>
+        <p className="connections__meta">
+          “Copy agent setup” copies endpoint + token + short POST instructions
+          for pasting into an agent. Keep it private.
+        </p>
       </form>
 
       <form className="connections__form" onSubmit={save}>
