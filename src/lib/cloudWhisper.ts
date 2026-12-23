@@ -27,6 +27,10 @@ export const MAX_CLOUD_WHISPER_TEXT_LENGTH = 2500;
 export const MAX_CLOUD_WHISPER_ID_LENGTH = 128;
 export const MAX_CLOUD_WHISPER_SENDER_LENGTH = 80;
 export const MAX_CLOUD_WHISPER_CHANNEL_ID_LENGTH = 64;
+export const MAX_CLOUD_WHISPER_IMAGE_LENGTH = 400_000;
+export const MAX_CLOUD_WHISPER_IMAGE_NAME_LENGTH = 200;
+const IMAGE_DATA_URL_RE =
+  /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 const CHANNEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
@@ -132,9 +136,30 @@ function parseWhisperJob(value: unknown): WhisperIntakeJob | null {
   if (typeof raw.id !== "string") return null;
   const id = raw.id.trim();
   if (!id || id.length > MAX_CLOUD_WHISPER_ID_LENGTH) return null;
-  if (typeof raw.text !== "string") return null;
-  const text = raw.text.trim();
-  if (!text || text.length > MAX_CLOUD_WHISPER_TEXT_LENGTH) return null;
+  if (raw.text !== undefined && typeof raw.text !== "string") return null;
+  const text = typeof raw.text === "string" ? raw.text.trim() : "";
+  if (text.length > MAX_CLOUD_WHISPER_TEXT_LENGTH) return null;
+  let image: string | undefined;
+  if (raw.image !== undefined) {
+    if (typeof raw.image !== "string") return null;
+    const cleaned = raw.image.trim();
+    if (
+      cleaned.length < 16 ||
+      cleaned.length > MAX_CLOUD_WHISPER_IMAGE_LENGTH ||
+      !IMAGE_DATA_URL_RE.test(cleaned)
+    ) {
+      return null;
+    }
+    image = cleaned;
+  }
+  let imageName: string | undefined;
+  if (raw.imageName !== undefined && raw.imageName !== null) {
+    if (typeof raw.imageName !== "string") return null;
+    const cleanedName = raw.imageName.trim();
+    if (cleanedName.length > MAX_CLOUD_WHISPER_IMAGE_NAME_LENGTH) return null;
+    if (cleanedName && image) imageName = cleanedName;
+  }
+  if (!text && !image) return null;
   if (raw.public !== undefined && typeof raw.public !== "boolean") return null;
   if (raw.sender !== undefined && typeof raw.sender !== "string") return null;
   const sender =
@@ -160,6 +185,8 @@ function parseWhisperJob(value: unknown): WhisperIntakeJob | null {
     id,
     text,
     public: raw.public === true,
+    ...(image ? { image } : {}),
+    ...(imageName ? { imageName } : {}),
     ...(sender ? { sender } : {}),
     ...(channelId ? { channelId } : {}),
     ts,

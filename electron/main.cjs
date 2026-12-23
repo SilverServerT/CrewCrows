@@ -1,20 +1,38 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, safeStorage, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
 const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
+const chatImageStore = require("./chatImageStore.cjs");
+
+// Privileged custom scheme for locally persisted chat images. Registered
+// before app ready so <img src="crew-image://..."> and fetch() work from
+// both the file:// build and the Vite dev server.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: chatImageStore.SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
 const os = require("node:os");
+const { fileURLToPath } = require("node:url");
 
 // Pin the profile directory explicitly: launching via
 // `electron electron/main.cjs` otherwise defaults the app name to
 // "Electron" (~/.config/Electron) while packaged builds use the
-// package name (~/.config/crew-ai-crows) — splitting the user's
+// package name (~/.config/crew-crows / final profile ~/.config/crewcrows) — splitting the user's
 // crews/session across two profiles. This fork deliberately uses
-// its own profile ("crewai-crows", ~/.config/crewai-crows): it
+// its own profile ("crewcrows", ~/.config/crewcrows): it
 // shares the `crew://` protocol and the crew invite format with
 // upstream Crew (see docs/agent-contract.md), but a separate
 // Electron profile (crews, session, preferences, single-instance
@@ -22,21 +40,21 @@ const os = require("node:os");
 // sharing or clobbering each other's state. Upstream Crew keeps
 // its own "<appData>/crew" profile. Must run before app ready.
 try {
-  app.setPath("userData", path.join(app.getPath("appData"), "crewai-crows"));
+  app.setPath("userData", path.join(app.getPath("appData"), "crewcrows"));
 } catch {
   // Fall back to Electron's default profile location.
 }
 
 // Linux window association: app_id/WM_CLASS must match the installed
-// desktop entry (app.crewaicrows.desktop, StartupWMClass=app.crewaicrows)
+// desktop entry (app.crewcrows.desktop, StartupWMClass=app.crewcrows)
 // or the DE shows a generic icon for the running window. package.json
 // desktopName normally covers this; set it explicitly before ready as
 // well. This fork's name matches its own desktopName/appId
-// (app.crewaicrows.desktop) so it does not borrow upstream Crew's
+// (app.crewcrows.desktop) so it does not borrow upstream Crew's
 // window identity.
 if (process.platform === "linux") {
   try {
-    app.setDesktopName("app.crewaicrows");
+    app.setDesktopName("app.crewcrows");
   } catch {
     // Non-fatal: fall back to package.json desktopName derivation.
   }
@@ -44,6 +62,48 @@ if (process.platform === "linux") {
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
+const APP_DIST_ROOT = path.resolve(__dirname, "..", "dist");
+
+function isAppFileUrl(raw) {
+  if (typeof raw !== "string" || !raw.startsWith("file://")) return false;
+  try {
+    const filePath = path.resolve(fileURLToPath(raw));
+    return (
+      filePath === APP_DIST_ROOT ||
+      filePath.startsWith(APP_DIST_ROOT + path.sep)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isStagePageUrl(raw) {
+  if (typeof raw !== "string" || !raw.startsWith("file://")) return false;
+  try {
+    const filePath = path.resolve(fileURLToPath(raw));
+    return filePath === path.resolve(__dirname, "stage.html");
+  } catch {
+    return false;
+  }
+}
+
+function isVdoOriginUrl(raw) {
+  if (typeof raw !== "string") return false;
+  try {
+    return new URL(raw).origin === VDO_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+function isDevOriginUrl(raw) {
+  if (!DEV_URL || typeof raw !== "string") return false;
+  try {
+    return new URL(raw).origin === new URL(DEV_URL).origin;
+  } catch {
+    return false;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // CLI flags (mirrors ElectronCapture: --pin, --width, --height, --x, --y)
@@ -135,13 +195,8 @@ function resolveIcon() {
 // our own app origin.
 // ---------------------------------------------------------------------------
 function isTrustedRequest(details) {
-  const url = details.requestingUrl || details.url || "";
-  if (url.startsWith("file://")) return true;
-  try {
-    return new URL(url).origin === VDO_ORIGIN;
-  } catch {
-    return false;
-  }
+  const url = details.requestingUrl || details.url || details.securityOrigin || "";
+  return isAppFileUrl(url) || isDevOriginUrl(url) || isVdoOriginUrl(url);
 }
 
 let downloadHandlerInstalled = false;
@@ -155,10 +210,11 @@ function installDownloadHandler() {
     try {
       const itemUrl = item.getURL();
       if (
-        !itemUrl.startsWith(VDO_ORIGIN) &&
+        !isVdoOriginUrl(itemUrl) &&
         !itemUrl.startsWith("blob:") &&
         !itemUrl.startsWith("data:") &&
-        !itemUrl.startsWith("file://")
+        !itemUrl.startsWith(`${chatImageStore.SCHEME}://local/`) &&
+        !isAppFileUrl(itemUrl)
       ) {
         event.preventDefault();
         return;
@@ -190,13 +246,16 @@ function installPermissionHandlers() {
   const allowed = new Set(["media", "display-capture"]);
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
     if (permission === "notifications") {
-      callback(true);
+      callback(isTrustedRequest(details || {}));
       return;
     }
     callback(allowed.has(permission) && isTrustedRequest(details || {}));
   });
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
-    if (permission === "notifications") return true;
+    if (permission === "notifications") {
+      const url = (details && details.requestingUrl) || requestingOrigin || "";
+      return isTrustedRequest({ requestingUrl: url });
+    }
     if (!allowed.has(permission)) return false;
     const url = (details && details.requestingUrl) || requestingOrigin || "";
     return isTrustedRequest({ requestingUrl: url });
@@ -214,6 +273,58 @@ let screenWindow = null;
 let tray = null;
 let mainPinned = false;
 let stagePinned = true;
+
+// IPC sender validation: only the main renderer may call app channels;
+// stage-page channels are accepted only from the current stage window.
+const STAGE_SENDER_CHANNELS = new Set([
+  "stage:isPinned",
+  "stage:setPinned",
+  "stage:close-window",
+  "stage:event-forward",
+]);
+function fromMainWindow(event) {
+  return Boolean(
+    mainWindow &&
+      !mainWindow.isDestroyed() &&
+      event &&
+      event.sender === mainWindow.webContents &&
+      (!event.senderFrame ||
+        event.senderFrame === mainWindow.webContents.mainFrame),
+  );
+}
+function fromStageWindow(event) {
+  return Boolean(
+    stageWindow &&
+      !stageWindow.isDestroyed() &&
+      event &&
+      event.sender === stageWindow.webContents &&
+      (!event.senderFrame ||
+        event.senderFrame === stageWindow.webContents.mainFrame),
+  );
+}
+function isTrustedIpcSender(channel, event) {
+  return STAGE_SENDER_CHANNELS.has(channel)
+    ? fromStageWindow(event)
+    : fromMainWindow(event);
+}
+// Commands explicitly approved by the owner in this app session (native
+// confirm dialog on first use of each distinct command/argv).
+const approvedLocalCommands = new Set();
+function confirmLocalCommandOnce(key, detail) {
+  if (approvedLocalCommands.has(key)) return true;
+  const choice = dialog.showMessageBoxSync(mainWindow || undefined, {
+    type: "warning",
+    buttons: ["Cancel", "Run"],
+    defaultId: 0,
+    cancelId: 0,
+    title: "Approve local command",
+    message: "Allow CrewCrows to run this local command?",
+    detail: String(detail || "").slice(0, 500),
+  });
+  if (choice !== 1) return false;
+  approvedLocalCommands.add(key);
+  return true;
+}
 
 /**
  * Links that try to open a new window (chat links use target=_blank)
@@ -289,7 +400,7 @@ function setMainPinned(pinned) {
 function createMainWindow(pinned) {
   mainPinned = pinned;
   const win = new BrowserWindow({
-    title: "Crew Crow's",
+    title: "CrewCrows",
     width: cli.width || 1180,
     height: cli.height || 760,
     ...(cli.x !== null ? { x: cli.x } : {}),
@@ -325,9 +436,7 @@ function createMainWindow(pinned) {
   });
 
   win.webContents.on("will-navigate", (event, url) => {
-    const allowed =
-      url.startsWith("file://") ||
-      (DEV_URL !== "" && url.startsWith(DEV_URL));
+    const allowed = isAppFileUrl(url) || isDevOriginUrl(url);
     if (!allowed) event.preventDefault();
   });
 
@@ -366,7 +475,7 @@ function createStageWindow(url, title) {
   }
 
   const win = new BrowserWindow({
-    title: title ? `Crew Crow's · ${title}` : "Crew Crow's stage",
+    title: title ? `CrewCrows · ${title}` : "CrewCrows stage",
     width: 480,
     height: 300,
     minWidth: 220,
@@ -386,6 +495,11 @@ function createStageWindow(url, title) {
 
   applyAlwaysOnTop(win, stagePinned);
   installExternalLinkHandler(win);
+  const blockStageNavigation = (event, url) => {
+    if (!isStagePageUrl(url)) event.preventDefault();
+  };
+  win.webContents.on("will-navigate", blockStageNavigation);
+  win.webContents.on("will-redirect", blockStageNavigation);
 
   win.on("closed", () => {
     const isCurrent = stageWindow === win;
@@ -452,6 +566,11 @@ function createScreenWindow(url, title) {
   });
   screenWindow = win;
   installExternalLinkHandler(win);
+  const blockScreenNavigation = (event, targetUrl) => {
+    if (!isVdoOriginUrl(targetUrl)) event.preventDefault();
+  };
+  win.webContents.on("will-navigate", blockScreenNavigation);
+  win.webContents.on("will-redirect", blockScreenNavigation);
   win.once("ready-to-show", () => {
     if (!win.isDestroyed()) win.show();
   });
@@ -485,17 +604,29 @@ function registerIpc() {
   // ipcMain.handle throws on a duplicate channel registration.
   if (ipcRegistered) return;
   ipcRegistered = true;
-  ipcMain.handle("window:focus", () => {
+  const ipcHandle = (channel, listener) =>
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!isTrustedIpcSender(channel, event)) {
+        throw new Error("Unauthorized IPC sender");
+      }
+      return listener(event, ...args);
+    });
+  const ipcOn = (channel, listener) =>
+    ipcMain.on(channel, (event, ...args) => {
+      if (!isTrustedIpcSender(channel, event)) return;
+      listener(event, ...args);
+    });
+  ipcHandle("window:focus", () => {
     focusMainWindow();
   });
   // Owner-only LAN whisper intake (external agents -> ElevenLabs speech).
-  ipcMain.handle("whisper:intake:get", () => {
+  ipcHandle("whisper:intake:get", () => {
     if (!whisperIntake) {
       return { ok: false, error: "Whisper intake isn't ready yet." };
     }
     return whisperIntake.getConfig();
   });
-  ipcMain.handle("whisper:intake:set", async (_event, args) => {
+  ipcHandle("whisper:intake:set", async (_event, args) => {
     if (!whisperIntake) {
       return { ok: false, error: "Whisper intake isn't ready yet." };
     }
@@ -507,26 +638,26 @@ function registerIpc() {
       port: args.port,
     });
   });
-  ipcMain.handle("whisper:intake:regenerate", () => {
+  ipcHandle("whisper:intake:regenerate", () => {
     if (!whisperIntake) {
       return { ok: false, error: "Whisper intake isn't ready yet." };
     }
     return whisperIntake.regenerateToken();
   });
-  ipcMain.handle("whisper:pending", () =>
+  ipcHandle("whisper:pending", () =>
     whisperIntake ? whisperIntake.getPending() : [],
   );
-  ipcMain.handle("whisper:ack", (_event, id) =>
+  ipcHandle("whisper:ack", (_event, id) =>
     whisperIntake ? whisperIntake.ack(typeof id === "string" ? id : "") : false,
   );
   // Per-room Cloudflare Worker whisper settings (URL + per-user token).
-  ipcMain.handle("cloud-whisper:get", (_event, room) => {
+  ipcHandle("cloud-whisper:get", (_event, room) => {
     if (!cloudWhisperConfig) {
       return { ok: false, error: "Cloud whisper isn't ready yet." };
     }
     return cloudWhisperConfig.getConfig(typeof room === "string" ? room : "");
   });
-  ipcMain.handle("cloud-whisper:set", (_event, room, opts) => {
+  ipcHandle("cloud-whisper:set", (_event, room, opts) => {
     if (!cloudWhisperConfig) {
       return { ok: false, error: "Cloud whisper isn't ready yet." };
     }
@@ -541,7 +672,14 @@ function registerIpc() {
   });
   // Native clipboard write for renderer copy buttons (file:// pages often
   // deny navigator.clipboard without a trusted gesture).
-  ipcMain.handle("clipboard:write", (_event, text) => {
+  ipcHandle("chat-image:save", (_event, dataUrl) =>
+    chatImageStore.saveChatImage(app.getPath("userData"), dataUrl),
+  );
+  ipcHandle("chat-image:prune", (_event, refs) =>
+    chatImageStore.pruneChatImages(app.getPath("userData"), refs),
+  );
+
+  ipcHandle("clipboard:write", (_event, text) => {
     if (typeof text !== "string" || text.length > 65536) return false;
     try {
       clipboard.writeText(text);
@@ -550,10 +688,10 @@ function registerIpc() {
       return false;
     }
   });
-  ipcMain.handle("notify", (_event, opts) => {
+  ipcHandle("notify", (_event, opts) => {
     try {
       const n = new Notification({
-        title: String(opts?.title || "Crew Crow's"),
+        title: String(opts?.title || "CrewCrows"),
         body: opts?.body ? String(opts.body) : undefined,
       });
       n.on("click", () => focusMainWindow());
@@ -581,17 +719,22 @@ function registerIpc() {
   const saveBinds = (binds) => {
     try {
       const tmp = `${bindsPath()}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(binds));
+      fs.writeFileSync(tmp, JSON.stringify(binds), { mode: 0o600 });
       fs.renameSync(tmp, bindsPath());
     } catch {
       // Persistence is best-effort (same posture as window.json).
     }
   };
   const validCrewId = (value) =>
-    typeof value === "string" && value.length > 0 && value.length <= 128
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 128 &&
+    value !== "__proto__" &&
+    value !== "constructor" &&
+    value !== "prototype"
       ? value
       : null;
-  ipcMain.handle("project:pick", async (_event, crewIdRaw) => {
+  ipcHandle("project:pick", async (_event, crewIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
     const picked = dialog.showOpenDialogSync({
@@ -609,7 +752,7 @@ function registerIpc() {
       return { ok: false, error: err?.message || "Couldn't read that repo." };
     }
   });
-  ipcMain.handle("project:status", async (_event, crewIdRaw) => {
+  ipcHandle("project:status", async (_event, crewIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
     const repoPath = loadBinds()[crewId];
@@ -625,12 +768,12 @@ function registerIpc() {
   // URLs, filenames) never reaches the renderer or logs.
   const SYNC_ERROR_MESSAGES = {
     dirty:
-      "Uncommitted changes on this device — commit or stash them outside CrewAiCrows, then retry.",
-    detached: "This clone is in detached HEAD — switch to a branch outside CrewAiCrows, then retry.",
+      "Uncommitted changes on this device — commit or stash them outside CrewCrows, then retry.",
+    detached: "This clone is in detached HEAD — switch to a branch outside CrewCrows, then retry.",
     "no-upstream":
-      "This branch has no upstream to sync from — set one up outside CrewAiCrows, then retry.",
+      "This branch has no upstream to sync from — set one up outside CrewCrows, then retry.",
     "in-progress":
-      "A merge/rebase is already in progress in this clone — finish or abort it outside CrewAiCrows, then retry.",
+      "A merge/rebase is already in progress in this clone — finish or abort it outside CrewCrows, then retry.",
     "fetch-failed":
       "Couldn't fetch from this repo's remote — check the connection and credentials outside the app.",
     "merge-failed": "The fast-forward update failed — nothing was overwritten.",
@@ -641,9 +784,9 @@ function registerIpc() {
     "not-root": "The bound folder is no longer the repo root — bind it again.",
     "invalid-branch": "That branch doesn't exist in this repo.",
     "switch-failed":
-      "Switching branches failed — the clone was left unchanged. Untracked files may collide; resolve outside CrewAiCrows and retry.",
+      "Switching branches failed — the clone was left unchanged. Untracked files may collide; resolve outside CrewCrows and retry.",
   };
-  ipcMain.handle("project:sync", async (_event, crewIdRaw) => {
+  ipcHandle("project:sync", async (_event, crewIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo sync." };
     const repoPath = loadBinds()[crewId];
@@ -662,7 +805,7 @@ function registerIpc() {
       };
     }
   });
-  ipcMain.handle("project:branches", async (_event, crewIdRaw) => {
+  ipcHandle("project:branches", async (_event, crewIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
     const repoPath = loadBinds()[crewId];
@@ -681,7 +824,7 @@ function registerIpc() {
       };
     }
   });
-  ipcMain.handle("project:switch", async (_event, crewIdRaw, branchRaw) => {
+  ipcHandle("project:switch", async (_event, crewIdRaw, branchRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
     if (
@@ -707,7 +850,7 @@ function registerIpc() {
       };
     }
   });
-  ipcMain.handle("project:unbind", async (_event, crewIdRaw) => {
+  ipcHandle("project:unbind", async (_event, crewIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
     const binds = loadBinds();
@@ -748,7 +891,7 @@ function registerIpc() {
       error: gitRunner.messageForCode(code, fallback),
     };
   };
-  ipcMain.handle(
+  ipcHandle(
     "project:remote-branches",
     async (_event, crewIdRaw, remoteRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -772,7 +915,7 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:fetch-ref",
     async (_event, crewIdRaw, remoteRaw, branchRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -793,7 +936,7 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:push-topic",
     async (_event, crewIdRaw, remoteRaw, topicRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -814,7 +957,7 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:diff-stat",
     async (_event, crewIdRaw, baseRaw, headRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -835,7 +978,7 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:commit-range",
     async (_event, crewIdRaw, baseRaw, headRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -856,7 +999,7 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:merge-tree-check",
     async (_event, crewIdRaw, topicRaw, trunkRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -877,11 +1020,20 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:run-verify",
     async (_event, crewIdRaw, argvRaw, timeoutMsRaw, refRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
       if (!bound.ok) return bound;
+      const argvKey = JSON.stringify(Array.isArray(argvRaw) ? argvRaw : []);
+      if (
+        !confirmLocalCommandOnce(
+          `verify:${argvKey}`,
+          Array.isArray(argvRaw) ? argvRaw.join(" ") : String(argvRaw),
+        )
+      ) {
+        return { ok: false, code: "denied", error: "Command was not approved." };
+      }
       let scratch = null;
       try {
         let cwd = bound.repoPath;
@@ -921,7 +1073,7 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:land",
     async (_event, crewIdRaw, remoteRaw, topicRaw, trunkRaw, expectedHeadRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -946,7 +1098,7 @@ function registerIpc() {
       }
     },
   );
-  ipcMain.handle(
+  ipcHandle(
     "project:delete-remote-branch",
     async (_event, crewIdRaw, remoteRaw, topicRaw, trunkRaw) => {
       const bound = resolveBoundProject(crewIdRaw);
@@ -993,7 +1145,7 @@ function registerIpc() {
   const saveHotDesignated = (designated) => {
     try {
       const tmp = `${hotDesignatedPath()}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(designated));
+      fs.writeFileSync(tmp, JSON.stringify(designated), { mode: 0o600 });
       fs.renameSync(tmp, hotDesignatedPath());
     } catch {
       // Persistence is best-effort (same posture as projectbinds.json).
@@ -1046,7 +1198,17 @@ function registerIpc() {
       return real;
     }
     const designatedDir = loadHotDesignated()[crewId]?.[slug];
-    if (typeof designatedDir === "string" && designatedDir) return designatedDir;
+    if (typeof designatedDir === "string" && designatedDir) {
+      if (!path.isAbsolute(designatedDir)) {
+        throw new Error("Pick that build folder again.");
+      }
+      try {
+        const real = await fs.promises.realpath(designatedDir);
+        return real;
+      } catch {
+        throw new Error("That designated build folder couldn't be read.");
+      }
+    }
     if (typeof boundRepo === "string" && boundRepo) {
       return path.join(boundRepo, "crew-builds", slug);
     }
@@ -1063,6 +1225,9 @@ function registerIpc() {
   async function startHotSession(crewId, slug, dir) {
     const key = `${crewId}:${slug}`;
     const existing = hotSessions.get(key);
+    if (existing?.pending) {
+      throw new Error("That build is already starting.");
+    }
     if (existing) {
       try { existing.session.stop(); } catch { /* best effort */ }
       hotSessions.delete(key);
@@ -1072,6 +1237,8 @@ function registerIpc() {
         `Too many hotload sessions on this device (max ${MAX_HOT_SESSIONS}) — stop one first.`,
       );
     }
+    const placeholder = { pending: true, session: { stop() {} } };
+    hotSessions.set(key, placeholder);
     const session = new hotloadServer.HotSession(dir, {
       onChanged: ({ buildId, fileCount, totalBytes }) => {
         const entry = hotSessions.get(key);
@@ -1083,20 +1250,26 @@ function registerIpc() {
         sendToWindow(mainWindow, "hot:changed", { crewId, slug, buildId });
       },
     });
-    const started = await session.start();
-    const entry = {
-      session,
-      crewId,
-      slug,
-      port: started.port,
-      buildId: started.buildId,
-      name: started.name,
-      fileCount: started.fileCount,
-      totalBytes: started.totalBytes,
-      url: `http://127.0.0.1:${started.port}/hot/${session.token}/`,
-    };
-    hotSessions.set(key, entry);
-    return entry;
+    try {
+      const started = await session.start();
+      const entry = {
+        session,
+        crewId,
+        slug,
+        port: started.port,
+        buildId: started.buildId,
+        name: started.name,
+        fileCount: started.fileCount,
+        totalBytes: started.totalBytes,
+        url: `http://127.0.0.1:${started.port}/hot/${session.token}/`,
+      };
+      hotSessions.set(key, entry);
+      return entry;
+    } catch (err) {
+      if (hotSessions.get(key) === placeholder) hotSessions.delete(key);
+      try { session.stop(); } catch { /* best effort */ }
+      throw err;
+    }
   }
   const publicHotSession = (entry) => ({
     url: entry.url,
@@ -1111,7 +1284,7 @@ function registerIpc() {
     ok: false,
     error: typeof err?.message === "string" && err.message ? err.message : fallback,
   });
-  ipcMain.handle("hotload:pick", async (_event, crewIdRaw, slugRaw) => {
+  ipcHandle("hotload:pick", async (_event, crewIdRaw, slugRaw) => {
     const crewId = validCrewId(crewIdRaw);
     const slug = validHotSlug(slugRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
@@ -1130,7 +1303,7 @@ function registerIpc() {
       return hotFailure(err, "Couldn't hotload that folder.");
     }
   });
-  ipcMain.handle("hotload:start", async (_event, crewIdRaw, slugRaw, dirRaw) => {
+  ipcHandle("hotload:start", async (_event, crewIdRaw, slugRaw, dirRaw) => {
     const crewId = validCrewId(crewIdRaw);
     const slug = validHotSlug(slugRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
@@ -1148,7 +1321,7 @@ function registerIpc() {
       return hotFailure(err, "Couldn't start the hotload preview.");
     }
   });
-  ipcMain.handle("hotload:stop", async (_event, crewIdRaw, slugRaw) => {
+  ipcHandle("hotload:stop", async (_event, crewIdRaw, slugRaw) => {
     const crewId = validCrewId(crewIdRaw);
     const slug = validHotSlug(slugRaw);
     if (!crewId || !slug) return { ok: false, error: "Unknown hotload session." };
@@ -1160,7 +1333,7 @@ function registerIpc() {
     }
     return { ok: true };
   });
-  ipcMain.handle("hotload:hash", async (_event, crewIdRaw, slugRaw, dirRaw) => {
+  ipcHandle("hotload:hash", async (_event, crewIdRaw, slugRaw, dirRaw) => {
     const crewId = validCrewId(crewIdRaw);
     const slug = validHotSlug(slugRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
@@ -1183,7 +1356,7 @@ function registerIpc() {
       return hotFailure(err, "No local build copy found for that topic yet.");
     }
   });
-  ipcMain.handle("hotload:status", async (_event, crewIdRaw, slugRaw) => {
+  ipcHandle("hotload:status", async (_event, crewIdRaw, slugRaw) => {
     const crewId = validCrewId(crewIdRaw);
     const slug = validHotSlug(slugRaw);
     if (!crewId || !slug) {
@@ -1198,7 +1371,7 @@ function registerIpc() {
       buildId: entry ? entry.buildId : null,
     };
   });
-  ipcMain.handle("update:download", async () => {
+  ipcHandle("update:download", async () => {
     try {
       await autoUpdater.downloadUpdate();
       return { ok: true };
@@ -1214,14 +1387,14 @@ function registerIpc() {
       return { ok: false };
     }
   });
-  ipcMain.handle("update:openReleases", async () => {
+  ipcHandle("update:openReleases", async () => {
     // No releases page is configured for this fork (see
     // UPDATE_RELEASES_URL below): never send users to upstream Crew's
     // releases, which would "update" them onto a different app.
     if (!UPDATE_RELEASES_URL) return;
     await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
   });
-  ipcMain.handle("update:quitAndInstall", () => {
+  ipcHandle("update:quitAndInstall", () => {
     if (!updateDownloadedVersion) return;
     try {
       autoUpdater.quitAndInstall();
@@ -1229,11 +1402,15 @@ function registerIpc() {
       // Update no longer installable; renderer keeps its banner state.
     }
   });
-  ipcMain.handle("window:isPinned", () => mainPinned);
-  ipcMain.handle("window:setPinned", (_event, pinned) => setMainPinned(pinned));
+  ipcHandle("window:isPinned", () => mainPinned);
+  ipcHandle("window:setPinned", (_event, pinned) => setMainPinned(pinned));
 
-  ipcMain.handle("stage:isPinned", () => stagePinned);
-  ipcMain.handle("stage:setPinned", (_event, pinned) => {
+  ipcHandle("stage:isPinned", (event) => {
+    if (!fromStageWindow(event)) return false;
+    return stagePinned;
+  });
+  ipcHandle("stage:setPinned", (event, pinned) => {
+    if (!fromStageWindow(event)) return stagePinned;
     stagePinned = Boolean(pinned);
     if (stageWindow && !stageWindow.isDestroyed()) {
       applyAlwaysOnTop(stageWindow, stagePinned);
@@ -1242,7 +1419,8 @@ function registerIpc() {
     return stagePinned;
   });
 
-  ipcMain.handle("stage:open", (_event, opts) => {
+  ipcHandle("stage:open", (event, opts) => {
+    if (!fromMainWindow(event)) return false;
     const url = opts && typeof opts.url === "string" ? opts.url : "";
     let parsed;
     try {
@@ -1250,22 +1428,29 @@ function registerIpc() {
     } catch {
       return false;
     }
-    if (parsed.origin !== VDO_ORIGIN) return false;
+    if (parsed.origin !== VDO_ORIGIN || url.length > 4096) return false;
     try {
-      createStageWindow(url, typeof opts.title === "string" ? opts.title : "");
+      createStageWindow(
+        url,
+        typeof opts.title === "string" ? opts.title.slice(0, 80) : "",
+      );
     } catch {
       return false;
     }
     return true;
   });
 
-  ipcMain.handle("stage:close", () => {
+  ipcHandle("stage:close", (event) => {
+    if (!fromMainWindow(event)) return;
     closeStageWindow();
   });
-  ipcMain.handle("stage:isOpen", () => Boolean(stageWindow && !stageWindow.isDestroyed()));
+  ipcHandle("stage:isOpen", (event) => {
+    if (!fromMainWindow(event)) return false;
+    return Boolean(stageWindow && !stageWindow.isDestroyed());
+  });
 
   // Bigger pop-out window for a screen-share view (view-only VDO URL).
-  ipcMain.handle("screen-window:open", (_event, opts) => {
+  ipcHandle("screen-window:open", (_event, opts) => {
     const url = opts && typeof opts.url === "string" ? opts.url : "";
     let parsed;
     try {
@@ -1286,23 +1471,26 @@ function registerIpc() {
     }
     return true;
   });
-  ipcMain.handle("screen-window:close", () => {
+  ipcHandle("screen-window:close", () => {
     closeScreenWindow();
   });
 
-  ipcMain.on("stage:close-window", () => {
+  ipcOn("stage:close-window", (event) => {
+    if (!fromStageWindow(event)) return;
     closeStageWindow();
   });
 
   // Main renderer -> stage page: VDO iframe-API commands.
-  ipcMain.on("stage:command", (_event, message) => {
+  ipcOn("stage:command", (event, message) => {
+    if (!fromMainWindow(event)) return;
     if (message && typeof message === "object") {
       sendToWindow(stageWindow, "stage:command", message);
     }
   });
 
   // Stage page -> main renderer: VDO events forwarded from its iframe.
-  ipcMain.on("stage:event-forward", (_event, payload) => {
+  ipcOn("stage:event-forward", (event, payload) => {
+    if (!fromStageWindow(event)) return;
     if (payload && typeof payload === "object") {
       sendToWindow(mainWindow, "stage:event", payload);
     }
@@ -1319,7 +1507,7 @@ function registerIpc() {
   const NET_FETCH_MAX_RESPONSE = 12 * 1024 * 1024;
   const NET_FETCH_MAX_HEADERS = 32;
   const NET_FETCH_HEADER_NAME = /^[A-Za-z0-9-]+$/;
-  ipcMain.handle("net:fetch", async (_event, args) => {
+  ipcHandle("net:fetch", async (_event, args) => {
     const codedError = (code) => {
       const err = new Error(code);
       err.code = code;
@@ -1354,10 +1542,18 @@ function registerIpc() {
       if (entries.length > NET_FETCH_MAX_HEADERS) {
         throw codedError("net:bad-headers");
       }
+      const forbidden = new Set([
+        "host",
+        "cookie",
+        "connection",
+        "content-length",
+        "transfer-encoding",
+      ]);
       for (const [key, value] of entries) {
         if (
           key.length > 64 ||
           !NET_FETCH_HEADER_NAME.test(key) ||
+          forbidden.has(key.toLowerCase()) ||
           typeof value !== "string" ||
           value.length > 512 ||
           /[\r\n]/.test(value)
@@ -1380,12 +1576,42 @@ function registerIpc() {
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
       const { net } = require("electron");
-      const res = await net.fetch(parsed.href, {
-        method,
-        headers: cleanHeaders,
-        ...(method === "POST" && typeof body === "string" ? { body } : {}),
-        signal: controller.signal,
-      });
+      let currentUrl = parsed;
+      let currentMethod = method;
+      let currentBody = method === "POST" && typeof body === "string" ? body : undefined;
+      let res = null;
+      for (let hop = 0; hop <= 3; hop += 1) {
+        res = await net.fetch(currentUrl.href, {
+          method: currentMethod,
+          headers: cleanHeaders,
+          credentials: "omit",
+          redirect: "manual",
+          ...(currentBody !== undefined ? { body: currentBody } : {}),
+          signal: controller.signal,
+        });
+        if (res.status < 300 || res.status >= 400) break;
+        const location = res.headers.get("location");
+        if (!location) break;
+        if (hop === 3) throw codedError("net:too-many-redirects");
+        let nextUrl;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          throw codedError("net:bad-url");
+        }
+        if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
+          throw codedError("net:bad-url");
+        }
+        if (
+          res.status === 303 ||
+          ((res.status === 301 || res.status === 302) && currentMethod === "POST")
+        ) {
+          currentMethod = "GET";
+          currentBody = undefined;
+        }
+        currentUrl = nextUrl;
+      }
+      if (!res) throw codedError("net:network");
       let bodyText = "";
       let bodyBase64;
       let truncated = false;
@@ -1465,12 +1691,15 @@ function registerIpc() {
   // Local stdio MCP server (explicit Test/call click only): command is
   // tokenized and spawned without a shell in mcpStdio.cjs; child is
   // always cleaned up. Narrow results only — no raw stderr/stdout.
-  ipcMain.handle("mcp:stdio-tools", async (_event, args) => {
+  ipcHandle("mcp:stdio-tools", async (_event, args) => {
     try {
       const command =
         args && typeof args === "object" && typeof args.command === "string"
           ? args.command
           : "";
+      if (command && !confirmLocalCommandOnce(`mcp:${command}`, command)) {
+        return { ok: false, error: "Command was not approved." };
+      }
       const timeoutMs =
         args && typeof args === "object" ? args.timeoutMs : undefined;
       return await mcpStdio.listTools(command, timeoutMs);
@@ -1481,10 +1710,13 @@ function registerIpc() {
       };
     }
   });
-  ipcMain.handle("mcp:stdio-call", async (_event, args) => {
+  ipcHandle("mcp:stdio-call", async (_event, args) => {
     try {
       const obj = args && typeof args === "object" ? args : {};
       const command = typeof obj.command === "string" ? obj.command : "";
+      if (command && !confirmLocalCommandOnce(`mcp:${command}`, command)) {
+        return { ok: false, error: "Command was not approved." };
+      }
       const name = typeof obj.name === "string" ? obj.name : "";
       const callArgs =
         obj.arguments && typeof obj.arguments === "object" && !Array.isArray(obj.arguments)
@@ -1509,13 +1741,27 @@ function registerIpc() {
   const SECRET_IPC_MAX_PLAIN = 2048;
   const SECRET_IPC_MAX_SEALED = 8192;
   const SECRET_SEALED_B64_RE = /^[A-Za-z0-9+/]+=*$/;
-  ipcMain.on("secret:seal", (event, plain) => {
+  const safeStorageUsable = () => {
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return false;
+      if (
+        process.platform === "linux" &&
+        typeof safeStorage.getSelectedStorageBackend === "function"
+      ) {
+        return safeStorage.getSelectedStorageBackend() !== "basic_text";
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  ipcOn("secret:seal", (event, plain) => {
     try {
       if (
         typeof plain !== "string" ||
         plain.length === 0 ||
         plain.length > SECRET_IPC_MAX_PLAIN ||
-        !safeStorage.isEncryptionAvailable()
+        !safeStorageUsable()
       ) {
         event.returnValue = null;
         return;
@@ -1528,7 +1774,7 @@ function registerIpc() {
       event.returnValue = null;
     }
   });
-  ipcMain.on("secret:unseal", (event, sealed) => {
+  ipcOn("secret:unseal", (event, sealed) => {
     try {
       if (
         typeof sealed !== "string" ||
@@ -1567,7 +1813,7 @@ function refreshTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Show Crew Crow's", click: () => focusMainWindow() },
+      { label: "Show CrewCrows", click: () => focusMainWindow() },
       {
         label: "Pin on top",
         type: "checkbox",
@@ -1575,7 +1821,7 @@ function refreshTrayMenu() {
         click: (item) => setMainPinned(item.checked),
       },
       { type: "separator" },
-      { label: "Quit Crew Crow's", click: () => app.quit() },
+      { label: "Quit CrewCrows", click: () => app.quit() },
     ]),
   );
 }
@@ -1593,7 +1839,7 @@ function createTray() {
   if (tray && !tray.isDestroyed()) return;
   try {
     tray = new Tray(nativeImage.createFromPath(resolveTrayIcon()));
-    tray.setToolTip("Crew Crow's");
+    tray.setToolTip("CrewCrows");
     tray.on("click", () => focusMainWindow());
     refreshTrayMenu();
   } catch {
@@ -1777,6 +2023,10 @@ if (!hasLock) {
   void app.whenReady().then(() => {
     installPermissionHandlers();
     installDownloadHandler();
+    protocol.handle(
+      chatImageStore.SCHEME,
+      chatImageStore.protocolHandler(app.getPath("userData")),
+    );
     registerIpc();
     try {
       whisperIntake = createWhisperIntake({

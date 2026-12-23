@@ -704,7 +704,7 @@ async function openSession(
     {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "crew-ai-crows", version: CREW_VERSION },
+      clientInfo: { name: "crew-crows", version: CREW_VERSION },
     },
     timeoutMs,
   );

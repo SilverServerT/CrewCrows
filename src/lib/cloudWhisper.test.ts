@@ -255,6 +255,53 @@ describe("parseCloudWhisperMessage", () => {
     });
   });
 
+  it("parses image jobs with optional captions and rejects invalid image data", () => {
+    const png =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    expect(
+      parseCloudWhisperMessage({
+        type: "whisper",
+        job: {
+          id: "w-img",
+          text: "  caption  ",
+          image: png,
+          imageName: "gen.png",
+          sender: "Agent",
+          ts: 1234,
+        },
+      }),
+    ).toEqual({
+      type: "whisper",
+      job: {
+        id: "w-img",
+        text: "caption",
+        public: false,
+        image: png,
+        imageName: "gen.png",
+        sender: "Agent",
+        ts: 1234,
+      },
+    });
+    expect(
+      parseCloudWhisperMessage({
+        type: "whisper",
+        job: { id: "w-img2", text: "", image: png, ts: 1 },
+      }),
+    ).toMatchObject({ type: "whisper", job: { image: png, text: "" } });
+    expect(
+      parseCloudWhisperMessage({
+        type: "whisper",
+        job: { id: "w-bad", text: "", image: "data:text/html;base64,AAAA", ts: 1 },
+      }),
+    ).toBeNull();
+    expect(
+      parseCloudWhisperMessage({
+        type: "whisper",
+        job: { id: "w-bad2", text: "", image: "data:image/png;base64," + "A".repeat(400_001), ts: 1 },
+      }),
+    ).toBeNull();
+  });
+
   it("rejects malformed input", () => {
     expect(parseCloudWhisperMessage("not json")).toBeNull();
     expect(parseCloudWhisperMessage(null)).toBeNull();

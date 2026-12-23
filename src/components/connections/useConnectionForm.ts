@@ -211,11 +211,15 @@ export function useConnectionForm() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    const existingConn = editingId
+      ? connections.find((c) => c.id === editingId)
+      : undefined;
     const input: ConnectionInput = {
       name,
       kind,
       enabled: enabledFlag,
       publicSpeech,
+      ...(existingConn?.shared === true ? { shared: true } : {}),
       agentHandle: agentHandle.trim() || undefined,
       url: resolveFormUrl(template, url),
       note: note || undefined,

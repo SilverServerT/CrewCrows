@@ -1,12 +1,12 @@
 {
-  "name": "crew-ai-crows",
+  "name": "crew-crows",
   "private": true,
   "version": "1.15.0",
   "description": "Private voice and camera rooms for a small crew (VDO.Ninja under a custom UI).",
   "author": "Crew <crew@localhost>",
   "homepage": "https://vdo.ninja",
   "type": "module",
-  "desktopName": "app.crewaicrows.desktop",
+  "desktopName": "app.crewcrows.desktop",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
@@ -21,7 +21,7 @@
     "dist:linux": "npm run build && electron-builder --linux AppImage deb",
     "dist:win": "npm run build && electron-builder --win nsis portable",
     "dist:generic": "node scripts/build-generic.mjs",
-    "test:electron": "node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs electron/mcpStdio.check.cjs electron/whisperIntake.check.cjs electron/cloudWhisperConfig.check.cjs",
+    "test:electron": "node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs electron/mcpStdio.check.cjs electron/whisperIntake.check.cjs electron/cloudWhisperConfig.check.cjs electron/chatImageStore.check.cjs",
     "smoke:ui": "node scripts/ui-smoke.mjs"
   },
   "dependencies": {
@@ -43,11 +43,11 @@
     "vitest": "^5.1.2"
   },
   "build": {
-    "appId": "app.crewaicrows.desktop",
-    "productName": "CrewAiCrows",
+    "appId": "app.crewcrows.desktop",
+    "productName": "CrewCrows",
     "protocols": [
       {
-        "name": "Crew Crow's",
+        "name": "CrewCrows",
         "schemes": [
           "crew"
         ]
@@ -72,7 +72,7 @@
       "output": "release"
     },
     "linux": {
-      "artifactName": "CrewAiCrows-${version}.${ext}",
+      "artifactName": "CrewCrows-${version}.${ext}",
       "target": [
         "AppImage",
         "deb"
@@ -92,13 +92,13 @@
       "icon": "build-resources/icon.ico"
     },
     "nsis": {
-      "artifactName": "CrewAiCrows-Setup-${version}-${arch}.${ext}",
+      "artifactName": "CrewCrows-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
     },
     "portable": {
-      "artifactName": "CrewAiCrows-${version}-${arch}.${ext}"
+      "artifactName": "CrewCrows-${version}-${arch}.${ext}"
     }
   }
 }

@@ -54,6 +54,13 @@ function validRoom(room) {
   if (typeof room !== "string") return null;
   const trimmed = room.trim();
   if (!trimmed || trimmed.length > MAX_ROOM_LENGTH) return null;
+  if (
+    trimmed === "__proto__" ||
+    trimmed === "constructor" ||
+    trimmed === "prototype"
+  ) {
+    return null;
+  }
   return trimmed;
 }
 
@@ -96,7 +103,7 @@ function createCloudWhisperConfig(options = {}) {
   }
 
   function saveRooms(rooms) {
-    const payload = { rooms: {} };
+    const payload = { rooms: Object.create(null) };
     for (const [room, cfg] of rooms) {
       payload.rooms[room] = {
         enabled: cfg.enabled === true,
@@ -104,28 +111,19 @@ function createCloudWhisperConfig(options = {}) {
         token: cfg.token,
       };
     }
+    fs.mkdirSync(userDataDir, { recursive: true });
+    const tmp = `${configPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
     try {
-      fs.mkdirSync(userDataDir, { recursive: true });
-      const tmp = `${configPath}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
-      try {
-        fs.chmodSync(tmp, 0o600);
-      } catch {
-        // Best-effort permissions on filesystems without chmod.
-      }
-      try {
-        fs.chmodSync(configPath, 0o600);
-      } catch {
-        // Destination may not exist yet; rename applies the tmp mode.
-      }
-      fs.renameSync(tmp, configPath);
-      try {
-        fs.chmodSync(configPath, 0o600);
-      } catch {
-        // Best-effort permissions on filesystems without chmod.
-      }
+      fs.chmodSync(tmp, 0o600);
     } catch {
-      // Persistence is best-effort; the in-memory config still applies.
+      // Best-effort permissions on filesystems without chmod.
+    }
+    fs.renameSync(tmp, configPath);
+    try {
+      fs.chmodSync(configPath, 0o600);
+    } catch {
+      // Best-effort permissions on filesystems without chmod.
     }
   }
 
@@ -187,7 +185,11 @@ function createCloudWhisperConfig(options = {}) {
 
     const rooms = loadRooms();
     rooms.set(key, { enabled, url, token });
-    saveRooms(rooms);
+    try {
+      saveRooms(rooms);
+    } catch {
+      return { ok: false, error: "Couldn't save cloud whisper settings." };
+    }
     return { ok: true, room: key, enabled, url, token };
   }
 

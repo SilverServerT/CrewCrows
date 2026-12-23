@@ -44,6 +44,7 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
   const audioUrlRef = useRef<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const levelRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const stopStream = () => {
     cancelAnimationFrame(rafRef.current);
@@ -62,7 +63,9 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
 
   // Release the device when Settings closes / component unmounts.
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopStream();
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     };
@@ -134,6 +137,7 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
     return applyStream(stream);
 
     function failStart(err: unknown): void {
+      if (!mountedRef.current) return;
       const name = err instanceof DOMException ? err.name : "";
       setState({
         phase: "error",
@@ -147,6 +151,10 @@ export function MicTester({ deviceId, deviceLabel }: Props) {
     }
 
     async function applyStream(stream: MediaStream) {
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       const trackLabel =
         stream.getAudioTracks()[0]?.label || deviceLabel || "System default";

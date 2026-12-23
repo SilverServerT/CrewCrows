@@ -23,7 +23,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      - run: node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs
+      - run: npm run test:electron
+      - run: npm --prefix cloudflare/whisper-worker test
       # Generic build: no baked room/password/invite secrets (see docs §9).
       - run: npm run build
         env:

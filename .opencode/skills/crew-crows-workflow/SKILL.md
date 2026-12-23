@@ -1,6 +1,6 @@
 ---
 name: crew-crows-workflow
-description: "Use when working in the Crew Crow's / CrewAiCrows repo: VDO.Ninja iframe or director changes, Electron IPC/windows/updater, builds/releases/secret hygiene, rig testing, git bind/sync or shared-agent features"
+description: "Use when working in the CrewCrows repo: VDO.Ninja iframe or director changes, Electron IPC/windows/updater, builds/releases/secret hygiene, rig testing, git bind/sync or shared-agent features"
 ---
 
 # Crew Crows workflow
@@ -36,15 +36,15 @@ Read-first pointers by task:
 
 ## 1. Non-negotiables
 
-- Never rename `appId` (`app.crewaicrows.desktop`) — §3.
-- Never rename package `name` (`crew-ai-crows`) — §3.
-- Never rename `desktopName` (`app.crewaicrows.desktop`) — §3.
+- Never rename `appId` (`app.crewcrows.desktop`) — §3.
+- Never rename package `name` (`crew-crows`) — §3.
+- Never rename `desktopName` (`app.crewcrows.desktop`) — §3.
 - They pin the fork user-data dir and upgrade identity (§3).
-- Never move the explicit `userData` pin in `electron/main.cjs` (`<appData>/crewai-crows`, `setDesktopName("app.crewaicrows")`).
+- Never move the explicit `userData` pin in `electron/main.cjs` (`<appData>/crewcrows`, `setDesktopName("app.crewcrows")`).
 - Without the pin, dev launched via `electron electron/main.cjs` lands in the wrong
   profile and silently splits crews/session (§3).
-- Keep `build.productName` as `CrewAiCrows` (upstream's is `Crew Crows`, no apostrophe for
-  AppImage); in-app branding stays `Crew Crow's` (§3; contract §0).
+- Keep `build.productName` as `CrewCrows` (upstream's is `Crew Crows`, no apostrophe for
+  AppImage); in-app branding stays `CrewCrows` (§3; contract §0).
 - Treat every `crew1.…` invite code as a password: it contains the room password (§5,
   §14).
 - Treat every `crew://join/…` link the same way (§5).
@@ -344,9 +344,9 @@ Git / agents / code channels (§18):
 ## 8. Fork delta (this repo IS the fork)
 
 - Upstream Crew is `~/Projects/crew` on branch `crew-whisper-playback`; this repo is the
-  CrewAiCrows fork (§3 fork identity).
-- Fork identity here: `app.crewaicrows.desktop` / `crew-ai-crows` / `<appData>/crewai-crows`,
-  product `CrewAiCrows`, artifacts `CrewAiCrows-*`, no publish feed (contract §0).
+  CrewCrows fork (§3 fork identity).
+- Fork identity here: `app.crewcrows.desktop` / `crew-crows` / `<appData>/crewcrows`,
+  product `CrewCrows`, artifacts `CrewCrows-*`, no publish feed (contract §0).
 - Never port identity/package hunks either way: appId, desktopName, package name,
   productName, artifact names, userData pin, publish removal, null-URL updater guard stay
   divergent (upstream keeps `app.crew.desktop`/`crew`/`<appData>/crew` + feed) (§3).

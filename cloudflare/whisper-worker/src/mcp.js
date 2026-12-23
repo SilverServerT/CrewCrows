@@ -4,6 +4,7 @@
 export const MCP_SERVER_NAME = "crew-whisper";
 export const MCP_SERVER_VERSION = "1.0.0";
 export const MCP_TOOL_NAME = "whisper";
+export const MCP_IMAGE_TOOL_NAME = "send_image";
 export const MCP_PROTOCOL_FALLBACK = "2025-06-18";
 
 const SUPPORTED_PROTOCOLS = new Set([
@@ -36,7 +37,7 @@ export function buildInitializeResult(params) {
       version: MCP_SERVER_VERSION,
     },
     instructions:
-      "Send short spoken whispers to the Crew owner's device with the whisper tool. Use public:true only when the user asks for a public/room whisper.",
+      "Send short spoken whispers with the whisper tool, or send an image into the Crew chat with the send_image tool (image must be a data:image/(jpeg|png|webp);base64,... URL up to 400000 chars). Use public:true only when the user asks for a public/room whisper.",
   };
 }
 
@@ -75,8 +76,48 @@ export function buildWhisperTool() {
   };
 }
 
+export function buildSendImageTool() {
+  return {
+    name: MCP_IMAGE_TOOL_NAME,
+    title: "Send Image to Crew",
+    description:
+      "Send an image into the Crew chat channel (visible to the crew). Use after finishing an image generation. image must be a data:image/(jpeg|png|webp);base64,... URL.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        image: {
+          type: "string",
+          description:
+            "Image data URL: data:image/(jpeg|jpg|png|webp);base64,... (max 400000 chars).",
+        },
+        caption: {
+          type: "string",
+          description: "Optional caption shown with the image (max 2500 chars).",
+          maxLength: 2500,
+        },
+        name: {
+          type: "string",
+          description: "Optional filename shown with the image (max 200 chars).",
+          maxLength: 200,
+        },
+        channelId: {
+          type: "string",
+          description:
+            "Optional target channel id; defaults to the Crew app's active channel.",
+        },
+        sender: {
+          type: "string",
+          description: "Optional sender label shown for the image.",
+        },
+      },
+      required: ["image"],
+      additionalProperties: false,
+    },
+  };
+}
+
 export function buildToolListResult() {
-  return { tools: [buildWhisperTool()] };
+  return { tools: [buildWhisperTool(), buildSendImageTool()] };
 }
 
 export function mcpResult(id, result) {
@@ -104,9 +145,14 @@ export function buildToolCallResult(whisperResult) {
     };
   }
   const owner = whisperResult.ownerName || "the Crew owner";
-  const text = whisperResult.queued
-    ? `Whisper queued for ${owner} (Crew is offline; it will play when Crew reconnects).`
-    : `Whisper sent to ${owner}.`;
+  const isImage = whisperResult.image === true;
+  const text = isImage
+    ? whisperResult.queued
+      ? `Image queued for ${owner} (Crew is offline; it will post when Crew reconnects).`
+      : `Image sent to ${owner}.`
+    : whisperResult.queued
+      ? `Whisper queued for ${owner} (Crew is offline; it will play when Crew reconnects).`
+      : `Whisper sent to ${owner}.`;
   return {
     content: [{ type: "text", text }],
     isError: false,

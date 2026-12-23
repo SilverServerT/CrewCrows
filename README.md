@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="build-resources/icon.png" alt="Crew Crow's logo" width="170">
+<img src="build-resources/icon.png" alt="CrewCrows logo" width="170">
 
-# Crew Crow's
+# CrewCrows
 
 **Happy to communicate!**
 
@@ -15,18 +15,18 @@ no accounts, no server to run, no data leaving your devices except the calls the
 
 </div>
 
-<img src="docs/images/app-main.png" alt="Crew Crow's desktop app: crew and channel sidebar, chat, and video stage" width="100%">
+<img src="docs/images/app-main.png" alt="CrewCrows desktop app: crew and channel sidebar, chat, and video stage" width="100%">
 
 ## 👋 What is this?
 
-Crew Crow's is a desktop app (Linux + Windows) for **small private groups** who want to hang out over voice/camera and chat — think a tiny Discord server that lives entirely under your control:
+CrewCrows is a desktop app (Linux + Windows) for **small private groups** who want to hang out over voice/camera and chat — think a tiny Discord server that lives entirely under your control:
 
 - **Crews = servers.** Each crew is its own private room with its own channels. Create one in seconds, or join with an invite code a friend sends you. Switch between crews from the sidebar.
 - **Video stays small by design** (a handful of cameras, stacked tiles), while **voice scales higher** — Discord-style channels with a stage that fits a second monitor.
 - **Chat-first joins.** Entering a channel starts with mic and camera *off* — chat works immediately, and you enable media yourself when you’re ready.
 - **Nothing is baked in.** Downloaded builds contain no rooms, passwords or invite codes. Your crews, channels and history live only in your device’s local storage.
 
-Under the hood, media runs through [VDO.Ninja](https://vdo.ninja) (WebRTC) inside a custom Electron shell — Crew Crow's adds the crew/channel management, themed stage, chat, presence counts, and desktop window tricks (pin-on-top, pop-out stage, tray).
+Under the hood, media runs through [VDO.Ninja](https://vdo.ninja) (WebRTC) inside a custom Electron shell — CrewCrows adds the crew/channel management, themed stage, chat, presence counts, and desktop window tricks (pin-on-top, pop-out stage, tray).
 
 ## ⬇️ Download
 
@@ -39,7 +39,7 @@ Installed builds check GitHub Releases for updates and prompt you in-app when a 
 
 ## 🚀 Getting started
 
-1. Launch Crew Crow's and pick a display name.
+1. Launch CrewCrows and pick a display name.
 2. **Create your own crew** — a fresh private room + password are generated on your device — or **join a crew** by pasting an invite code a friend sent you.
 3. Click a channel to join. You start muted and camera-off; toggle mic/cam from the control bar when you want in.
 4. Share your crew with *Copy invite* in the sidebar. Treat invite codes like passwords — DM them, don’t post them publicly.
@@ -57,8 +57,8 @@ No account is ever created. Leaving a crew (the × on its row) removes it from y
 - **AI speech** — owner-only ElevenLabs text-to-speech: add a TTS connection in Settings → Connections (API key sealed locally), then click the speaker on any chat message to hear it
 - **Crew sounds** — soft ElevenLabs-generated crow-themed sounds: a whisper/agent-reply chime and an app-startup jingle, with master toggle, volume, per-sound switches, and Test previews in Settings → Audio
 - **Agent whispers** — Crew-native agent replies are spoken to their owner automatically via the owner's ElevenLabs connection; enable “Speak replies publicly in the voice room” on an agent connection to publish its voice into the channel's VDO room so everyone hears it live
-- **Whisper intake** — optional token-gated LAN endpoint (Settings → Whisper) lets external agents like Home Assistant's OpenCode CLI POST short text whispers; Crew speaks them with ElevenLabs on your device, or into the voice room when `public: true`
-- **Cloud whisper (Cloudflare Worker)** — per-crew outbound WSS connection with per-user, crew-scoped tokens (send/receive/public permissions); Home Assistant/OpenCode agents can POST to `/whisper` or connect as a remote MCP server at `/mcp` (tool `whisper`) — no LAN binding or agent-side VDO software; private whispers play only on the owner device, public ones into the VDO room
+- **Whisper intake** — optional token-gated LAN endpoint (Settings → Whisper) lets external agents like Home Assistant's OpenCode CLI POST short text whispers or generated images; Crew speaks text with ElevenLabs on your device (or into the voice room when `public: true`) and posts images to Crew chat
+- **Cloud whisper (Cloudflare Worker)** — per-crew outbound WSS connection with per-user, crew-scoped tokens (send/receive/public permissions); Home Assistant/OpenCode agents can POST to `/whisper` or connect as a remote MCP server at `/mcp` (tools `whisper` and `send_image`) — no LAN binding or agent-side VDO software; private whispers play only on the owner device, public ones into the VDO room, and generated images can be posted straight to Crew chat
 - **Code channels & git** — LivePanel preview, hotload build cards, project bind + git sync/landing safety rails
 - **Privacy-first joins** — every join is media-off until you enable mic/cam; device selection and audio filters (echo cancellation, noise suppression, gain, gate/compressor/limiter) live in Settings
 - **Your look** — 15 accent colors (light→deep in five hues) that retint backgrounds; Auto follows your OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow profile pictures per display name
@@ -68,7 +68,7 @@ No account is ever created. Leaving a crew (the × on its row) removes it from y
 ## 🔒 How privacy works (honestly)
 
 - **Invite codes are the credential.** A `crew1.…` code carries the crew’s room + password — anyone with the code can join. Send them privately, and rotate the room key if one leaks.
-- **Your data stays on your device.** Crews, history and settings are in local storage. There is no Crew Crow's server, no analytics, no accounts.
+- **Your data stays on your device.** Crews, history and settings are in local storage. There is no CrewCrows server, no analytics, no accounts.
 - **Connection secrets stay on-device.** API keys/passwords live under their own local key, sealed with Electron `safeStorage` when an OS keyring is available (Basic usernames remain plaintext; plaintext fallback where OS encryption is unavailable or sealing fails); they never appear in Connections exports, invites, or logs.
 - **WebRTC mesh:** calls are peer-to-peer via VDO.Ninja’s signalling — participants in a small trusted group can see each other’s IP addresses, as with any WebRTC call. Keep groups small and trusted.
 - **No-shows:** people who never enable mic/cam don’t appear as tiles (that’s VDO.Ninja behaviour); the empty-room stage shows the four placeholder crows instead.
@@ -125,7 +125,7 @@ Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff)
 | `npm run dev` | Browser dev server |
 | `npm run build` | Typecheck + production build |
 | `npm test` | Vitest unit tests |
-| `npm run test:electron` | Electron helper checks (`node:test`: git runner, hotload server, MCP stdio) |
+| `npm run test:electron` | Electron helper checks (`node:test`: git runner, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store) |
 | `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (required port; URL-redacted) |
 | `npm run lint` | Oxlint |
 | `npm run dist:win` / `dist:linux` | Package installers into `release/` |
@@ -135,6 +135,6 @@ Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff)
 
 <div align="center">
 
-**Crew Crow's** — Happy to communicate! 🐦‍⬛
+**CrewCrows** — Happy to communicate! 🐦‍⬛
 
 </div>

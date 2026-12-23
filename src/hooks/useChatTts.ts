@@ -16,6 +16,7 @@ export function useChatTts() {
   const [ttsError, setTtsError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const seqRef = useRef(0);
+  const pendingFinishRef = useRef<(() => void) | null>(null);
 
   const stop = useCallback(() => {
     seqRef.current += 1;
@@ -26,7 +27,11 @@ export function useChatTts() {
       audio.pause();
       audioRef.current = null;
     }
+    const finish = pendingFinishRef.current;
+    pendingFinishRef.current = null;
+    finish?.();
     setSpeakingMessageId(null);
+    setTtsError(null);
   }, []);
 
   useEffect(
@@ -39,6 +44,9 @@ export function useChatTts() {
         audio.pause();
         audioRef.current = null;
       }
+      const finish = pendingFinishRef.current;
+      pendingFinishRef.current = null;
+      finish?.();
     },
     [],
   );
@@ -47,7 +55,7 @@ export function useChatTts() {
     async (
       rawText: string,
       messageId: number | null,
-      opts: { silent?: boolean } = {},
+      opts: { silent?: boolean; wait?: boolean } = {},
     ): Promise<SpeakMessageResult> => {
       stop();
       const text = typeof rawText === "string" ? rawText.trim() : "";
@@ -68,11 +76,24 @@ export function useChatTts() {
       }
       const audio = new Audio(`data:audio/mpeg;base64,${result.audioBase64}`);
       audioRef.current = audio;
+      let resolveDone: (() => void) | null = null;
+      const donePromise = new Promise<void>((resolve) => {
+        resolveDone = resolve;
+      });
+      const finish = () => {
+        if (resolveDone) {
+          const resolve = resolveDone;
+          resolveDone = null;
+          resolve();
+        }
+      };
+      pendingFinishRef.current = finish;
       audio.onended = () => {
         if (seqRef.current === seq) {
           audioRef.current = null;
           setSpeakingMessageId(null);
         }
+        finish();
       };
       audio.onerror = () => {
         if (seqRef.current === seq) {
@@ -80,6 +101,7 @@ export function useChatTts() {
           setSpeakingMessageId(null);
           if (!opts.silent) setTtsError("Couldn't play the audio.");
         }
+        finish();
       };
       try {
         await audio.play();
@@ -89,8 +111,10 @@ export function useChatTts() {
           setSpeakingMessageId(null);
           if (!opts.silent) setTtsError("Couldn't play the audio.");
         }
+        finish();
         return { ok: false, error: "Couldn't play the audio." };
       }
+      if (opts.wait) await donePromise;
       return { ok: true };
     },
     [stop],
@@ -109,8 +133,8 @@ export function useChatTts() {
 
   /** Auto-whisper an agent result/external whisper to its owner (silent by default when no TTS). */
   const speakAuto = useCallback(
-    (rawText: string, silent = true): Promise<SpeakMessageResult> =>
-      startSpeech(rawText, null, { silent }),
+    (rawText: string, silent = true, wait = false): Promise<SpeakMessageResult> =>
+      startSpeech(rawText, null, { silent, wait }),
     [startSpeech],
   );
 

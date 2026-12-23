@@ -1,4 +1,4 @@
-# CrewAiCrows / Crew — Project Handoff
+# CrewCrows / Crew — Project Handoff
 
 _Last updated: 2026-12-22 (evening). Read this first if you are a new model/session picking this project up cold._
 
@@ -34,7 +34,7 @@ git/jj-style stacked topics instead of depending on Ship itself.
 | Repo | Path | Remote | Branch | Role |
 |---|---|---|---|---|
 | **Crew** (product) | `~/Projects/crew` | `SilverServerT/crew-crows` | `crew-whisper-playback` | The shipping app. Canonical tech doc: `docs/TECHNICAL.md`. |
-| **CrewAiCrows** (fork) | `~/Projects/CrewAiCrows` | *none* (removed) | `crew-ai-crows` | Prototype lab. Features land here first, get rig-proven, then mirrored to Crew. Identity deliberately diverged (`app.crewaicrows.desktop`, userData `crewai-crows`, no updater feed) so both apps coexist — **never merge identity hunks back**. |
+| **CrewCrows** (fork) | `~/Projects/CrewCrows` | *none* (removed) | `crew-crows` | Prototype lab. Features land here first, get rig-proven, then mirrored to Crew. Identity deliberately diverged (`app.crewcrows.desktop`, userData `crewcrows`, no updater feed) so both apps coexist — **never merge identity hunks back**. |
 
 Flow: prototype in fork → rig-verify → mirror to Crew (same behavior,
 adapted to file shapes) → commits in both repos, **push only on owner's
@@ -45,10 +45,10 @@ Local git backup bundles for both repos are created under
 
 Design docs worth reading: `docs/TECHNICAL.md` (Crew §8 URL budget, §9
 cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
-`~/Projects/CrewAiCrows/docs/git-sync-design.md`,
-`~/Projects/CrewAiCrows/docs/agent-contract.md`,
-`~/Projects/CrewAiCrows/docs/view-tiles-design.md`,
-`~/Projects/CrewAiCrows/docs/spikes-2026-12-22.md`. Spike evidence lives in
+`~/Projects/CrewCrows/docs/git-sync-design.md`,
+`~/Projects/CrewCrows/docs/agent-contract.md`,
+`~/Projects/CrewCrows/docs/view-tiles-design.md`,
+`~/Projects/CrewCrows/docs/spikes-2026-12-22.md`. Spike evidence lives in
 `/tmp/opencode/*REPORT.md` — **/tmp is ephemeral**, so load-bearing design
 docs are copied into `docs/design/` in the repo:
 `connections-design.md` (provider catalog + phased plan),
@@ -156,7 +156,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: **526 Vitest** (fork) / **523** (Crew) + 80 `node:test` checks
+Tests: **537 Vitest** (fork) / **523** (Crew) + 86 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
 only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
@@ -315,8 +315,8 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 526 Vitest (fork) / 523 (Crew) +
-  80 node:test checks, build OK, 4 lint warnings baseline. Evidence:
+  verified in Crew. Every commit green: 537 Vitest (fork) / 523 (Crew) +
+  86 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
   before hotload works there.**
@@ -375,5 +375,5 @@ Known loose ends:
   available, plaintext fallback otherwise.
 - **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
   local backup bundles in `~/Projects/crew-backups/`.
-- Tests: 526 Vitest (fork) / 523 (Crew) + 80 node:test checks, lint 4 baseline
+- Tests: 537 Vitest (fork) / 523 (Crew) + 86 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

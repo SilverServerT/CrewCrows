@@ -158,7 +158,11 @@ curl -X POST https://<worker>/whisper \
 
 Body fields:
 
-- `text`: string, trimmed 1..2500 chars (required).
+- `text`: string, trimmed 0..2500 chars (required unless `image` is supplied).
+- `image`: optional image data URL (`data:image/jpeg|jpg|png|webp;base64,...`,
+  max 400000 chars). When present, Crew posts the image to the chat channel
+  (with `text` as optional caption) instead of speaking it.
+- `imageName`: optional filename shown with the image, max 200 chars.
 - `public`: boolean, default `false`; `true` requires token permission `public`
   (otherwise `403`).
 - `sender`: optional string, trimmed, max 80 chars.
@@ -167,8 +171,9 @@ Body fields:
   effective target (`targetOwner` or `ownerName`, otherwise `403`).
 
 Response: `200 { "ok": true, "id": "w-...", "queued": true|false }` where `queued` is
-`true` when the target has no open `/crew` socket. Body limit is 16 KB (`413`). Pending
-queue max is 20 per owner (`429`), after pruning jobs older than 10 minutes.
+`true` when the target has no open `/crew` socket. Body limit is 16 KB for text-only
+payloads and up to 512 KB for image payloads (`413`). Pending queue max is 20 per owner
+(`429`), after pruning jobs older than 10 minutes.
 
 Statuses: `400` validation, `401` unauthorized, `403` forbidden, `404` not found,
 `405` method not allowed, `413` payload too large, `429` queue full, `503` admin not
@@ -182,7 +187,7 @@ a `send` token via `Authorization: Bearer <token>` or `X-Whisper-Token: <token>`
 `tools/list`, and `tools/call`; notifications (e.g. `notifications/initialized`)
 return `202`. `GET /mcp` returns `405`.
 
-It exposes one tool:
+It exposes two tools: `whisper` (spoken text) and `send_image` (post a generated image to Crew chat; arguments `image` required, optional `caption`, `name`, `channelId`, `sender`).
 
 ```json
 {
@@ -197,8 +202,10 @@ It exposes one tool:
 ```
 
 `text` is required (1..2500 chars); `public` requires the token's `public`
-permission; `channelId`/`sender` are optional. Delivery uses the same queue and
-`targetOwner` routing as `POST /whisper`.
+permission; `channelId`/`sender` are optional. `send_image` takes `image` (a
+`data:image/(jpeg|jpg|png|webp);base64,...` URL) plus optional `caption`, `name`,
+`channelId`, and `sender`. Delivery uses the same queue and `targetOwner` routing as
+`POST /whisper`.
 
 Example client config:
 

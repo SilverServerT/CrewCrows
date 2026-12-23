@@ -128,3 +128,22 @@ describe("decideMediaPublish", () => {
     }
   });
 });
+
+describe("decideMediaPublish join-time selfIncluded", () => {
+  it("does not subtract a self stream before joining the target group", () => {
+    const beforeJoin = decideMediaPublish({
+      mode: "video",
+      presenceCount: 6,
+      selfIncluded: false,
+    });
+    expect(beforeJoin.others).toBe(6);
+    expect(beforeJoin.allowMic).toBe(false);
+    expect(beforeJoin.allowCam).toBe(false);
+    const atCamCap = decideMediaPublish({
+      mode: "video",
+      presenceCount: 4,
+      selfIncluded: false,
+    });
+    expect(atCamCap.allowCam).toBe(false);
+  });
+});

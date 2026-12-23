@@ -185,6 +185,18 @@ contextBridge.exposeInMainWorld("crewDesktop", {
         token: opts && typeof opts.token === "string" ? opts.token : "",
       },
     ),
+  /** Persist a bounded chat image data URL to userData; returns crew-image:// ref. */
+  saveChatImage: (dataUrl) =>
+    ipcRenderer.invoke(
+      "chat-image:save",
+      typeof dataUrl === "string" ? dataUrl : "",
+    ),
+  /** Prune unreferenced local chat image files (refs kept). */
+  pruneChatImages: (refs) =>
+    ipcRenderer.invoke(
+      "chat-image:prune",
+      Array.isArray(refs) ? refs.slice(0, 5000) : [],
+    ),
   /** Write text to the OS clipboard via the main process. */
   copyText: (text) =>
     ipcRenderer.invoke("clipboard:write", typeof text === "string" ? text : ""),

@@ -1,7 +1,7 @@
 # Git bind/sync + verified-gate landing — UX audit & missing-loop design
 
 Date: 2026-12-22 · Auditor: GitLandingAudit (read-only; no repo edits, no test runs — code reading + hash diff only)
-Repos: fork `~/Projects/CrewAiCrows` vs crew `~/Projects/crew`
+Repos: fork `~/Projects/CrewCrows` vs crew `~/Projects/crew`
 Goal under audit: *"work on code at the same time with own PR/changes that can be merged if wanted"*
 
 ## Verdict in one paragraph
@@ -31,7 +31,7 @@ Byte-identical (sha256): `electron/gitRunner.cjs`, `electron/gitRunner.check.cjs
 Divergent, git-unrelated except as noted:
 
 - `electron/main.cjs` — git section functionally identical; only refusal-string wording
-  differs ("outside CrewAiCrows" fork `:582-598` vs "outside this app" crew), plus crew's
+  differs ("outside CrewCrows" fork `:582-598` vs "outside this app" crew), plus crew's
   concurrent uncommitted work (netFetch etc., not git).
 - `electron/preload.cjs` — crew adds `netFetch` (concurrent Connections work); git channels same.
 - `src/components/AppShell.tsx` — line numbers differ (concurrent Stage/viewTiles edits in
@@ -310,7 +310,7 @@ says what the app did *not* do, mirroring existing string discipline (`gitRunner
 
 ## 4. Phased implementation plan (fork-first, mirror to crew)
 
-Pattern per existing phases: implement + test + rig in fork (`CrewAiCrows`), then mirror
+Pattern per existing phases: implement + test + rig in fork (`CrewCrows`), then mirror
 byte-identical git files to crew (adjust only the two message-table wordings, §1.0), flip
 status lines in both `docs/TECHNICAL.md` §18 and fork `docs/agent-contract.md`.
 

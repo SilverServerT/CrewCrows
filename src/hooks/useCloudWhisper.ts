@@ -76,6 +76,7 @@ export function useCloudWhisper({
 
   useEffect(() => {
     let disposed = false;
+    let loadSeq = 0;
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
@@ -146,6 +147,7 @@ export function useCloudWhisper({
 
     function openSocket(baseUrl: string, token: string) {
       if (disposed) return;
+      closeSocket();
       if (typeof WebSocket === "undefined") {
         publish("error", "WebSocket is not available.", null);
         return;
@@ -244,6 +246,7 @@ export function useCloudWhisper({
       // synchronously during commit.
       await Promise.resolve();
       if (disposed) return;
+      const seq = ++loadSeq;
       const desktop = getDesktop() as CloudWhisperDesktop | null;
       if (!desktop || typeof desktop.getCloudWhisper !== "function") {
         publish("off", null, null);
@@ -253,11 +256,11 @@ export function useCloudWhisper({
       try {
         result = await desktop.getCloudWhisper(room);
       } catch {
-        if (disposed) return;
+        if (disposed || seq !== loadSeq) return;
         publish("off", "Couldn't load cloud whisper settings.", null);
         return;
       }
-      if (disposed) return;
+      if (disposed || seq !== loadSeq) return;
       if (!result.ok) {
         publish("off", result.error, null);
         return;

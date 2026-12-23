@@ -123,3 +123,55 @@ test("whisper intake defaults off, authenticates, queues, and acks", async () =>
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("whisper intake accepts bounded agent images and captions", async () => {
+  const dir = tempDir();
+  const sent = [];
+  const intake = createWhisperIntake({
+    userDataDir: dir,
+    sendToRenderer: (job) => sent.push(job),
+  });
+  try {
+    const initial = await intake.start();
+    const port = await freePort();
+    const enabled = await intake.setConfig({ enabled: true, port });
+    assert.equal(enabled.ok, true);
+    const png =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const res = await fetch(`http://127.0.0.1:${port}/whisper`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-whisper-token": initial.token,
+      },
+      body: JSON.stringify({
+        image: png,
+        imageName: "generation.png",
+        text: "Fresh from the generator",
+        sender: "Agent",
+        channelId: "general",
+      }),
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.ok, true);
+    const job = sent.at(-1);
+    assert.equal(job.image, png);
+    assert.equal(job.imageName, "generation.png");
+    assert.equal(job.text, "Fresh from the generator");
+    assert.equal(intake.ack(json.id), true);
+
+    const bad = await fetch(`http://127.0.0.1:${port}/whisper`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-whisper-token": initial.token,
+      },
+      body: JSON.stringify({ image: "data:text/html;base64,AAAA" }),
+    });
+    assert.equal(bad.status, 400);
+  } finally {
+    await intake.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

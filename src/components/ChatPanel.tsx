@@ -17,6 +17,7 @@ import {
   replaceMention,
 } from "../lib/mentions";
 import { formatChatTime } from "../lib/timeFormat";
+import crowMark from "../assets/brand/crow-mark.webp";
 import { hotBuildKey, shortBuildId } from "../lib/hotload";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
@@ -149,6 +150,16 @@ export function ChatPanel({
     channelIdentityRef.current = channelIdentity;
   }, [channelIdentity]);
   const screenSharePreviewUrl = screenSharePreview?.url ?? null;
+
+  // Lightbox: Escape closes; backdrop click already closes.
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightbox(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightbox]);
 
   // A resize drag registers window listeners outside React's lifecycle;
   // never leave them (or a pending commit) behind on unmount.
@@ -541,7 +552,9 @@ export function ChatPanel({
               ) : null}
               {message.image ? (
                 message.aiImage ? (
-                  <div className="chat__aigen">
+                  <div className="chat__media-row">
+                  <div className="chat__media chat__media--aigen">
+                    <div className="chat__aigen">
                     <button
                       type="button"
                       className="chat__imgbtn chat__aigen-media"
@@ -601,28 +614,48 @@ export function ChatPanel({
                         </span>
                       ) : null}
                     </div>
+                    </div>
+                    <img
+                      className="chat__crowbadge"
+                      src={crowMark}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                    />
+                  </div>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    className="chat__imgbtn"
-                    onClick={() =>
-                      message.image &&
-                      setLightbox({
-                        src: message.image,
-                        name: message.imageName || "crew-image.jpg",
-                      })
-                    }
-                    title="View full size / download"
-                  >
+                  <div className="chat__media-row">
+                  <div className="chat__media">
+                    <button
+                      type="button"
+                      className="chat__imgbtn"
+                      onClick={() =>
+                        message.image &&
+                        setLightbox({
+                          src: message.image,
+                          name: message.imageName || "crew-image.jpg",
+                        })
+                      }
+                      title="View full size / download"
+                    >
+                      <img
+                        className="chat__img"
+                        src={message.image}
+                        alt={message.imageName || "Shared image"}
+                        loading="lazy"
+                        onLoad={() => pinBottomSoon()}
+                      />
+                    </button>
                     <img
-                      className="chat__img"
-                      src={message.image}
-                      alt={message.imageName || "Shared image"}
-                      loading="lazy"
-                      onLoad={() => pinBottomSoon()}
+                      className="chat__crowbadge"
+                      src={crowMark}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
                     />
-                  </button>
+                  </div>
+                  </div>
                 )
               ) : null}
               {message.hotBuild ? (
@@ -1042,9 +1075,18 @@ export function ChatPanel({
         <div
           className="chat__lightbox"
           role="dialog"
+          aria-modal="true"
           aria-label="Full-size image"
           onClick={() => setLightbox(null)}
         >
+          <button
+            type="button"
+            className="chat__lightbox-close"
+            aria-label="Close image"
+            onClick={() => setLightbox(null)}
+          >
+            ✕
+          </button>
           <figure className="chat__lightbox-inner" onClick={(e) => e.stopPropagation()}>
             <img src={lightbox.src} alt={lightbox.prompt || "Shared image (full size)"} />
             <figcaption className="chat__lightbox-meta">

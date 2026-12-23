@@ -174,6 +174,7 @@ export function useAgentChat({
         templateId: conn.templateId,
         enabled: isConnectionEnabled(conn),
         agentHandle: conn.agentHandle,
+        publicSpeech: conn.publicSpeech,
         shared: conn.shared,
       });
       if (!updated.ok) {

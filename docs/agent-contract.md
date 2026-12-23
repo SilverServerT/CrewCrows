@@ -1,4 +1,4 @@
-# CrewAiCrows — Agent Contract (v0)
+# CrewCrows — Agent Contract (v0)
 
 Status: **v0, partially implemented (2026-12-22).** Implemented:
 identity separation (§0), the `crewAgentStatus` / `crewLivePresence`
@@ -20,15 +20,15 @@ scheme and the `crew1.…` invite format) but is a distinct Electron
 app with its own profile, so both can be installed and run side by
 side:
 
-| Identity surface | Upstream Crew | CrewAiCrows (this fork) |
+| Identity surface | Upstream Crew | CrewCrows (this fork) |
 |---|---|---|
-| `build.appId` / top-level `desktopName` | `app.crew.desktop` | `app.crewaicrows.desktop` |
-| Linux `setDesktopName` | `app.crew` | `app.crewaicrows` |
-| Electron `userData` pin (`electron/main.cjs`) | `<appData>/crew` | `<appData>/crewai-crows` |
-| `build.productName` | `Crew Crows` | `CrewAiCrows` |
-| Artifact names | `Crew-Crows-*` | `CrewAiCrows-*` |
+| `build.appId` / top-level `desktopName` | `app.crew.desktop` | `app.crewcrows.desktop` |
+| Linux `setDesktopName` | `app.crew` | `app.crewcrows` |
+| Electron `userData` pin (`electron/main.cjs`) | `<appData>/crew` | `<appData>/crewcrows` |
+| `build.productName` | `Crew Crows` | `CrewCrows` |
+| Artifact names | `Crew-Crows-*` | `CrewCrows-*` |
 | `build.publish` / auto-update feed | GitHub Releases of upstream | **none** — no `build.publish`; `UPDATE_RELEASES_URL` is `null`, the updater setup returns early, and `update:download` / `update:openReleases` never open an upstream releases page (they report failure / no-op) |
-| Package `name` | `crew` | `crew-ai-crows` |
+| Package `name` | `crew` | `crew-crows` |
 | `build.protocols` scheme | `crew` | `crew` — **unchanged in Phase 0** (see caveat) |
 
 Isolation comes from `userData`: crews, session, preferences,
@@ -42,7 +42,7 @@ only one handler per URL scheme. Both apps register `crew` —
 packaged builds via `build.protocols` and
 `app.setAsDefaultProtocolClient("crew")` — so the last installer /
 registration wins, and a clicked `crew://join/<code>` link may open
-upstream Crew instead of CrewAiCrows (or vice versa). Because both
+upstream Crew instead of CrewCrows (or vice versa). Because both
 apps parse the identical link format, the invite still imports
 correctly in whichever app opens; the cost is UX confusion, not
 data loss. Renaming this fork's scheme is out of scope for Phase 0:
@@ -142,7 +142,7 @@ Rules:
   endpoint URLs, or local filesystem paths.
 - Compatibility: `payloadFromObject` in current clients ignores
   unknown fields, so a descriptor-bearing invite still joins an
-  older CrewAiCrows/upstream client (the descriptor is lost if
+  older CrewCrows/upstream client (the descriptor is lost if
   that client re-encodes the invite). On upsert-merge by
   room+password, the proposed default is: adopt the invite's
   descriptor only when the local crew has none; never overwrite a
@@ -179,7 +179,7 @@ envelopes ride the same pipe as siblings — NOT chat messages:
 
 ```json
 { "sendData": { "crewAgentStatus":  { "from": "Sam's agent", "kind": "working", "detail": "running tests", "ts": 1766443200000 } } }
-{ "sendData": { "crewLivePresence": { "from": "Sam's agent", "topic": "crew-ai-crows", "head": "a1b2c3d", "state": "live", "bundleGen": 7 } } }
+{ "sendData": { "crewLivePresence": { "from": "Sam's agent", "topic": "crew-crows", "head": "a1b2c3d", "state": "live", "bundleGen": 7 } } }
 ```
 
 ### 3.1 `crewAgentStatus`
@@ -304,9 +304,11 @@ no-silent-capture and own-device-only invariants hold as built.
   confirms or cancels; the send surface states who receives it.
   If sent as a chat image it rides the existing `crewChatImage`
   pipe (broadcast to the channel, *not* private — Principle 7)
-  under the existing caps (sendData ≤ 262144 chars; stored images
-  ≤ 60000 chars) and then persists under the normal history
-  rules. The unsent preview is never persisted or uploaded.
+  under the existing caps (sendData ≤ 262144 chars); desktop history
+  stores a short `crew-image://local/<sha256>.<ext>` ref backed by
+  `<userData>/chat-images/` (browser fallback keeps inline images
+  ≤ 60000 chars) and then persists under the normal history rules.
+  The unsent preview is never persisted or uploaded.
 - **No automatic attachment:** screenshots are never attached to
   agent-status envelopes, poll/ack traffic, exports, or logs.
   Metadata is stripped; filenames carry no device, endpoint, or

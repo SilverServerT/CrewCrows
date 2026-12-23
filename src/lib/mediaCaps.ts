@@ -56,6 +56,12 @@ export function decideMediaPublish(opts: {
   otherVideoCount?: number | null;
   /** True when this client already holds a stream (mic and/or cam on). */
   selfPublishing?: boolean;
+  /**
+   * Whether `presenceCount` already includes this client's guest stream.
+   * Defaults true (post-join director counts). Join-time decisions before
+   * our guest joins the target group must pass false.
+   */
+  selfIncluded?: boolean;
 }): MediaPublishDecision {
   const { mode } = opts;
   const otherVideoCount = normalizeCount(opts.otherVideoCount);
@@ -87,7 +93,10 @@ export function decideMediaPublish(opts: {
   // rig-verified: a 4th peer was cap-blocked with only 3 real cameras
   // publishing because it counted itself. Exclude self unconditionally;
   // `selfPublishing` now only matters for the mic hard-cap bypass below.
-  const others = Math.max(0, presenceCount - 1);
+  const others = Math.max(
+    0,
+    presenceCount - (opts.selfIncluded === false ? 0 : 1),
+  );
 
   if (mode === "video") {
     const allowCam =

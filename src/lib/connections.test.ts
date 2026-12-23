@@ -1135,3 +1135,14 @@ describe("fetchModelOptions", () => {
     ]);
   });
 });
+
+describe("joinUrlPath query preservation", () => {
+  it("keeps base query parameters when appending a path", () => {
+    expect(
+      joinUrlPath("https://api.example.com/v1?api-version=2024-10-21", "/v1/models"),
+    ).toBe("https://api.example.com/v1/models?api-version=2024-10-21");
+    expect(joinUrlPath("https://api.example.com/v1?api-version=1", "")).toBe(
+      "https://api.example.com/v1?api-version=1",
+    );
+  });
+});

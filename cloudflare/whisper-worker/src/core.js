@@ -4,6 +4,11 @@
 export const ALLOWED_PERMISSIONS = ["send", "receive", "public"];
 export const DEFAULT_PERMISSIONS = ["receive"];
 export const MAX_BODY_BYTES = 16 * 1024;
+export const MAX_WHISPER_BODY_BYTES = 512 * 1024;
+export const MAX_IMAGE_DATAURL_LENGTH = 400_000;
+export const MAX_IMAGE_NAME_LENGTH = 200;
+const IMAGE_DATA_URL_RE =
+  /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 export const PENDING_LIMIT = 20;
 export const PENDING_TTL_MS = 10 * 60 * 1000;
 export const CHANNEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -152,9 +157,38 @@ export function validateAdminUserPayload(input) {
 export function validateWhisperPayload(input, record) {
   if (!isPlainObject(input)) return fail(400, "invalid_body");
 
-  if (typeof input.text !== "string") return fail(400, "invalid_text");
-  const text = input.text.trim();
-  if (text.length < 1 || text.length > 2500) return fail(400, "invalid_text");
+  let text = "";
+  if (input.text !== undefined) {
+    if (typeof input.text !== "string") return fail(400, "invalid_text");
+    text = input.text.trim();
+    if (text.length > 2500) return fail(400, "invalid_text");
+  }
+
+  let image;
+  let imageName;
+  if (input.image !== undefined) {
+    if (typeof input.image !== "string") return fail(400, "invalid_image");
+    const cleaned = input.image.trim();
+    if (
+      cleaned.length < 16 ||
+      cleaned.length > MAX_IMAGE_DATAURL_LENGTH ||
+      !IMAGE_DATA_URL_RE.test(cleaned)
+    ) {
+      return fail(400, "invalid_image");
+    }
+    image = cleaned;
+  }
+  if (input.imageName !== undefined && input.imageName !== null) {
+    if (typeof input.imageName !== "string") return fail(400, "invalid_image_name");
+    const trimmedName = input.imageName.trim();
+    if (trimmedName.length > MAX_IMAGE_NAME_LENGTH) {
+      return fail(400, "invalid_image_name");
+    }
+    if (trimmedName && image) imageName = trimmedName;
+  }
+  if (!image && (text.length < 1 || text.length > 2500)) {
+    return fail(400, "invalid_text");
+  }
 
   let isPublic = false;
   if (input.public !== undefined) {
@@ -200,6 +234,8 @@ export function validateWhisperPayload(input, record) {
     text,
     public: isPublic,
   };
+  if (image !== undefined) value.image = image;
+  if (imageName !== undefined) value.imageName = imageName;
   if (sender !== undefined) value.sender = sender;
   if (channelId !== undefined) value.channelId = channelId;
   return pass(value);
@@ -209,9 +245,15 @@ export function validateWhisperPayload(input, record) {
 export function buildJob(fields, options = {}) {
   const job = {
     id: options.id ?? "w-" + crypto.randomUUID(),
-    text: fields.text,
+    text: typeof fields.text === "string" ? fields.text : "",
     public: Boolean(fields.public),
   };
+  if (typeof fields.image === "string" && fields.image.length > 0) {
+    job.image = fields.image;
+  }
+  if (typeof fields.imageName === "string" && fields.imageName.length > 0) {
+    job.imageName = fields.imageName;
+  }
   if (typeof fields.sender === "string" && fields.sender.length > 0) {
     job.sender = fields.sender;
   }
@@ -267,6 +309,48 @@ export async function readRequestJson(request, maxBytes = MAX_BODY_BYTES) {
     return fail(400, "invalid_body");
   }
   return parseJsonBody(text, maxBytes);
+}
+
+/**
+ * Read a /whisper or /mcp body: non-image payloads keep the 16 KB cap;
+ * image payloads may use up to MAX_WHISPER_BODY_BYTES (512 KB).
+ */
+export async function readWhisperJson(request) {
+  const headers = request?.headers;
+  const contentLength = readHeader(headers, "content-length");
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > MAX_WHISPER_BODY_BYTES) {
+      return fail(413, "payload_too_large");
+    }
+  }
+  let text;
+  try {
+    text = await request.text();
+  } catch {
+    return fail(400, "invalid_body");
+  }
+  if (typeof text !== "string") return fail(400, "invalid_body");
+  const byteLength = new TextEncoder().encode(text).byteLength;
+  if (byteLength > MAX_WHISPER_BODY_BYTES) return fail(413, "payload_too_large");
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return fail(400, "invalid_json");
+  }
+  if (!isPlainObject(parsed)) return fail(400, "invalid_body");
+  // Keep the legacy 16 KB cap unless this is an image-carrying payload
+  // (MCP wraps the image in params.arguments).
+  const args =
+    isPlainObject(parsed.params) && isPlainObject(parsed.params.arguments)
+      ? parsed.params.arguments
+      : parsed;
+  const hasImage = typeof args.image === "string";
+  if (!hasImage && byteLength > MAX_BODY_BYTES) {
+    return fail(413, "payload_too_large");
+  }
+  return pass(parsed);
 }
 
 /** Remove pending entries whose job is missing or older than ttl. */

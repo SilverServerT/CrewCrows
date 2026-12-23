@@ -246,6 +246,16 @@ export function saveSecrets(
       const entry = cleanSecretEntry(value);
       if (entry) cleaned[id] = encodeEntry(entry, bridge);
     }
+    // Preserve encrypted records that we cannot currently decrypt (e.g.
+    // safeStorage backend unavailable) instead of silently dropping them.
+    const rawMap = readRawMap(storage);
+    for (const [id, value] of Object.entries(rawMap)) {
+      if (id in cleaned) continue;
+      const stored = parseStoredValue(value);
+      if (stored?.kind === "sealed" && !tryUnseal(stored.sealed, bridge)) {
+        cleaned[id] = value;
+      }
+    }
     // Persist encrypted values when sealing worked; legacy plaintext
     // shape otherwise (browser dev / no keyring).
     storage.setItem(CONNECTION_SECRETS_KEY, JSON.stringify(cleaned));

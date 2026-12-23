@@ -18,6 +18,11 @@ const path = require("node:path");
 const CONFIG_FILE = "whisper-intake.json";
 const DEFAULT_PORT = 8900;
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_IMAGE_BODY_BYTES = 512 * 1024;
+const MAX_IMAGE_DATAURL_LENGTH = 400_000;
+const MAX_IMAGE_NAME_LENGTH = 200;
+const IMAGE_DATA_URL_RE =
+  /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_TEXT_LENGTH = 2500;
 const MAX_SENDER_LENGTH = 80;
 const MAX_CHANNEL_ID_LENGTH = 64;
@@ -66,11 +71,17 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
     let tooLarge = false;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
     const chunks = [];
     req.on("data", (chunk) => {
-      if (tooLarge) return;
+      if (tooLarge || settled) return;
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > MAX_IMAGE_BODY_BYTES) {
         tooLarge = true;
         chunks.length = 0;
         return;
@@ -78,6 +89,8 @@ function readBody(req) {
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       if (tooLarge) {
         const err = new Error("too_large");
         err.code = "too_large";
@@ -86,7 +99,11 @@ function readBody(req) {
       }
       resolve(Buffer.concat(chunks).toString("utf8"));
     });
-    req.on("error", reject);
+    req.on("aborted", () => fail(new Error("aborted")));
+    req.on("error", (err) => fail(err));
+    req.on("close", () => {
+      if (!req.complete) fail(new Error("aborted"));
+    });
   });
 }
 
@@ -255,10 +272,6 @@ function createWhisperIntake(options = {}) {
         }
         const text =
           typeof body.text === "string" ? body.text.trim() : "";
-        if (!text) {
-          writeJson(res, 400, { ok: false, error: "text required" });
-          return;
-        }
         if (text.length > MAX_TEXT_LENGTH) {
           writeJson(res, 400, {
             ok: false,
@@ -266,8 +279,43 @@ function createWhisperIntake(options = {}) {
           });
           return;
         }
+        let image = "";
+        if (body.image !== undefined) {
+          if (
+            typeof body.image !== "string" ||
+            body.image.trim().length < 16 ||
+            body.image.trim().length > MAX_IMAGE_DATAURL_LENGTH ||
+            !IMAGE_DATA_URL_RE.test(body.image.trim())
+          ) {
+            writeJson(res, 400, { ok: false, error: "invalid image" });
+            return;
+          }
+          image = body.image.trim();
+        }
+        let imageName;
+        if (body.imageName !== undefined && body.imageName !== null) {
+          if (typeof body.imageName !== "string") {
+            writeJson(res, 400, { ok: false, error: "invalid imageName" });
+            return;
+          }
+          const cleanedName = body.imageName.trim();
+          if (cleanedName.length > MAX_IMAGE_NAME_LENGTH) {
+            writeJson(res, 400, { ok: false, error: "invalid imageName" });
+            return;
+          }
+          if (cleanedName && image) imageName = cleanedName;
+        }
+        if (!text && !image) {
+          writeJson(res, 400, { ok: false, error: "text or image required" });
+          return;
+        }
         if (body.public !== undefined && typeof body.public !== "boolean") {
           writeJson(res, 400, { ok: false, error: "public must be boolean" });
+          return;
+        }
+        // Keep the legacy 16 KB body cap for text-only payloads.
+        if (!image && Buffer.byteLength(bodyText, "utf8") > MAX_BODY_BYTES) {
+          writeJson(res, 413, { ok: false, error: "body too large" });
           return;
         }
         let channelId;
@@ -296,6 +344,8 @@ function createWhisperIntake(options = {}) {
           id: `w-${crypto.randomUUID()}`,
           text,
           public: body.public === true,
+          ...(image ? { image } : {}),
+          ...(imageName ? { imageName } : {}),
           ...(sender ? { sender } : {}),
           ...(channelId ? { channelId } : {}),
           ts: now(),
@@ -322,17 +372,29 @@ function createWhisperIntake(options = {}) {
     };
   }
 
-  async function restart() {
+  let restartChain = Promise.resolve();
+  function closeServer(old) {
+    return new Promise((resolve) => {
+      try {
+        if (typeof old.closeAllConnections === "function") {
+          try { old.closeAllConnections(); } catch { /* best effort */ }
+        }
+        old.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+  }
+  function restart() {
+    const run = restartChain.then(doRestart, doRestart);
+    restartChain = run.then(() => {}, () => {});
+    return run;
+  }
+  async function doRestart() {
     if (server) {
       const old = server;
       server = null;
-      await new Promise((resolve) => {
-        try {
-          old.close(() => resolve());
-        } catch {
-          resolve();
-        }
-      });
+      await closeServer(old);
     }
     listenError = "";
     if (!config.enabled) return;
@@ -384,13 +446,7 @@ function createWhisperIntake(options = {}) {
       if (server) {
         const old = server;
         server = null;
-        await new Promise((resolve) => {
-          try {
-            old.close(() => resolve());
-          } catch {
-            resolve();
-          }
-        });
+        await closeServer(old);
       }
       listenError = "";
       return status();
@@ -406,9 +462,17 @@ function createWhisperIntake(options = {}) {
       if (typeof next.enabled !== "boolean") {
         return { ok: false, error: "Enabled must be boolean." };
       }
+      const previous = config;
       config = { ...config, enabled: next.enabled, port };
       saveConfig(config);
       await restart();
+      if (next.enabled && listenError) {
+        const err = listenError;
+        config = previous;
+        saveConfig(previous);
+        await restart();
+        return { ok: false, error: err };
+      }
       return status();
     },
     regenerateToken() {

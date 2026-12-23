@@ -28,7 +28,7 @@ mixer guest (audio), instead of the mixer guest doing both.
   `/tmp/opencode/viewlinks-{a,b,viewer}`. Flags: `--disable-gpu
   --use-fake-device-for-media-stream --use-fake-ui-for-media-stream` (no
   `--mute-audio`, so viewer audio state is observable). Repo Electron
-  (`CrewAiCrows/node_modules/.bin/electron electron/main.cjs`), CDP
+  (`CrewCrows/node_modules/.bin/electron electron/main.cjs`), CDP
   `Page.navigate` top-level for publishers, OOPIF-target probing for tiles.
   9226/5173/5219/5519/9321/9331 never touched. No repo edits.
 - Room note: mission room `viewlink-spike-42` replaced by alnum

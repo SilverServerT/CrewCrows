@@ -56,7 +56,7 @@ Worked examples (two devices, same crew/topic):
    `‹name› · @‹topic› · abc1234… · current · same head`. No buttons
    enabled beyond Refresh. This is the steady state the whole
    feature optimizes for — silence.
-2. B commits + pushes (outside CrewAiCrows) and refreshes: B's
+2. B commits + pushes (outside CrewCrows) and refreshes: B's
    presence `head` advances; A still shows `abc1234…` with no
    suffix, because A has not fetched — A honestly does not know it
    is behind yet (§1.3). A clicks **Refresh** — wait, Refresh is
@@ -137,7 +137,7 @@ Presence `dirty` = tracked **or** untracked (any porcelain line); sync decisions
 
 ### 2.4 Error mapping
 
-Handlers resolve (never reject) `{ok:true,status}` or `{ok:false,code,message}`, `code ∈ not-bound|not-a-repo|dirty|diverged|ahead-only|detached|no-upstream|in-progress|fetch-failed|merge-failed|git-missing|timeout|busy|invalid-branch`. `message` is a fixed user-safe string per code ("Uncommitted changes on this device — commit or stash them outside CrewAiCrows, then retry."). Raw stderr is **never** returned/logged (may carry credential URLs, paths, filenames); main logs code+subcommand only.
+Handlers resolve (never reject) `{ok:true,status}` or `{ok:false,code,message}`, `code ∈ not-bound|not-a-repo|dirty|diverged|ahead-only|detached|no-upstream|in-progress|fetch-failed|merge-failed|git-missing|timeout|busy|invalid-branch`. `message` is a fixed user-safe string per code ("Uncommitted changes on this device — commit or stash them outside CrewCrows, then retry."). Raw stderr is **never** returned/logged (may carry credential URLs, paths, filenames); main logs code+subcommand only.
 
 ### 2.5 Sync sequence (P2; fetch→decide→merge, one lock)
 

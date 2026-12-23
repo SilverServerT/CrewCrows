@@ -4,6 +4,7 @@ import slot2 from "../assets/brand/slot-2.webp?inline";
 import slot3 from "../assets/brand/slot-3.webp?inline";
 import slot4 from "../assets/brand/slot-4.webp?inline";
 import { accentPreset, backgroundVarsFor } from "./accent";
+import { MAX_IMAGE_DATAURL_LENGTH } from "./image";
 import {
   parseCrewLivePresence,
   type CrewLivePresence,
@@ -121,7 +122,7 @@ export type BuildVdoUrlOptions = {
    * camera/mic/chat guest never requests screenshare. Required because
    * VDO's previewWebcam latches its internal activatedStream flag with
    * no reset, after which the publishScreen iframe command silently
-   * no-ops (verified in VDO's live lib.js during the CrewAiCrows share
+   * no-ops (verified in VDO's live lib.js during the CrewCrows share
    * spike). Screenshare mode publishes the display track from page load.
    */
   screenshare?: boolean;
@@ -1066,6 +1067,7 @@ export class VdoPeerTracker {
             dataUrl?: unknown;
             from?: unknown;
             name?: unknown;
+            text?: unknown;
             aiImage?: unknown;
           };
           crewTyping?: { from?: unknown };
@@ -1107,7 +1109,11 @@ export class VdoPeerTracker {
       if (presence) this.handlers.onLivePresence?.(presence);
       return;
     }
-    if (typeof received?.crewTyping?.from === "string" && received.crewTyping.from) {
+    if (
+      typeof received?.crewTyping?.from === "string" &&
+      received.crewTyping.from &&
+      received.crewTyping.from.length <= 80
+    ) {
       this.handlers.onTyping?.(received.crewTyping.from);
       return;
     }
@@ -1115,29 +1121,43 @@ export class VdoPeerTracker {
       received?.crewChatImage &&
       typeof received.crewChatImage.dataUrl === "string" &&
       received.crewChatImage.dataUrl.startsWith("data:image/") &&
-      received.crewChatImage.dataUrl.length <= 300_000
+      received.crewChatImage.dataUrl.length <= MAX_IMAGE_DATAURL_LENGTH
     ) {
       const aiImage = parseChatImageMeta(received.crewChatImage.aiImage);
+      const from =
+        typeof received.crewChatImage.from === "string"
+          ? received.crewChatImage.from.slice(0, 80)
+          : "";
+      const name =
+        typeof received.crewChatImage.name === "string"
+          ? received.crewChatImage.name.slice(0, 200)
+          : undefined;
+      const text =
+        typeof received.crewChatImage.text === "string"
+          ? received.crewChatImage.text.slice(0, 2500)
+          : "";
       this.handlers.onChat?.({
-        text: "",
-        from:
-          typeof received.crewChatImage.from === "string"
-            ? received.crewChatImage.from
-            : "",
+        text,
+        from,
         time: Date.now(),
         image: received.crewChatImage.dataUrl,
-        imageName:
-          typeof received.crewChatImage.name === "string"
-            ? received.crewChatImage.name
-            : undefined,
+        imageName: name,
         ...(aiImage ? { aiImage } : {}),
       });
       return;
     }
-    if (received?.crewChat && typeof received.crewChat.text === "string" && received.crewChat.text) {
+    if (
+      received?.crewChat &&
+      typeof received.crewChat.text === "string" &&
+      received.crewChat.text &&
+      received.crewChat.text.length <= 8192
+    ) {
       this.handlers.onChat?.({
         text: received.crewChat.text,
-        from: typeof received.crewChat.from === "string" ? received.crewChat.from : "",
+        from:
+          typeof received.crewChat.from === "string"
+            ? received.crewChat.from.slice(0, 80)
+            : "",
         time: Date.now(),
       });
       return;

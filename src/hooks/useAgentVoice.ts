@@ -22,10 +22,10 @@ export function useAgentVoice(contextKey?: string | null) {
   );
 
   const speakPublic = useCallback(
-    async (target: PublicSpeechTarget, text: string) => {
+    async (target: PublicSpeechTarget, text: string, waitForEnd = false) => {
       const engine =
         engineRef.current ?? (engineRef.current = new AgentVoicePublisher());
-      const result = await engine.speak(target, text);
+      const result = await engine.speak(target, text, waitForEnd);
       setVoiceError(
         result.ok ? null : (result.error ?? "Public agent voice failed."),
       );

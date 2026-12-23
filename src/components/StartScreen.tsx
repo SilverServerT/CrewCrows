@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { APP_NAME, APP_TAGLINE } from "../branding";
 import type { Crew } from "../lib/crews";
 import crowLogo from "../assets/brand/crow-logo.webp";
@@ -34,13 +34,20 @@ export function StartScreen({
   const [joinCode, setJoinCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   function run(action: () => StartResult) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
-    const result = action();
-    setBusy(false);
-    if (!result.ok) setError(result.error);
+    try {
+      const result = action();
+      if (!result.ok) setError(result.error);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
 
   return (

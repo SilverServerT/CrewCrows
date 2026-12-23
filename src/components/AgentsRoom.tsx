@@ -51,7 +51,7 @@ export type AgentsRoomProps = {
   open: boolean;
   onClose: () => void;
   /** Ask a named agent (canonical agent/connection name). */
-  onAsk: (agent: string, prompt: string) => void;
+  onAsk: (agent: string, prompt: string, owner?: string) => void;
   /** True when joined to a channel (jobs can be sent). */
   connected: boolean;
   selfName: string;
@@ -111,6 +111,7 @@ function connectionToInput(
     templateId: conn.templateId,
     enabled: isConnectionEnabled(conn),
     agentHandle: conn.agentHandle,
+    publicSpeech: conn.publicSpeech === true ? true : undefined,
     shared: (conn as LooseConn).shared === true ? true : undefined,
     ...overrides,
   };
@@ -441,39 +442,52 @@ function AgentsRoomPanel({
     (s) => s.owner !== selfName && !ownNames.has(s.agent.toLowerCase()),
   );
 
-  const askOptions: Array<{ value: string; label: string }> = [];
+  const askOptions: Array<{
+    value: string;
+    label: string;
+    agent: string;
+    owner?: string;
+  }> = [];
   const seenAsk = new Set<string>();
+  const addAskOption = (agent: string, owner?: string) => {
+    const key = `${(owner ?? "").toLowerCase()}\u0000${agent.toLowerCase()}`;
+    if (seenAsk.has(key)) return;
+    seenAsk.add(key);
+    askOptions.push({
+      value: key,
+      label: `${agent}${owner ? ` · via ${owner}` : ""}`,
+      agent,
+      ...(owner ? { owner } : {}),
+    });
+  };
   for (const c of ownAgents) {
     const availability = connectionAvailability(
       c,
       Boolean(getSecret(c.id)?.secret),
     );
     if (!availability.online) continue;
-    const key = c.name.toLowerCase();
-    if (seenAsk.has(key)) continue;
-    seenAsk.add(key);
-    askOptions.push({
-      value: c.name,
-      label: `${c.name} (@${agentHandleFor(c)})`,
-    });
+    addAskOption(c.name);
   }
   for (const s of sharedAgents) {
     if (s.online === false) continue;
-    const key = s.agent.toLowerCase();
+    const handle = s.handle || defaultAgentHandle(s.agent);
+    const key = `${(s.owner ?? "").toLowerCase()}\u0000${s.agent.toLowerCase()}`;
     if (seenAsk.has(key)) continue;
     seenAsk.add(key);
-    const handle = s.handle || defaultAgentHandle(s.agent);
     askOptions.push({
-      value: s.agent,
+      value: key,
       label: `${s.agent} (@${handle})${s.owner ? ` · via ${s.owner}` : ""}`,
+      agent: s.agent,
+      ...(s.owner ? { owner: s.owner } : {}),
     });
   }
-  const selectedAskAgent = askOptions.some((o) => o.value === askAgent)
-    ? askAgent
-    : (askOptions[0]?.value ?? "");
+  const selectedAskOption =
+    askOptions.find((o) => o.value === askAgent) ?? askOptions[0];
+  const selectedAskAgent = selectedAskOption?.value ?? "";
 
-  function selectAgent(name: string) {
-    setAskAgent(name);
+  function selectAgent(name: string, owner?: string) {
+    const key = `${(owner ?? "").toLowerCase()}\u0000${name.toLowerCase()}`;
+    setAskAgent(key);
     promptRef.current?.focus();
     promptRef.current?.scrollIntoView({ block: "nearest" });
   }
@@ -481,8 +495,8 @@ function AgentsRoomPanel({
   function submitAsk(e: FormEvent) {
     e.preventDefault();
     const trimmed = prompt.trim();
-    if (!connected || !trimmed || !selectedAskAgent) return;
-    onAsk(selectedAskAgent, trimmed);
+    if (!connected || !trimmed || !selectedAskOption) return;
+    onAsk(selectedAskOption.agent, trimmed, selectedAskOption.owner);
     setPrompt("");
     setAskStatus(ASK_SENT_STATUS);
     schedule(() => {
@@ -1002,7 +1016,7 @@ function AgentsRoomPanel({
                       disabled={offline}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!offline) selectAgent(s.agent);
+                        if (!offline) selectAgent(s.agent, s.owner);
                       }}
                     >
                       Ask

@@ -257,6 +257,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     `MCP endpoint: ${cloudMcpEndpoint}`,
     `Auth header: Authorization: Bearer ${cloudTokenValue || "<token>"}`,
     'POST JSON: {"text":"<message>","sender":"home-assistant"}',
+    'Agent image: add "image":"data:image/png;base64,..." (+ optional "imageName", "text" caption)',
     'Public voice room: add "public":true',
   ].join("\n");
   const cloudMcpSetup = [
@@ -264,7 +265,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     "Name: crew-whisper",
     `URL: ${cloudMcpEndpoint}`,
     `Header: Authorization: Bearer ${cloudTokenValue || "<token>"}`,
-    "Tool: whisper (text required; public/channelId/sender optional)",
+    "Tools: whisper (spoken) and send_image (posts an image to Crew chat)",
   ].join("\n");
   const storedLink = getCloudWhisperStatus(crewRoom);
   const shownCloudLink =
@@ -285,7 +286,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     `targetOwner=${cloudOwnerName}`,
     "permissions=receive,send,public",
     "headers=Authorization: Bearer | X-Whisper-Token | X-Admin-Token",
-    "bodyKeys=text,sender,public,channelId,to",
+    "bodyKeys=text,image,imageName,sender,public,channelId,to",
     `mcpUrl=${cloudMcpEndpoint}`,
   ].join("\n");
   const cloudLinkLabel = shownCloudLink
@@ -563,7 +564,8 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
         <p className="connections__meta">
           For OpenCode / Claude remote MCP forms use the <strong>MCP endpoint</strong>{" "}
           (<code>{cloudMcpEndpoint}</code>) with header <code>Authorization</code>{" "}
-          → <code>Bearer &lt;token&gt;</code>; the tool name is <code>whisper</code>.
+          → <code>Bearer &lt;token&gt;</code>; tools are <code>whisper</code> (spoken
+          text) and <code>send_image</code> (posts a generated image to Crew chat).
           “Copy agent setup” is the curl/HTTP alternative. Keep these private.
         </p>
       </form>

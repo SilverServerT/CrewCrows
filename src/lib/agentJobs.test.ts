@@ -339,3 +339,27 @@ describe("agent job/result channelId attribution", () => {
     expect(next?.channelId).toBe("general");
   });
 });
+
+describe("nextJobAfterResult prompt budgeting", () => {
+  it("keeps previous output when the step prompt is at the max length", () => {
+    const base = buildCrewAgentJob({
+      jobId: "job-budget-1",
+      from: "Owner",
+      origin: "peer-1",
+      agent: "AgentA",
+      channelId: "general",
+      prompt: "x".repeat(8192),
+      chain: [
+        {
+          agent: "AgentB",
+          prompt: "y".repeat(8192),
+        },
+      ],
+    });
+    expect(base).not.toBeNull();
+    const next = nextJobAfterResult(base!, "PREVIOUS_OUTPUT_MARKER");
+    expect(next).not.toBeNull();
+    expect(next!.prompt.length).toBeLessThanOrEqual(8192);
+    expect(next!.prompt).toContain("PREVIOUS_OUTPUT_MARKER");
+  });
+});

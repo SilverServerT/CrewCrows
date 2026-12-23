@@ -41,6 +41,16 @@ export const CHAT_HISTORY_KEY = "crew.chatHistory.v1";
 export const MAX_STORED_PER_CHANNEL = 100;
 /** Images larger than this (data URL chars) stay session-only. */
 export const MAX_STORED_IMAGE_CHARS = 60_000;
+const CHAT_IMAGE_REF_RE =
+  /^crew-image:\/\/local\/[a-f0-9]{64}\.(?:jpg|png|webp)$/;
+
+export function isValidStoredImage(src: unknown): src is string {
+  if (typeof src !== "string") return false;
+  if (CHAT_IMAGE_REF_RE.test(src)) return true;
+  return (
+    src.startsWith("data:image/") && src.length <= MAX_STORED_IMAGE_CHARS
+  );
+}
 
 export type ChatStorage = {
   getItem: (key: string) => string | null;
@@ -65,7 +75,7 @@ function isValidEntry(value: unknown): value is ChatEntry {
     typeof e.from === "string" &&
     typeof e.self === "boolean" &&
     typeof e.time === "number" &&
-    (e.image === undefined || typeof e.image === "string") &&
+    (e.image === undefined || isValidStoredImage(e.image)) &&
     (e.imageName === undefined || typeof e.imageName === "string") &&
     (e.aiImage === undefined ||
       (Boolean(e.aiImage) &&
@@ -143,7 +153,7 @@ export function saveChatHistory(
     const all = loadAllChatHistory(storage);
     const storable = entries
       .filter(
-        (e) => !e.image || e.image.length <= MAX_STORED_IMAGE_CHARS,
+        (e) => !e.image || isValidStoredImage(e.image),
       )
       .slice(-MAX_STORED_PER_CHANNEL);
     if (storable.length === 0) delete all[channelId];

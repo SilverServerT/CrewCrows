@@ -65,7 +65,8 @@ type Props = {
   onAskAgent?: (
     agent: string,
     prompt: string,
-    chainStep?: { agent: string; prompt: string },
+    chainStep?: { agent: string; prompt: string; targetOwner?: string },
+    targetOwner?: string,
   ) => void;
   /**
    * Persist preview settings from the in-panel form. Return an error
@@ -495,8 +496,12 @@ export function CodePanel({
                     prompt:
                       thenPrompt.trim() ||
                       "Review the previous answer and improve it where needed:",
+                    ...(selectedThenAgent.owner
+                      ? { targetOwner: selectedThenAgent.owner }
+                      : {}),
                   }
                 : undefined,
+              selectedAgent.owner,
             );
             setAskPrompt("");
           }}

@@ -162,6 +162,12 @@ export type CrewDesktop = {
     room: string,
     opts: { enabled: boolean; url: string; token: string },
   ) => Promise<CloudWhisperConfigStatus>;
+  /** Persist a bounded chat image data URL locally; returns a crew-image:// ref. */
+  saveChatImage: (dataUrl: string) => Promise<ChatImageSaveResult>;
+  /** Delete local chat image files not referenced by the given refs. */
+  pruneChatImages: (
+    refs: string[],
+  ) => Promise<{ ok: boolean; removed: number }>;
   /** Write text to the OS clipboard via the main process. */
   copyText: (text: string) => Promise<boolean>;
   /** Seal a connection secret with OS-backed safeStorage; null if unavailable. */
@@ -374,6 +380,9 @@ export type WhisperIntakeJob = {
   id: string;
   text: string;
   public: boolean;
+  /** Optional image data URL (agent-generated image posted to chat). */
+  image?: string;
+  imageName?: string;
   sender?: string;
   channelId?: string;
   ts: number;
@@ -387,6 +396,10 @@ export type CloudWhisperConfigStatus =
       url: string;
       token: string;
     }
+  | { ok: false; error: string };
+
+export type ChatImageSaveResult =
+  | { ok: true; ref: string }
   | { ok: false; error: string };
 
 export type CrewUpdateInfo = {

@@ -10,6 +10,7 @@ import {
   pendingJobsForOwner,
   prunePending,
   readRequestJson,
+  readWhisperJson,
   routeRequest,
   sha256Hex,
   validateAdminUserPayload,
@@ -18,6 +19,7 @@ import {
 } from "./core.js";
 import {
   MCP_TOOL_NAME,
+  MCP_IMAGE_TOOL_NAME,
   buildInitializeResult,
   buildToolCallResult,
   buildToolListResult,
@@ -266,7 +268,13 @@ export class WhisperHub {
       }
     }
 
-    return { ok: true, id: job.id, queued, ownerName: targetOwner };
+    return {
+      ok: true,
+      id: job.id,
+      queued,
+      ownerName: targetOwner,
+      image: Boolean(job.image),
+    };
   }
 
   async handleWhisper(request) {
@@ -275,7 +283,7 @@ export class WhisperHub {
       return jsonResponse({ ok: false, error: auth.error }, auth.status);
     }
 
-    const parsed = await readRequestJson(request, MAX_BODY_BYTES);
+    const parsed = await readWhisperJson(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
 
     const result = await this.queueWhisper(auth.record, parsed.value);
@@ -289,7 +297,7 @@ export class WhisperHub {
     const auth = await this.authenticateSend(request);
     if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
 
-    const parsed = await readRequestJson(request, MAX_BODY_BYTES);
+    const parsed = await readWhisperJson(request);
     if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
 
     const message = parsed.value;
@@ -319,16 +327,28 @@ export class WhisperHub {
     }
     if (method === "tools/call") {
       const params = isPlainObject(message.params) ? message.params : {};
-      if (params.name !== MCP_TOOL_NAME) {
+      const args = isPlainObject(params.arguments) ? params.arguments : {};
+      if (params.name === MCP_TOOL_NAME) {
+        const result = await this.queueWhisper(auth.record, args);
         return jsonResponse(
-          mcpError(id, -32602, `Unknown tool: ${String(params.name ?? "")}`),
+          mcpResult(id, buildToolCallResult(result)),
           200,
         );
       }
-      const args = isPlainObject(params.arguments) ? params.arguments : {};
-      const result = await this.queueWhisper(auth.record, args);
+      if (params.name === MCP_IMAGE_TOOL_NAME) {
+        const mapped = {
+          ...args,
+          text: typeof args.caption === "string" ? args.caption : "",
+          imageName: typeof args.name === "string" ? args.name : undefined,
+        };
+        const result = await this.queueWhisper(auth.record, mapped);
+        return jsonResponse(
+          mcpResult(id, buildToolCallResult(result)),
+          200,
+        );
+      }
       return jsonResponse(
-        mcpResult(id, buildToolCallResult(result)),
+        mcpError(id, -32602, `Unknown tool: ${String(params.name ?? "")}`),
         200,
       );
     }

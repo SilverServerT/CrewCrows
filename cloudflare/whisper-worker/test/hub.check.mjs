@@ -484,3 +484,74 @@ test("GET /crew hello, ready, pending replay, ack, replacement, unauthorized, de
     restore();
   }
 });
+
+test("POST /whisper and MCP send_image carry bounded agent images", async () => {
+  const state = makeState();
+  const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+  await hub.fetch(adminPost({ crewId: "room", ownerName: "Alice", token: ALICE_TOKEN }));
+  await hub.fetch(
+    adminPost({
+      crewId: "room",
+      ownerName: "Agent",
+      token: AGENT_TOKEN,
+      permissions: ["send", "public"],
+    }),
+  );
+  const mcpPost = (token, body) =>
+    req("/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(body),
+    });
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const res = await hub.fetch(
+    whisperPost(AGENT_TOKEN, {
+      image: png,
+      imageName: "generated.png",
+      text: "caption",
+      sender: "Agent",
+    }),
+  );
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.ok, true);
+  let pending = await state.storage.get("pending");
+  const job = pending[json.id]?.job;
+  assert.equal(job.image, png);
+  assert.equal(job.imageName, "generated.png");
+  assert.equal(job.text, "caption");
+
+  const bad = await hub.fetch(
+    whisperPost(AGENT_TOKEN, { image: "data:text/html;base64,AAAA" }),
+  );
+  assert.equal(bad.status, 400);
+
+  const call = await hub.fetch(
+    mcpPost(AGENT_TOKEN, {
+      jsonrpc: "2.0",
+      id: 21,
+      method: "tools/call",
+      params: {
+        name: "send_image",
+        arguments: {
+          image: png,
+          caption: "from MCP",
+          name: "mcp.png",
+          sender: "Agent",
+        },
+      },
+    }),
+  );
+  assert.equal(call.status, 200);
+  const callJson = await call.json();
+  assert.equal(callJson.result.isError, false);
+  assert.match(callJson.result.content[0].text, /Image/);
+  pending = await state.storage.get("pending");
+  const imageJobs = Object.values(pending).filter((e) => e.job.image);
+  assert.equal(imageJobs.length, 2);
+});

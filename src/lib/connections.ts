@@ -595,7 +595,7 @@ export function joinUrlPath(baseUrl: string, path: string): string {
     ...baseSegs.slice(0, baseSegs.length - overlap),
     ...probeSegs,
   ];
-  return `${base.origin}/${merged.join("/")}`;
+  return `${base.origin}/${merged.join("/")}${base.search}`;
 }
 
 function resolveTemplate(

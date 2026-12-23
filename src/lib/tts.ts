@@ -75,7 +75,14 @@ export function elevenLabsSpeechEndpoint(
 ): string {
   const voice = (voiceId ?? "").trim() || DEFAULT_ELEVENLABS_VOICE_ID;
   const path = `/v1/text-to-speech/${encodeURIComponent(voice)}`;
-  return `${joinUrlPath(baseUrl, path)}?output_format=${encodeURIComponent(outputFormat)}`;
+  const joined = joinUrlPath(baseUrl, path);
+  try {
+    const url = new URL(joined);
+    url.searchParams.set("output_format", outputFormat);
+    return url.href;
+  } catch {
+    return `${joined}?output_format=${encodeURIComponent(outputFormat)}`;
+  }
 }
 
 export function validateTtsText(

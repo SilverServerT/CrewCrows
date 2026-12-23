@@ -167,7 +167,11 @@ const CHANNEL_ID_MAX = 64;
 const CHANNEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const CHAIN_MAX_STEPS = 2;
 
-export type AgentChainStep = { agent: string; prompt: string };
+export type AgentChainStep = {
+  agent: string;
+  prompt: string;
+  targetOwner?: string;
+};
 
 export type CrewAgentJob = {
   jobId: string;
@@ -240,7 +244,10 @@ function cleanChain(value: unknown): AgentChainStep[] | undefined {
     const agent = cleanShort(s.agent, AGENT_LABEL_MAX);
     const prompt =
       typeof s.prompt === "string" ? s.prompt.slice(0, AGENT_JOB_PROMPT_MAX_LENGTH) : "";
-    if (agent && prompt.trim()) steps.push({ agent, prompt });
+    const targetOwner = cleanShort(s.targetOwner, FROM_MAX);
+    if (agent && prompt.trim()) {
+      steps.push({ agent, prompt, ...(targetOwner ? { targetOwner } : {}) });
+    }
   }
   return steps.length > 0 ? steps : undefined;
 }
@@ -433,16 +440,22 @@ export function nextJobAfterResult(
   if (job.hops >= AGENT_JOB_MAX_HOPS) return null;
   const [step, ...rest] = job.chain;
   if (!step) return null;
-  const previous = resultText.slice(0, AGENT_JOB_PROMPT_MAX_LENGTH);
-  const prompt = `${step.prompt}\n\nPrevious agent output:\n${previous}`.slice(
+  const separator = "\n\nPrevious agent output:\n";
+  const max = AGENT_JOB_PROMPT_MAX_LENGTH;
+  const previousFull = resultText.slice(0, max);
+  const stepBudget = Math.max(
     0,
-    AGENT_JOB_PROMPT_MAX_LENGTH,
+    max - separator.length - Math.min(previousFull.length, Math.floor(max / 2)),
   );
+  const stepPrompt = step.prompt.slice(0, stepBudget);
+  const previousBudget = Math.max(0, max - separator.length - stepPrompt.length);
+  const prompt = `${stepPrompt}${separator}${previousFull.slice(0, previousBudget)}`;
   return buildCrewAgentJob({
     jobId: newAgentJobId(),
     from: job.agent,
     origin: job.origin,
     agent: step.agent,
+    targetOwner: step.targetOwner,
     channelId: job.channelId,
     prompt,
     hops: job.hops + 1,

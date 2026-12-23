@@ -31,13 +31,13 @@ const SHORT_HEAD_RE = /^[0-9a-f]{4,64}$/;
 // credential URLs, filenames) never reaches these strings.
 const SYNC_MESSAGES = {
   dirty:
-    "Uncommitted changes on this device — commit or stash them outside CrewAiCrows, then retry.",
+    "Uncommitted changes on this device — commit or stash them outside CrewCrows, then retry.",
   detached:
-    "This clone is in detached HEAD — switch to a branch outside CrewAiCrows, then retry.",
+    "This clone is in detached HEAD — switch to a branch outside CrewCrows, then retry.",
   "no-upstream":
-    "This branch has no upstream to sync from — set one up outside CrewAiCrows, then retry.",
+    "This branch has no upstream to sync from — set one up outside CrewCrows, then retry.",
   "in-progress":
-    "A merge/rebase is already in progress in this clone — finish or abort it outside CrewAiCrows, then retry.",
+    "A merge/rebase is already in progress in this clone — finish or abort it outside CrewCrows, then retry.",
   "fetch-failed":
     "Couldn't fetch from this repo's remote — check the connection and credentials outside the app.",
   "merge-failed": "The fast-forward update failed — nothing was overwritten.",
@@ -49,7 +49,7 @@ const SYNC_MESSAGES = {
   "invalid-branch":
     "That branch isn't one of this repo's local branches — pick one from the list, then retry.",
   "switch-failed":
-    "Couldn't switch branches — nothing was overwritten. Check the repo state outside CrewAiCrows, then retry.",
+    "Couldn't switch branches — nothing was overwritten. Check the repo state outside CrewCrows, then retry.",
 };
 
 // Fixed, user-safe message per landing/push/fetch/verify error code.
@@ -102,7 +102,7 @@ const LANDING_MESSAGES = {
     "The review brain gave an unusable answer — nothing was landed.",
   "not-bound": "No local repo bound on this device.",
   dirty:
-    "Uncommitted changes on this device — commit or stash them outside CrewAiCrows, then retry.",
+    "Uncommitted changes on this device — commit or stash them outside CrewCrows, then retry.",
   "fetch-failed":
     "Couldn't fetch from this repo's remote — check the connection and credentials outside the app.",
   "push-failed": "The push failed — nothing was overwritten.",
@@ -1327,12 +1327,15 @@ function verifyTimeout(timeoutMs) {
   );
 }
 
+const SENSITIVE_ENV_RE =
+  /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|COOKIE|CREDENTIAL|AUTH|SESSION)/i;
 function scrubVerifyEnv() {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
     if (key.startsWith("GIT_")) continue;
     if (key === "SSH_ASKPASS" || key === "SSH_ASKPASS_REQUIRE") continue;
+    if (SENSITIVE_ENV_RE.test(key)) continue;
     env[key] = value;
   }
   env.GIT_TERMINAL_PROMPT = "0";
@@ -1530,20 +1533,25 @@ async function deleteRemoteBranch(repoPath, remote, topic, trunkRaw) {
     throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
   }
   await ensureRemoteExists(repoPath, remote);
+  const remoteTrunk = await detectRemoteTrunk(repoPath, remote);
   let trunk;
   if (
     trunkRaw === undefined ||
     trunkRaw === null ||
     trunkRaw === ""
   ) {
-    trunk = await detectRemoteTrunk(repoPath, remote);
+    trunk = remoteTrunk;
   } else {
     if (!isValidTopicArg(trunkRaw)) {
       throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
     }
     trunk = trunkRaw;
   }
-  if (topic === trunk || isProtectedTrunkName(topic)) {
+  if (
+    topic === trunk ||
+    topic === remoteTrunk ||
+    isProtectedTrunkName(topic)
+  ) {
     throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
   }
   const trunkFetched = await fetchRefSha(repoPath, remote, trunk);

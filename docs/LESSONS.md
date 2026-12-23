@@ -1,6 +1,6 @@
 # Lessons Learned — 2026-12-22 marathon session
 
-A running retro for the Crew Crow's / CrewAiCrows build-out: what worked
+A running retro for the CrewCrows build-out: what worked
 visually, how we QA'd it, what failed (and why), and the patterns worth
 keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 (architecture/contracts).
@@ -165,7 +165,7 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 
 ## 4. Good stuff — patterns worth keeping
 
-- **Fork-first, rig-verify, mirror to Crew.** Prototype in `CrewAiCrows`,
+- **Fork-first, rig-verify, mirror to Crew.** Prototype in `CrewCrows`,
   prove it, mirror identical behavior to `crew`, commit both locally; push
   only on owner go-ahead. `PROJECT.md` is the cold-start handoff; design docs
   live in `docs/design/`.

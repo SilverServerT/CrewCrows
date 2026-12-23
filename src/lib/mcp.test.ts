@@ -336,7 +336,7 @@ describe("listMcpTools (Streamable HTTP)", () => {
     expect(initReq.params).toEqual({
       protocolVersion: "2025-03-26",
       capabilities: {},
-      clientInfo: { name: "crew-ai-crows", version: CREW_VERSION },
+      clientInfo: { name: "crew-crows", version: CREW_VERSION },
     });
     const initHeaders = server.calls[0].headers ?? {};
     expect(initHeaders["Content-Type"]).toBe("application/json");

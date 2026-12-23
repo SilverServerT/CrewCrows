@@ -1,4 +1,4 @@
-# Hotload builds by AI — design for CrewAiCrows
+# Hotload builds by AI — design for CrewCrows
 
 Status: **design only (read-only research, 2026-12-22).** No code changed.
 Companions: `docs/TECHNICAL.md` §3/§10/§16/§17/§18, `docs/git-sync-design.md`,
@@ -541,7 +541,7 @@ owners.** At research time `git status` showed `electron/main.cjs`,
 Stage/AppShell/vdo are flagged owned. Hotload P0 is therefore ordered
 **new-files-first** (zero-conflict), then IPC/preload/desktop, then
 AppShell/CodePanel wiring last — land after the current main/preload
-changes settle, or queue the patches. Fork first (`CrewAiCrows`), mirror
+changes settle, or queue the patches. Fork first (`CrewCrows`), mirror
 to upstream `crew` per-feature only when inert-by-default + additive
 (envelope unknown-key drop, browser-inert) per merge-back contract §6.
 Each phase separate/revertible; verification ladder = `npm test`, lint

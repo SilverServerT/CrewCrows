@@ -156,12 +156,14 @@ import { ChatPanel } from "./ChatPanel";
 import { CodePanel, type HotTabView } from "./CodePanel";
 import {
   clearChatHistory,
+  loadAllChatHistory,
   loadChatHistory,
   saveChatHistory,
   MAX_STORED_PER_CHANNEL,
   type ChatAiImageMeta,
   type ChatEntry,
 } from "../lib/chatHistory";
+import { isChatImageRef, persistChatImage } from "../lib/chatImageStore";
 import { ControlBar } from "./ControlBar";
 import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
@@ -593,6 +595,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, []);
 
   const [agentsRoomOpen, setAgentsRoomOpen] = useState(false);
+  const closeAgentsRoom = useCallback(() => setAgentsRoomOpen(false), []);
 
   // Hotload builds v1 (docs/hotload-design.md): announce-and-follow over
   // replica-per-device serving. Announced builds are ephemeral pipe
@@ -795,6 +798,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     refreshProjectStatus();
   }, [desktop, channel?.mode, refreshProjectStatus]);
 
+  const loadProjectBranches = useCallback(() => {
+    if (!desktop) return;
+    void desktop
+      .listProjectBranches(crew.id)
+      .then((result) => {
+        if (result.ok) setProjectBranches(result.branches);
+        else {
+          setMediaNotice(result.error);
+          setProjectBranches([]);
+        }
+      })
+      .catch(() => {
+        setMediaNotice("Couldn't list branches.");
+        setProjectBranches([]);
+      });
+  }, [crew.id, desktop]);
+
   const pickProjectRepo = useCallback(() => {
     if (!desktop) return;
     void desktop
@@ -803,10 +823,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         if (result.ok) {
           setProjectStatus(result.status);
           setProjectBranches(null);
+          loadProjectBranches();
         } else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't open the repo picker."));
-  }, [crew.id, desktop]);
+  }, [crew.id, desktop, loadProjectBranches]);
 
   const [syncingRepo, setSyncingRepo] = useState(false);
   const syncProjectRepo = useCallback(() => {
@@ -830,17 +851,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       .finally(() => setSyncingRepo(false));
   }, [crew.id, desktop, syncingRepo]);
 
-  const loadProjectBranches = useCallback(() => {
-    if (!desktop) return;
-    void desktop
-      .listProjectBranches(crew.id)
-      .then((result) => {
-        if (result.ok) setProjectBranches(result.branches);
-        else setMediaNotice(result.error);
-      })
-      .catch(() => setMediaNotice("Couldn't list branches."));
-  }, [crew.id, desktop]);
-
   const switchProjectBranch = useCallback(
     (branch: string) => {
       if (!desktop || switchingBranch !== null) return;
@@ -850,7 +860,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         .then((result) => {
           if (result.ok) {
             setProjectStatus(result.status);
-            setProjectBranches(null);
+            loadProjectBranches();
           } else {
             setMediaNotice(result.error);
           }
@@ -858,7 +868,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         .catch(() => setMediaNotice("Switching branches failed."))
         .finally(() => setSwitchingBranch(null));
     },
-    [crew.id, desktop, switchingBranch],
+    [crew.id, desktop, switchingBranch, loadProjectBranches],
   );
 
   const unbindProjectRepo = useCallback(() => {
@@ -935,13 +945,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, [channel]);
   const chatIdRef = useRef(0);
   const lastSentChatRef = useRef<{ text: string; ts: number } | null>(null);
+  const lastSentChatImagesRef = useRef<Array<{ dataUrl: string; ts: number }>>(
+    [],
+  );
 
   const appendChat = useCallback(
-    (entry: Omit<ChatEntry, "id">, channelId: string) => {
+    (
+      entry: Omit<ChatEntry, "id">,
+      channelId: string,
+      crewId: string = crewRef.current.id,
+    ) => {
       chatIdRef.current += 1;
       const full: ChatEntry = { ...entry, id: chatIdRef.current };
-      const storageKey = `${crewRef.current.id}:${channelId}`;
-      if (channelId === channelIdRef.current) {
+      const storageKey = `${crewId}:${channelId}`;
+      const visible =
+        crewRef.current.id === crewId && channelId === channelIdRef.current;
+      if (visible) {
         setChatMessages((prev) => {
           // Same cap as persistence (100/channel): the live list must not
           // hold messages a reload would drop, and each image entry can be
@@ -950,13 +969,74 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           saveChatHistory(storageKey, next);
           return next;
         });
-        return;
+        return full.id;
       }
       // Async result for a channel that is not on screen (e.g. an agent
       // reply or generated image finishing after a channel switch):
       // persist to that channel's history without polluting the visible list.
       const existing = loadChatHistory(storageKey);
       const next = [...existing.slice(-(MAX_STORED_PER_CHANNEL - 1)), full];
+      saveChatHistory(storageKey, next);
+      return full.id;
+    },
+    [],
+  );
+
+  const pruneChatImages = useCallback(() => {
+    if (!desktop?.pruneChatImages) return;
+    try {
+      const all = loadAllChatHistory();
+      const refs: string[] = [];
+      for (const entries of Object.values(all)) {
+        for (const e of entries) {
+          if (e.image && isChatImageRef(e.image)) refs.push(e.image);
+        }
+      }
+      void desktop.pruneChatImages(refs).catch(() => {});
+    } catch {
+      // Best-effort cleanup.
+    }
+  }, [desktop]);
+  useEffect(() => {
+    pruneChatImages();
+  }, [pruneChatImages]);
+
+  // Swap an inline data URL for its persisted crew-image:// ref once the
+  // main-process store finishes writing it. Uses the captured crew/channel
+  // identity so a channel/crew switch mid-save cannot misroute the row.
+  const replaceChatImage = useCallback(
+    (
+      messageId: number,
+      imageRef: string,
+      channelId: string,
+      crewId: string,
+      original: Omit<ChatEntry, "id">,
+    ) => {
+      const storageKey = `${crewId}:${channelId}`;
+      const updated: ChatEntry = { ...original, id: messageId, image: imageRef };
+      const visible =
+        crewRef.current.id === crewId && channelId === channelIdRef.current;
+      if (visible) {
+        setChatMessages((prev) => {
+          let found = false;
+          const mapped = prev.map((m) => {
+            if (m.id !== messageId) return m;
+            found = true;
+            return { ...m, image: imageRef };
+          });
+          const next = found ? mapped : [...prev, updated];
+          saveChatHistory(storageKey, next);
+          return next;
+        });
+        return;
+      }
+      const existing = loadChatHistory(storageKey);
+      const found = existing.some((m) => m.id === messageId);
+      const next = found
+        ? existing.map((m) =>
+            m.id === messageId ? { ...m, image: imageRef } : m,
+          )
+        : [...existing.slice(-(MAX_STORED_PER_CHANNEL - 1)), updated];
       saveChatHistory(storageKey, next);
     },
     [],
@@ -1010,6 +1090,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     null,
   );
   const whisperSeenRef = useRef<Set<string>>(new Set());
+  const whisperQueueRef = useRef<Promise<void>>(Promise.resolve());
   // Serial execution chain: each job appends to the tail promise, so a
   // job arriving mid-execution (e.g. a chained follow-up from the job
   // currently running) can never be dropped by a busy-flag race.
@@ -1915,7 +1996,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     (
       agent: string,
       prompt: string,
-      chainStep?: { agent: string; prompt: string },
+      chainStep?: { agent: string; prompt: string; targetOwner?: string },
       echo = true,
       targetOwner?: string,
     ) => {
@@ -1971,8 +2052,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     (
       agent: string,
       prompt: string,
-      chainStep?: { agent: string; prompt: string },
-    ) => dispatchAgentJob(agent, prompt, chainStep, true),
+      chainStep?: { agent: string; prompt: string; targetOwner?: string },
+      targetOwner?: string,
+    ) => dispatchAgentJob(agent, prompt, chainStep, true, targetOwner),
     [dispatchAgentJob],
   );
 
@@ -2003,7 +2085,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const sendChatImage = useCallback(
-    (dataUrl: string, name: string, aiImage?: ChatAiImageMeta) => {
+    (
+      dataUrl: string,
+      name: string,
+      aiImage?: ChatAiImageMeta,
+      caption?: string,
+    ) => {
       if (!channel) return;
       const meta = aiImage
         ? {
@@ -2015,38 +2102,57 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           }
         : undefined;
       const hasMeta = Boolean(meta && Object.keys(meta).length > 0);
-      appendChat(
-        {
-          text: "",
-          from: sessionRef.current.displayName,
-          self: true,
-          time: Date.now(),
-          image: dataUrl,
-          imageName: name,
-          ...(hasMeta ? { aiImage: meta } : {}),
-        },
-        channel.id,
-      );
-      if (channelIdRef.current === channel.id) {
+      const channelId = channel.id;
+      const crewId = crewRef.current.id;
+      const from = sessionRef.current.displayName;
+      const sentAt = Date.now();
+      lastSentChatImagesRef.current = [
+        ...lastSentChatImagesRef.current.filter((e) => sentAt - e.ts < 5000).slice(-4),
+        { dataUrl, ts: sentAt },
+      ];
+      const stillInChannel = channelIdRef.current === channelId;
+      if (stillInChannel) {
         bridgeRef.current?.send({
           sendData: {
             crewChatImage: {
               dataUrl,
-              from: sessionRef.current.displayName,
+              from,
               name,
+              ...(caption ? { text: caption } : {}),
               ...(hasMeta ? { aiImage: meta } : {}),
             },
           },
         });
+      } else {
+        setMediaNotice(
+          "Image finished after you switched channels — saved to that channel's history but not sent.",
+        );
       }
+      const entry: Omit<ChatEntry, "id"> = {
+        text: caption ?? "",
+        from,
+        self: true,
+        time: Date.now(),
+        image: dataUrl,
+        imageName: name,
+        ...(hasMeta ? { aiImage: meta } : {}),
+      };
+      const messageId = appendChat(entry, channelId, crewId);
+      // Persist locally in the background; swap the inline data URL for the
+      // short crew-image:// reference once it is on disk.
+      void persistChatImage(dataUrl).then((imageRef) => {
+        if (imageRef !== dataUrl) {
+          replaceChatImage(messageId, imageRef, channelId, crewId, entry);
+        }
+      });
     },
-    [appendChat, channel],
+    [appendChat, replaceChatImage, channel],
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
-  const { speakMessage, speakAuto, speakingMessageId, ttsError } =
+  const { speakMessage, speakAuto, stopSpeaking, speakingMessageId, ttsError } =
     useChatTts();
-  const { speakPublic, voiceError } = useAgentVoice(
+  const { speakPublic, stopVoice, voiceError } = useAgentVoice(
     channel ? `${crew.id}:${channel.id}` : null,
   );
   const handleAgentSpeech = useCallback(
@@ -2082,47 +2188,121 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const handleIntakeWhisper = useCallback(
     (job: WhisperIntakeJob) => {
-      if (
-        !job ||
-        typeof job.id !== "string" ||
-        typeof job.text !== "string"
-      ) {
-        return;
-      }
+      if (!job || typeof job.id !== "string") return;
+      if (job.text !== undefined && typeof job.text !== "string") return;
+      if (job.image !== undefined && typeof job.image !== "string") return;
       if (whisperSeenRef.current.has(job.id)) return;
       whisperSeenRef.current.add(job.id);
-      const text = job.text.trim();
-      if (!text) return;
-      playSound("whisper");
-      void (async () => {
-        if (job.public) {
-          const channelId = job.channelId ?? channelIdRef.current;
-          const currentCrew = crewRef.current;
-          if (channelId) {
-            const res = await speakPublic(
-              {
-                room: currentCrew.room,
-                password: currentCrew.password,
-                channelId,
-                agentName: job.sender || "Agent",
-              },
-              text,
-            );
-            if (!res.ok) await speakAuto(text, false);
-          } else {
-            await speakAuto(text, false);
-          }
-        } else {
-          await speakAuto(text, false);
-        }
+      const text = typeof job.text === "string" ? job.text.trim() : "";
+      const hasImage = Boolean(
+        job.image && job.image.startsWith("data:image/"),
+      );
+      if (!text && !hasImage) return;
+      const work = async () => {
+        playSound("whisper");
         try {
-          await desktop?.ackWhisper(job.id);
-        } catch {
-          // Ack is best-effort.
+          if (hasImage && job.image) {
+            try {
+              const dataUrl = await dataUrlToChatImage(job.image);
+              const stamp = new Date()
+                .toISOString()
+                .replace(/[:.]/g, "-")
+                .slice(0, 19);
+              const name =
+                job.imageName || `agent-image-${stamp}.jpg`;
+              const sender = job.sender || "Agent";
+              const activeChannel = channelIdRef.current;
+              const targetChannel =
+                job.channelId ||
+                activeChannel ||
+                loadLastChannelId(crewRef.current.id) ||
+                crewRef.current.channels[0]?.id ||
+                null;
+              if (targetChannel && targetChannel === activeChannel) {
+                sendChatImage(
+                  dataUrl,
+                  name,
+                  { connection: sender },
+                  text || undefined,
+                );
+              } else if (targetChannel) {
+                const crewId = crewRef.current.id;
+                const entry: Omit<ChatEntry, "id"> = {
+                  text,
+                  from: sender,
+                  self: false,
+                  time: Date.now(),
+                  image: dataUrl,
+                  imageName: name,
+                  agent: { name: sender },
+                };
+                const messageId = appendChat(entry, targetChannel, crewId);
+                void persistChatImage(dataUrl).then((imageRef) => {
+                  if (imageRef !== dataUrl) {
+                    replaceChatImage(
+                      messageId,
+                      imageRef,
+                      targetChannel,
+                      crewId,
+                      entry,
+                    );
+                  }
+                });
+                setMediaNotice(
+                  "Agent image saved to that channel's history (it isn't the active channel).",
+                );
+              } else {
+                setMediaNotice("Agent image couldn't be posted — no channel found.");
+              }
+            } catch {
+              setMediaNotice("Agent image couldn't be decoded.");
+            }
+          }
+          if (text && !hasImage) {
+            if (job.public) {
+              const channelId = job.channelId ?? channelIdRef.current;
+              const currentCrew = crewRef.current;
+              if (channelId) {
+                const res = await speakPublic(
+                  {
+                    room: currentCrew.room,
+                    password: currentCrew.password,
+                    channelId,
+                    agentName: job.sender || "Agent",
+                  },
+                  text,
+                  true,
+                );
+                if (!res.ok) await speakAuto(text, false, true);
+              } else {
+                await speakAuto(text, false, true);
+              }
+            } else {
+              await speakAuto(text, false, true);
+            }
+          }
+        } finally {
+          try {
+            await desktop?.ackWhisper(job.id);
+          } catch {
+            // Ack is best-effort.
+          }
         }
-      })();
+      };
+      const queued = whisperQueueRef.current.then(work, work);
+      whisperQueueRef.current = queued.catch(() => {});
+      void queued;
     },
-    [desktop, playSound, speakAuto, speakPublic],
+    [
+      appendChat,
+      desktop,
+      playSound,
+      replaceChatImage,
+      sendChatImage,
+      setMediaNotice,
+      speakAuto,
+      speakPublic,
+    ],
   );
 
   useEffect(() => {
@@ -2315,7 +2495,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setAgentStatusByFrom({});
     stopAllHotSessions();
     resetScreenShare();
+    stopSpeaking();
+    stopVoice();
     setWatchSharedScreen(false);
+    setMediaNotice(null);
+    setHotloadError(null);
+    setProjectBranches(null);
     lastSentChatRef.current = null;
     lastTypingSentRef.current = 0;
     setMicMuted(true);
@@ -2323,7 +2508,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare]);
+  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice]);
+
+  // AppShell unmounts when the active crew changes (create/join/leave/switch
+  // or a crew:// deep link). Run the full leave cleanup so the call, stage
+  // pop-out, screen window, and main-process hotload sessions never leak.
+  const leaveChannelRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    leaveChannelRef.current = leaveChannel;
+  }, [leaveChannel]);
+  useEffect(
+    () => () => {
+      leaveChannelRef.current();
+    },
+    [],
+  );
 
   function mediaNoticeFor(reason: MediaCapReason): string {
     switch (reason) {
@@ -2379,6 +2578,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setTypingUsers({});
       setCrewLivePresence([]);
     setAgentStatusByFrom({});
+    stopSpeaking();
+    stopVoice();
     // Hotload announcements are per-join ephemeral state; this device's
     // own published session survives a same-crew channel switch.
     setHotBuilds({});
@@ -2393,7 +2594,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     resetScreenShare();
     setWatchSharedScreen(false);
       const history = loadChatHistory(`${crew.id}:${next.id}`);
-      chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
+      chatIdRef.current = Math.max(
+        chatIdRef.current,
+        history.reduce((max, e) => Math.max(max, e.id), 0),
+      );
       setChatMessages(history);
       lastSentChatRef.current = null;
       lastTypingSentRef.current = 0;
@@ -2414,6 +2618,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         presenceCount: roomCountsRef.current?.[next.id] ?? null,
         otherVideoCount: otherVideoCountFor(next.id),
         selfPublishing: false,
+        selfIncluded: false,
       });
       if (joinDecision.reason === "video-cam-cap") {
         setMediaNotice("4-camera limit — you joined audio-only.");
@@ -2434,7 +2639,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setMediaNotice(mediaNoticeFor(joinDecision.reason));
       }
     },
-    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
@@ -2512,8 +2717,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // The room is gone: its persisted history must not linger forever.
       clearChatHistory(`${crew.id}:${id}`);
       persistCustomChannels(customChannels.filter((c) => c.id !== id));
+      pruneChatImages();
     },
-    [channel, crew.id, customChannels, leaveChannel, persistCustomChannels],
+    [
+      channel,
+      crew.id,
+      customChannels,
+      leaveChannel,
+      persistCustomChannels,
+      pruneChatImages,
+    ],
   );
 
   const toggleStage = useCallback(() => {
@@ -2855,18 +3068,36 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         ) {
           return;
         }
-        appendChat(
-          {
-            text: msg.text,
-            from: msg.from || "Peer",
-            self: msg.from === selfName,
-            time: msg.time,
-            image: msg.image,
-            imageName: msg.imageName,
-            ...(msg.aiImage ? { aiImage: msg.aiImage } : {}),
-          },
-          channel.id,
-        );
+        // VDO loopback can echo our own image envelope; drop the duplicate.
+        if (msg.image && msg.from === selfName) {
+          const now = Date.now();
+          const recent = lastSentChatImagesRef.current;
+          const idx = recent.findIndex(
+            (e) => now - e.ts < 5000 && e.dataUrl === msg.image,
+          );
+          if (idx >= 0) {
+            recent.splice(idx, 1);
+            return;
+          }
+        }
+        const crewId = crewRef.current.id;
+        const entry: Omit<ChatEntry, "id"> = {
+          text: msg.text,
+          from: msg.from || "Peer",
+          self: msg.from === selfName,
+          time: msg.time,
+          image: msg.image,
+          imageName: msg.imageName,
+          ...(msg.aiImage ? { aiImage: msg.aiImage } : {}),
+        };
+        const messageId = appendChat(entry, channel.id, crewId);
+        if (msg.image) {
+          void persistChatImage(msg.image).then((imageRef) => {
+            if (imageRef !== msg.image) {
+              replaceChatImage(messageId, imageRef, channel.id, crewId, entry);
+            }
+          });
+        }
         if (
           msg.from &&
           msg.from !== selfName &&
@@ -3142,6 +3373,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // must rebind the bridge to the new iframe element.
   }, [
     appendChat,
+    replaceChatImage,
     channel,
     notify,
     stagePopped,
@@ -3529,7 +3761,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       {updateInfo ? (
         <div className="update-banner" role="status">
           <span>
-            Crew Crow’s v{updateInfo.version}{" "}
+            CrewCrows v{updateInfo.version}{" "}
             {updateInfo.type === "downloaded"
               ? "is ready to install."
               : updateInfo.major
@@ -3782,6 +4014,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   />
                 </div>
                 <CodePanel
+                  key={channel.id}
                   previewUrl={previewSettings.url}
                   topic={previewSettings.topic}
                   head={presenceHeadFor(projectStatus, previewSettings.head)}
@@ -3903,7 +4136,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       </div>
       <AgentsRoom
         open={agentsRoomOpen}
-        onClose={() => setAgentsRoomOpen(false)}
+        onClose={closeAgentsRoom}
         onAsk={(agent, prompt) =>
           dispatchAgentJob(agent, prompt, undefined, false)
         }

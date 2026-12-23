@@ -242,3 +242,36 @@ describe("routeChatMessage", () => {
     ).toMatchObject({ targets: [t("Cloudflare Workers AI", "Bob")] });
   });
 });
+
+describe("offline follow-up/default targets", () => {
+  const offlineAgents: RoutableAgent[] = [
+    { agent: "Ollama", handle: "ollama", owner: "Me", online: false },
+  ];
+  it("never dispatches an offline follow-up target", () => {
+    const res = routeChatMessage({
+      text: "continue?",
+      agents: offlineAgents,
+      senderName: "Me",
+      followUpAgent: "Ollama",
+    });
+    expect(res).toMatchObject({
+      targets: [],
+      reason: "offline",
+      offline: ["Ollama"],
+    });
+  });
+
+  it("never dispatches an offline default agent", () => {
+    const res = routeChatMessage({
+      text: "hello there",
+      agents: offlineAgents,
+      senderName: "Me",
+      defaultAgent: "Ollama",
+    });
+    expect(res).toMatchObject({
+      targets: [],
+      reason: "offline",
+      offline: ["Ollama"],
+    });
+  });
+});

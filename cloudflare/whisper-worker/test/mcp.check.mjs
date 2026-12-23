@@ -182,11 +182,14 @@ test("mcp initialize, initialized notification, ping, tools/list", async () => {
     mcpPost(AGENT_TOKEN, { jsonrpc: "2.0", id: 9, method: "tools/list", params: {} }),
   );
   const listJson = await list.json();
-  assert.equal(listJson.result.tools.length, 1);
-  const tool = listJson.result.tools[0];
-  assert.equal(tool.name, "whisper");
+  assert.equal(listJson.result.tools.length, 2);
+  const tool = listJson.result.tools.find((t) => t.name === "whisper");
+  const imageTool = listJson.result.tools.find((t) => t.name === "send_image");
+  assert.ok(tool);
+  assert.ok(imageTool);
   assert.equal(tool.inputSchema.required[0], "text");
   assert.equal(tool.inputSchema.properties.public.type, "boolean");
+  assert.equal(imageTool.inputSchema.required[0], "image");
 });
 
 test("mcp tools/call queues whisper for targetOwner and allows public", async () => {

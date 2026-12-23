@@ -1,9 +1,9 @@
-# CrewAiCrows — Easy Connections: Templates, Prefilled Forms, Adapters, Secrets
+# CrewCrows — Easy Connections: Templates, Prefilled Forms, Adapters, Secrets
 
 **Status:** implemented (P1–P4 landed; as-built notes updated 2026-12-23).
 **Date:** 2026-12-22. **Scope:** what agent/LLM/MCP endpoints Crew should support for
 *easy adding* (the app's whole goal), prefilled per-method connection forms, better UI,
-execution adapters, and secret storage. Mirrors verified in `~/Projects/CrewAiCrows`
+execution adapters, and secret storage. Mirrors verified in `~/Projects/CrewCrows`
 (identical `src/lib/connections.ts` also exists in `~/Projects/crew`).
 
 ---
@@ -324,7 +324,7 @@ crew restriction field for OpenCode providers. This is owner-visible risk, accep
 ### C.4 MCP client scope (P4)
 
 New `src/lib/mcpClient.ts`, streamable HTTP only:
-1. `initialize` POST `{jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"crew-ai-crows",version}}}`,
+1. `initialize` POST `{jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"crew-crows",version}}}`,
    headers `Accept: application/json, text/event-stream` (+ auth §D.3). Capture `Mcp-Session-Id`
    response header if present; negotiate `protocolVersion` from result; record `result.serverInfo`.
    **This doubles as the probe** (cheap, no side effects beyond a session).

@@ -294,6 +294,14 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
     ? findUniqueByName(input.followUpAgent)
     : undefined;
   if (follow) {
+    if (follow.online === false) {
+      return {
+        targets: [],
+        prompt: text,
+        reason: "offline",
+        offline: [follow.agent],
+      };
+    }
     return {
       targets: [toTarget(follow)],
       prompt: text,
@@ -303,6 +311,14 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
   }
   const fallback = findUniqueByName(input.defaultAgent);
   if (fallback) {
+    if (fallback.online === false) {
+      return {
+        targets: [],
+        prompt: text,
+        reason: "offline",
+        offline: [fallback.agent],
+      };
+    }
     return {
       targets: [toTarget(fallback)],
       prompt: text,

@@ -147,6 +147,7 @@ export class AgentVoicePublisher {
   async speak(
     target: PublicSpeechTarget,
     text: string,
+    waitForEnd = false,
   ): Promise<{ ok: boolean; error?: string }> {
     const synthesize = this.deps.synthesize ?? synthesizeReadySpeech;
     const speech = await synthesize(text);
@@ -177,7 +178,26 @@ export class AgentVoicePublisher {
       source.connect(session.destination);
       session.source = source;
       await session.ctx.resume().catch(() => {});
+      const ended = waitForEnd
+        ? new Promise<void>((resolve) => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              resolve();
+            };
+            try {
+              source.addEventListener("ended", finish);
+            } catch {
+              // Fallback timer below still resolves.
+            }
+            const ms = Math.max(1000, Math.ceil(audioBuffer.duration * 1000) + 500);
+            const timer = setTimeout(finish, ms);
+          })
+        : null;
       source.start();
+      if (ended) await ended;
       return { ok: true };
     } catch {
       return {

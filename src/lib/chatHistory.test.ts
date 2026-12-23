@@ -119,3 +119,25 @@ describe("AI image metadata", () => {
     expect(loaded[0]?.aiImage).toEqual(entry.aiImage);
   });
 });
+
+describe("stored image validation", () => {
+  it("persists crew-image refs and rejects unbounded inline or remote images", () => {
+    const s = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => s.get(k) ?? null,
+      setItem: (k: string, v: string) => void s.set(k, v),
+      removeItem: (k: string) => void s.delete(k),
+    };
+    const ref = `crew-image://local/${"a".repeat(64)}.png`;
+    saveChatHistory("ch", [entry(1, "", { image: ref, imageName: "x.png" })], storage);
+    expect(loadChatHistory("ch", storage)[0]?.image).toBe(ref);
+    const raw = JSON.parse(s.get("crew.chatHistory.v1")!);
+    raw.ch = [
+      entry(2, "", { image: "https://evil.example/x.png" }),
+      entry(3, "", { image: "data:image/jpeg;base64," + "A".repeat(70_000) }),
+      entry(4, "ok"),
+    ];
+    s.set("crew.chatHistory.v1", JSON.stringify(raw));
+    expect(loadChatHistory("ch", storage).map((e) => e.id)).toEqual([4]);
+  });
+});

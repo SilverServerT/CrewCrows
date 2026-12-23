@@ -126,7 +126,15 @@ export function SidebarChannels({
                   className="channel__del"
                   title={`Delete room ${channel.name}`}
                   aria-label={`Delete room ${channel.name}`}
-                  onClick={() => onDeleteRoom(channel.id)}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Delete room "${channel.name}" and its chat history?`,
+                      )
+                    ) {
+                      onDeleteRoom(channel.id);
+                    }
+                  }}
                 >
                   ×
                 </button>

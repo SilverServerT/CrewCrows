@@ -219,9 +219,12 @@ async function scanDir(dir, limits) {
 function dirSignature(root) {
   try {
     const parts = [];
+    let visited = 0;
     const walk = (absDir, relDir) => {
       const names = fs.readdirSync(absDir).sort();
       for (const name of names) {
+        visited += 1;
+        if (visited > 2000) throw new Error("too many entries");
         const abs = path.join(absDir, name);
         const rel = relDir ? `${relDir}/${name}` : name;
         const st = fs.lstatSync(abs);
@@ -276,6 +279,7 @@ function resolveServeFile(rootReal, rel) {
 }
 
 function sendText(res, status, text) {
+  if (!res || res.destroyed || res.writableEnded) return;
   const body = Buffer.from(text, "utf8");
   res.writeHead(status, {
     "Content-Type": "text/plain; charset=utf-8",
@@ -323,10 +327,20 @@ class HotSession {
     this.totalBytes = scan.totalBytes;
     this.lastSignature = dirSignature(this.root);
     this.token = generateToken();
-    this.server = http.createServer((req, res) => this.handleRequest(req, res));
+    this.server = http.createServer((req, res) => {
+      this.handleRequest(req, res).catch(() => {
+        try {
+          if (!res.headersSent) sendText(res, 404, "Not found");
+          else if (!res.destroyed) res.destroy();
+        } catch {
+          // Response already closed.
+        }
+      });
+    });
     await new Promise((resolve, reject) => {
       this.server.once("error", reject);
       this.server.listen(0, "127.0.0.1", resolve);
+      this.server.on("error", () => {});
     });
     this.port = this.server.address().port;
     this.startWatching();
@@ -372,7 +386,15 @@ class HotSession {
     const first = dirSignature(this.root);
     if (first === null) return;
     await new Promise((resolve) => {
-      this.stableTimer = setTimeout(resolve, 250);
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        this.stableResolve = null;
+        resolve();
+      };
+      this.stableResolve = finish;
+      this.stableTimer = setTimeout(finish, 250);
       if (typeof this.stableTimer.unref === "function") this.stableTimer.unref();
     });
     if (this.stopped) return;
@@ -478,6 +500,11 @@ class HotSession {
     this.stopped = true;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     if (this.stableTimer) clearTimeout(this.stableTimer);
+    if (this.stableResolve) {
+      const resolve = this.stableResolve;
+      this.stableResolve = null;
+      resolve();
+    }
     if (this.pollTimer) clearInterval(this.pollTimer);
     if (this.watcher) {
       try { this.watcher.close(); } catch { /* already gone */ }

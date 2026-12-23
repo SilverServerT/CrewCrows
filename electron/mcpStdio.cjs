@@ -34,7 +34,7 @@ const MAX_ARGS_JSON = 100 * 1024;
 const DEFAULT_TIMEOUT_MS = 15000;
 const MAX_TIMEOUT_MS = 60000;
 const PROTOCOL_VERSION = "2025-03-26";
-const CLIENT_INFO = { name: "crew-ai-crows", version: PACKAGE_VERSION };
+const CLIENT_INFO = { name: "crew-crows", version: PACKAGE_VERSION };
 
 function formatTimeout(ms) {
   if (ms >= 1000) return `${Math.round(ms / 1000)}s`;
@@ -186,6 +186,18 @@ function parseToolsResult(result) {
   return { ok: true, tools, ...(nextCursor ? { nextCursor } : {}) };
 }
 
+const SENSITIVE_ENV_RE =
+  /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|COOKIE|CREDENTIAL|AUTH|SESSION)/i;
+function scrubMcpEnv() {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    if (SENSITIVE_ENV_RE.test(key)) continue;
+    env[key] = value;
+  }
+  return env;
+}
+
 async function runSession(argv, timeoutMs, action) {
   let child;
   try {
@@ -193,7 +205,7 @@ async function runSession(argv, timeoutMs, action) {
       shell: false,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      env: process.env,
+      env: scrubMcpEnv(),
     });
   } catch (err) {
     return { ok: false, error: spawnErrorMessage(argv[0], err) };
