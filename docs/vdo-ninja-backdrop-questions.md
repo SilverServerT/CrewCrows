@@ -62,7 +62,19 @@ our Electron OOPIF, so we reverted to an opaque guest + parent backdrop.)
    WebPs (~2.3 KB total base64) as `.holder` background layers with
    `nth-child(4n+2/3/4)` rules — a `#gridlayout` CSS-grid override then drives
    1–4 adaptive rows. Full image at good quality won't fit.
-3. **Tiles are opaque and slot mapping is brittle.** `.holder` / `.container_holder_video`
+3. **Keeping 4 fixed rows underneath breaks as soon as 1 camera joins.** Our
+   first attempt kept `#gridlayout` as `repeat(4, 1fr)` with four crow rows
+   behind it. With zero live tiles that looked right (the parent backdrop /
+   empty grid showed all 4 crows), but as soon as a single
+   `.container_holder_video`/`.holder` appeared, VDO's dynamic holder +
+   aspect-ratio/absolute positioning conflicted with the fixed 4-row grid: the
+   one live tile stretched/overflowed or collapsed the rows ("borked") and the
+   remaining slots no longer lined up with the backdrop. We worked around it
+   by switching to adaptive rows (`:has(>.container_holder_video)` drops the
+   fixed rows so 1 tile fills / 2–4 split equal rows) and hiding the parent
+   backdrop as soon as any live video exists. That avoids broken layout, but
+   hides the crows — hence this write-up.
+4. **Tiles are opaque and slot mapping is brittle.** `.holder` / `.container_holder_video`
    / `#gridlayout` are styled by us with CSS grid + `:has(>.container_holder_video)`
    for adaptive rows; `.holder` gets a `background-image` crow so a cam-off
    tile shows it under the video. But:
@@ -75,7 +87,7 @@ our Electron OOPIF, so we reverted to an opaque guest + parent backdrop.)
      holder even with a disabled track when cam is off; we currently hide
      `#container,#videosource{display:none!important}` to expose the holder
      crow, but that also hides the tile's own label/box in some states.
-4. **Separate view tiles work but are a workaround.** One parent-owned iframe
+5. **Separate view tiles work but are a workaround.** One parent-owned iframe
    per peer (`&view=...&volume=0&videoonly&scale=60`) over the backdrop gives
    us clean overlay/grid control, but doubles connections, needs a separate
    transport guest for audio/chat, and loses mixer behavior (e.g. screen-share
