@@ -40,6 +40,8 @@ Flow: prototype in fork → rig-verify → mirror to Crew (same behavior,
 adapted to file shapes) → commits in both repos, **push only on owner's
 explicit word** (see §8). Published so far: **v1.16.0** (pushed + tagged,
 predates many local commits below) and the **`assets` branch** (see §5).
+Local git backup bundles for both repos are created under
+`~/Projects/crew-backups/`; the fork has no remote.
 
 Design docs worth reading: `docs/TECHNICAL.md` (Crew §8 URL budget, §9
 cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
@@ -95,16 +97,20 @@ Done and committed (verify via `git log` in each repo; recent first):
 
 - **Connections (full):** provider templates with prefilled forms + redesigned
   setup UI (provider cards, numbered steps, result banner, MCP tools list),
-  separate secrets storage (`crew.connections.secrets.v1`, never exported),
-  template-aware probe, fetch-models, main-process fetch proxy (CORS-proof).
+  per-connection secrets in `crew.connections.secrets.v1` (sealed at rest with
+  Electron `safeStorage` via `sealSecret`/`unsealSecret` sync IPC; legacy
+  plaintext migrates on read; plaintext fallback if unavailable; fail-closed
+  and preserved when undecryptable; never exported/logged), template-aware
+  probe, fetch-models, main-process fetch proxy (CORS-proof).
   Shared-agent exec adapters: Ollama, OpenAI-compatible (LM Studio, llama.cpp,
   vLLM, OpenAI, Groq, OpenRouter, Together, Gemini-compat, GitHub Models),
   Anthropic, OpenCode (v2, reused sessions; permission prompts not yet
   interactive). MCP client: streamable HTTP + stdio (`stdio://…`), handshake +
   tools/list (+ callMcpTool helper); GitHub MCP + GitHub Models templates.
-  **Gemini image generation** (owner-only, local key): `image` connection kind +
-  template, chat composer “AI image” → native generateContent → bounded JPEG
-  shared in chat. MVP: local-only; MCP tools not yet driven by the agent loop.
+  **AI image generation** (owner-only, local key; `useChatImageGen` hook):
+  `image` connection kind + templates (Gemini, Cloudflare flux-1-schnell, local
+  ComfyUI with GPU preload), chat composer “AI image” → bounded JPEG shared in
+  chat; MCP tools driven by the shared-agent loop (OpenAI-compatible/Anthropic).
 - **Camera cap done right:** counts *actual cameras* via director
   `videoVisible` (not raw streams), 4-cam cap per video channel; at cap,
   cam is denied and the peer gets a **live audio-only seat** (mic on)
@@ -116,24 +122,27 @@ Done and committed (verify via `git log` in each repo; recent first):
   full-width cover-fit.
 - **Video:** capture tiers 1080p/720p(default)/360p with bitrate caps
   (`trb`), full-res receiver (no `&scale=`), screenshare as a second hidden
-  VDO guest (`&screenshare`, sibling `<channel>:screen` group) with OBS
-  Virtual Camera fallback, stills via renderer `getDisplayMedia`
-  (desktopCapturer hangs here; no picker IPC).
+  VDO guest (`&screenshare`, sibling `<channel>:screen` group; `useScreenShare`
+  lifecycle + `ScreenShareGuest`, compact chat preview `ScreenSharePreview`)
+  with OBS Virtual Camera fallback, stills via renderer `getDisplayMedia`
+  (no Electron `desktopCapturer`/picker IPC — removed; enumeration hangs on Linux).
 - **Audio:** mic tester (Settings→Audio), loudness normalization (labels vs
   streamIDs, percent scale), speaking badges, 24h timestamps on by default
   (toggle in Appearance).
 - **Chat/presence:** code channels + LivePanel, presence chips, agent-status
-  envelopes, join watchdog (creator “Connecting…” cured by remount).
+  envelopes, join watchdog (creator “Connecting…” cured by remount); chat
+  agent/model routing in `useAgentChat`.
 - **Whisper playback** in Crew (opt-in per device token), transcripts in chat.
 - **Git bind/sync P1–P3** (fork-first, mirrored): bind, stacked topics,
   ff/rebase sync, refusal matrix, verified-gate landing.
 - **Invite/crew:** invite codes w/ project descriptor, connections kinds
-  (`llm|agent|mcp`) + manual probe (pre-P1 form; see above).
+  (`web|api|ws|bot|llm|agent|mcp|image`) + template-aware probe/fetch-models
+  (see above).
 
-Tests: **499 Vitest** (fork) / **496** (Crew) + 73 `node:test` checks
+Tests: **504 Vitest** (fork) / **501** (Crew) + 73 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
-only (AppShell refs/set-state-in-effect, ControlBar/Sidebar purity) —
+only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
 don't add new ones. CI (`.github/workflows/ci.yml`) gates every push/PR
 on lint + tests + electron checks + generic build; `release.yml` runs the
 same gate before publishing a tag.
@@ -161,7 +170,8 @@ same gate before publishing a tag.
   `<channel>:screen`, `buildScreenShareUrl`) so the main camera/mic/chat
   guest never reloads; OBS fallback is a second hidden camera guest
   (`buildObsShareUrl`). Screen guests stay out of the webcam mixer; chat
-  stills use renderer `getDisplayMedia` (no desktopCapturer picker IPC).
+  stills use renderer `getDisplayMedia` (no Electron `desktopCapturer`/picker IPC;
+  removed — enumeration hangs on Linux).
   View-link tiles need the **room-included** form (`?room=…&view=…&viewonly…`);
   bare `?view=` never connects for room publishers (spike-proven).
 - **Transparency does NOT composite:** `&transparent` guest + always-behind
@@ -189,9 +199,12 @@ same gate before publishing a tag.
   exclusive — second guest opening it gets `NotReadableError`). Beeps heard
   in-session traced to PipeWire link churn during device drops and to
   Chromium fake-mic tones — not app bugs.
-- **Secrets:** connection secrets live in their own localStorage key, never
-  in exports/logs/chat. Invite codes contain room passwords — never print
-  them; pass in-page only.
+- **Secrets:** connection secrets live in their own localStorage key
+  (`crew.connections.secrets.v1`), sealed at rest with Electron `safeStorage`
+  when available (legacy plaintext re-encrypted on read; plaintext fallback if
+  unavailable; encrypted records fail closed and are preserved if
+  undecryptable), never in exports/logs/chat. Invite codes contain room
+  passwords — never print them; pass in-page only.
 - **Two subagents editing the same repo concurrently** will fight over the
   git index — partition file ownership explicitly and commit only owned
   files; verify SHAs with `git cat-file -t` (one subagent once returned a
@@ -241,8 +254,14 @@ same gate before publishing a tag.
 - `src/lib/agentJobs.ts` / `agentExec.ts` — shared-agent envelopes + Ollama exec.
 - `src/lib/whisper.ts`, `src/lib/micLevel.ts`, `src/components/MicTester.tsx`.
 - `src/components/Stage.tsx` (backdrop swap logic), `AppShell.tsx` (wiring:
-  join watchdog, caps, share, tiles when landed), `PresenceObserver.tsx`.
-- `electron/main.cjs` (+`preload.cjs`) — windows, permissions, `net:fetch` proxy.
+  join watchdog, caps, delegated domains), `PresenceObserver.tsx`.
+- `src/hooks/useScreenShare.ts`, `useAgentChat.ts`, `useChatImageGen.ts` —
+  extracted screenshare lifecycle/state, chat agent/model commands, and
+  owner-only chat image generation; `src/components/ScreenShareGuest.tsx` /
+  `ScreenSharePreview.tsx` render the hidden screen guest and chat preview.
+- `scripts/ui-smoke.mjs` — read-only CDP UI smoke (`npm run smoke:ui -- --port <cdp-port>`, URL-redacted).
+- `electron/main.cjs` (+`preload.cjs`) — windows, permissions, `net:fetch` proxy,
+  `secret:seal`/`secret:unseal` safeStorage IPC.
 - `src/assets/brand/` — `cam-slots.webp` (remote also on `assets` branch),
   `slot-*.webp` tiny tile holders (URL budget!), banners.
 - Docs: `docs/TECHNICAL.md` (Crew, canonical), fork `docs/agent-contract.md`,
@@ -259,8 +278,9 @@ Landed & committed (both repos, local-only unless noted):
   Appearance) and decide the default.
 - **Connections P1** (crew `3bcb8ff`, fork `3299b32`): 14 provider templates
   with prefilled forms, secrets in a separate localStorage key (never
-  exported), template-aware probe + fetch-models, main-process `net:fetch`
-  proxy (CORS-proof; smoke-verified against the local Ollama).
+  exported; later sealed at rest with Electron `safeStorage`), template-aware
+  probe + fetch-models, main-process `net:fetch` proxy (CORS-proof;
+  smoke-verified against the local Ollama).
 - **Camera cap counts cameras** (`602041a`): director `videoVisible` counts
   instead of raw streams; audio-only seat (mic live) on deny at toggle and
   join. Arm-fix (`f028ef7`): deferred seat arms only at join — stale counts
@@ -281,7 +301,7 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 499 Vitest (fork) / 496 (Crew) +
+  verified in Crew. Every commit green: 504 Vitest (fork) / 501 (Crew) +
   73 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
@@ -335,5 +355,11 @@ Known loose ends:
   delete with two-click confirms; gate bound to remote shas).
 - **Model picker**: persisted Free-only filter, favourites (★ + quick chips),
   24h model list cache.
-- Tests: 499 Vitest (fork) / 496 (Crew) + 73 node:test checks, lint 4 baseline
+- **Secrets at rest**: connection secrets sealed with Electron `safeStorage`
+  (`secret:seal`/`secret:unseal` sync IPC via narrow preload
+  `sealSecret`/`unsealSecret`); legacy plaintext migrates on read when
+  available, plaintext fallback otherwise.
+- **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
+  local backup bundles in `~/Projects/crew-backups/`.
+- Tests: 504 Vitest (fork) / 501 (Crew) + 73 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

@@ -1,0 +1,304 @@
+import type { Crew } from "../../lib/crews";
+import {
+  connectionScheme,
+  connectionToBridgeJson,
+  isConnectionEnabled,
+} from "../../lib/connections";
+import {
+  CUSTOM_TEMPLATE_ID,
+  templateById,
+} from "../../lib/connectionTemplates";
+import { hasSecret } from "../../lib/connectionSecrets";
+import type { ConnectionFormController } from "./useConnectionForm";
+import { BANNER_ICONS, KIND_LABELS } from "./connectionUtils";
+
+type Props = {
+  crews: Crew[];
+  controller: ConnectionFormController;
+};
+
+export function ConnectionsSavedList({ crews, controller }: Props) {
+  const {
+    connections,
+    editingId,
+    confirmDeleteId,
+    openActionsId,
+    copied,
+    rowTests,
+    setConfirmDeleteId,
+    toggleConnectionEnabled,
+    startEdit,
+    handleTest,
+    handleCopy,
+    deleteConnection,
+    toggleActions,
+  } = controller;
+
+  const crewNameFor = (id?: string) =>
+    id ? (crews.find((c) => c.id === id)?.name ?? "Unknown crew") : null;
+
+  return (
+    <section className="connections__saved" aria-label="Saved connections">
+      <div className="connections__section-head">
+        <h3 className="connections__section-title">Saved connections</h3>
+        <span className="connections__count">{connections.length}</span>
+      </div>
+      <ul className="connections__list">
+        {connections.map((conn) => {
+          const rowTemplate = templateById(conn.templateId ?? undefined);
+          const rowTest = rowTests[conn.id];
+          const menuOpen = openActionsId === conn.id;
+          const scheme = connectionScheme(conn.url);
+          const canOpen = scheme === "http" || scheme === "https";
+          const keySaved = hasSecret(conn.id);
+          return (
+            <li
+              key={conn.id}
+              className={`connections__row${
+                editingId === conn.id ? " connections__row--editing" : ""
+              }${isConnectionEnabled(conn) ? "" : " connections__row--disabled"}`}
+            >
+              <div className="connections__row-head">
+                <div className="connections__row-title">
+                  <span className="connections__provider-badge">
+                    {rowTemplate && rowTemplate.id !== CUSTOM_TEMPLATE_ID
+                      ? rowTemplate.label
+                      : KIND_LABELS[conn.kind]}
+                  </span>
+                  <span className="connections__name">{conn.name}</span>
+                </div>
+                <div className="connections__row-actions">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isConnectionEnabled(conn)}
+                    aria-label={`${isConnectionEnabled(conn) ? "Turn off" : "Turn on"} ${conn.name}`}
+                    title={
+                      isConnectionEnabled(conn)
+                        ? "On — available to shared agents and image generation"
+                        : "Off — paused (not used by agents or image generation)"
+                    }
+                    className={`connections__switch${isConnectionEnabled(conn) ? " connections__switch--on" : ""}`}
+                    onClick={() => toggleConnectionEnabled(conn)}
+                  >
+                    <span className="connections__switch-knob" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--primary connections__btn"
+                    aria-label={`Test ${conn.name}`}
+                    disabled={rowTest?.status === "pending"}
+                    onClick={() => void handleTest(conn)}
+                  >
+                    {rowTest?.status === "pending" ? "Testing…" : "Test"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost connections__btn"
+                    aria-label={`Edit ${conn.name}`}
+                    onClick={() => startEdit(conn)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost connections__btn"
+                    aria-expanded={menuOpen}
+                    aria-controls={`conn-actions-${conn.id}`}
+                    onClick={() => toggleActions(conn)}
+                  >
+                    {menuOpen ? "Less" : "More"}
+                  </button>
+                </div>
+              </div>
+              <span className="connections__url" title={conn.url}>
+                {conn.url}
+              </span>
+              <div className="connections__chips">
+                <span className="connections__chip">
+                  {KIND_LABELS[conn.kind]}
+                </span>
+                {!isConnectionEnabled(conn) ? (
+                  <span className="connections__chip connections__chip--off">
+                    Paused
+                  </span>
+                ) : null}
+                {rowTemplate && rowTemplate.auth.type !== "none" ? (
+                  <span
+                    className={`connections__chip${
+                      keySaved ? " connections__chip--ok" : ""
+                    }`}
+                  >
+                    {keySaved ? "Key saved" : "No key"}
+                  </span>
+                ) : null}
+                {conn.model ? (
+                  <span className="connections__chip">Model: {conn.model}</span>
+                ) : null}
+                {crewNameFor(conn.crewId) ? (
+                  <span className="connections__chip">
+                    Crew: {crewNameFor(conn.crewId)}
+                  </span>
+                ) : null}
+                {(conn.tags ?? []).map((tag) => (
+                  <span
+                    key={tag}
+                    className="connections__chip connections__chip--tag"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+              {conn.note ? (
+                <p className="connections__note">{conn.note}</p>
+              ) : null}
+              {rowTest ? (
+                rowTest.status === "pending" ? (
+                  <div
+                    className="connections__banner connections__banner--pending"
+                    role="status"
+                  >
+                    <span
+                      className="connections__banner-icon"
+                      aria-hidden="true"
+                    >
+                      {BANNER_ICONS.pending}
+                    </span>
+                    <div className="connections__banner-body">
+                      <div className="connections__banner-title">
+                        Testing connection…
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className={`connections__banner connections__banner--${rowTest.tone}`}
+                    role="status"
+                  >
+                    <span
+                      className="connections__banner-icon"
+                      aria-hidden="true"
+                    >
+                      {BANNER_ICONS[rowTest.tone]}
+                    </span>
+                    <div className="connections__banner-body">
+                      <div className="connections__banner-title">
+                        {rowTest.text}
+                      </div>
+                      {rowTest.tools && rowTest.tools.length > 0 ? (
+                        <details className="connections__row-tools">
+                          <summary>
+                            Show {rowTest.tools.length} discovered{" "}
+                            {rowTest.tools.length === 1 ? "tool" : "tools"}
+                          </summary>
+                          <ul className="connections__tool-list">
+                            {rowTest.tools.map((tool) => (
+                              <li key={tool.name} className="connections__tool">
+                                <span className="connections__tool-name">
+                                  {tool.name}
+                                </span>
+                                {tool.description ? (
+                                  <span
+                                    className="connections__tool-desc"
+                                    title={tool.description}
+                                  >
+                                    {tool.description}
+                                  </span>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : null}
+                    </div>
+                  </div>
+                )
+              ) : null}
+              {menuOpen ? (
+                <div
+                  className="connections__subactions"
+                  id={`conn-actions-${conn.id}`}
+                  role="group"
+                  aria-label={`More actions for ${conn.name}`}
+                >
+                  {canOpen ? (
+                    <a
+                      className="btn btn--ghost connections__btn"
+                      href={conn.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${conn.name} in a new tab`}
+                    >
+                      Open
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn--ghost connections__btn"
+                    aria-label={
+                      copied === `${conn.id}-url`
+                        ? `Copied! URL for ${conn.name}`
+                        : `Copy URL for ${conn.name}`
+                    }
+                    onClick={() =>
+                      void handleCopy(conn.url, `${conn.id}-url`)
+                    }
+                  >
+                    {copied === `${conn.id}-url` ? "Copied!" : "Copy URL"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost connections__btn"
+                    aria-label={
+                      copied === `${conn.id}-json`
+                        ? `Copied! bridge JSON for ${conn.name}`
+                        : `Copy bridge JSON for ${conn.name}`
+                    }
+                    onClick={() =>
+                      void handleCopy(
+                        connectionToBridgeJson(conn),
+                        `${conn.id}-json`,
+                      )
+                    }
+                  >
+                    {copied === `${conn.id}-json`
+                      ? "Copied!"
+                      : "Copy bridge JSON"}
+                  </button>
+                  {confirmDeleteId === conn.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn--danger connections__btn"
+                        aria-label={`Confirm delete ${conn.name}`}
+                        onClick={() => deleteConnection(conn)}
+                      >
+                        Confirm delete
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn--ghost connections__btn connections__btn--danger"
+                      aria-label={`Delete ${conn.name}`}
+                      onClick={() => setConfirmDeleteId(conn.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

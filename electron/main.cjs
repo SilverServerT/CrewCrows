@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
@@ -1431,6 +1431,64 @@ function registerIpc() {
         ok: false,
         error: "stdio — couldn't call that tool on the local MCP server.",
       };
+    }
+  });
+
+  // Connection-secret sealing via Electron safeStorage (synchronous IPC so
+  // renderer getSecret keeps its sync API). Seal sends the plaintext
+  // renderer->main only to be encrypted; unseal returns plaintext for the
+  // renderer's in-memory use; only sealed ciphertext is persisted at rest.
+  // Secret values are never logged; strict validation and fixed null on
+  // failure/unavailability.
+  const SECRET_IPC_MAX_PLAIN = 2048;
+  const SECRET_IPC_MAX_SEALED = 8192;
+  const SECRET_SEALED_B64_RE = /^[A-Za-z0-9+/]+=*$/;
+  ipcMain.on("secret:seal", (event, plain) => {
+    try {
+      if (
+        typeof plain !== "string" ||
+        plain.length === 0 ||
+        plain.length > SECRET_IPC_MAX_PLAIN ||
+        !safeStorage.isEncryptionAvailable()
+      ) {
+        event.returnValue = null;
+        return;
+      }
+      const encrypted = safeStorage.encryptString(plain);
+      event.returnValue = Buffer.isBuffer(encrypted)
+        ? encrypted.toString("base64")
+        : null;
+    } catch {
+      event.returnValue = null;
+    }
+  });
+  ipcMain.on("secret:unseal", (event, sealed) => {
+    try {
+      if (
+        typeof sealed !== "string" ||
+        !sealed ||
+        sealed.length > SECRET_IPC_MAX_SEALED ||
+        sealed.length % 4 !== 0 ||
+        !SECRET_SEALED_B64_RE.test(sealed) ||
+        !safeStorage.isEncryptionAvailable()
+      ) {
+        event.returnValue = null;
+        return;
+      }
+      const buf = Buffer.from(sealed, "base64");
+      if (buf.length === 0) {
+        event.returnValue = null;
+        return;
+      }
+      const plain = safeStorage.decryptString(buf);
+      event.returnValue =
+        typeof plain === "string" &&
+        plain.length > 0 &&
+        plain.length <= SECRET_IPC_MAX_PLAIN
+          ? plain
+          : null;
+    } catch {
+      event.returnValue = null;
     }
   });
 }

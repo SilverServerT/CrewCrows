@@ -1,6 +1,6 @@
 # CrewAiCrows — Easy Connections: Templates, Prefilled Forms, Adapters, Secrets
 
-**Status:** design/research only (read-only mission; no repo files edited).
+**Status:** implemented (P1–P4 landed; as-built notes updated 2026-12-23).
 **Date:** 2026-12-22. **Scope:** what agent/LLM/MCP endpoints Crew should support for
 *easy adding* (the app's whole goal), prefilled per-method connection forms, better UI,
 execution adapters, and secret storage. Mirrors verified in `~/Projects/CrewAiCrows`
@@ -10,6 +10,8 @@ execution adapters, and secret storage. Mirrors verified in `~/Projects/CrewAiCr
 
 ## 0. Verified current state (code evidence)
 
+> **Historical pre-P1 snapshot (kept for context).** For the as-built state see §D below, `docs/TECHNICAL.md` §17, and the split UI under `src/components/connections/*` (formerly monolithic `ConnectionsSettings.tsx`; line refs below are historical).
+
 | Fact | Evidence |
 |---|---|
 | Kinds are `web\|api\|ws\|bot\|llm\|agent\|mcp`; entry = `{id,name,kind,url,note?,crewId?,model?,tags?}` — **no credential fields** | `src/lib/connections.ts:14-44` |
@@ -18,11 +20,11 @@ execution adapters, and secret storage. Mirrors verified in `~/Projects/CrewAiCr
 | Export shape is token-free by design: `{label,kind,base_url,scheme,crew_version}` + optional `crew_id/model/note`; key order is contractual | `src/lib/connections.ts:317-343` |
 | Probe today = unauthenticated `GET {url}`, `credentials:"omit"`, 6 s timeout, **any** HTTP status = reachable, result never stored/exported, only on explicit Test click | `src/lib/connections.ts:345-410` (`probeConnection` fetch at :384-388) |
 | Model field: free text, max 80 chars ("optional, for export") | `src/lib/connections.ts:55,131-132`; `ConnectionsSettings.tsx:330-339` |
-| Generic form only: Name / Kind (select) / URL / Model / Crew link / Tags / Note. No provider picker, no auth fields | `src/components/ConnectionsSettings.tsx:293-393` |
+| Generic form only: Name / Kind (select) / URL / Model / Crew link / Tags / Note. No provider picker, no auth fields | `src/components/connections/ConnectionForm.tsx` (formerly `ConnectionsSettings.tsx:293-393`) |
 | Agent-share picker lists only `kind llm\|agent` | `src/components/AgentShareSettings.tsx:18-20` |
-| Execution today = Ollama native only: `POST {base}/api/chat`, `stream:false, think:false`, `message.content` out; fixed safe error codes; 120 s cap | `src/lib/agentExec.ts:37-66,103-112`; called from `src/components/AppShell.tsx:952` after kind+name+crew allowlist checks (:941-947) |
+| Execution today = Ollama native only: `POST {base}/api/chat`, `stream:false, think:false`, `message.content` out; fixed safe error codes; 120 s cap | `src/lib/agentExec.ts:37-66,103-112`; called from the shared-agent job executor in `src/components/AppShell.tsx` (`runAgentJobForConnection`, formerly `AppShell.tsx:952`) after kind+name+crew allowlist checks |
 | Renderer sandbox: `contextIsolation:true, nodeIntegration:false, sandbox:true`; preload exposes a curated `crewDesktop` bridge | `electron/main.cjs:295-299`; `electron/preload.cjs:12-57` |
-| **No `safeStorage` anywhere** in `electron/` (verified by grep); main-process IPC pattern exists (`ipcMain.handle("project:*"…`, `main.cjs:548-671`) | grep `safeStorage\|encryptString` → 0 hits |
+| Electron `safeStorage` now seals connection secrets at rest via narrow preload `sealSecret`/`unsealSecret` (sync IPC `secret:seal`/`secret:unseal`); `contextIsolation`/`sandbox` unchanged. Legacy plaintext records stay readable and migrate on read when available | `electron/main.cjs` secret handlers; `electron/preload.cjs`; `src/lib/connectionSecrets.ts`; `src/lib/desktop.ts` |
 | Whisper secret precedent: token in its **own** key `crew.whisper.token.v1`, separate from settings; sent as `X-Whisper-Token` header; never in connections/exports | `src/lib/whisper.ts:17-19,114-136,216,232` |
 | Contract principle 3: "Tokens live only in dedicated keys… never in Connections exports" | `docs/agent-contract.md` §1.3 |
 | Job/result caps that adapters must respect: prompt ≤8192, result ≤16384 (result auto-sliced), hops ≤3 | `src/lib/agentJobs.ts:124-126,245-249` |
@@ -219,8 +221,8 @@ values + typed secret (secret used in-memory only, never persisted by Test). Sav
 
 **`src/components/ConnectionsSettings.tsx`**
 - Add Provider select + template application in one `applyTemplate(t)` handler wired to existing state (:75-82); add state: `provider, authType, authHeader, authUser, secretInput, clearSecret, removeKeySaved`.
-- `onSubmit` (:101-124): build input incl. new non-secret fields; after successful add/update, write/drop secret via `connectionSecrets.set/remove` (§D.2) — only on explicit submit, never on Test.
-- `startEdit` (:126-140): hydrate provider/auth fields; secret field starts blank with "saved" indicator (presence via `connectionSecrets.has(id)`, never the value).
+- `onSubmit` (:101-124): build input incl. new non-secret fields; after successful add/update, write/drop secret via `setSecret`/`deleteSecret` (§D.2) — only on explicit submit, never on Test.
+- `startEdit` (:126-140): hydrate provider/auth fields; secret field starts blank with "saved" indicator (presence via `hasSecret`, never the value).
 - Row rendering (:171-288): show provider label + `Key saved`/`No key` chip; keep Open/Copy URL/Copy bridge JSON (unchanged, token-free)/Test/Edit/Delete.
 - Form Test button + Fetch-models button (§B.3/B.4); probe summary via shared helper.
 
@@ -260,8 +262,8 @@ export async function runJobAgainstConnection(conn: AgentConnection, prompt: str
 ```
 
 - `runAgentJob` (`agentExec.ts:44`) keeps its signature/behaviour; the Ollama runner wraps it.
-  `AppShell.tsx:952` swaps `runAgentJob({baseUrl,model,prompt})` →
-  `runJobAgainstConnection({...conn, secret: await secrets.get(conn.id)}, job.prompt)`.
+  The shared-agent job executor (now `runAgentJobForConnection` in the `AppShell.tsx` path; chat routing/model commands live in `src/hooks/useAgentChat.ts`) swaps `runAgentJob({baseUrl,model,prompt})` →
+  `runJobAgainstConnection({...conn, secret: getSecret(conn.id)}, job.prompt)`.
   The `!conn.model` guard at `AppShell.tsx:949-951` moves inside the dispatcher:
   Ollama/OpenAI-compat/Anthropic **require** model; OpenCode model is optional (server default).
 - Errors: reuse `AgentExecError` codes (`agentExec.ts:10-23`); add `"needs-permission"` only for
@@ -369,38 +371,55 @@ have a separate API (§D.2), so no code path can accidentally persist one into t
 Export (`connectionToBridgeExport`, :325-339) **unchanged in P1** (an additive `provider` field
 is possible later — consumers tolerate unknown fields, :322 — but auth config stays out of exports).
 
-### D.2 Storage: dedicated key now, safeStorage vault as owner decision
+### D.2 Storage: dedicated key, safeStorage sealing at rest (implemented)
 
-**P1 (recommended ship): localStorage, whisper-style separate key.**
-New `src/lib/connectionSecrets.ts`:
+`src/lib/connectionSecrets.ts` keeps the existing storage key and synchronous public API:
 ```ts
-export const CONNECTION_SECRETS_KEY = "crew.connections.secrets.v1"; // { [connectionId]: secret }
-loadConnectionSecrets(storage?) / getConnectionSecret(id) / setConnectionSecret(id, secret)
-hasConnectionSecret(id) / removeConnectionSecret(id)
+export const CONNECTION_SECRETS_KEY = "crew.connections.secrets.v1"; // { [connectionId]: record }
+loadSecrets(storage?, bridge?) / saveSecrets(secrets, storage?, bridge?)
+getSecret(id, storage?, bridge?) / hasSecret(id, storage?, bridge?)
+setSecret(id, value, storage?, bridge?) / deleteSecret(id, storage?)
 ```
 Exact precedent: `crew.whisper.token.v1` (`whisper.ts:18,114-136`) and contract §1.3.
 Deleting a connection also deletes its secret (hook in `removeConnection` call sites /
 `ConnectionsSettings` delete handler). Secret trimmed, ≤512 chars (whisper cap precedent),
-empty = remove.
+empty = remove; Basic username ≤64 chars (validated: no `:`/whitespace/control chars).
 
-**Threat note (honest):** plaintext in the Electron profile's localStorage. Anyone who can read
-the profile directory (same OS user, backups, profile sync/copy) can read LAN/cloud keys.
-Mitigations already in design: separate deletable key, never exported/logged/invited, embedded-URL
-credentials still banned, password-type fields, probes/exec only on explicit user action.
-For a single-user desktop app talking to LAN endpoints this matches the whisper token's accepted
-risk profile. Cloud API keys raise the stakes slightly (billing) — hence the vault option:
+**At rest in Electron (as built 2026-12-23): OS-backed `safeStorage` sealing.**
+New writes are stored as `{ v: 2, enc: "base64", sealed: "<base64>" }` (plus optional
+plaintext `username`; the username is not encrypted). Sealing/unsealing goes through the
+narrow preload bridge (`window.crewDesktop.sealSecret` / `unsealSecret`, typed in
+`src/lib/desktop.ts`) using synchronous IPC `secret:seal` / `secret:unseal` so `getSecret`
+stays synchronous. `electron/main.cjs` imports `safeStorage`, validates input types and
+bounds (plaintext ≤2048, valid base64 ciphertext ≤8192), rejects when
+`safeStorage.isEncryptionAvailable()` is false, returns fixed `null` on unavailability or any
+failure, and never logs secret values or ciphertext. Preload wrappers also return `null` on
+non-string/throw. `contextIsolation:true`, `sandbox:true`, `nodeIntegration:false` are
+unchanged — no generic `ipcRenderer` is exposed.
 
-**P1.5 option: Electron `safeStorage` vault (main process).** No precedent exists (0 hits today),
-but the IPC pattern is established (`main.cjs` handlers + `preload.cjs` `crewDesktop`).
-Design: `secrets:set/get/has/delete` handlers; main encrypts with
-`safeStorage.encryptString` → base64 → JSON file `userData/connection-secrets.enc.json`;
-if `!safeStorage.isEncryptionAvailable()` (Linux without a keyring) fall back to keychain-less
-storage **with a visible warning** (Electron's `basic_text` fallback is obfuscation, not encryption).
-Renderer `SecretStore` interface tries `window.crewDesktop` first, falls back to localStorage —
-required anyway because the web/dev build has no Electron. Cost: async getter ripples into
-probe/exec call sites (both already async — acceptable), ~80 lines main + preload + fallback UX.
-**Owner decision (§E.3): vault in P1, or localStorage-only with vault later.** Default recommendation:
-localStorage-separate-key for P1 (ships everywhere, consistent), vault as fast-follow.
+**Backward compatibility + failure behaviour (honest):**
+- Legacy plaintext shapes `{secret, username?}` and bare-string values remain readable.
+  When sealing is available they are opportunistically re-encrypted on read (`loadSecrets`
+  writes the migrated map back); records that cannot be decrypted are preserved verbatim.
+- When `safeStorage` is unavailable (browser dev, Linux without a keyring) writes keep the
+  old plaintext shape `{secret, username?}` and reads behave as before — the feature still
+  works everywhere.
+- Encrypted records fail closed: if the bridge is unavailable or unseal fails/returns null,
+  `getSecret`/`loadSecrets` omit the entry and `hasSecret` is false. The stored ciphertext is
+  left untouched (no data loss); writes/deletes for other ids preserve undecryptable records.
+
+**Threat note (honest):** in Electron with an available OS keyring, secrets at rest are
+keyed to `safeStorage` (ciphertext in the profile's localStorage rather than plaintext).
+This still does not defend against a compromised same-user session/unlocked keyring, and
+the Basic `username` remains plaintext in the record. In fallback environments (web/dev, or
+Linux without a keyring) the old plaintext-in-profile risk remains. Mitigations: separate
+deletable key, never exported/logged/invited, embedded-URL credentials banned, password-type
+fields, probes/exec only on explicit user action.
+
+**Historical P1/P1.5 note:** the original plan considered a separate main-process vault file
+(`userData/connection-secrets.enc.json` with `secrets:set/get/has/delete` async handlers);
+that alternative was not shipped — the implemented design keeps the localStorage key,
+preserves the synchronous API, and seals only values via the `safeStorage` IPC above.
 
 ### D.3 Credential injection points (exact sites)
 
@@ -419,8 +438,8 @@ export function authHeaders(conn: Pick<ConnectionEntry,"authType"|"authHeader"|"
   `credentials:"omit"`); MCP probe uses POST initialize instead of GET (§C.4). Deps gain
   `secret?: string` — callers fetch it at click time, never persist it in component state beyond the input field.
 - **Exec:** `agentExec.ts:55-66` fetch site gets `...authHeaders(conn, secret)`; each new adapter
-  (§C.2/C.3/Anthropic) calls the same helper. `AppShell.tsx:952` call site passes
-  `secret: await getConnectionSecret(conn.id)` (or vault equivalent) — secret lives only for the call.
+  (§C.2/C.3/Anthropic) calls the same helper. The shared-agent executor call site passes
+  `secret: getSecret(conn.id)` (sync) — secret lives only for the call.
 - **Model fetch:** same helper + `modelListPath` from template.
 - **Never:** `connectionToBridgeExport`, invites, VDO envelopes (`agentJobs.ts` has no credential
   fields — keep it that way), logs, probe results stored/displayed (status + latency + template detail only).
@@ -433,15 +452,13 @@ default; OpenCode needs `--cors` for non-localhost origins; the Electron `file:/
 not match any allowlist. Consequences baked into §B.4 copy (honest CORS wording already exists
 at `ConnectionsSettings.tsx:38`). If rig testing shows this blocks the HA OpenCode/LAN use case,
 the fix is a **main-process fetch proxy** (`net.fetch` via IPC — main process isn't CORS-bound),
-which pairs naturally with the safeStorage vault (§D.2): the main process would hold the secret
-*and* make the request, so the secret never needs to enter the renderer at all. Flagged as
-open decision 8 (§E.3); do not build speculatively before rig evidence.
+which pairs naturally with safeStorage sealing (§D.2). The `net:fetch` proxy is now implemented; secrets are still unsealed in the renderer at call time (so they enter renderer memory for the request), while a future main-side vault could keep them out of the renderer entirely.
 
 ---
 
 ## E. Phased rollout
 
-### P1 — Templates + auth field + smarter probe + secrets (localStorage) · *the "easy adding" wave*
+### P1 — Templates + auth field + smarter probe + secrets (localStorage; safeStorage sealing added post-P1) · *the "easy adding" wave*
 Files: **new** `src/lib/connectionTemplates.ts`, `src/lib/connectionSecrets.ts`;
 edit `src/lib/connections.ts` (additive fields §D.1, `authHeaders`, template-aware
 `probeConnection` + `listModels`/fetch-models helper, shared `probeSummary`,
@@ -455,11 +472,13 @@ Scope: all §A.1/A.2 templates selectable; probe does the right authenticated ca
 OpenCode auto-detect v1/v2 stored; MCP probe = initialize ping; **no new exec adapters yet**
 (Ollama jobs keep working; other LLM kinds probe honestly but aren't runnable until P2/P3 —
 picker/AgentShare must not imply they are: runnable list stays runner-based).
+**As-built update (2026-12-23):** secret values are sealed at rest via Electron `safeStorage`
+when available (§D.2); legacy plaintext migrates on read.
 
 ### P2 — OpenAI-compatible exec (+ Anthropic bolt-on)
 Files: new `src/lib/agentRunner.ts` (dispatcher + `runnerFor`, §C.1); OpenAI-compat runner inside
-it or `src/lib/agentExecOpenAI.ts` (§C.2); edit `src/components/AppShell.tsx:949-958`
-(dispatcher call, secret fetch, model-required rule); Anthropic runner (§A.5) as P2b in same file set;
+it or `src/lib/agentExecOpenAI.ts` (§C.2); edit the shared-agent call site in `src/components/AppShell.tsx`
+(dispatcher call, secret fetch, model-required rule; chat routing/model picks later moved to `src/hooks/useAgentChat.ts`); Anthropic runner (§A.5) as P2b in same file set;
 tests mirroring `agentExec.test.ts` (shape parsing, 401→safe error, empty content).
 After P2: LM Studio/llama.cpp/vLLM/Groq/OpenRouter/Together/Gemini/OpenAI all runnable via one adapter.
 
@@ -479,7 +498,7 @@ tests against fixture JSON-RPC/SSE frames. OAuth + legacy SSE + stdio explicitly
 
 ### E.3 Open decisions for the owner
 
-1. **safeStorage vault in P1 or later?** (§D.2) Recommendation: localStorage separate key first (whisper-consistent, works in web build), vault fast-follow — or vault-first if cloud keys on this device worry you. Either way the *interface* (`get/set/has/remove`) is identical, so this is reversible.
+1. **safeStorage vault in P1 or later?** — **Resolved (implemented 2026-12-23):** kept the separate localStorage key + synchronous API and sealed secret values with OS-backed `safeStorage` via `secret:seal`/`secret:unseal`; legacy plaintext migrates on read when available, plaintext fallback otherwise (§D.2).
 2. **stdio MCP in or out?** Recommendation: out through P4 (§C.4.7). Needs new command/args fields + main-process spawner + safety review.
 3. **OpenCode permission policy:** auto-reject pending permissions during shared jobs (recommended, with server-side pre-config hint) vs fail job with `needs-permission` (§C.3.4).
 4. **OpenCode session hygiene:** delete ephemeral session after each job (recommended) vs reuse one long-lived session per connection (context bleed across askers; simpler, but prompts accumulate in server history).

@@ -28,7 +28,10 @@ Read-first pointers by task:
 - Code channels, shared agents, git bind → §18
 - URL builder / theme CSS → `src/lib/vdo.ts`
 - Media caps → `src/lib/mediaCaps.ts`
-- Connections / whisper → `src/lib/connections.ts`, `src/lib/whisper.ts`
+- Connections / whisper → `src/lib/connections.ts`, `src/lib/connectionSecrets.ts`, `src/lib/whisper.ts`
+- Screenshare hook/UI → `src/hooks/useScreenShare.ts`, `src/components/ScreenShareGuest.tsx`, `ScreenSharePreview.tsx`
+- Agent chat / image-gen hooks → `src/hooks/useAgentChat.ts`, `src/hooks/useChatImageGen.ts`
+- Read-only UI smoke → `scripts/ui-smoke.mjs` (`npm run smoke:ui -- --port <cdp-port>`; required port, URL-redacted)
 - Git engine → `electron/gitRunner.cjs` (§18 + `docs/git-sync-design.md`)
 
 ## 1. Non-negotiables
@@ -143,6 +146,8 @@ Screenshare (§18):
   preview, pop-out screen feed, tiles layout) still resolve them.
 - Dedicated screen streams are excluded from people counts, camera cap, member lists,
   mentions, and join rows via `isScreenShareLabel`; tiles still include them.
+- `useScreenShare` owns active-share state/lifecycle; `ScreenShareGuest` renders the hidden
+  guest iframe; `ScreenSharePreview` renders the compact chat preview (AppShell only wires).
 
 ## 3. Electron security posture (as-built)
 
@@ -167,6 +172,11 @@ Screenshare (§18):
 - Anything else is ignored silently; codes are never logged (§5).
 - Delivery must stay narrow: `crew:join-link` preload IPC (`onJoinLink`) to the main
   window only (§5).
+- Connection-secret sealing stays narrow: preload `sealSecret`/`unsealSecret`
+  (`ipcRenderer.sendSync` on `secret:seal`/`secret:unseal`) only; main validates types,
+  base64, and caps (plaintext ≤2048, ciphertext ≤8192), returns fixed `null` when
+  `safeStorage` is unavailable or on failure, and never logs secrets/ciphertext.
+  `contextIsolation`/`sandbox`/`nodeIntegration:false` stay unchanged (§17).
 - This fork ships NO publish feed: no `build.publish`, `UPDATE_RELEASES_URL` is null, updater
   handlers no-op by design (contract §0).
 - Never point this fork at the upstream releases feed and never bake a token (§9, §14).
@@ -190,13 +200,16 @@ Run in order — do not stop at rung one:
 Rules:
 
 - Lint baseline: 4 pre-existing warnings (AppShell refs/set-state-in-effect,
-  ControlBar/Sidebar purity) are expected — anything beyond that baseline is yours to fix.
+  ControlBar/SidebarMembers purity) are expected — anything beyond that baseline is yours to fix.
 - Before debugging UI, prove which bundle is running: loaded asset hash, DOM markers,
   decoded iframe URL (§16 lesson 1).
 - `dist/` on disk ≠ window in memory (§16 lesson 1).
 - Each rung catches a different failure class: length guard, black track, placement (§16
   lesson 9).
 - There are no React/DOM component tests; visual QA is CDP against Electron (§10).
+- Read-only smoke: `npm run smoke:ui -- --port <cdp-port>` (`scripts/ui-smoke.mjs`) needs an
+  explicit port, never clicks/types/navigates, and prints URL-redacted output (no raw VDO
+  or invite URLs).
 - Probe the media layer alongside CSS: track `enabled`/`readyState`, `videoWidth`,
   readyState (§16 lesson 3).
 - Commit working states immediately; temp screenshots do not survive (§16 lesson 6).
@@ -232,9 +245,10 @@ Rules:
 
 - Every `localStorage` key in §3 is compat surface: never rename/remove without a
   migration (§3).
-- Keys include: session, displayName, crews, activeCrew, lastChannel, connections, whisper
-  settings/token, livepreview, agentshare, chatHistory, chatWidth,
-  sidebar/audio/mic/cam/aspect/faceCrop, accent, themeMode (full contents in §3 table).
+- Keys include: session, displayName, crews, activeCrew, lastChannel, connections,
+  connections secrets, whisper settings/token, livepreview, agentshare, hotbuild,
+  chatHistory, chatWidth, sidebar/audio/mic/cam/aspect/faceCrop, accent, themeMode
+  (full contents in §3 table).
 - `crew.chatHistory.v1` persists last 100/channel; bare legacy keys migrated to
   `builtin:<ch>` (§3, §4).
 - Device selections reconcile by label across sessions (§4) — keep labels stable.
@@ -246,6 +260,11 @@ Rules:
   `crew.whisper.settings.v1` (§3).
 - Tokens never in: Connections exports, invites, VDO URLs, envelopes, or log lines (§3,
   §17).
+- `crew.connections.secrets.v1` values: Electron `safeStorage`-sealed record
+  `{v:2,enc:"base64",sealed,username?}` (username plaintext); legacy `{secret,username?}`
+  and bare strings readable and opportunistically re-encrypted on read; plaintext fallback
+  when `safeStorage` unavailable; encrypted records fail closed if bridge unavailable/fails
+  and are preserved (undecryptable records kept verbatim). Never log/export them (§3, §17).
 - Connections (`crew.connections.v1`): manual export only + explicit user-clicked
   **Test**; never contacted automatically, ever (§17).
 - Test probe: plain GET, no credentials, 6s timeout, result per-row, never stored/exported
@@ -339,3 +358,5 @@ Git / agents / code channels (§18):
   rig check for visible changes.
 - When an upstream feature lands here, update `docs/TECHNICAL.md` (§3, §4/§17, §18) in the
   same change; full git design lives in `docs/git-sync-design.md`.
+- This fork has **no remote**; local git backup bundles for both repos are created under
+  `~/Projects/crew-backups/`.

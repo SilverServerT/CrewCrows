@@ -1,0 +1,170 @@
+import { useState } from "react";
+import { CrowAvatar } from "./CrowAvatar";
+import type { VdoPeer } from "../lib/vdo";
+import {
+  agentStatusBadge,
+  isAgentStatusFresh,
+  type CrewAgentStatus,
+} from "../lib/agentStatus";
+
+function LevelMeter({ level }: { level: number | null }) {
+  const pct = level === null ? 0 : Math.max(0, Math.min(100, level * 100));
+  // Hold the speaking highlight ~900ms past the last above-threshold
+  // sample so inter-word pauses don't strobe the meter (render-adjust
+  // timestamp; loudness ticks keep re-rendering so expiry is timely).
+  const rawSpeaking = level !== null && level > 0.08;
+  const [lastAboveAt, setLastAboveAt] = useState(0);
+  const now = Date.now();
+  if (rawSpeaking && now - lastAboveAt > 100) setLastAboveAt(now);
+  const speaking =
+    rawSpeaking || (lastAboveAt > 0 && now - lastAboveAt < 900);
+  return (
+    <span
+      className={`member__meter${speaking ? " member__meter--speaking" : ""}`}
+      aria-hidden
+      title={level === null ? undefined : `Volume ${Math.round(pct)}%`}
+    >
+      <i style={{ width: `${pct}%` }} />
+    </span>
+  );
+}
+
+type Props = {
+  activeChannelId: string | null;
+  selfName: string;
+  selfLevel: number | null;
+  peers: VdoPeer[];
+  levels: Record<string, number>;
+  agents?: Array<{
+    name: string;
+    handle: string;
+    owner?: string;
+    status?: CrewAgentStatus;
+    online?: boolean;
+    offlineReason?: string;
+    /** True when the agent is shared with the crew (own or peer share). */
+    shared?: boolean;
+  }>;
+  agentStatusByFrom?: Record<string, CrewAgentStatus>;
+};
+
+export function SidebarMembers({
+  activeChannelId,
+  selfName,
+  selfLevel,
+  peers,
+  levels,
+  agents = [],
+  agentStatusByFrom,
+}: Props) {
+  return (
+    <div className="sidebar__section sidebar__section--grow">
+      <h2 className="sidebar__label">In channel</h2>
+      {activeChannelId ? (
+        <>
+        <ul className="member-list">
+          <li className="member member--self">
+            <span className="member__who">
+              <CrowAvatar name={selfName} size={26} />
+              <span className="member__name">{selfName} (you)</span>
+            </span>
+            <LevelMeter level={selfLevel} />
+          </li>
+          {peers.map((peer) => {
+            const status = peer.label
+              ? agentStatusByFrom?.[peer.label]
+              : undefined;
+            return (
+              <li key={peer.uuid} className="member">
+                <span className="member__who">
+                  <CrowAvatar
+                    name={peer.label || peer.streamID || "Peer"}
+                    size={26}
+                  />
+                  <span className="member__name">
+                    {peer.label || peer.streamID || "Peer"}
+                  </span>
+                  {status &&
+                  isAgentStatusFresh(status) &&
+                  !status.detail.startsWith("shared:") ? (
+                    <span className="member__agent">
+                      {agentStatusBadge(status)}
+                    </span>
+                  ) : null}
+                </span>
+                <LevelMeter
+                  level={
+                    peer.streamID || peer.label
+                      ? (levels[peer.streamID ?? ""] ??
+                        (peer.label ? levels[peer.label] : undefined) ??
+                        0)
+                      : null
+                  }
+                />
+              </li>
+            );
+          })}
+          {agents.map((agent) => {
+            const offline = agent.online === false;
+            return (
+              <li
+                key={`agent:${agent.owner ?? ""}\u0000${agent.name}`}
+                className={`member member--agent${offline ? " member--agent--offline" : ""}`}
+                title={`@${agent.handle}${
+                  agent.owner ? ` · via ${agent.owner}` : ""
+                }${offline ? ` · ${agent.offlineReason ?? "Offline"}` : ""}`}
+              >
+                <span className="member__who">
+                  <CrowAvatar
+                    name={`agent-${agent.name}`}
+                    size={26}
+                    offline={offline}
+                    title={agent.offlineReason ?? "Offline"}
+                  />
+                  <span className="member__namecol">
+                    <span className="member__name">{agent.name}</span>
+                    <span className="member__sub">
+                      @{agent.handle}
+                      {agent.owner ? ` · via ${agent.owner}` : ""}
+                    </span>
+                  </span>
+                  {offline ? (
+                    <span
+                      className="member__offline"
+                      title={agent.offlineReason ?? "Offline"}
+                    >
+                      {agent.offlineReason ?? "Offline"}
+                    </span>
+                  ) : null}
+                  <span className="member__agent member__agent--ai">AI</span>
+                  {agent.shared ? (
+                    <span
+                      className="member__agent member__agent--shared"
+                      title={
+                        agent.owner
+                          ? `Shared by ${agent.owner} — runs on their device with their key`
+                          : "Shared with the crew — others can ask this agent; runs on this device with your key"
+                      }
+                    >
+                      Shared
+                    </span>
+                  ) : null}
+                  {agent.status &&
+                  isAgentStatusFresh(agent.status) &&
+                  !agent.status.detail.startsWith("shared:") ? (
+                    <span className="member__agent">
+                      {agentStatusBadge(agent.status)}
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        </>
+      ) : (
+        <p className="sidebar__hint">Join a channel to see who’s here.</p>
+      )}
+    </div>
+  );
+}

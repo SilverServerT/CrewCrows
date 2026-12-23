@@ -1,0 +1,580 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  addConnection,
+  fetchModels,
+  isConnectionEnabled,
+  isStdioUrl,
+  loadConnections,
+  probeConnection,
+  probeSummary,
+  removeConnection,
+  saveConnections,
+  updateConnection,
+  type ConnectionEntry,
+  type ConnectionInput,
+  type ConnectionKind,
+} from "../../lib/connections";
+import {
+  CUSTOM_TEMPLATE_ID,
+  templateById,
+} from "../../lib/connectionTemplates";
+import {
+  deleteSecret,
+  getSecret,
+  setSecret,
+  type ConnectionSecret,
+} from "../../lib/connectionSecrets";
+import { listMcpTools, type McpTool } from "../../lib/mcp";
+import {
+  copyText,
+  mcpFailureTitle,
+  probeTone,
+  resolveFormUrl,
+  type FormTestState,
+  type RowTestState,
+} from "./connectionUtils";
+
+export function useConnectionForm() {
+  const [connections, setConnections] = useState<ConnectionEntry[]>(() =>
+    loadConnections(),
+  );
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  // Manual row test results keyed by connection id ("pending" while in flight).
+  const [rowTests, setRowTests] = useState<Record<string, RowTestState>>({});
+
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ConnectionKind>("api");
+  const [url, setUrl] = useState("");
+  const [note, setNote] = useState("");
+  const [model, setModel] = useState("");
+  const [crewId, setCrewId] = useState("");
+  const [tagsText, setTagsText] = useState("");
+  const [enabledFlag, setEnabledFlag] = useState(true);
+  const [agentHandle, setAgentHandle] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const secretInputRef = useRef<HTMLInputElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusOnEditRef = useRef(false);
+
+  // Provider template + auth state. The secret is held only in this
+  // form state and written to connectionSecrets on explicit Save —
+  // Test/Fetch-models use it in-memory and never persist it.
+  const [templateId, setTemplateId] = useState(CUSTOM_TEMPLATE_ID);
+  const [secretInput, setSecretInput] = useState("");
+  const [showSecret, setShowSecret] = useState(false);
+  const [basicUsername, setBasicUsername] = useState("");
+  const [secretSaved, setSecretSaved] = useState(false);
+  const [clearSecret, setClearSecret] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [modelsStatus, setModelsStatus] = useState<string | null>(null);
+  const [modelsTone, setModelsTone] = useState<"ok" | "warn" | "error" | null>(null);
+  const [modelsPending, setModelsPending] = useState(false);
+  const [formTest, setFormTest] = useState<FormTestState>(null);
+  const [formTools, setFormTools] = useState<McpTool[]>([]);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Last name auto-filled from a template, so switching providers
+  // only renames a name the user hasn't customised.
+  const prefillNameRef = useRef("");
+  // True once the user types a Name themselves; provider switches only
+  // auto-rename an untouched (template/default) name.
+  const nameTouchedRef = useRef(false);
+  // Same idea for the model field: template switches prefill defaultModel
+  // only while the user hasn't typed a model themselves.
+  const modelTouchedRef = useRef(false);
+
+  const template =
+    templateById(templateId) ?? templateById(CUSTOM_TEMPLATE_ID)!;
+  const isStdioField = template.id === "mcp-stdio" || isStdioUrl(url);
+
+  useEffect(() => {
+    if (!editingId || !focusOnEditRef.current) return;
+    focusOnEditRef.current = false;
+    // Show the top of the form (provider + URL + auth) and focus the
+    // API key field when the provider needs one — otherwise editing
+    // opened scrolled down at the optional Name/Details section and
+    // the key field sat off-screen above.
+    const target =
+      template.auth.type !== "none" ? secretInputRef.current : nameInputRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+  }, [editingId, template.auth.type]);
+
+  function persist(next: ConnectionEntry[]) {
+    setConnections(next);
+    saveConnections(next);
+  }
+
+  function toggleConnectionEnabled(conn: ConnectionEntry) {
+    const nextEnabled = !isConnectionEnabled(conn);
+    persist(
+      connections.map((c) =>
+        c.id === conn.id ? { ...c, enabled: nextEnabled } : c,
+      ),
+    );
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setName("");
+    setKind("api");
+    setUrl("");
+    setNote("");
+    setModel("");
+    modelTouchedRef.current = false;
+    setCrewId("");
+    setTagsText("");
+    setEnabledFlag(true);
+    setAgentHandle("");
+    setError(null);
+    setTemplateId(CUSTOM_TEMPLATE_ID);
+    setSecretInput("");
+    setShowSecret(false);
+    setBasicUsername("");
+    setSecretSaved(false);
+    setClearSecret(false);
+    setFetchedModels([]);
+    setModelsStatus(null);
+    setModelsTone(null);
+    setFormProbeState();
+    prefillNameRef.current = "";
+    nameTouchedRef.current = false;
+    setDetailsOpen(false);
+  }
+
+  function setFormProbeState() {
+    setFormTest(null);
+    setFormTools([]);
+  }
+
+  function applyTemplate(nextId: string) {
+    const next = templateById(nextId);
+    const resolved = next ?? templateById(CUSTOM_TEMPLATE_ID)!;
+    setTemplateId(resolved.id);
+    setSecretInput("");
+    setShowSecret(false);
+    setFetchedModels([]);
+    setModelsStatus(null);
+    setModelsTone(null);
+    setFormTest(null);
+    setFormTools([]);
+    setKind(resolved.kind);
+    if (resolved.defaultUrl) {
+      setUrl(resolved.defaultUrl);
+    } else if (resolved.id === "mcp-stdio") {
+      setUrl("");
+    } else if (resolved.id !== CUSTOM_TEMPLATE_ID) {
+      setUrl("");
+    }
+    setBasicUsername(resolved.auth.basicUser ?? "");
+    if (!name || !nameTouchedRef.current) {
+      setName(resolved.label);
+      prefillNameRef.current = resolved.label;
+    }
+    if (!model || !modelTouchedRef.current) {
+      setModel(resolved.defaultModel ?? "");
+    }
+    // Bring the provider's fields (URL, auth, model) into view instead of
+    // leaving the user on the chooser grid after picking a provider.
+    window.requestAnimationFrame(() => {
+      urlInputRef.current?.scrollIntoView({ block: "center" });
+    });
+  }
+
+  /** Secret for the current form values: typed wins, else the saved one (unless clearing). */
+  function formSecret(): ConnectionSecret | undefined {
+    const typed = secretInput.trim();
+    if (typed) {
+      return {
+        secret: typed,
+        ...(template.auth.type === "basic" && basicUsername.trim()
+          ? { username: basicUsername.trim() }
+          : {}),
+      };
+    }
+    if (editingId && !clearSecret) return getSecret(editingId);
+    return undefined;
+  }
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    const input: ConnectionInput = {
+      name,
+      kind,
+      enabled: enabledFlag,
+      agentHandle: agentHandle.trim() || undefined,
+      url: resolveFormUrl(template, url),
+      note: note || undefined,
+      crewId: crewId || undefined,
+      model: model || undefined,
+      tags: tagsText
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+      templateId:
+        template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id,
+    };
+    const result = editingId
+      ? updateConnection(connections, editingId, input)
+      : addConnection(connections, input);
+    if (!result.ok) {
+      setError(result.error);
+      if (/name/i.test(result.error)) setDetailsOpen(true);
+      return;
+    }
+    persist(result.connections);
+    // Secret persistence (separate key) happens only on explicit Save:
+    // blank keeps any saved secret; "Remove saved key" purges it; a
+    // username-only edit on a Basic connection updates the username.
+    const savedId = result.connection.id;
+    if (clearSecret) {
+      deleteSecret(savedId);
+    } else if (secretInput.trim()) {
+      setSecret(savedId, {
+        secret: secretInput.trim(),
+        ...(template.auth.type === "basic" && basicUsername.trim()
+          ? { username: basicUsername.trim() }
+          : {}),
+      });
+    } else if (editingId) {
+      const existing = getSecret(savedId);
+      if (existing && template.auth.type === "basic") {
+        setSecret(savedId, {
+          secret: existing.secret,
+          username: basicUsername.trim() || undefined,
+        });
+      }
+    }
+    resetForm();
+  }
+
+  function startEdit(conn: ConnectionEntry) {
+    setEditingId(conn.id);
+    setName(conn.name);
+    setKind(conn.kind);
+    setUrl(conn.url);
+    setNote(conn.note ?? "");
+    setModel(conn.model ?? "");
+    modelTouchedRef.current = false;
+    setCrewId(conn.crewId ?? "");
+    setTagsText((conn.tags ?? []).join(", "));
+    setEnabledFlag(isConnectionEnabled(conn));
+    setAgentHandle(conn.agentHandle ?? "");
+    setError(null);
+    setConfirmDeleteId(null);
+    setOpenActionsId(null);
+    const found = templateById(conn.templateId ?? undefined);
+    setTemplateId(found ? found.id : CUSTOM_TEMPLATE_ID);
+    const saved = getSecret(conn.id);
+    setSecretSaved(Boolean(saved?.secret));
+    setBasicUsername(saved?.username ?? found?.auth.basicUser ?? "");
+    setSecretInput("");
+    setShowSecret(false);
+    setClearSecret(false);
+    setFetchedModels([]);
+    setModelsStatus(null);
+    setModelsTone(null);
+    setFormTest(null);
+    setFormTools([]);
+    prefillNameRef.current = "";
+    nameTouchedRef.current = false;
+    setDetailsOpen(true);
+    focusOnEditRef.current = true;
+  }
+
+  async function handleTest(conn: ConnectionEntry) {
+    setRowTests((prev) => ({ ...prev, [conn.id]: { status: "pending" } }));
+    const found = templateById(conn.templateId ?? undefined);
+    const saved = getSecret(conn.id);
+    const deps = {
+      template: found ?? undefined,
+      secret: saved?.secret,
+      username: saved?.username,
+    };
+    const isMcp =
+      found?.exec === "mcp" ||
+      found?.kind === "mcp" ||
+      conn.kind === "mcp" ||
+      isStdioUrl(conn.url);
+    if (isMcp) {
+      const result = await listMcpTools(conn, deps);
+      if (result.ok) {
+        setRowTests((prev) => ({
+          ...prev,
+          [conn.id]: {
+            status: "done",
+            tone: "ok",
+            text: `MCP connected · ${result.tools.length} ${
+              result.tools.length === 1 ? "tool" : "tools"
+            }`,
+            ...(result.tools.length > 0 ? { tools: result.tools } : {}),
+          },
+        }));
+      } else {
+        setRowTests((prev) => ({
+          ...prev,
+          [conn.id]: { status: "done", tone: "error", text: result.error },
+        }));
+      }
+      return;
+    }
+    const result = await probeConnection(conn, deps);
+    setRowTests((prev) => ({
+      ...prev,
+      [conn.id]: {
+        status: "done",
+        tone: probeTone(result),
+        text: probeSummary(result),
+      },
+    }));
+  }
+
+  async function handleFormTest() {
+    const entryUrl = resolveFormUrl(template, url);
+    if (!entryUrl) {
+      setFormTest({
+        status: "done",
+        tone: "error",
+        title:
+          template.id === "mcp-stdio"
+            ? "Enter a command line to test."
+            : "Enter a URL first.",
+      });
+      return;
+    }
+    setFormTest({ status: "pending" });
+    setFormTools([]);
+    const secret = formSecret();
+    const entry = {
+      url: entryUrl,
+      templateId:
+        template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id,
+    };
+    const deps = {
+      template,
+      secret: secret?.secret,
+      username: secret?.username,
+    };
+    const isMcp = template.exec === "mcp" || kind === "mcp";
+    if (isMcp) {
+      const result = await listMcpTools(entry, deps);
+      if (result.ok) {
+        setFormTools(result.tools);
+        const count = result.tools.length;
+        setFormTest({
+          status: "done",
+          tone: "ok",
+          title: `MCP connected · ${count} ${count === 1 ? "tool" : "tools"}`,
+          ...(count === 0
+            ? { detail: "The server exposed no tools." }
+            : {}),
+        });
+      } else {
+        setFormTest({
+          status: "done",
+          tone: "error",
+          title: mcpFailureTitle(result),
+          detail: result.error,
+        });
+      }
+      return;
+    }
+    const probe = await probeConnection(entry, deps);
+    if (!probe.reachable) {
+      setFormTest({
+        status: "done",
+        tone: "error",
+        title: probe.reason === "timeout" ? "Timed out" : "Couldn't connect",
+        detail: probeSummary(probe),
+      });
+      return;
+    }
+    if (probe.status === 401 || probe.status === 403) {
+      setFormTest({
+        status: "done",
+        tone: "error",
+        title: `Auth rejected (HTTP ${probe.status})`,
+        detail: "Check your key or token, then test again.",
+      });
+      return;
+    }
+    if (probe.status === 404) {
+      setFormTest({
+        status: "done",
+        tone: "warn",
+        title: "Reachable, but nothing at that path (HTTP 404)",
+        detail: "Check the URL — wrong port or path?",
+      });
+      return;
+    }
+    if (probe.status < 200 || probe.status >= 400) {
+      setFormTest({
+        status: "done",
+        tone: "warn",
+        title: `Server answered HTTP ${probe.status}`,
+        detail: "It's reachable, but that status isn't a success. Check the endpoint.",
+      });
+      return;
+    }
+    if (template.modelsPath) {
+      const modelsResult = await fetchModels(entry, deps);
+      if (modelsResult.ok) {
+        const count = modelsResult.models.length;
+        setFetchedModels(modelsResult.models);
+        setModelsStatus(
+          count > 0
+            ? `Fetched ${count} models — pick one or keep typing.`
+            : "The server returned no models — type the model name.",
+        );
+        setModelsTone(count > 0 ? "ok" : "warn");
+        setFormTest({
+          status: "done",
+          tone: "ok",
+          title: `Connected · ${count} ${count === 1 ? "model" : "models"}`,
+          detail: `HTTP ${probe.status} · ${probe.latencyMs}ms`,
+        });
+      } else {
+        setFormTest({
+          status: "done",
+          tone: "ok",
+          title: `Connected · HTTP ${probe.status}`,
+          detail: `Couldn't read the model list: ${modelsResult.error}`,
+        });
+      }
+    } else {
+      setFormTest({
+        status: "done",
+        tone: "ok",
+        title: `Connected · HTTP ${probe.status}`,
+        detail: `${probe.latencyMs}ms`,
+      });
+    }
+  }
+
+  async function handleFetchModels() {
+    setModelsPending(true);
+    setModelsStatus(null);
+    setModelsTone(null);
+    const secret = formSecret();
+    const result = await fetchModels(
+      {
+        url: resolveFormUrl(template, url),
+        templateId:
+          template.id === CUSTOM_TEMPLATE_ID ? undefined : template.id,
+      },
+      { template, secret: secret?.secret, username: secret?.username },
+    );
+    setModelsPending(false);
+    if (result.ok) {
+      setFetchedModels(result.models);
+      setModelsStatus(
+        result.models.length > 0
+          ? `Fetched ${result.models.length} models — pick one or keep typing.`
+          : "The server returned no models — type the model name.",
+      );
+      setModelsTone(result.models.length > 0 ? "ok" : "warn");
+    } else {
+      setFetchedModels([]);
+      setModelsStatus(result.error);
+      setModelsTone("error");
+    }
+  }
+
+  async function handleCopy(text: string, key: string) {
+    const ok = await copyText(text);
+    if (!ok) {
+      setError("Copy failed — select the URL and copy it manually.");
+      return;
+    }
+    setCopied(key);
+    window.setTimeout(() => {
+      setCopied((current) => (current === key ? null : current));
+    }, 1600);
+  }
+
+  function deleteConnection(conn: ConnectionEntry) {
+    deleteSecret(conn.id);
+    persist(removeConnection(connections, conn.id));
+    if (editingId === conn.id) resetForm();
+    setConfirmDeleteId(null);
+    setOpenActionsId(null);
+  }
+
+  function toggleActions(conn: ConnectionEntry) {
+    setConfirmDeleteId(null);
+    setOpenActionsId((current) => (current === conn.id ? null : conn.id));
+  }
+
+  return {
+    connections,
+    editingId,
+    confirmDeleteId,
+    openActionsId,
+    error,
+    copied,
+    rowTests,
+    name,
+    kind,
+    url,
+    note,
+    model,
+    crewId,
+    tagsText,
+    enabledFlag,
+    agentHandle,
+    nameInputRef,
+    secretInputRef,
+    urlInputRef,
+    formRef,
+    template,
+    templateId,
+    isStdioField,
+    secretInput,
+    showSecret,
+    basicUsername,
+    secretSaved,
+    clearSecret,
+    fetchedModels,
+    modelsStatus,
+    modelsTone,
+    modelsPending,
+    formTest,
+    formTools,
+    detailsOpen,
+    prefillNameRef,
+    nameTouchedRef,
+    modelTouchedRef,
+    setName,
+    setKind,
+    setUrl,
+    setNote,
+    setModel,
+    setCrewId,
+    setTagsText,
+    setEnabledFlag,
+    setAgentHandle,
+    setSecretInput,
+    setShowSecret,
+    setBasicUsername,
+    setClearSecret,
+    setDetailsOpen,
+    setConfirmDeleteId,
+    toggleConnectionEnabled,
+    resetForm,
+    applyTemplate,
+    onSubmit,
+    startEdit,
+    handleTest,
+    handleFormTest,
+    handleFetchModels,
+    handleCopy,
+    deleteConnection,
+    toggleActions,
+  };
+}
+
+export type ConnectionFormController = ReturnType<typeof useConnectionForm>;

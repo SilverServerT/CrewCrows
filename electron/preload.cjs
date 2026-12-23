@@ -160,4 +160,24 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   mcpStdioTools: (args) => ipcRenderer.invoke("mcp:stdio-tools", args),
   /** Local stdio MCP server: call one tool (explicit click only; no shell). */
   mcpStdioCall: (args) => ipcRenderer.invoke("mcp:stdio-call", args),
+  /** Seal a connection secret via OS-backed safeStorage (null if unavailable). */
+  sealSecret: (plain) => {
+    if (typeof plain !== "string") return null;
+    try {
+      const result = ipcRenderer.sendSync("secret:seal", plain);
+      return typeof result === "string" && result ? result : null;
+    } catch {
+      return null;
+    }
+  },
+  /** Unseal a stored connection secret (null on failure/unavailable). */
+  unsealSecret: (sealed) => {
+    if (typeof sealed !== "string") return null;
+    try {
+      const result = ipcRenderer.sendSync("secret:unseal", sealed);
+      return typeof result === "string" && result ? result : null;
+    } catch {
+      return null;
+    }
+  },
 });

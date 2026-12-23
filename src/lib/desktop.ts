@@ -146,6 +146,10 @@ export type CrewDesktop = {
     arguments?: Record<string, unknown>;
     timeoutMs?: number;
   }) => Promise<McpStdioCallResult>;
+  /** Seal a connection secret with OS-backed safeStorage; null if unavailable. */
+  sealSecret: (plain: string) => string | null;
+  /** Unseal a stored connection secret; null on failure/unavailable. */
+  unsealSecret: (sealed: string) => string | null;
 };
 
 export type ProjectBranch = {

@@ -7,6 +7,7 @@ import {
   loadSecrets,
   saveSecrets,
   setSecret,
+  type SecretCryptoBridge,
 } from "./connectionSecrets";
 import {
   CONNECTIONS_KEY,
@@ -22,6 +23,20 @@ function fakeStorage(initial: Record<string, string> = {}): CrewStorage {
     getItem: (k) => map.get(k) ?? null,
     setItem: (k, v) => void map.set(k, v),
     removeItem: (k) => void map.delete(k),
+  };
+}
+
+function fakeBridge(): SecretCryptoBridge {
+  return {
+    sealSecret: (plain) => btoa(`sealed:${plain}`),
+    unsealSecret: (sealed) => {
+      try {
+        const decoded = atob(sealed);
+        return decoded.startsWith("sealed:") ? decoded.slice(7) : null;
+      } catch {
+        return null;
+      }
+    },
   };
 }
 
@@ -106,5 +121,149 @@ describe("connectionSecrets", () => {
     expect(json).not.toContain("secret");
     expect(json).not.toContain("templateId");
     expect(json).not.toContain("openai\"");
+  });
+
+  it("encrypts secrets at rest and round-trips through the bridge", () => {
+    const storage = fakeStorage();
+    const bridge = fakeBridge();
+    setSecret("conn-a", { secret: "sk-encrypted-123" }, storage, bridge);
+    setSecret("conn-b", { secret: "pw", username: "opencode" }, storage, bridge);
+    const raw = storage.getItem(CONNECTION_SECRETS_KEY) ?? "";
+    expect(raw).not.toContain("sk-encrypted-123");
+    expect(raw).not.toContain('"secret":"pw"');
+    const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+    expect(parsed["conn-a"].v).toBe(2);
+    expect(parsed["conn-a"].enc).toBe("base64");
+    expect(parsed["conn-b"].username).toBe("opencode");
+    expect(getSecret("conn-a", storage, bridge)).toEqual({
+      secret: "sk-encrypted-123",
+    });
+    expect(getSecret("conn-b", storage, bridge)).toEqual({
+      secret: "pw",
+      username: "opencode",
+    });
+    expect(hasSecret("conn-b", storage, bridge)).toBe(true);
+    expect(loadSecrets(storage, bridge)).toEqual({
+      "conn-a": { secret: "sk-encrypted-123" },
+      "conn-b": { secret: "pw", username: "opencode" },
+    });
+
+    saveSecrets({ "conn-c": { secret: "via-save" } }, storage, bridge);
+    expect(storage.getItem(CONNECTION_SECRETS_KEY)).not.toContain("via-save");
+    expect(getSecret("conn-c", storage, bridge)).toEqual({ secret: "via-save" });
+
+    deleteSecret("conn-b", storage);
+    expect(getSecret("conn-b", storage, bridge)).toBeUndefined();
+  });
+
+  it("reads legacy plaintext records and migrates them on read", () => {
+    const legacyRaw = JSON.stringify({
+      "conn-a": { secret: "legacy-secret", username: "user" },
+      "conn-b": "bare-secret",
+    });
+    const plainStorage = fakeStorage({ [CONNECTION_SECRETS_KEY]: legacyRaw });
+    expect(getSecret("conn-a", plainStorage, null)).toEqual({
+      secret: "legacy-secret",
+      username: "user",
+    });
+    expect(getSecret("conn-b", plainStorage, null)).toEqual({
+      secret: "bare-secret",
+    });
+    expect(plainStorage.getItem(CONNECTION_SECRETS_KEY)).toBe(legacyRaw);
+
+    const storage = fakeStorage({ [CONNECTION_SECRETS_KEY]: legacyRaw });
+    const bridge = fakeBridge();
+    expect(getSecret("conn-a", storage, bridge)).toEqual({
+      secret: "legacy-secret",
+      username: "user",
+    });
+    const migrated = storage.getItem(CONNECTION_SECRETS_KEY) ?? "";
+    expect(migrated).not.toContain("legacy-secret");
+    expect(migrated).not.toContain("bare-secret");
+    const parsed = JSON.parse(migrated) as Record<string, Record<string, unknown>>;
+    expect(parsed["conn-a"].v).toBe(2);
+    expect(parsed["conn-a"].username).toBe("user");
+    expect(parsed["conn-b"].v).toBe(2);
+    expect(getSecret("conn-a", storage, bridge)).toEqual({
+      secret: "legacy-secret",
+      username: "user",
+    });
+    expect(getSecret("conn-b", storage, bridge)).toEqual({
+      secret: "bare-secret",
+    });
+  });
+
+  it("fails closed for encrypted records when the bridge is unavailable or fails", () => {
+    const storage = fakeStorage();
+    const bridge = fakeBridge();
+    setSecret("conn-a", { secret: "top-secret" }, storage, bridge);
+    const before = storage.getItem(CONNECTION_SECRETS_KEY);
+    const unavailable: SecretCryptoBridge = {
+      sealSecret: () => null,
+      unsealSecret: () => null,
+    };
+    const throwing: SecretCryptoBridge = {
+      sealSecret: () => {
+        throw new Error("no keyring");
+      },
+      unsealSecret: () => {
+        throw new Error("no keyring");
+      },
+    };
+    expect(getSecret("conn-a", storage, null)).toBeUndefined();
+    expect(getSecret("conn-a", storage, unavailable)).toBeUndefined();
+    expect(getSecret("conn-a", storage, throwing)).toBeUndefined();
+    expect(hasSecret("conn-a", storage, throwing)).toBe(false);
+    expect(storage.getItem(CONNECTION_SECRETS_KEY)).toBe(before);
+
+    // A write for another id must not drop the undecryptable record.
+    setSecret("conn-b", { secret: "other" }, storage, unavailable);
+    const after = JSON.parse(
+      storage.getItem(CONNECTION_SECRETS_KEY) ?? "{}",
+    ) as Record<string, unknown>;
+    expect(after["conn-a"]).toBeDefined();
+    expect(getSecret("conn-a", storage, bridge)).toEqual({
+      secret: "top-secret",
+    });
+  });
+
+  it("keeps plaintext behavior when safeStorage is unavailable", () => {
+    const storage = fakeStorage();
+    const unavailable: SecretCryptoBridge = {
+      sealSecret: () => null,
+      unsealSecret: () => null,
+    };
+    setSecret("conn-a", { secret: "plain-fallback" }, storage, unavailable);
+    expect(storage.getItem(CONNECTION_SECRETS_KEY)).toContain("plain-fallback");
+    expect(getSecret("conn-a", storage, unavailable)).toEqual({
+      secret: "plain-fallback",
+    });
+  });
+
+  it("migration preserves records it cannot decrypt", () => {
+    const bridge = fakeBridge();
+    const storage = fakeStorage();
+    setSecret("sealed", { secret: "sealed-secret" }, storage, bridge);
+    const current = JSON.parse(
+      storage.getItem(CONNECTION_SECRETS_KEY) ?? "{}",
+    ) as Record<string, unknown>;
+    current.legacy = { secret: "legacy-secret" };
+    storage.setItem(CONNECTION_SECRETS_KEY, JSON.stringify(current));
+
+    const sealOnly: SecretCryptoBridge = {
+      sealSecret: bridge.sealSecret,
+      unsealSecret: () => null,
+    };
+    expect(loadSecrets(storage, sealOnly)).toEqual({
+      legacy: { secret: "legacy-secret" },
+    });
+    const raw = storage.getItem(CONNECTION_SECRETS_KEY) ?? "";
+    expect(raw).not.toContain("legacy-secret");
+    const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+    expect(parsed.sealed.v).toBe(2);
+    expect(parsed.legacy.v).toBe(2);
+    expect(getSecret("sealed", storage, bridge)).toEqual({
+      secret: "sealed-secret",
+    });
   });
 });

@@ -58,13 +58,14 @@ No account is ever created. Leaving a crew (the × on its row) removes it from y
 - **Code channels & git** — LivePanel preview, hotload build cards, project bind + git sync/landing safety rails
 - **Privacy-first joins** — every join is media-off until you enable mic/cam; device selection and audio filters (echo cancellation, noise suppression, gain, gate/compressor/limiter) live in Settings
 - **Your look** — 15 accent colors (light→deep in five hues) that retint backgrounds; Auto follows your OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow profile pictures per display name
-- **Connections panel** — device-local endpoints for LLM/agent/MCP/image providers with separate local secrets (never exported/logged), manual Test/Fetch models/probe, and JSON export for your own tooling; never contacted automatically
+- **Connections panel** — device-local endpoints for LLM/agent/MCP/image providers with separate local secrets sealed at rest with the OS keychain (`safeStorage`) in the desktop app when available (legacy plaintext migrates on read; plaintext fallback on systems without OS encryption) and never exported/logged; manual Test/Fetch models/probe, and JSON export for your own tooling; never contacted automatically
 - **Deep links** — packaged builds register `crew://join/<code>` so an invite link opens the app and imports the crew
 
 ## 🔒 How privacy works (honestly)
 
 - **Invite codes are the credential.** A `crew1.…` code carries the crew’s room + password — anyone with the code can join. Send them privately, and rotate the room key if one leaks.
 - **Your data stays on your device.** Crews, history and settings are in local storage. There is no Crew Crow's server, no analytics, no accounts.
+- **Connection secrets stay on-device.** API keys/passwords live under their own local key, sealed with Electron `safeStorage` when an OS keyring is available (Basic usernames remain plaintext; plaintext fallback where OS encryption is unavailable or sealing fails); they never appear in Connections exports, invites, or logs.
 - **WebRTC mesh:** calls are peer-to-peer via VDO.Ninja’s signalling — participants in a small trusted group can see each other’s IP addresses, as with any WebRTC call. Keep groups small and trusted.
 - **No-shows:** people who never enable mic/cam don’t appear as tiles (that’s VDO.Ninja behaviour); the empty-room stage shows the four placeholder crows instead.
 
@@ -103,7 +104,7 @@ plus optional invite-hash gating with `npm run invite`). That built-in server ap
 ## 🧱 Stack & structure
 
 - **Electron** shell (windows, tray, pin/pop-out stage, protocol handler, auto-update) — `electron/`
-- **React + TypeScript + Vite** UI — `src/components/`, logic in `src/lib/` (`crews`, `vdo`, `accent`, `theme`, `connections`)
+- **React + TypeScript + Vite** UI — `src/components/`, domain hooks in `src/hooks/` (`useScreenShare`, `useAgentChat`, `useChatImageGen`), logic in `src/lib/` (`crews`, `vdo`, `accent`, `theme`, `connections`)
 - **VDO.Ninja** iframe for media (each channel = a VDO group inside the crew room); presence counts via a hidden director observer
 - **electron-builder** packaging; **electron-updater** + GitHub Releases for updates
 
@@ -121,7 +122,7 @@ Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff)
 | `npm run build` | Typecheck + production build |
 | `npm test` | Vitest unit tests |
 | `npm run test:electron` | Electron helper checks (`node:test`: git runner, hotload server, MCP stdio) |
-| `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (URL-redacted) |
+| `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (required port; URL-redacted) |
 | `npm run lint` | Oxlint |
 | `npm run dist:win` / `dist:linux` | Package installers into `release/` |
 | `npm run dist:generic` | Generic Windows build (secrets cleared + scanned) |
