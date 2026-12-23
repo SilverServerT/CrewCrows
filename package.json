@@ -27,7 +27,11 @@
     "qa:ui:run": "node scripts/ui-qa.mjs",
     "qa:ui:update": "npm run build && node scripts/ui-qa.mjs --update-baselines",
     "qa:ui:sync": "node scripts/ui-qa/sync.mjs",
-    "chat:inject": "node scripts/chat-inject.mjs"
+    "chat:inject": "node scripts/chat-inject.mjs",
+    "verify": "node scripts/verify.mjs",
+    "live": "node scripts/live-app.mjs",
+    "fake-guest": "node scripts/fake-guest.mjs",
+    "live:refresh": "node scripts/live-app.mjs refresh --pull"
   },
   "dependencies": {
     "@vdoninja/sdk": "^1.6.2",
