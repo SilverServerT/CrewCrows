@@ -1081,10 +1081,12 @@ describe("landing diff/verify/worktree integration (temp repos)", () => {
     await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
       const head = await headOf(cloneA);
       const scratch = await createScratchWorktree(cloneA, "verify");
+      let scratchNorm = scratch.path.replace(/\\/g, "/").toLowerCase();
       try {
         assert.equal(scratch.head, head);
         const tmpReal = await fs.promises.realpath(os.tmpdir());
         const scratchReal = await fs.promises.realpath(scratch.path);
+        scratchNorm = scratchReal.replace(/\\/g, "/").toLowerCase();
         assert.equal(
           path.basename(scratch.path).startsWith("crew-land-verify-"),
           true,
@@ -1096,22 +1098,16 @@ describe("landing diff/verify/worktree integration (temp repos)", () => {
         );
         await fs.promises.access(path.join(scratch.path, "file1.txt"));
         const listed = await git(cloneA, ["worktree", "list", "--porcelain"]);
-        const listedNorm = listed.replace(/\\/g, "/");
-        assert.equal(
-          listedNorm.includes(scratch.path.replace(/\\/g, "/")),
-          true,
-        );
+        const listedNorm = listed.replace(/\\/g, "/").toLowerCase();
+        assert.equal(listedNorm.includes(scratchNorm), true);
       } finally {
         const removed = await removeScratchWorktree(cloneA, scratch.path);
         assert.equal(removed.removed, true);
       }
       await assert.rejects(fs.promises.access(scratch.path));
       const listedAfter = await git(cloneA, ["worktree", "list", "--porcelain"]);
-      const listedAfterNorm = listedAfter.replace(/\\/g, "/");
-      assert.equal(
-        listedAfterNorm.includes(scratch.path.replace(/\\/g, "/")),
-        false,
-      );
+      const listedAfterNorm = listedAfter.replace(/\\/g, "/").toLowerCase();
+      assert.equal(listedAfterNorm.includes(scratchNorm), false);
 
       await assertRejectCode(
         createScratchWorktree(cloneA, "../evil"),
