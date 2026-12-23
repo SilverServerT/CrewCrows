@@ -1,5 +1,7 @@
 # VDO.Ninja mixer: 4-crow background + camera tiles overlaid — where we're stuck
 
+> **Resolved:** Steve's single-iframe solution landed as PR #1 (`35a020a`, merged `7aa5f30`, v1.21.0/1.21.1). See the working architecture + QA pipeline write-up in [`camera-stage-and-qa.md`](camera-stage-and-qa.md). The original questions below are kept for history.
+
 Hi! We're building **CrewCrows**, a small Electron desktop app that embeds
 VDO.Ninja as a cross-origin iframe for group video rooms. We're trying to get a
 specific stage look and hit a few limits of the mixer/CSS path. Short context +

@@ -198,6 +198,8 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 
 ### Stage & media
 
+Working camera-stage architecture + QA pipeline write-up: [`docs/camera-stage-and-qa.md`](docs/camera-stage-and-qa.md).
+
 - **Crow stage** keeps four fixed rows in Stack for video rooms. Turn off
   a camera to reveal the crow in its row. You can also choose Grid 2×2,
   Single row or Tiles, pop out the stage and pin it above other windows.

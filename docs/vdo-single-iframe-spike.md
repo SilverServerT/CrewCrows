@@ -112,6 +112,8 @@ built, embedded video Stack (`layoutPreset === "stack" && channel.mode ===
   `new-video-track-added`, `remote-video-mute-state`) so turning a camera off
   leaves its row showing the crow underlay while other cameras stay put.
 
+See also the consolidated working write-up + QA pipeline: [`camera-stage-and-qa.md`](camera-stage-and-qa.md).
+
 Verified locally on the PR branch before merge: 737/737 unit tests, 144
 Electron checks, lint 4 baseline warnings, build green, UI QA 40/40, sync
 5/5, `--peer-tiles` 7/7.
