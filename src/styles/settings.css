@@ -131,7 +131,6 @@
 /* Hide scrollbars everywhere scrolling is internal (scroll still works). */
 .chat__messages,
 .sidebar,
-.crew-list,
 .member-list,
 .start-panel,
 .settings-scroll {
@@ -140,7 +139,6 @@
 
 .chat__messages::-webkit-scrollbar,
 .sidebar::-webkit-scrollbar,
-.crew-list::-webkit-scrollbar,
 .member-list::-webkit-scrollbar,
 .start-panel::-webkit-scrollbar,
 .gate__panel::-webkit-scrollbar,
@@ -366,7 +364,8 @@
   cursor: not-allowed;
 }
 
-.audio-filters {
+.audio-filters,
+.sound-events {
   display: grid;
   gap: 0.35rem;
   margin-top: 0.55rem;
@@ -426,12 +425,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sound-events {
-  display: grid;
-  gap: 0.35rem;
-  margin-top: 0.55rem;
-}
-
 .sound-event-row {
   display: flex;
   align-items: center;
@@ -474,19 +467,5 @@
   flex: 1;
   padding: 0.5rem 0.7rem;
   font-size: 0.85rem;
-}
-
-.invite-copy {
-  margin-bottom: 0;
-}
-
-.name-edit-btn {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--accent-text, var(--accent));
-  font-size: 0.82rem;
-  text-decoration: underline;
-  cursor: pointer;
 }
 

@@ -71,12 +71,6 @@
   font-size: 0.74rem;
   padding: 0.1rem 0.4rem;
 }
-.landing-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
 .landing-confirm {
   color: var(--text);
 }
@@ -126,11 +120,6 @@
   margin: 0;
   color: var(--text);
   font-size: 0.8rem;
-}
-.landing-hint {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: 0.78rem;
 }
 .landing-scroll {
   max-height: 220px;

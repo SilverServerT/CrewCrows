@@ -123,7 +123,8 @@
 }
 
 /* Per-device bound repo row (status only — path never leaves main). */
-.codepanel__repo {
+.codepanel__repo,
+.codepanel__hotrow {
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -201,20 +202,12 @@
 
 /* Hotload builds v1 (replica-per-device): publish row, preview tabs,
    follow pill, and the chat announcement card. */
-.codepanel__hotrow {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  padding: 0.3rem 0.2rem;
-  font-size: 0.82rem;
-  color: var(--text-dim);
-}
 .codepanel__hot-label {
   font-weight: 700;
   color: var(--text);
 }
-.codepanel__tabs {
+.codepanel__tabs,
+.landing-actions {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -236,7 +229,8 @@
 .codepanel__hotpill {
   font-size: 0.78rem;
 }
-.codepanel__hotnote {
+.codepanel__hotnote,
+.landing-hint {
   margin: 0;
   font-size: 0.78rem;
   color: var(--text-dim);
@@ -314,18 +308,10 @@
   background: var(--accent);
   width: fit-content;
 }
-.connections__provider {
-  position: relative;
-}
 .connections__provider .connections__free-badge {
   position: absolute;
   top: 0.45rem;
   right: 0.45rem;
-}
-.connections__note--free {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
 }
 
 .chat__genrow .chat__genconn {

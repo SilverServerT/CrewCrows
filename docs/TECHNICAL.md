@@ -67,6 +67,8 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/assets/brand/` | Extracted artwork (see §6) |
 | `src/assets/fonts/` | Self-hosted woff2: Nunito 400/600/700/800, Fraunces 600/700, Fredoka 600 (tile labels only) |
 | `src/fonts.css` | Generated `@font-face` for UI fonts |
+| `src/index.css` | Thin ordered `@import` entry: `./fonts.css` + the 12 verbatim modules under `src/styles/` (do not reorder without UI QA) |
+| `src/styles/` | Split CSS modules (`tokens`, `base`, `layout`, `settings`, `stage`, `chat`, `connections`, `chat-media`, `code`, `agents`, `landing`, `screenshare`) in original cascade order |
 | `scripts/extract_brand_assets.py` | Reproducible asset extraction (Pillow; asserts source sizes) |
 | `scripts/ui-smoke.mjs` | Read-only CDP UI smoke (`npm run smoke:ui -- --port <cdp-port>`); required port (no default), never clicks/types, prints URL-redacted output (origin+pathname only) |
 | `electron/main.cjs` | Windows, pin, tray, pop-out stage IPC, downloads, media permissions, external-link handler |
@@ -74,6 +76,12 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `electron/stage.html`, `stage-preload.cjs`, `stage.js` | Pop-out stage window hosting the VDO iframe |
 | `docs/passkey-lobby-plan.md` | Passkey lobby design + guardian spike + rate limits (not yet implemented) |
 | `docs/TECHNICAL.md` | This file |
+
+### CSS architecture (split, zero rule changes)
+
+- **`src/index.css` is a thin ordered `@import` entry** importing `./fonts.css` + 12 verbatim modules under `src/styles/`: `tokens.css` (root vars/accent presets/light theme/base/focus), `base.css`, `layout.css` (shell/controls/sidebar/start/branding), `settings.css`, `stage.css`, `chat.css`, `connections.css`, `chat-media.css`, `code.css`, `agents.css`, `landing.css`, `screenshare.css`.
+- **Never reorder the imports** without running `CI=true node scripts/ui-qa.mjs`: same-specificity duplicates rely on the original cascade order. The split (commit `a3f6bae`) was verified zero-change — source concatenation and built CSS byte-identical to pre-split, UI QA 20/20 strict.
+- **Cleanup follow-ups:** the audit [`docs/design/css-cleanup-audit.md`](design/css-cleanup-audit.md) records 12 confirmed dead classes, duplicate declaration groups, and two pre-existing cascade-ordering bugs (`.chat` max-height media query placed before base `.chat`; reduced-motion block before later base rules). The second cleanup commit removes confirmed dead classes and safe duplicate rules; those cascade-ordering bugs are recorded as follow-ups (fixing them is a behavior change, not zero-visual).
 
 ## 3. Storage keys (localStorage, per Electron profile)
 
@@ -137,7 +145,7 @@ Fonts are self-hosted (no runtime Google Fonts): Nunito (UI) + Fraunces (heading
 
 ## 7. Accent / theme / avatars
 
-- **15 accent presets** (`src/lib/accent.ts`): Mint/Ocean/Violet/Amber/Rose × Light/Main/Deep. `green` (Mint main) is the default and the :root fallback. Each preset carries accent/strong/light/rgb tokens for CSS (`:root[data-accent]` blocks in `index.css`) and the stage theme.
+- **15 accent presets** (`src/lib/accent.ts`): Mint/Ocean/Violet/Amber/Rose × Light/Main/Deep. `green` (Mint main) is the default and the :root fallback. Each preset carries accent/strong/light/rgb tokens for CSS (`:root[data-accent]` blocks in `src/styles/tokens.css`) and the stage theme.
 - **Background ramp follows accent:** `backgroundVarsFor(preset, resolvedTheme)` derives deep/panel/elevated/hover + body-gradient stops from the preset hue at low saturation; `applyAccent` sets them as inline CSS vars. Light theme mirrors the ramp.
 - **Theme mode** (`src/lib/theme.ts`): Auto follows `prefers-color-scheme` live via matchMedia listener; Dark/Light force. Stage theme lightens via `buildVdoThemeCss(accent, light)`.
 - **Random profile pictures:** `avatarIndexForName(name)` (djb2-ish hash % 20) in `src/lib/avatar.ts` — same name ⇒ same crow on every client, no storage/protocol. `CrowAvatar` maps index→`avatar-<key>.webp` (order must match `PROFILE_NAMES` in the extract script). Shown in signed-in row, member list, and chat rows. Renaming re-rolls.

@@ -59,9 +59,6 @@
 
 /* Toasts float above the controls so showing/hiding notices never resizes
    the stage/webcam area (which caused visible VDO redraws). */
-.shell__main {
-  position: relative;
-}
 .shell__notices {
   position: absolute;
   left: 50%;

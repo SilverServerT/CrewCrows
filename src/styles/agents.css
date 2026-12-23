@@ -93,11 +93,6 @@
   overflow-y: auto;
   min-height: 0;
 }
-.agents-room__section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
 .agents-room__section-head {
   display: flex;
   align-items: center;
@@ -111,15 +106,6 @@
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-.agents-room__count {
-  padding: 0.05rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  color: var(--text-dim);
-  font-size: 0.72rem;
-  font-weight: 700;
 }
 .agents-room__note {
   margin: 0;

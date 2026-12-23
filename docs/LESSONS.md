@@ -129,6 +129,23 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 - **What the expanded QA caught (2026-12-23):**
   - Console-error budget: the hardened CSP `frame-src https://vdo.ninja` blocked CodePanel's own sandboxed preview + hotload iframes; now `frame-src https://vdo.ninja http: https:`. Check `dist/index.html` CSP when touching `vite.config.ts`.
   - Two-instance sync: VDO `sendData` is group-scoped, so a new room created while auto-joining an empty group didn't reach peers in the old channel. Fixed by announcing the catalog before switching rooms, resetting the dedupe sig on every join, and re-announcing periodically while connected; `npm run qa:ui:sync` covers invite/join + live room/config sync + presence/chat + optional fake-media peer tiles.
+- **CSS split & cleanup (2026-12-23):**
+  - **Zero-change split first.** Split the monolith into `src/index.css` (thin
+    ordered `@import`) + `src/styles/*` verbatim, proving source concatenation
+    and built CSS byte-identical to pre-split and UI QA 20/20 strict before any
+    cleanup. Keep the import order — same-specificity duplicates depend on the
+    original cascade; rerun `CI=true node scripts/ui-qa.mjs` if touching it.
+  - **Dead-class audits need dynamic/prefix checks.** Match tokens with
+    boundaries and extract template prefixes/`classList`/ternaries; exact
+    names can look dead while a near-twin is live (`.name-edit-btn` dead vs
+    live `.name-edit__btn`; `.crew-list` vs `start-crew-list`), and dynamic
+    BEM modifiers must be kept. The second cleanup commit removes only
+    confirmed dead classes and safe duplicate rules.
+  - **Cascade-ordering bugs found (recorded as follow-ups, not silently
+    mixed into the zero-change split):** the `@media (max-height: 720px)`
+    `.chat` block sits before base `.chat`, and the `prefers-reduced-motion`
+    block sits before later base rules it is meant to override. Fixing either
+    is a behavior change — coordinate with visual QA.
 - **Evidence hygiene:** check `git cat-file -t <sha>` and actual test counts;
   one earlier agent returned a fabricated completion report (nonexistent
   commits/report). Always verify claims against the tree.

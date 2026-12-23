@@ -112,6 +112,7 @@
 .sidebar__you {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.45rem;
   margin: 0.35rem 0 0;
   color: var(--text-dim);
@@ -247,26 +248,6 @@
   font-size: 0.9rem;
 }
 
-.sidebar__footer {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.45rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-}
-
-.sidebar__footer .btn {
-  padding: 0.45rem 0.6rem;
-  font-size: 0.82rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sidebar__footer > :last-child {
-  grid-column: 1 / -1;
-}
-
 /* Floating controls card (Option 3): presence summary + primary actions. */
 .sidebar__controls {
   display: flex;
@@ -352,91 +333,6 @@
 
 .channel--active {
   background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
-}
-
-/* --- crews (server list + start screen) --- */
-.crew-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.25rem;
-  max-height: 124px;
-  overflow-y: auto;
-}
-
-.crew-row {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.crew-btn {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  padding: 0.28rem 0.55rem;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.crew-btn:hover {
-  background: var(--bg-hover);
-}
-
-.crew-btn--active {
-  background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
-}
-
-.crew-btn__avatar {
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 22%, var(--bg-elevated));
-  color: var(--accent-text, var(--accent));
-  font-weight: 700;
-  font-size: 0.85rem;
-}
-
-.crew-btn__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.crew__leave {
-  flex: 0 0 auto;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 1.05rem;
-  line-height: 1;
-  padding: 0.3rem 0.45rem;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.crew__leave:hover {
-  color: var(--danger);
-  background: var(--bg-hover);
-}
-
-.crew-actions {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.crew-actions .room-new-btn {
-  flex: 1;
 }
 
 .btn--danger {
@@ -755,13 +651,6 @@
   border-radius: 999px;
   border: 1px solid var(--line);
   color: var(--accent-strong, var(--text-dim));
-}
-
-.sidebar__you {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: wrap;
 }
 
 .chat__msg .crow-avatar {

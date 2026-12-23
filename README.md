@@ -247,6 +247,11 @@ these values.
 - **React + TypeScript + Vite** UI — `src/components/`, domain hooks in
   `src/hooks/` (`useScreenShare`, `useAgentChat`, `useChatImageGen`,
   `useCloudWhisper`), logic in `src/lib/`
+- **Styles** — `src/index.css` is a thin ordered `@import` entry for
+  `src/fonts.css` and 12 task-focused modules under `src/styles/` (tokens,
+  base, layout, settings, stage, chat, connections, chat-media, code, agents,
+  landing, screenshare); keep the import order intact (same-specificity
+  cascade)
 - **VDO.Ninja** iframe for media (each channel = a VDO group inside the crew
   room); presence counts via a hidden director observer
 - **Cloudflare Worker + Durable Object** whisper hub (optional) —
@@ -259,7 +264,9 @@ recipes, hard-won lessons) ·
 [`docs/passkey-lobby-plan.md`](docs/passkey-lobby-plan.md) (planned passkey
 admission design) ·
 [`docs/design/`](docs/design/) (connections, hotload, git landing/merge-master,
-camera report, view-links spike).
+camera report, view-links spike, CSS cleanup audit) ·
+[`docs/design/css-cleanup-audit.md`](docs/design/css-cleanup-audit.md) (dead
+classes, duplicate rules, cascade-order follow-ups).
 
 ## 📜 Scripts
 
@@ -271,7 +278,7 @@ camera report, view-links spike).
 | `npm test` | Vitest unit tests |
 | `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store) |
 | `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests |
-| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, ~20 single-instance scenarios): onboarding/invite, stage/4-crow + tiles geometry, build-room edit + end-to-end build & publish, chat images/lightbox, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
+| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, ~20 single-instance scenarios): onboarding/invite, stage/4-crow + tiles geometry, build-room edit + end-to-end build & publish, chat images/lightbox, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI + the Linux release gate (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
 | `npm run qa:ui:sync` | Two-instance live sync suite (`scripts/ui-qa/sync.mjs`): invite/join, live `crewRooms` catalog sync, presence/chat over real VDO.Ninja signaling with two isolated HOMEs. Needs internet/VDO and is slower — run locally or on demand, not part of the default `qa:ui`/CI gate |
 | `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (required port; URL-redacted) |
 | `npm run lint` | Oxlint |

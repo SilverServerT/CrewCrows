@@ -45,7 +45,8 @@
   text-transform: uppercase;
 }
 
-.connections__count {
+.connections__count,
+.agents-room__count {
   padding: 0.05rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -338,7 +339,8 @@
   white-space: nowrap;
 }
 
-.connections__form {
+.connections__form,
+.agents-room__section {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -393,7 +395,8 @@
   min-width: 0;
 }
 
-.connections__step-head {
+.connections__step-head,
+.connections__note--free {
   display: flex;
   align-items: center;
   gap: 0.45rem;
