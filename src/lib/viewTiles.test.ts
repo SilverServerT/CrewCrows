@@ -78,8 +78,9 @@ describe("reconcileTileSlots", () => {
       expect(Object.keys(layout)).toHaveLength(count);
       slots.forEach(({ streamID }, i) => {
         expect(layout && layout[streamID]).toMatchObject({
-          x: 2, w: 96, h: 23.8, cover: true, text: String(i + 1),
+          x: 2, w: 96, h: 23.8, cover: true,
         });
+        expect(layout && layout[streamID]).not.toHaveProperty("text");
         expect(layout && layout[streamID]!.y).toBeCloseTo([1.2, 25.9, 50.6, 75.3][i]!);
       });
     }
@@ -89,7 +90,10 @@ describe("reconcileTileSlots", () => {
       peers: [peer("new", "a"), ...peers.slice(1)],
       videoByStream: { ...videoByStream, new: true },
     });
-    expect(stackLayout(rotated)).toMatchObject({ new: { text: "1" }, b: { text: "2" } });
+    expect(stackLayout(rotated)).toMatchObject({
+      new: { x: 2, w: 96, h: 23.8, cover: true },
+      b: { x: 2, w: 96, h: 23.8, cover: true },
+    });
   });
 
   it("appends video peers in peer order; audio-only peers get no slot", () => {

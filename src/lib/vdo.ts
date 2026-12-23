@@ -208,10 +208,15 @@ export const VDO_THEME_CSS = COMMON_THEME_CSS + `
 .container_holder_video:nth-child(4n+4) .video-label::before{background:#e8a33d}
 `.trim();
 
-// The layout supplies each camera's row number, even when earlier rows are empty.
+// Stack uses VDO's native name labels; style them as soft dark pills with a
+// colored status dot instead of numbered badges.
 const CAMERA_STACK_CSS = COMMON_THEME_CSS + `
 .holder{box-shadow:0 8px 24px #00000059}
-.textOverlay{left:8px;width:34px!important;height:22px;padding:0!important;display:grid;place-items:center;border-radius:999px;font-weight:800;line-height:1;box-shadow:0 2px 8px #00000073;pointer-events:none}
+.video-label{display:inline-flex!important;align-items:center;gap:7px;padding:6px 12px!important;border-radius:999px!important;background:linear-gradient(180deg,#1b3028f2,#0d1914f2)!important;border:1px solid #b4d2c63d!important;box-shadow:0 4px 14px #00000066,inset 0 1px 0 #ffffff14!important;color:#f2f8f5!important;font-weight:600!important;letter-spacing:.01em;line-height:1.15!important;text-shadow:none!important}
+.video-label::before{width:9px!important;height:9px!important;margin-right:0!important;box-shadow:0 0 0 2px #3dba8c33!important}
+.container_holder_video:nth-child(4n+2) .video-label::before{box-shadow:0 0 0 2px #4da3e833!important}
+.container_holder_video:nth-child(4n+3) .video-label::before{box-shadow:0 0 0 2px #9b7bea33!important}
+.container_holder_video:nth-child(4n+4) .video-label::before{box-shadow:0 0 0 2px #e8a33d33!important}
 `.trim();
 
 /**

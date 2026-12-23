@@ -104,8 +104,9 @@ built, embedded video Stack (`layoutPreset === "stack" && channel.mode ===
   the spike remains an alternative);
 - positions cameras by real VDO stream ID via `postMessage({ layout })`
   (`stackLayout` in `src/lib/viewTiles.ts`, x 2 / w 96 / h 23.8,
-  y 1.2 + index*24.7, numbered color overlays matching the four 505px bands
-  in the 1020×2040 artwork);
+  y 1.2 + index*24.7, matching the four 505px bands in the 1020×2040
+  artwork); names render via VDO's native `.video-label`, styled as dark
+  pills with colored dots (no custom number badges);
 - reuses the Tiles slot registry + 6s guest-reload grace period and adds
   `VdoPeerTracker` camera track/mute events (`push-video-track`,
   `new-video-track-added`, `remote-video-mute-state`) so turning a camera off

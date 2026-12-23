@@ -103,18 +103,19 @@ export function tileShouldMount(slot: TileSlot): boolean {
   return slot.videoOn && slot.present;
 }
 
-/** VDO positions are percentages. A muted camera keeps its row. */
+/**
+ * VDO positions are percentages. A muted camera keeps its row. No custom
+ * text overlay/number badge: VDO's native `.video-label` renders the
+ * speaker's display name (styled into a pill by CAMERA_STACK_CSS).
+ */
 export function stackLayout(slots: TileSlot[]) {
   if (!slots.length) return false;
-  const colors = ["#4fd39f", "#7fb0ff", "#c39aff", "#ffc46b"];
   // The four bands in cam-slots.webp are spaced 505px apart on a 1020x2040 image.
   return Object.fromEntries(
     slots.map((slot, index) => [
       slot.streamID,
       {
         x: 2, y: 1.2 + index * 24.7, w: 96, h: 23.8, margin: 0, cover: true,
-        text: String(index + 1), textBackground: colors[index],
-        textColor: "#04120c", textPosition: "19px", fontSize: "12px",
       },
     ]),
   );
