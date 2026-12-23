@@ -13,6 +13,7 @@ const buildRoom = require("./buildRoom.cjs");
 const projectSetup = require("./projectSetup.cjs");
 const skillLibrary = require("./skillLibrary.cjs");
 const netHeaders = require("./netHeaders.cjs");
+const commandApproval = require("./commandApproval.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -313,22 +314,35 @@ function isTrustedIpcSender(channel, event) {
     : fromMainWindow(event);
 }
 // Commands explicitly approved by the owner in this app session (native
-// confirm dialog on first use of each distinct command/argv).
-const approvedLocalCommands = new Set();
-function confirmLocalCommandOnce(key, detail) {
-  if (approvedLocalCommands.has(key)) return true;
-  const choice = dialog.showMessageBoxSync(mainWindow || undefined, {
-    type: "warning",
-    buttons: ["Cancel", "Run"],
-    defaultId: 0,
-    cancelId: 0,
-    title: "Approve local command",
-    message: "Allow CrewCrows to run this local command?",
-    detail: String(detail || "").slice(0, 500),
-  });
-  if (choice !== 1) return false;
-  approvedLocalCommands.add(key);
-  return true;
+// confirm dialog on first use of each distinct command/argv). Build
+// commands always pass full: true so the entire command text is shown.
+const commandApprover = commandApproval.createCommandApprover({
+  ask: (detail, options) => {
+    const opts = options || {};
+    const choice = dialog.showMessageBoxSync(mainWindow || undefined, {
+      type: "warning",
+      buttons: ["Cancel", "Run"],
+      defaultId: 0,
+      cancelId: 0,
+      title: opts.title || "Approve local command",
+      message: opts.message || "Allow CrewCrows to run this local command?",
+      detail,
+    });
+    return choice === 1;
+  },
+  // Isolated UI QA only (never normal launches/live app): the QA harness
+  // cannot click native OS dialogs. Requires both --test-hook and the
+  // explicit QA env flag.
+  autoApprove: () =>
+    (process.env.CREW_TEST_HOOK === "1" ||
+      process.argv.includes("--test-hook")) &&
+    process.env.CREW_QA_AUTO_APPROVE_COMMANDS === "1",
+});
+function confirmLocalCommandOnce(key, detail, options = {}) {
+  const text = options.full
+    ? String(detail || "")
+    : String(detail || "").slice(0, 500);
+  return commandApprover.approve(key, text, options);
 }
 
 /**
@@ -1934,6 +1948,35 @@ function registerIpc() {
           5000,
           Math.min(600000, Math.floor(timeoutMsRaw)),
         );
+      }
+      const argvLooksValid =
+        Array.isArray(argvRaw) &&
+        argvRaw.length > 0 &&
+        argvRaw.length <= 16 &&
+        argvRaw.every(
+          (arg) =>
+            typeof arg === "string" &&
+            arg.length > 0 &&
+            arg.length <= 256 &&
+            !/[\0\r\n]/.test(arg),
+        );
+      if (argvLooksValid) {
+        const argvKey = JSON.stringify(argvRaw);
+        const argvText = commandApproval.formatCommandArgv(argvRaw);
+        if (
+          !confirmLocalCommandOnce(`build:${argvKey}`, argvText, {
+            full: true,
+            title: "Approve build command",
+            message:
+              "Allow CrewCrows to run this build command in the bound repo?",
+          })
+        ) {
+          return {
+            ok: false,
+            code: "denied",
+            error: "Command was not approved.",
+          };
+        }
       }
       return buildRoom.runBuild(bound.repoPath, argvRaw, { timeoutMs });
     },

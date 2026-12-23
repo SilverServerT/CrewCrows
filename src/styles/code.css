@@ -407,6 +407,45 @@
   padding: 0.32rem 0.7rem;
   font-size: 0.78rem;
 }
+.codepanel__suggestion {
+  margin-top: 0.65rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--accent-border, var(--line));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.codepanel__suggestion-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+.codepanel__suggestion-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+.codepanel__suggestion-text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+}
+.codepanel__suggestion-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+}
+.codepanel__suggestion-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
 .codepanel__build {
   display: flex;
   flex-direction: column;

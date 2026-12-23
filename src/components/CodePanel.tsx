@@ -17,6 +17,7 @@ import {
   suggestBranchForTopic,
 } from "../lib/projectBind";
 import type { RoomProject } from "../config";
+import type { RoomCommandSuggestions } from "../lib/roomCatalog";
 import { shortBuildId } from "../lib/hotload";
 import {
   validateRoomProjectDraft,
@@ -56,6 +57,16 @@ type Props = {
   /** Shared per-room build project config (repo/build/verify). */
   roomProject?: RoomProject;
   onSaveProject?: (project: RoomProject) => void;
+  /** Peer command suggestions (never applied until explicitly accepted). */
+  commandSuggestion?: RoomCommandSuggestions | null;
+  onAcceptCommandSuggestion?: (
+    field: "buildCommand" | "verifyCommand",
+    command: string,
+  ) => void;
+  onDismissCommandSuggestion?: (
+    field: "buildCommand" | "verifyCommand",
+    command: string,
+  ) => void;
   /** Owner-device AI repo tool access for this room. */
   agentRepoAccess?: { read: boolean; write: boolean };
   onSetAgentRepoAccess?: (next: { read: boolean; write: boolean }) => void;
@@ -209,6 +220,9 @@ export function CodePanel({
   channelId,
   roomProject,
   onSaveProject,
+  commandSuggestion,
+  onAcceptCommandSuggestion,
+  onDismissCommandSuggestion,
   agentRepoAccess,
   onSetAgentRepoAccess,
   onBuildPublish,
@@ -330,6 +344,26 @@ export function CodePanel({
   }
 
   const hasSavedProject = hasRoomProjectConfig(roomProject);
+  const commandSuggestionRows = [
+    ...(commandSuggestion?.buildCommand
+      ? [
+          {
+            field: "buildCommand" as const,
+            label: "Build command",
+            ...commandSuggestion.buildCommand,
+          },
+        ]
+      : []),
+    ...(commandSuggestion?.verifyCommand
+      ? [
+          {
+            field: "verifyCommand" as const,
+            label: "Verify command",
+            ...commandSuggestion.verifyCommand,
+          },
+        ]
+      : []),
+  ];
   const projectFormOpen = editingProject || !hasSavedProject;
   const repoUrl = roomProject?.repoUrl ?? "";
   const joinSkipped = Boolean(joinKey && joinSkipState.skipped);
@@ -1034,6 +1068,41 @@ export function CodePanel({
                   ) : null}
                 </div>
               )}
+              {commandSuggestionRows.length > 0 && onAcceptCommandSuggestion ? (
+                <div className="codepanel__suggestion" role="status">
+                  {commandSuggestionRows.map((row) => (
+                    <div key={row.field} className="codepanel__suggestion-row">
+                      <span className="codepanel__suggestion-text">
+                        <strong>{row.from}</strong> suggested a{" "}
+                        {row.label.toLowerCase()} (not applied):{" "}
+                        <code>{row.command}</code>
+                      </span>
+                      <span className="codepanel__suggestion-actions">
+                        <button
+                          type="button"
+                          className="btn btn--primary"
+                          onClick={() =>
+                            onAcceptCommandSuggestion(row.field, row.command)
+                          }
+                        >
+                          Accept
+                        </button>
+                        {onDismissCommandSuggestion ? (
+                          <button
+                            type="button"
+                            className="btn btn--ghost"
+                            onClick={() =>
+                              onDismissCommandSuggestion(row.field, row.command)
+                            }
+                          >
+                            Dismiss
+                          </button>
+                        ) : null}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : (
             <p className="codepanel__hint">
@@ -1124,6 +1193,12 @@ export function CodePanel({
                       </span>
                     ) : null}
                   </div>
+                  {commandSuggestionRows.length > 0 ? (
+                    <p className="codepanel__suggestion-note" role="status">
+                      A peer suggested a different command. It is not applied —
+                      review and accept it in the Project tab first.
+                    </p>
+                  ) : null}
               {!hasSavedProject ? (
                 <p className="codepanel__hint">
                   No build config yet — set up the project in the Project tab

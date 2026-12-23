@@ -50,6 +50,7 @@ import {
   buildCrewRoomCatalog,
   mergeRoomCatalog,
   type CrewRoomCatalog,
+  type RoomCommandSuggestions,
 } from "../lib/roomCatalog";
 import { buildCrewRepoToolset } from "../lib/crewTools";
 import {
@@ -1284,6 +1285,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const [buildRoomAccessMap, setBuildRoomAccessMap] =
     useState<BuildRoomAccessMap>(() => loadBuildRoomAccess());
+  const [roomCommandSuggestions, setRoomCommandSuggestions] = useState<
+    Record<string, RoomCommandSuggestions>
+  >({});
+  const dismissedCommandSuggestionsRef = useRef<Set<string>>(new Set());
   const buildRoomAccessRef = useRef(buildRoomAccessMap);
   useEffect(() => {
     buildRoomAccessRef.current = buildRoomAccessMap;
@@ -1382,6 +1387,45 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         },
         catalog,
       );
+      // Peer commands are suggestions only: keep them out of the room
+      // project until the owner explicitly accepts them.
+      if (merged.suggestions.length > 0) {
+        setRoomCommandSuggestions((prev) => {
+          let next: Record<string, RoomCommandSuggestions> | null = null;
+          for (const suggestion of merged.suggestions) {
+            const existingRoom = (next ?? prev)[suggestion.roomId] ?? {};
+            const updatedRoom: RoomCommandSuggestions = { ...existingRoom };
+            let roomDirty = false;
+            for (const field of ["buildCommand", "verifyCommand"] as const) {
+              const command = suggestion[field];
+              if (!command) continue;
+              const dismissKey = `${suggestion.roomId}|${field}|${command}`;
+              if (dismissedCommandSuggestionsRef.current.has(dismissKey)) {
+                continue;
+              }
+              const existing = existingRoom[field];
+              if (
+                existing &&
+                existing.command === command &&
+                existing.ts >= suggestion.ts
+              ) {
+                continue;
+              }
+              updatedRoom[field] = {
+                command,
+                from: suggestion.from,
+                ts: suggestion.ts,
+              };
+              roomDirty = true;
+            }
+            if (roomDirty) {
+              if (!next) next = { ...prev };
+              next[suggestion.roomId] = updatedRoom;
+            }
+          }
+          return next ?? prev;
+        });
+      }
       if (!merged.changed) return;
       customChannelsRef.current = merged.customChannels;
       setCustomChannels(merged.customChannels);
@@ -1426,6 +1470,65 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       });
     },
     [onUpdateCrew, sendRoomCatalog],
+  );
+
+  const acceptRoomCommandSuggestion = useCallback(
+    (
+      channelId: string,
+      field: "buildCommand" | "verifyCommand",
+      command: string,
+    ) => {
+      const current = crewRef.current;
+      const room = [...current.channels, ...customChannelsRef.current].find(
+        (c) => c.id === channelId,
+      );
+      const project: RoomProject = {
+        ...(room?.project ?? {}),
+        [field]: command,
+        updatedAt: Date.now(),
+      };
+      updateRoomProject(channelId, project);
+      setRoomCommandSuggestions((prev) => {
+        const existing = prev[channelId];
+        if (!existing) return prev;
+        const nextRoom: RoomCommandSuggestions = { ...existing };
+        delete nextRoom[field];
+        const next = { ...prev };
+        if (nextRoom.buildCommand || nextRoom.verifyCommand) {
+          next[channelId] = nextRoom;
+        } else {
+          delete next[channelId];
+        }
+        return next;
+      });
+    },
+    [updateRoomProject],
+  );
+
+  const dismissRoomCommandSuggestion = useCallback(
+    (
+      channelId: string,
+      field: "buildCommand" | "verifyCommand",
+      command: string,
+    ) => {
+      dismissedCommandSuggestionsRef.current.add(
+        `${channelId}|${field}|${command}`,
+      );
+      setRoomCommandSuggestions((prev) => {
+        const existing = prev[channelId];
+        if (!existing) return prev;
+        const nextRoom: RoomCommandSuggestions = { ...existing };
+        delete nextRoom[field];
+        const next = { ...prev };
+        if (nextRoom.buildCommand || nextRoom.verifyCommand) {
+          next[channelId] = nextRoom;
+        } else {
+          delete next[channelId];
+        }
+        return next;
+      });
+    },
+    [],
   );
 
   const chatIdRef = useRef(0);
@@ -5596,6 +5699,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   }
                   onSaveProject={(project) =>
                     updateRoomProject(channel.id, project)
+                  }
+                  commandSuggestion={roomCommandSuggestions[channel.id]}
+                  onAcceptCommandSuggestion={(field, command) =>
+                    acceptRoomCommandSuggestion(channel.id, field, command)
+                  }
+                  onDismissCommandSuggestion={(field, command) =>
+                    dismissRoomCommandSuggestion(channel.id, field, command)
                   }
                   agentRepoAccess={activeRoomAccess}
                   onSetAgentRepoAccess={setActiveRoomAccess}

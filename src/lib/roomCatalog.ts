@@ -141,15 +141,77 @@ function newerProject(
   return incomingTs > localTs;
 }
 
+export type RoomCommandSuggestion = {
+  roomId: string;
+  from: string;
+  ts: number;
+  buildCommand?: string;
+  verifyCommand?: string;
+};
+
+export type SuggestedRoomCommand = {
+  command: string;
+  from: string;
+  ts: number;
+};
+
+export type RoomCommandSuggestions = {
+  buildCommand?: SuggestedRoomCommand;
+  verifyCommand?: SuggestedRoomCommand;
+};
+
+/**
+ * SECURITY: commands from peers are suggestions, never applied automatically.
+ * Keep this device's local build/verify command and report incoming ones back
+ * so the UI can offer explicit Accept/Dismiss controls.
+ */
+function mergePeerProject(
+  incoming: RoomProject,
+  existing: RoomProject | undefined,
+  roomId: string,
+  from: string,
+  ts: number,
+  suggestions: RoomCommandSuggestion[],
+): RoomProject {
+  const {
+    buildCommand: incomingBuild,
+    verifyCommand: incomingVerify,
+    ...metadata
+  } = incoming;
+  const localBuild = existing?.buildCommand;
+  const localVerify = existing?.verifyCommand;
+  const suggestion: RoomCommandSuggestion = { roomId, from, ts };
+  if (incomingBuild && incomingBuild !== localBuild) {
+    suggestion.buildCommand = incomingBuild;
+  }
+  if (incomingVerify && incomingVerify !== localVerify) {
+    suggestion.verifyCommand = incomingVerify;
+  }
+  if (suggestion.buildCommand || suggestion.verifyCommand) {
+    suggestions.push(suggestion);
+  }
+  return {
+    ...metadata,
+    ...(localBuild ? { buildCommand: localBuild } : {}),
+    ...(localVerify ? { verifyCommand: localVerify } : {}),
+  };
+}
+
 export function mergeRoomCatalog(
   local: { channels: Channel[]; customChannels: Channel[] },
   catalog: CrewRoomCatalog,
-): { channels: Channel[]; customChannels: Channel[]; changed: boolean } {
+): {
+  channels: Channel[];
+  customChannels: Channel[];
+  changed: boolean;
+  suggestions: RoomCommandSuggestion[];
+} {
   let channels = local.channels;
   let customChannels = local.customChannels;
   let channelsCopied = false;
   let customCopied = false;
   let changed = false;
+  const suggestions: RoomCommandSuggestion[] = [];
 
   const findRoom = (
     id: string,
@@ -168,7 +230,15 @@ export function mergeRoomCatalog(
       const list = found.list === "channels" ? channels : customChannels;
       const existing = list[found.index];
       if (!existing || !newerProject(existing.project, room.project)) continue;
-      const updated: Channel = { ...existing, project: room.project };
+      const project = mergePeerProject(
+        room.project,
+        existing.project,
+        room.id,
+        catalog.from,
+        room.project.updatedAt ?? catalog.ts,
+        suggestions,
+      );
+      const updated: Channel = { ...existing, project };
       if (found.list === "channels") {
         if (!channelsCopied) {
           channels = [...channels];
@@ -189,15 +259,30 @@ export function mergeRoomCatalog(
       customChannels = [...customChannels];
       customCopied = true;
     }
+    let project = room.project;
+    if (project) {
+      const incomingHasMetadata = Boolean(
+        project.repoUrl || project.defaultBranch || project.outputDir,
+      );
+      const merged = mergePeerProject(
+        project,
+        undefined,
+        room.id,
+        catalog.from,
+        project.updatedAt ?? catalog.ts,
+        suggestions,
+      );
+      project = incomingHasMetadata ? merged : undefined;
+    }
     customChannels.push({
       id: room.id,
       name: room.name,
       mode: room.mode,
       ...(room.preset ? { preset: room.preset } : {}),
-      ...(room.project ? { project: room.project } : {}),
+      ...(project ? { project } : {}),
     });
     changed = true;
   }
 
-  return { channels, customChannels, changed };
+  return { channels, customChannels, changed, suggestions };
 }

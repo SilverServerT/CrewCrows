@@ -74,6 +74,40 @@ function isInside(root, target) {
   return target === root || target.startsWith(root + path.sep);
 }
 
+/** Reject real paths that resolve into the repo's .git directory (or equal it). */
+function assertNotGitPath(repoReal, realTarget) {
+  const gitDir = path.join(repoReal, ".git");
+  let realGit = gitDir;
+  try {
+    realGit = fs.realpathSync(gitDir);
+  } catch {
+    // No .git yet (plain fixture folder) — still reject any .git segment.
+  }
+  if (
+    isInside(gitDir, realTarget) ||
+    isInside(realGit, realTarget) ||
+    realTarget === gitDir ||
+    realTarget === realGit
+  ) {
+    throw buildError("invalid-path");
+  }
+  const rel = path.relative(repoReal, realTarget);
+  if (
+    rel === ".git" ||
+    rel.startsWith(".git" + path.sep) ||
+    rel.split(path.sep).some((part) => part.toLowerCase() === ".git")
+  ) {
+    throw buildError("invalid-path");
+  }
+  const relReal = path.relative(realGit, realTarget);
+  if (
+    relReal === "" ||
+    (!relReal.startsWith(".." + path.sep) && relReal !== ".." && !path.isAbsolute(relReal))
+  ) {
+    throw buildError("invalid-path");
+  }
+}
+
 function realRepoRoot(repoPath) {
   if (
     typeof repoPath !== "string" ||
@@ -151,6 +185,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
       throw buildError("not-found");
     }
     if (!isInside(repoReal, real)) throw buildError("path-escape");
+    assertNotGitPath(repoReal, real);
     return real;
   }
 
@@ -161,14 +196,18 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
     if (!err || err.code !== "ENOENT") throw buildError("invalid-path");
   }
   if (targetStat) {
-    if (targetStat.isSymbolicLink()) {
-      let realTarget;
-      try {
-        realTarget = fs.realpathSync(candidate);
-      } catch {
-        throw buildError("path-escape");
-      }
+    let realTarget = null;
+    try {
+      realTarget = fs.realpathSync(candidate);
+    } catch {
+      if (targetStat.isSymbolicLink()) throw buildError("path-escape");
+    }
+    if (realTarget !== null) {
       if (!isInside(repoReal, realTarget)) throw buildError("path-escape");
+      assertNotGitPath(repoReal, realTarget);
+    }
+    if (targetStat.isSymbolicLink()) {
+      if (realTarget === null) throw buildError("path-escape");
       if (forWrite) {
         let realStat;
         try {
@@ -203,6 +242,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
           throw buildError("path-escape");
         }
         if (!isInside(repoReal, realDir)) throw buildError("path-escape");
+        assertNotGitPath(repoReal, realDir);
         let realDirStat;
         try {
           realDirStat = fs.statSync(realDir);

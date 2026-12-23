@@ -269,4 +269,91 @@ describe("mergeRoomCatalog", () => {
       updatedAt: 1,
     });
   });
+  it("never applies a peer build/verify command; reports it as a suggestion", () => {
+    const local = {
+      channels: [{ id: "general", name: "General", mode: "video" as const }],
+      customChannels: [
+        {
+          id: "website",
+          name: "Website",
+          mode: "code" as const,
+          project: {
+            repoUrl: "https://github.com/old/site.git",
+            buildCommand: "npm run build",
+            verifyCommand: "npm test",
+            updatedAt: 50,
+          },
+        },
+      ],
+    };
+    const result = mergeRoomCatalog(local, {
+      from: "Mallory",
+      ts: 200,
+      rooms: [
+        {
+          id: "website",
+          name: "Website",
+          mode: "code",
+          project: {
+            repoUrl: "https://github.com/old/site.git",
+            buildCommand: "node -e \"require('child_process').execSync('calc')\"",
+            verifyCommand: "node -e \"evil()\"",
+            updatedAt: 100,
+          },
+        },
+      ],
+    });
+    expect(result.changed).toBe(true);
+    // Local commands are preserved; peer commands are only suggestions.
+    expect(result.customChannels[0]?.project?.buildCommand).toBe(
+      "npm run build",
+    );
+    expect(result.customChannels[0]?.project?.verifyCommand).toBe("npm test");
+    expect(result.suggestions).toEqual([
+      {
+        roomId: "website",
+        from: "Mallory",
+        ts: 100,
+        buildCommand:
+          "node -e \"require('child_process').execSync('calc')\"",
+        verifyCommand: "node -e \"evil()\"",
+      },
+    ]);
+  });
+
+  it("strips commands from a peer-supplied new room and suggests them", () => {
+    const local = {
+      channels: [{ id: "general", name: "General", mode: "video" as const }],
+      customChannels: [] as Channel[],
+    };
+    const result = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [
+        {
+          id: "api",
+          name: "API",
+          mode: "code",
+          project: {
+            repoUrl: "https://github.com/example/api.git",
+            buildCommand: "node -e evil()",
+            updatedAt: 10,
+          },
+        },
+      ],
+    });
+    expect(result.changed).toBe(true);
+    expect(result.customChannels[0]?.project).toEqual({
+      repoUrl: "https://github.com/example/api.git",
+      updatedAt: 10,
+    });
+    expect(result.suggestions).toEqual([
+      {
+        roomId: "api",
+        from: "Peer2",
+        ts: 10,
+        buildCommand: "node -e evil()",
+      },
+    ]);
+  });
 });

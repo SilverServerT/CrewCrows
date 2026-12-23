@@ -439,3 +439,45 @@ describe("messageForCode", () => {
     });
   });
 });
+
+describe("symlink to .git write guard", () => {
+  it("rejects writing through a directory symlink that points at .git", (t) => {
+    withRepo(t, ({ repo }) => {
+      fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+      fs.writeFileSync(path.join(repo, ".git", "config"), "[core]\n");
+      fs.symlinkSync(path.join(repo, ".git"), path.join(repo, "meta"));
+      const direct = writeFile(repo, ".git/config", "pwned");
+      assert.equal(direct.ok, false);
+      assert.equal(direct.code, "invalid-path");
+      const viaLink = writeFile(repo, "meta/config", "pwned");
+      assert.equal(viaLink.ok, false);
+      assert.equal(viaLink.code, "invalid-path");
+      const readViaLink = readFile(repo, "meta/config");
+      assert.equal(readViaLink.ok, false);
+      assert.equal(readViaLink.code, "invalid-path");
+      assert.equal(
+        fs.readFileSync(path.join(repo, ".git", "config"), "utf8"),
+        "[core]\n",
+      );
+      // Directory symlink to .git with a nested new file path is also blocked.
+      fs.unlinkSync(path.join(repo, "meta"));
+      fs.symlinkSync(path.join(repo, ".git"), path.join(repo, "meta"));
+      const nested = writeFile(repo, "meta/new/config", "pwned");
+      assert.equal(nested.ok, false);
+      assert.equal(fs.existsSync(path.join(repo, ".git", "new", "config")), false);
+    });
+  });
+
+  it("still allows normal files and symlinks inside the repo (not .git)", (t) => {
+    withRepo(t, ({ repo }) => {
+      fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "real.txt"), "old");
+      fs.symlinkSync(path.join(repo, "real.txt"), path.join(repo, "alias.txt"));
+      const out = writeFile(repo, "alias.txt", "new");
+      assert.equal(out.ok, true);
+      const normal = writeFile(repo, "notes/new.txt", "hello");
+      assert.equal(normal.ok, true);
+      assert.equal(readFile(repo, "notes/new.txt").text, "hello");
+    });
+  });
+});

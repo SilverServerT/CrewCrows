@@ -137,6 +137,9 @@ export async function launchApp({ display, home, port, viewport = VIEWPORT }) {
       XDG_CONFIG_HOME: path.join(home, ".config"),
       DISPLAY: display,
       CREW_OZONE: "x11",
+      // Isolated QA profile: native command dialogs cannot be clicked in
+      // headless runs. Main requires --test-hook + this flag.
+      CREW_QA_AUTO_APPROVE_COMMANDS: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
