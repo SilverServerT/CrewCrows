@@ -1,4 +1,4 @@
-import { config, slugifyRoomId, type Channel } from "../config";
+import { config, slugifyRoomId, uniqueRoomId, type Channel } from "../config";
 import { CHAT_HISTORY_KEY } from "./chatHistory";
 import { parseRoomProject } from "./roomProject";
 import { isChannelPreset } from "./roomPresets";
@@ -118,12 +118,102 @@ function defaultStorage(): CrewStorage | null {
   }
 }
 
+export function defaultBuildRoomChannel(
+  existingIds: Iterable<string> = [],
+): Channel {
+  return {
+    id: uniqueRoomId("Build Room", existingIds),
+    name: "Build Room",
+    mode: "code",
+    preset: "build-room",
+  };
+}
+
+export function defaultImageGenChannel(
+  existingIds: Iterable<string> = [],
+): Channel {
+  return {
+    id: uniqueRoomId("ImageGen", existingIds),
+    name: "ImageGen",
+    mode: "idle",
+    preset: "image-gen",
+  };
+}
+
 export function defaultChannels(): Channel[] {
   return [
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
     { id: "afk", name: "AFK", mode: "idle" },
+    defaultBuildRoomChannel(),
+    defaultImageGenChannel(),
   ];
+}
+
+/**
+ * Ensure a crew's built-in channel list includes the default Build Room when
+ * it has no code-mode room. Any existing code room (built-in or custom) or
+ * any room carrying the `build-room` preset suppresses the default; rooms
+ * named/renamed by the user are preserved as-is. If an unrelated room already
+ * owns the `build-room` id, the default gets the next unique id
+ * (`build-room-2`, …). Returns the original array when nothing changes and
+ * never modifies `customChannels`.
+ */
+export function ensureDefaultBuildRoom(
+  channels: Channel[],
+  customChannels: Channel[] = [],
+): Channel[] {
+  const all = [...channels, ...customChannels];
+  if (all.some((channel) => channel.mode === "code" || channel.preset === "build-room")) {
+    return channels;
+  }
+  return [
+    ...channels,
+    defaultBuildRoomChannel(all.map((channel) => channel.id)),
+  ];
+}
+
+function normalizeRoomName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function isImageGenLikeChannel(channel: Channel): boolean {
+  const name = normalizeRoomName(channel.name);
+  return (
+    channel.preset === "image-gen" ||
+    name === "imagegen" ||
+    name === "image gen"
+  );
+}
+
+/**
+ * Ensure the built-in channel list has the default ImageGen room when no
+ * ImageGen-like room exists. Rooms carrying the `image-gen` preset or named
+ * ImageGen / Image Gen (case-insensitive, trimmed) anywhere in channels or
+ * customChannels suppress the default. An unrelated room squatting on the
+ * `image-gen` id is preserved and the default gets a unique id
+ * (`image-gen-2`, …). Never modifies customChannels; returns the original
+ * array when nothing changes.
+ */
+export function ensureDefaultImageGenRoom(
+  channels: Channel[],
+  customChannels: Channel[] = [],
+): Channel[] {
+  const all = [...channels, ...customChannels];
+  if (all.some(isImageGenLikeChannel)) return channels;
+  return [
+    ...channels,
+    defaultImageGenChannel(all.map((channel) => channel.id)),
+  ];
+}
+
+/** Apply all default-room migrations (Build Room, then ImageGen). */
+export function ensureDefaultChannels(
+  channels: Channel[],
+  customChannels: Channel[] = [],
+): Channel[] {
+  const withBuildRoom = ensureDefaultBuildRoom(channels, customChannels);
+  return ensureDefaultImageGenRoom(withBuildRoom, customChannels);
 }
 
 /**
@@ -148,9 +238,13 @@ export function stripLegacyDefaultVoiceChannels(channels: Channel[]): Channel[] 
   return channels.filter((channel) => !isLegacyDefaultVoiceChannel(channel));
 }
 
-function migrateDefaultChannels(channels: Channel[]): Channel[] {
+function migrateDefaultChannels(
+  channels: Channel[],
+  customChannels: Channel[] = [],
+): Channel[] {
   const migrated = stripLegacyDefaultVoiceChannels(channels);
-  return migrated.length > 0 ? migrated : defaultChannels();
+  const base = migrated.length > 0 ? migrated : defaultChannels();
+  return ensureDefaultChannels(base, customChannels);
 }
 
 function isValidChannel(value: unknown): value is Channel {
@@ -203,6 +297,7 @@ function parseCrew(value: unknown): Crew | null {
   ) {
     return null;
   }
+  const customChannels = validChannels(c.customChannels) ?? [];
   return {
     id: c.id,
     name: c.name,
@@ -212,8 +307,9 @@ function parseCrew(value: unknown): Crew | null {
     owned: c.owned !== false,
     channels: migrateDefaultChannels(
       validChannels(c.channels) ?? defaultChannels(),
+      customChannels,
     ),
-    customChannels: validChannels(c.customChannels) ?? [],
+    customChannels,
     project: parseProjectDescriptor(c.project),
   };
 }
@@ -257,6 +353,7 @@ function migrateLegacyChatHistory(storage: CrewStorage): void {
 function builtinCrewFromConfig(storage: CrewStorage): Crew | null {
   if (!config.vdoRoom || !config.vdoPassword) return null;
   migrateLegacyChatHistory(storage);
+  const customChannels = loadLegacyCustomChannels(storage);
   return {
     id: BUILTIN_CREW_ID,
     name: config.serverName || "Crew",
@@ -264,8 +361,8 @@ function builtinCrewFromConfig(storage: CrewStorage): Crew | null {
     password: config.vdoPassword,
     builtin: true,
     owned: true,
-    channels: migrateDefaultChannels(config.channels),
-    customChannels: loadLegacyCustomChannels(storage),
+    channels: migrateDefaultChannels(config.channels, customChannels),
+    customChannels,
   };
 }
 
@@ -618,9 +715,13 @@ function payloadFromObject(value: unknown): CrewInvitePayload | null {
       : "Joined Crew";
   const project = parseProjectDescriptor(p.project);
   const validatedChannels = validChannels(p.channels);
-  const migratedChannels = validatedChannels
+  const strippedChannels = validatedChannels
     ? stripLegacyDefaultVoiceChannels(validatedChannels)
     : null;
+  const migratedChannels =
+    strippedChannels && strippedChannels.length > 0
+      ? ensureDefaultChannels(strippedChannels)
+      : null;
   return {
     v: 1,
     name,
@@ -698,14 +799,15 @@ export function crewFromInvite(
   const inviteChannels = payload.channels
     ? stripLegacyDefaultVoiceChannels(payload.channels)
     : defaultChannels();
+  const baseChannels =
+    inviteChannels.length > 0 ? inviteChannels : defaultChannels();
   return {
     id: uniqueCrewId(existingIds),
     name: payload.name,
     room: payload.room,
     password: payload.password,
     owned: false,
-    channels:
-      inviteChannels.length > 0 ? inviteChannels : defaultChannels(),
+    channels: ensureDefaultChannels(baseChannels),
     customChannels: [],
     project: payload.project,
   };
@@ -767,7 +869,12 @@ export function crewJoinCodeFromLocation(
  */
 export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Crew } {
   const existing = findCrewByRoomPassword(crews, crew.room, crew.password);
-  if (!existing) return { crews: [...crews, crew], crew };
+  if (!existing) {
+    const channels = ensureDefaultChannels(crew.channels, crew.customChannels);
+    if (channels === crew.channels) return { crews: [...crews, crew], crew };
+    const normalized: Crew = { ...crew, channels };
+    return { crews: [...crews, normalized], crew: normalized };
+  }
   const knownIds = new Set([
     ...existing.channels.map((c) => c.id),
     ...existing.customChannels.map((c) => c.id),
@@ -779,12 +886,20 @@ export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Cr
   // local descriptor always wins; an invite fills in only when absent.
   const adoptProject =
     !existing.project && crew.project ? crew.project : undefined;
-  if (additions.length === 0 && !adoptProject) {
+  // Migrate an existing crew missing default rooms (Build Room, ImageGen);
+  // incoming code/ImageGen rooms or local custom rooms suppress defaults.
+  const mergedChannels = ensureDefaultChannels(
+    additions.length > 0
+      ? [...existing.channels, ...additions]
+      : existing.channels,
+    existing.customChannels,
+  );
+  if (mergedChannels === existing.channels && !adoptProject) {
     return { crews, crew: existing };
   }
   const merged: Crew = {
     ...existing,
-    channels: [...existing.channels, ...additions],
+    channels: mergedChannels,
     ...(adoptProject ? { project: adoptProject } : {}),
   };
   return {

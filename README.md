@@ -72,9 +72,13 @@ send its own generation to the crew with the `send_image` whisper/MCP tool.
 ### Things people do with it
 
 - **Friends & game night** — fresh crews start with General (video), Hangout
-  (video/voice + cam), and AFK (idle); one-click room presets add Game Night
-  (voice), Build Room (code), and a Coming-soon Watch Party. Preset cards
-  number duplicate names automatically (`Game Night 2`).
+  (video/voice + cam), AFK (idle), Build Room (code, `build-room` preset),
+  and ImageGen (chat-only `idle`, `image-gen` preset for AI image generation
+  and sharing); one-click room presets add Game Night (voice), extra Build
+  Rooms / ImageGen rooms, and a Coming-soon Watch Party. Preset cards number
+  duplicate names automatically (`Game Night 2`, `Build Room 2`,
+  `ImageGen 2`). Existing crews without a code room or ImageGen room gain
+  the missing defaults on load; the legacy default Voice room is removed.
 - **A tiny dev team** — every `code` room can be its own **build room** bound
   to any GitHub/Git repo (one repo per room, its own branch/build/verify
   settings). The Project tab walks joiners through opening GitHub, managing
@@ -128,9 +132,9 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 ### Crews, channels & chat
 
 - **Crews & channels** — multiple private servers per device; default General /
-  Hangout / AFK rooms; video, voice, chat-only (idle), and code channels;
-  room presets; custom rooms; owner can rotate a crew's room key & password if
-  one leaks
+  Hangout / AFK / Build Room (code) / ImageGen (chat-only AI image) rooms;
+  video, voice, chat-only (idle), and code channels; room presets; custom
+  rooms; owner can rotate a crew's room key & password if one leaks
 - **Chat that keeps up** — history per crew/channel, images (paste, drag, or
   attach; saved locally on disk as content-addressed refs), links (long ones
   shortened visually, full href kept), compact composer icons (Image / Screen /

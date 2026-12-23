@@ -15,11 +15,12 @@ const defaults: Channel[] = [
 ];
 
 describe("room preset definitions", () => {
-  it("offers Game Night and Build Room, keeps Watch Party disabled with a reason", () => {
+  it("offers Game Night, Build Room, and ImageGen, keeps Watch Party disabled with a reason", () => {
     expect(ROOM_PRESETS.map((p) => p.id)).toEqual([
       "game-night",
       "watch-party",
       "build-room",
+      "image-gen",
       "custom",
     ]);
     const gameNight = presetById("game-night");
@@ -38,6 +39,16 @@ describe("room preset definitions", () => {
     });
     expect(buildRoom?.disabled).toBeFalsy();
 
+    const imageGen = presetById("image-gen");
+    expect(imageGen).toMatchObject({
+      label: "ImageGen",
+      defaultName: "ImageGen",
+      mode: "idle",
+      icon: "🎨",
+    });
+    expect(imageGen?.disabled).toBeFalsy();
+    expect(imageGen?.description).toMatch(/image/i);
+
     const watchParty = presetById("watch-party");
     expect(watchParty?.disabled).toBe(true);
     expect(watchParty?.disabledReason).toMatch(/screen-share audio/i);
@@ -48,6 +59,7 @@ describe("room preset definitions", () => {
 
   it("validates preset ids and stored channel presets", () => {
     expect(isRoomPresetId("game-night")).toBe(true);
+    expect(isRoomPresetId("image-gen")).toBe(true);
     expect(isRoomPresetId("custom")).toBe(true);
     expect(isRoomPresetId("voice")).toBe(false);
     expect(isRoomPresetId(null)).toBe(false);
@@ -55,6 +67,7 @@ describe("room preset definitions", () => {
     expect(isChannelPreset("game-night")).toBe(true);
     expect(isChannelPreset("watch-party")).toBe(true);
     expect(isChannelPreset("build-room")).toBe(true);
+    expect(isChannelPreset("image-gen")).toBe(true);
     expect(isChannelPreset("custom")).toBe(false);
     expect(isChannelPreset("unknown")).toBe(false);
   });
@@ -75,6 +88,40 @@ describe("createRoomFromPreset", () => {
       mode: "code",
       preset: "build-room",
     });
+  });
+
+  it("creates ImageGen as an idle chat room", () => {
+    expect(createRoomFromPreset("image-gen", defaults)).toEqual({
+      name: "ImageGen",
+      mode: "idle",
+      preset: "image-gen",
+    });
+  });
+
+  it("numbers duplicate ImageGen names and derives a unique id", () => {
+    const first = createRoomFromPreset("image-gen", defaults);
+    expect(first).not.toBeNull();
+    const taken: Channel[] = [
+      ...defaults,
+      {
+        id: uniqueRoomId(first!.name, defaults.map((c) => c.id)),
+        name: first!.name,
+        mode: first!.mode,
+        preset: first!.preset,
+      },
+    ];
+    expect(taken[3]?.id).toBe("image-gen");
+    const second = createRoomFromPreset("image-gen", taken);
+    expect(second).toEqual({
+      name: "ImageGen 2",
+      mode: "idle",
+      preset: "image-gen",
+    });
+    const id = uniqueRoomId(second!.name, taken.map((c) => c.id));
+    expect(id).toBe("image-gen-2");
+    expect(taken.some((c) => c.id === id || c.name === second!.name)).toBe(
+      false,
+    );
   });
 
   it("never creates disabled or UI-only presets", () => {

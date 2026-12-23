@@ -5,6 +5,8 @@ describe("room id slugs", () => {
   it("slugifies names deterministically", () => {
     expect(slugifyRoomId("My Cool Room!")).toBe("my-cool-room");
     expect(slugifyRoomId("  Gaming  Nights ")).toBe("gaming-nights");
+    expect(slugifyRoomId("ImageGen")).toBe("image-gen");
+    expect(slugifyRoomId("ImageGen 2")).toBe("image-gen-2");
     expect(slugifyRoomId("!!!")).toBe("room");
     expect(slugifyRoomId("")).toBe("room");
   });
@@ -49,12 +51,24 @@ describe("parseChannels", () => {
     expect(parseChannels("a:A:video,a:A2:voice").length).toBe(1);
   });
 
-  it("falls back to the three default rooms when nothing parses", () => {
+  it("falls back to the five default rooms when nothing parses", () => {
     const fallback = parseChannels(",,,");
     expect(fallback).toEqual([
       { id: "general", name: "General", mode: "video" },
       { id: "hangout", name: "Hangout", mode: "video" },
       { id: "afk", name: "AFK", mode: "idle" },
+      {
+        id: "build-room",
+        name: "Build Room",
+        mode: "code",
+        preset: "build-room",
+      },
+      {
+        id: "image-gen",
+        name: "ImageGen",
+        mode: "idle",
+        preset: "image-gen",
+      },
     ]);
     expect(fallback.some((c) => c.id === "voice")).toBe(false);
     expect(parseChannels(undefined)).toEqual(fallback);

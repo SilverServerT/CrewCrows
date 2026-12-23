@@ -1,7 +1,11 @@
 export type ChannelMode = "video" | "voice" | "idle" | "code";
 
 /** One-click room presets that can be persisted on a channel. */
-export type ChannelPreset = "game-night" | "watch-party" | "build-room";
+export type ChannelPreset =
+  | "game-night"
+  | "watch-party"
+  | "build-room"
+  | "image-gen";
 
 export type RoomProject = {
   repoUrl?: string;
@@ -26,6 +30,18 @@ export function parseChannels(raw: string | undefined): Channel[] {
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
     { id: "afk", name: "AFK", mode: "idle" },
+    {
+      id: "build-room",
+      name: "Build Room",
+      mode: "code",
+      preset: "build-room",
+    },
+    {
+      id: "image-gen",
+      name: "ImageGen",
+      mode: "idle",
+      preset: "image-gen",
+    },
   ];
 
   if (!raw?.trim()) return fallback;
@@ -56,6 +72,7 @@ export function parseChannels(raw: string | undefined): Channel[] {
 /** Deterministic slug for a user-created room name (same name -> same id everywhere). */
 export function slugifyRoomId(name: string): string {
   const slug = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")

@@ -45,6 +45,18 @@ describe("createCrew", () => {
       { id: "general", name: "General", mode: "video" },
       { id: "hangout", name: "Hangout", mode: "video" },
       { id: "afk", name: "AFK", mode: "idle" },
+      {
+        id: "build-room",
+        name: "Build Room",
+        mode: "code",
+        preset: "build-room",
+      },
+      {
+        id: "image-gen",
+        name: "ImageGen",
+        mode: "idle",
+        preset: "image-gen",
+      },
     ]);
     expect(crew.owned).toBe(true);
     expect(canRotateCrewCredentials(crew)).toBe(true);
@@ -81,8 +93,14 @@ describe("crew invite codes", () => {
       room: "crew-game-night-abc123",
       password: "s3cret-password-value",
     });
-    // Legacy default Voice is dropped when decoding old invites.
-    expect(payload?.channels?.map((c) => c.id)).toEqual(["general", "movies"]);
+    // Legacy default Voice is dropped and the default rooms (Build Room,
+    // ImageGen) are added when decoding old invites lacking them.
+    expect(payload?.channels?.map((c) => c.id)).toEqual([
+      "general",
+      "movies",
+      "build-room",
+      "image-gen",
+    ]);
   });
 
   it("decodes an app #/join/ link", () => {
@@ -330,6 +348,18 @@ describe("upsertCrew channel merge", () => {
       { id: "general", name: "General", mode: "video" },
       { id: "voice", name: "Voice", mode: "voice" },
       { id: "ai-chat", name: "AI-chat", mode: "voice" },
+      {
+        id: "build-room",
+        name: "Build Room",
+        mode: "code",
+        preset: "build-room",
+      },
+      {
+        id: "image-gen",
+        name: "ImageGen",
+        mode: "idle",
+        preset: "image-gen",
+      },
     ]);
     expect(crew.customChannels).toEqual(local.customChannels);
   });
@@ -348,11 +378,25 @@ describe("upsertCrew channel merge", () => {
 });
 
 describe("legacy default Voice room migration", () => {
-  const defaultThree: Channel[] = [
+  const defaultBuildRoom = {
+    id: "build-room",
+    name: "Build Room",
+    mode: "code" as const,
+    preset: "build-room" as const,
+  };
+  const defaultImageGen = {
+    id: "image-gen",
+    name: "ImageGen",
+    mode: "idle" as const,
+    preset: "image-gen" as const,
+  };
+  const defaultFour: Channel[] = [
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
     { id: "afk", name: "AFK", mode: "idle" },
+    defaultBuildRoom,
   ];
+  const defaultFive: Channel[] = [...defaultFour, defaultImageGen];
   const legacyFour: Channel[] = [
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
@@ -395,13 +439,19 @@ describe("legacy default Voice room migration", () => {
     ).toBe(false);
   });
 
-  it("drops legacy default Voice from existing crews and keeps General/Hangout/AFK", () => {
+  it("drops legacy default Voice from existing crews and adds Build Room + ImageGen", () => {
     const storage = fakeStorage({
       [CREWS_KEY]: JSON.stringify([legacyRecord()]),
     });
     const [crew] = loadCrews(storage);
-    expect(crew?.channels).toEqual(defaultThree);
+    expect(crew?.channels).toEqual(defaultFive);
     expect(crew?.channels.some((c) => c.id === "voice")).toBe(false);
+    expect(
+      crew?.channels.find((c) => c.id === "build-room"),
+    ).toEqual(defaultBuildRoom);
+    expect(
+      crew?.channels.find((c) => c.id === "image-gen"),
+    ).toEqual(defaultImageGen);
   });
 
   it("is idempotent across repeated loads", () => {
@@ -424,7 +474,7 @@ describe("legacy default Voice room migration", () => {
       ]),
     });
     const [crew] = loadCrews(storage);
-    expect(crew?.channels).toEqual(defaultThree);
+    expect(crew?.channels).toEqual(defaultFive);
     expect(crew?.customChannels).toEqual([customVoice]);
   });
 
@@ -441,7 +491,11 @@ describe("legacy default Voice room migration", () => {
         legacyRecord({ channels: modified }),
       ]),
     });
-    expect(loadCrews(storage)[0]?.channels).toEqual(modified);
+    expect(loadCrews(storage)[0]?.channels).toEqual([
+      ...modified,
+      defaultBuildRoom,
+      defaultImageGen,
+    ]);
 
     const presetVoice = [
       { id: "general", name: "General", mode: "video" },
@@ -458,7 +512,11 @@ describe("legacy default Voice room migration", () => {
         legacyRecord({ channels: presetVoice }),
       ]),
     });
-    expect(loadCrews(presetStorage)[0]?.channels).toEqual(presetVoice);
+    expect(loadCrews(presetStorage)[0]?.channels).toEqual([
+      ...presetVoice,
+      defaultBuildRoom,
+      defaultImageGen,
+    ]);
   });
 
   it("drops legacy Voice from old invite payloads when joining", () => {
@@ -476,18 +534,24 @@ describe("legacy default Voice room migration", () => {
       "hangout",
       "afk",
       "movies",
+      "build-room",
+      "image-gen",
     ]);
     const joined = crewFromInvite(payload!, [oldInvite.id]);
     expect(joined.channels).toEqual([
-      ...defaultThree,
+      { id: "general", name: "General", mode: "video" },
+      { id: "hangout", name: "Hangout", mode: "video" },
+      { id: "afk", name: "AFK", mode: "idle" },
       { id: "movies", name: "Movies", mode: "video" },
+      defaultBuildRoom,
+      defaultImageGen,
     ]);
     expect(joined.channels.some((c) => isLegacyDefaultVoiceChannel(c))).toBe(
       false,
     );
   });
 
-  it("falls back to the three defaults when an old invite only had Voice", () => {
+  it("falls back to the five defaults when an old invite only had Voice", () => {
     const payload = decodeCrewInvite(
       encodeCrewInvite({
         id: "crew-old",
@@ -499,7 +563,7 @@ describe("legacy default Voice room migration", () => {
       }),
     );
     expect(payload?.channels).toBeUndefined();
-    expect(crewFromInvite(payload!, []).channels).toEqual(defaultThree);
+    expect(crewFromInvite(payload!, []).channels).toEqual(defaultFive);
   });
 
   it("preserves truly custom voice rooms from invites", () => {
@@ -520,11 +584,15 @@ describe("legacy default Voice room migration", () => {
       "general",
       "voice-chat",
       "hangout",
+      "build-room",
+      "image-gen",
     ]);
     expect(crewFromInvite(payload!, []).channels).toEqual([
       { id: "general", name: "General", mode: "video" },
       { id: "voice-chat", name: "VoiceChat", mode: "voice" },
       { id: "hangout", name: "Hangout", mode: "voice", preset: "game-night" },
+      defaultBuildRoom,
+      defaultImageGen,
     ]);
   });
 
@@ -537,7 +605,11 @@ describe("legacy default Voice room migration", () => {
     const saved = storage.getItem(CREWS_KEY);
     expect(saved).toBe(JSON.stringify(crews));
     const stored = JSON.parse(saved ?? "[]") as Crew[];
-    expect(stored[0]?.channels).toEqual(defaultThree);
+    expect(stored[0]?.channels).toEqual(defaultFive);
+    expect(saved).toContain('"id":"build-room"');
+    expect(saved).toContain('"preset":"build-room"');
+    expect(saved).toContain('"id":"image-gen"');
+    expect(saved).toContain('"preset":"image-gen"');
     expect(saved).not.toContain('"name":"Voice"');
   });
 
@@ -555,7 +627,7 @@ describe("legacy default Voice room migration", () => {
     // A crew without the legacy default Voice keeps its remembered value.
     const untouched = fakeStorage({
       [CREWS_KEY]: JSON.stringify([
-        legacyRecord({ id: "crew-new", channels: defaultThree }),
+        legacyRecord({ id: "crew-new", channels: defaultFive }),
       ]),
       [LAST_CHANNEL_KEY]: JSON.stringify({ "crew-new": "voice" }),
     });
@@ -565,7 +637,7 @@ describe("legacy default Voice room migration", () => {
 
   it("does not append legacy default Voice from an old invite during upsert", () => {
     const existing = createCrew("Current Crew", []);
-    expect(existing.channels).toEqual(defaultThree);
+    expect(existing.channels).toEqual(defaultFive);
     const incoming: Crew = {
       ...createCrew("Old Invite", [existing.id]),
       room: existing.room,
@@ -578,12 +650,379 @@ describe("legacy default Voice room migration", () => {
     };
     const { crew } = upsertCrew([existing], incoming);
     expect(crew.channels).toEqual([
-      ...defaultThree,
+      ...defaultFive,
       { id: "ai-chat", name: "AI-chat", mode: "voice" },
     ]);
     expect(crew.channels.some((c) => isLegacyDefaultVoiceChannel(c))).toBe(
       false,
     );
+  });
+});
+
+describe("default Build Room migration", () => {
+  const buildRoom = {
+    id: "build-room",
+    name: "Build Room",
+    mode: "code" as const,
+    preset: "build-room" as const,
+  };
+  const imageGen = {
+    id: "image-gen",
+    name: "ImageGen",
+    mode: "idle" as const,
+    preset: "image-gen" as const,
+  };
+  const baseThree: Channel[] = [
+    { id: "general", name: "General", mode: "video" },
+    { id: "hangout", name: "Hangout", mode: "video" },
+    { id: "afk", name: "AFK", mode: "idle" },
+  ];
+  const baseFour: Channel[] = [...baseThree, buildRoom];
+  const baseFive: Channel[] = [...baseFour, imageGen];
+  function crewRecord(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "crew-existing",
+      name: "Existing Crew",
+      room: "crew-existing-abc123",
+      password: "s3cret-password-value",
+      owned: true,
+      channels: baseThree,
+      customChannels: [],
+      ...overrides,
+    };
+  }
+
+  it("adds Build Room to an existing crew with no code room", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord()]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual(baseFive);
+  });
+
+  it("does not duplicate Build Room when a code room already exists", () => {
+    const channels: Channel[] = [
+      ...baseThree,
+      { id: "web", name: "Web", mode: "code" },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord({ channels })]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual([...channels, imageGen]);
+  });
+
+  it("does not add Build Room when customChannels already has a code room", () => {
+    const customChannels: Channel[] = [
+      { id: "my-code", name: "Custom Code", mode: "code" },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord({ customChannels })]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual([...baseThree, imageGen]);
+    expect(crew?.customChannels).toEqual(customChannels);
+  });
+
+  it("does not add Build Room when the build-room preset already exists", () => {
+    const channels: Channel[] = [
+      ...baseThree,
+      {
+        id: "renamed-build",
+        name: "My Build",
+        mode: "code",
+        preset: "build-room",
+      },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord({ channels })]),
+    });
+    expect(loadCrews(storage)[0]?.channels).toEqual([...channels, imageGen]);
+  });
+
+  it("uses a unique id when an unrelated room already owns build-room", () => {
+    const customChannels: Channel[] = [
+      { id: "build-room", name: "Video Room", mode: "video" },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord({ customChannels })]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual([
+      ...baseThree,
+      { ...buildRoom, id: "build-room-2" },
+      imageGen,
+    ]);
+    expect(crew?.customChannels).toEqual(customChannels);
+  });
+
+  it("is idempotent when no code room exists", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord()]),
+    });
+    const first = loadCrews(storage);
+    const saved = storage.getItem(CREWS_KEY);
+    const second = loadCrews(storage);
+    expect(second).toEqual(first);
+    expect(storage.getItem(CREWS_KEY)).toBe(saved);
+  });
+
+  it("normalizes old invite payloads and new joins through crewFromInvite", () => {
+    const directPayload = {
+      v: 1 as const,
+      name: "Old Crew",
+      room: "crew-old-abc123",
+      password: "s3cret-password-value",
+      channels: baseThree,
+    };
+    expect(crewFromInvite(directPayload, []).channels).toEqual(baseFive);
+
+    const withCode = crewFromInvite(
+      {
+        ...directPayload,
+        channels: [...baseThree, { id: "web", name: "Web", mode: "code" }],
+      },
+      [],
+    );
+    expect(withCode.channels.some((c) => c.id === "build-room")).toBe(false);
+    expect(withCode.channels.find((c) => c.id === "web")?.mode).toBe("code");
+    expect(withCode.channels.some((c) => c.id === "image-gen")).toBe(true);
+  });
+
+  it("adds Build Room on upsert for an existing crew missing it", () => {
+    const existing: Crew = {
+      ...createCrew("Existing", []),
+      channels: baseThree,
+    };
+    const incoming: Crew = {
+      ...createCrew("Existing", [existing.id]),
+      room: existing.room,
+      password: existing.password,
+      channels: baseThree,
+    };
+    const { crew } = upsertCrew([existing], incoming);
+    expect(crew.channels).toEqual(baseFive);
+  });
+
+  it("does not duplicate Build Room when upsert adds an invite code room", () => {
+    const existing: Crew = {
+      ...createCrew("Existing", []),
+      channels: baseThree,
+    };
+    const incoming: Crew = {
+      ...createCrew("Existing", [existing.id]),
+      room: existing.room,
+      password: existing.password,
+      channels: [...baseThree, { id: "web", name: "Web", mode: "code" }],
+    };
+    const { crew } = upsertCrew([existing], incoming);
+    expect(crew.channels).toEqual([
+      ...baseThree,
+      { id: "web", name: "Web", mode: "code" },
+      imageGen,
+    ]);
+  });
+
+  it("does not add Build Room on upsert when existing customChannels has a code room", () => {
+    const customChannels: Channel[] = [
+      { id: "custom-code", name: "Custom Code", mode: "code" },
+    ];
+    const existing: Crew = {
+      ...createCrew("Existing", []),
+      channels: baseThree,
+      customChannels,
+    };
+    const incoming: Crew = {
+      ...createCrew("Existing", [existing.id]),
+      room: existing.room,
+      password: existing.password,
+      channels: [...baseThree, { id: "ai-chat", name: "AI-chat", mode: "voice" }],
+    };
+    const { crew } = upsertCrew([existing], incoming);
+    expect(crew.channels).toEqual([
+      ...baseThree,
+      { id: "ai-chat", name: "AI-chat", mode: "voice" },
+      imageGen,
+    ]);
+    expect(crew.customChannels).toEqual(customChannels);
+  });
+
+  it("normalizes a newly joined crew in upsert when no code room exists", () => {
+    const incoming: Crew = {
+      ...createCrew("Old Invite", []),
+      owned: false,
+      channels: baseThree,
+    };
+    const { crews, crew } = upsertCrew([], incoming);
+    expect(crews).toHaveLength(1);
+    expect(crew.channels).toEqual(baseFive);
+  });
+});
+
+describe("default ImageGen migration", () => {
+  const buildRoom = {
+    id: "build-room",
+    name: "Build Room",
+    mode: "code" as const,
+    preset: "build-room" as const,
+  };
+  const imageGen = {
+    id: "image-gen",
+    name: "ImageGen",
+    mode: "idle" as const,
+    preset: "image-gen" as const,
+  };
+  const baseThree: Channel[] = [
+    { id: "general", name: "General", mode: "video" },
+    { id: "hangout", name: "Hangout", mode: "video" },
+    { id: "afk", name: "AFK", mode: "idle" },
+  ];
+  const baseFour: Channel[] = [...baseThree, buildRoom];
+  const baseFive: Channel[] = [...baseFour, imageGen];
+  function crewRecord(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "crew-image",
+      name: "Image Crew",
+      room: "crew-image-abc123",
+      password: "s3cret-password-value",
+      owned: true,
+      channels: baseFour,
+      customChannels: [],
+      ...overrides,
+    };
+  }
+
+  it("adds ImageGen to an existing crew missing it", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord()]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual(baseFive);
+  });
+
+  it("does not duplicate ImageGen when customChannels has a matching name, id, or preset", () => {
+    const variants: Channel[][] = [
+      [{ id: "my-image", name: "ImageGen", mode: "idle" }],
+      [{ id: "my-image", name: "  image GEN ", mode: "video" }],
+      [{ id: "my-image", name: "Image Gen", mode: "idle" }],
+      [
+        {
+          id: "my-image",
+          name: "Pictures",
+          mode: "idle",
+          preset: "image-gen",
+        },
+      ],
+      [{ id: "image-gen", name: "ImageGen", mode: "idle" }],
+    ];
+    for (const customChannels of variants) {
+      const storage = fakeStorage({
+        [CREWS_KEY]: JSON.stringify([crewRecord({ customChannels })]),
+      });
+      const [crew] = loadCrews(storage);
+      expect(crew?.channels).toEqual(baseFour);
+      expect(crew?.customChannels).toEqual(customChannels);
+    }
+  });
+
+  it("does not duplicate ImageGen when channels already has one", () => {
+    const channels: Channel[] = [
+      ...baseFour,
+      { id: "custom-images", name: " imagegen ", mode: "idle" },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord({ channels })]),
+    });
+    expect(loadCrews(storage)[0]?.channels).toEqual(channels);
+  });
+
+  it("uses a unique id when unrelated rooms already own image-gen ids", () => {
+    const channels: Channel[] = [
+      ...baseFour,
+      { id: "image-gen", name: "Snapshots", mode: "video" },
+    ];
+    const customChannels: Channel[] = [
+      { id: "image-gen-2", name: "Other", mode: "video" },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord({ channels, customChannels })]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual([
+      ...channels,
+      { ...imageGen, id: "image-gen-3" },
+    ]);
+    expect(crew?.customChannels).toEqual(customChannels);
+  });
+
+  it("normalizes old invite payloads to include ImageGen", () => {
+    const payload = decodeCrewInvite(
+      encodeCrewInvite({
+        id: "crew-old",
+        name: "Old Crew",
+        room: "crew-old-abc123",
+        password: "s3cret-password-value",
+        channels: baseFour,
+        customChannels: [],
+      }),
+    );
+    expect(payload?.channels?.map((c) => c.id)).toEqual([
+      "general",
+      "hangout",
+      "afk",
+      "build-room",
+      "image-gen",
+    ]);
+    const joined = crewFromInvite(payload!, []);
+    expect(joined.channels).toEqual(baseFive);
+  });
+
+  it("adds ImageGen on upsert for an existing crew missing it", () => {
+    const existing: Crew = {
+      ...createCrew("Existing", []),
+      channels: baseFour,
+    };
+    const incoming: Crew = {
+      ...createCrew("Existing", [existing.id]),
+      room: existing.room,
+      password: existing.password,
+      channels: baseFour,
+    };
+    const { crew } = upsertCrew([existing], incoming);
+    expect(crew.channels).toEqual(baseFive);
+  });
+
+  it("does not add ImageGen on upsert when customChannels already has one", () => {
+    const customChannels: Channel[] = [
+      { id: "pics", name: "ImageGen", mode: "idle" },
+    ];
+    const existing: Crew = {
+      ...createCrew("Existing", []),
+      channels: baseFour,
+      customChannels,
+    };
+    const incoming: Crew = {
+      ...createCrew("Existing", [existing.id]),
+      room: existing.room,
+      password: existing.password,
+      channels: baseFour,
+    };
+    const { crew } = upsertCrew([existing], incoming);
+    expect(crew.channels).toEqual(baseFour);
+    expect(crew.customChannels).toEqual(customChannels);
+  });
+
+  it("persists ImageGen migration idempotently", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord()]),
+    });
+    const first = loadCrews(storage);
+    const saved = storage.getItem(CREWS_KEY);
+    expect(saved).toContain('"id":"image-gen"');
+    expect(saved).toContain('"preset":"image-gen"');
+    const second = loadCrews(storage);
+    expect(second).toEqual(first);
+    expect(storage.getItem(CREWS_KEY)).toBe(saved);
   });
 });
 
@@ -733,6 +1172,18 @@ describe("per-room project config", () => {
     expect(sanitized?.channels).toEqual([
       { id: "game-night", name: "Game Night", mode: "voice" },
       { id: "hangout", name: "Hangout", mode: "video" },
+      {
+        id: "build-room",
+        name: "Build Room",
+        mode: "code",
+        preset: "build-room",
+      },
+      {
+        id: "image-gen",
+        name: "ImageGen",
+        mode: "idle",
+        preset: "image-gen",
+      },
     ]);
   });
 
@@ -760,6 +1211,12 @@ describe("per-room project config", () => {
     const payload = decodeCrewInvite(encodeCrewInvite(crew));
     expect(payload?.channels).toEqual([
       { id: "web", name: "Web", mode: "code" },
+      {
+        id: "image-gen",
+        name: "ImageGen",
+        mode: "idle",
+        preset: "image-gen",
+      },
     ]);
   });
 });

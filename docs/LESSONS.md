@@ -126,11 +126,20 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   when opening Connections and resume on close; corrupt records fail soft to
   “show again”. Use `public/onboarding/{welcome,ai,build}.webp` with bundled
   fallback.
-- **Room defaults are General/Hangout/AFK; presets are additive.** Existing
-  crews stay untouched and `Channel.preset` must survive storage, invites, and
-  `crewRooms`. Disable Watch Party honestly: screen-share audio is video-only
-  right now (`screensharevideoonly`) — show a Soon card rather than shipping a
-  broken room. Number duplicate preset names (`Game Night 2`).
+- **Room defaults are General/Hangout/AFK/Build Room (code) + ImageGen (idle,
+  AI image chat); presets are additive.** Build Room is where the crew's
+  AI/build work lives and ImageGen is the chat-only AI image room, so both are
+  defaults for new crews and a load/upsert migration adds missing ones to
+  existing crews/invites. Skip Build Room when any `mode:"code"` channel or
+  `build-room` preset exists; skip ImageGen when any `image-gen` preset or
+  normalized `imagegen`/`image gen` room name exists in
+  `channels`+`customChannels`; suffix default ids when an unrelated room owns
+  `build-room`/`image-gen`; keep `customChannels` untouched and reuse the
+  legacy Voice strip without re-adding Voice. `Channel.preset` must survive
+  storage, invites, and `crewRooms`. Disable Watch Party honestly:
+  screen-share audio is video-only right now (`screensharevideoonly`) — show a
+  Soon card rather than shipping a broken room. Number duplicate preset names
+  (`Game Night 2`, `Build Room 2`, `ImageGen 2`).
 - **Project join onboarding offers a clone, not a dead end.** Main-process
   folder picker + fixed-argv `git clone -- <url> <dest>` with
   `GIT_TERMINAL_PROMPT=0` and fixed error copy (never raw stderr), auto-bind on

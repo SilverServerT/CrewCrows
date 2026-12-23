@@ -53,6 +53,14 @@ export const ROOM_PRESETS: readonly RoomPresetDefinition[] = [
     description: "Code room with live preview and shared agent.",
   },
   {
+    id: "image-gen",
+    label: "ImageGen",
+    defaultName: "ImageGen",
+    mode: "idle",
+    icon: "🎨",
+    description: "Chat-only room for AI image generation and sharing images.",
+  },
+  {
     id: "custom",
     label: "Custom",
     defaultName: "",
@@ -66,6 +74,7 @@ const CHANNEL_PRESET_IDS: readonly ChannelPreset[] = [
   "game-night",
   "watch-party",
   "build-room",
+  "image-gen",
 ];
 
 export function isChannelPreset(value: unknown): value is ChannelPreset {
