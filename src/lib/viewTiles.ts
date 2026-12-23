@@ -38,7 +38,7 @@ export type TileSlot = {
   streamID: string;
   label?: string;
   isSelf: boolean;
-  /** Last known video presence (director `videoVisible`; `selfVideoOn` for self). */
+  /** Last known video presence from the stage, director or local camera toggle. */
   videoOn: boolean;
   /** Peer currently present in the channel (vs. absent/reloading). */
   present: boolean;
@@ -101,6 +101,23 @@ export function buildScreenFeedUrl(opts: {
 /** A tile iframe mounts only while the peer is present with video on. */
 export function tileShouldMount(slot: TileSlot): boolean {
   return slot.videoOn && slot.present;
+}
+
+/** VDO positions are percentages. A muted camera keeps its row. */
+export function stackLayout(slots: TileSlot[]) {
+  if (!slots.length) return false;
+  const colors = ["#4fd39f", "#7fb0ff", "#c39aff", "#ffc46b"];
+  // The four bands in cam-slots.webp are spaced 505px apart on a 1020x2040 image.
+  return Object.fromEntries(
+    slots.map((slot, index) => [
+      slot.streamID,
+      {
+        x: 2, y: 1.2 + index * 24.7, w: 96, h: 23.8, margin: 0, cover: true,
+        text: String(index + 1), textBackground: colors[index],
+        textColor: "#04120c", textPosition: "19px", fontSize: "12px",
+      },
+    ]),
+  );
 }
 
 function hasVideoFlag(

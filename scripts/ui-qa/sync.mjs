@@ -73,17 +73,14 @@ Scenarios:
   sync-agent-rename       Peer A shares a named agent, renames its connection
                           agentName, and Peer B replaces the old name with the
                           same single shared agent (stable connection id)
-  sync-two-camera-layout  Both peers enable fake cameras; Peer A's stack
-                          splits into two equal live rows, Tiles layout shows
-                          two equal half-height tiles, and tile CSS resolves
-                          equal rows for 0/1/2/3/4 tiles
+  sync-two-camera-layout  Two camera rows over two crows in Stack, two equal
+                          half-height tiles in Tiles, and tile CSS for 0-4 tiles
   sync-peer-tiles         (optional, requires --peer-tiles) Remote camera tile
                           appears in Peer A's Tiles layout grid and its rows
                           adapt to the live tile count
   sync-single-camera-layout
                           (optional, requires --peer-tiles) A single remote
-                          camera fills Peer A's stack stage instead of a
-                          short strip
+                          camera covers only the first crow in Stack
 
 The suite always starts its own private Xvfb display and two isolated HOME
 profiles with fake media devices. It never attaches to the live app profile,
@@ -806,6 +803,9 @@ function diffPixelBounds(aBuf, bBuf, tolerance = 30) {
   }
   const { width, height } = a;
   let changed = 0;
+  // Allow a few pixels of scaling and shadow at the edge of each crow row
+  // when the artwork moves from the parent overlay into the iframe.
+  const rowChanges = [0, 0, 0, 0];
   let minX = width;
   let maxX = -1;
   let minY = height;
@@ -821,6 +821,7 @@ function diffPixelBounds(aBuf, bBuf, tolerance = 30) {
       );
       if (d > tolerance) {
         changed++;
+        rowChanges[Math.floor((y * 4) / height)]++;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -837,6 +838,7 @@ function diffPixelBounds(aBuf, bBuf, tolerance = 30) {
     height,
     changedPixels: changed,
     changedPct: (changed / total) * 100,
+    rowChangePct: rowChanges.map((count) => (count * 400) / total),
     bbox: maxX >= 0 ? { x: minX, y: minY, width: bboxW, height: bboxH } : null,
     bboxWidthPct: (bboxW / width) * 100,
     bboxHeightPct: (bboxH / height) * 100,
@@ -889,7 +891,7 @@ function cameraGreenCoverage(buf) {
  * must show a low-green gap (the dark grid gap between holders/tiles). This
  * distinguishes real N-row splitting from a single camera stretched full-height.
  */
-function cameraGreenRowAnalysis(buf, expectedRows) {
+function cameraGreenRowAnalysis(buf, expectedRows, totalRows = expectedRows) {
   const img = decodePng(buf);
   const { width, height, channels, data } = img;
   const rowFrac = new Float64Array(height);
@@ -922,10 +924,10 @@ function cameraGreenRowAnalysis(buf, expectedRows) {
   for (let i = 0; i < expectedRows; i++) {
     // Sample the central 60% of each row band so the inter-row gaps do not
     // dilute the coverage measurement.
-    const top = Math.max(0, Math.floor(((i + 0.2) * height) / expectedRows));
+    const top = Math.max(0, Math.floor(((i + 0.2) * height) / totalRows));
     const bottom = Math.min(
       height,
-      Math.floor(((i + 0.8) * height) / expectedRows),
+      Math.floor(((i + 0.8) * height) / totalRows),
     );
     let sum = 0;
     let samples = 0;
@@ -945,7 +947,7 @@ function cameraGreenRowAnalysis(buf, expectedRows) {
   }
   const boundaries = [];
   for (let k = 1; k < expectedRows; k++) {
-    const expectedY = (k / expectedRows) * height;
+    const expectedY = (k / totalRows) * height;
     const radius = Math.max(4, Math.round(height * 0.045));
     const from = Math.max(0, Math.floor(expectedY - radius));
     const to = Math.min(height - 1, Math.ceil(expectedY + radius));
@@ -972,10 +974,12 @@ function cameraGreenRowAnalysis(buf, expectedRows) {
   const greenPct = (greenCount / (width * height)) * 100;
   const bboxWidthPct = (bboxW / width) * 100;
   const bboxHeightPct = (bboxH / height) * 100;
+  const cameraFraction = expectedRows / totalRows;
   const ok =
-    greenPct >= 45 &&
+    greenPct >= 45 * cameraFraction &&
     bboxWidthPct >= 80 &&
-    bboxHeightPct >= 75 &&
+    bboxHeightPct >= 75 * cameraFraction &&
+    bboxHeightPct <= 100 * cameraFraction + 3 &&
     bands.every((b) => b.meanGreenPct >= 50) &&
     boundaries.every((b) => b.minGreenPct <= 15 && b.lowRows >= 3);
   return {
@@ -995,7 +999,7 @@ function cameraGreenRowAnalysis(buf, expectedRows) {
  * Poll the peer's .stage screenshot until it shows N stable green camera rows.
  * Used for stack layouts where the VDO grid is a cross-origin iframe.
  */
-async function waitForGreenStageRows(cdp, expectedRows, timeoutMs = 30000) {
+async function waitForGreenStageRows(cdp, expectedRows, timeoutMs = 30000, totalRows = expectedRows) {
   const started = Date.now();
   let shot = null;
   let analysis = null;
@@ -1003,7 +1007,7 @@ async function waitForGreenStageRows(cdp, expectedRows, timeoutMs = 30000) {
   while (Date.now() < started + timeoutMs) {
     const next = await captureElement(cdp, ".stage");
     if (next) {
-      const nextAnalysis = cameraGreenRowAnalysis(next.buf, expectedRows);
+      const nextAnalysis = cameraGreenRowAnalysis(next.buf, expectedRows, totalRows);
       shot = next;
       analysis = nextAnalysis;
       if (nextAnalysis.ok) {
@@ -1964,9 +1968,11 @@ const SCENARIOS = [
   {
     id: "sync-two-camera-layout",
     title:
-      "Both peers enable fake cameras: Peer A's stack splits into two equal live rows and Tiles layout shows two half-height tiles",
+      "Stack shows two camera rows over two crows and Tiles shows two half-height tiles",
     async run(ctx) {
       await pairFresh(ctx, { layoutA: "stack" });
+      const empty = await captureElement(ctx.cdpA, ".stage");
+      if (!empty) throw new Error("Missing empty camera stage");
 
       // Enable both cameras (A self + B remote). A enabling its camera
       // reloads A's guest iframe to publish, so wait until the stage settles.
@@ -1977,7 +1983,7 @@ const SCENARIOS = [
         label: "A",
       });
 
-      const stack = await waitForGreenStageRows(ctx.cdpA, 2, 35000);
+      const stack = await waitForGreenStageRows(ctx.cdpA, 2, 35000, 4);
       if (!stack.shot) {
         throw new Error("Peer A .stage not found for two-camera stack layout");
       }
@@ -1989,7 +1995,7 @@ const SCENARIOS = [
       ctx.check(
         assert(
           Boolean(stack.analysis?.ok),
-          "Peer A stack shows two live camera rows (top and bottom green, gap at mid-stage)",
+          "Peer A stack shows two quarter-height cameras with a gap between them",
           {
             elapsedMs: stack.elapsedMs,
             analysis: stack.analysis,
@@ -2000,176 +2006,12 @@ const SCENARIOS = [
         ),
       );
 
-      // The adaptive stack rule lives in the VDO theme CSS carried in the
-      // iframe URL's base64css param: verify it is present (1..N equal rows
-      // via grid-auto-rows once any live holder exists, 4 crow rows when 0).
-      const stackTheme = JSON.parse(
-        await ctx.cdpA.eval(
-          `JSON.stringify((() => {
-            const frame = document.querySelector(".stage .stage__frame");
-            const src = frame ? frame.getAttribute("src") : "";
-            let css = "";
-            try {
-              const u = new URL(src, location.href);
-              css = atob(u.searchParams.get("base64css") || "");
-            } catch {}
-            const layoutStart = css.indexOf("#gridlayout{display:grid!important;");
-            return {
-              cssLength: css.length,
-              layoutCss: layoutStart >= 0 ? css.slice(layoutStart) : "",
-              hasFixedFourRows: css.includes(
-                "#gridlayout{grid-template-rows:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}",
-              ),
-              hasAdaptiveRule: css.includes(
-                "#gridlayout:has(>.container_holder_video ~ .container_holder_video){grid-template-rows:none}",
-              ),
-              hasAutoRowUnit: css.includes("grid-auto-rows:minmax(0,1fr)"),
-              hasHolderHeight: css.includes(
-                ".container_holder_video{height:100%!important}",
-              ),
-              hasSingleColumn: css.includes(
-                "grid-template-columns:minmax(0,1fr)",
-              ),
-            };
-          })())`,
-        ),
-      );
+      const lowerRows = diffPixelBounds(empty.buf, stack.shot.buf);
       ctx.check(
         assert(
-          stackTheme.cssLength > 0 &&
-            stackTheme.hasFixedFourRows &&
-            stackTheme.hasAdaptiveRule &&
-            stackTheme.hasAutoRowUnit &&
-            stackTheme.hasHolderHeight &&
-            stackTheme.hasSingleColumn,
-          "Stack theme CSS keeps 0-1 holders at 4 fixed rows (single camera in row 1) and splits 2..N holders into equal auto rows",
-          {
-            cssLength: stackTheme.cssLength,
-            layoutCssLength: stackTheme.layoutCss.length,
-            hasFixedFourRows: stackTheme.hasFixedFourRows,
-            hasAdaptiveRule: stackTheme.hasAdaptiveRule,
-            hasAutoRowUnit: stackTheme.hasAutoRowUnit,
-            hasHolderHeight: stackTheme.hasHolderHeight,
-            hasSingleColumn: stackTheme.hasSingleColumn,
-          },
-        ),
-      );
-
-      // Exercise the shipped stack theme CSS in an isolated shadow-root
-      // fixture (3/4 live peers would mean 4 heavy Electron instances) to
-      // prove 1/2/3/4 holders become equal 1/N stage rows and 0 holders keeps
-      // the fixed 4 crow rows.
-      const stackFixture = JSON.parse(
-        await ctx.cdpA.eval(
-          `JSON.stringify((() => {
-            const layoutCss = ${JSON.stringify(stackTheme.layoutCss)};
-            const host = document.createElement("div");
-            host.style.cssText =
-              "position:fixed;left:-9999px;top:0;width:600px;height:400px;pointer-events:none";
-            const shadow = host.attachShadow({ mode: "open" });
-            const style = document.createElement("style");
-            style.textContent =
-              ":host{display:block;width:600px;height:400px}" + layoutCss;
-            const grid = document.createElement("div");
-            grid.id = "gridlayout";
-            shadow.append(style, grid);
-            document.body.appendChild(host);
-            const out = {};
-            for (const holdersCount of [0, 1, 2, 3, 4]) {
-              grid.innerHTML = "";
-              for (let i = 0; i < holdersCount; i++) {
-                const holder = document.createElement("div");
-                holder.className = "container_holder_video";
-                const inner = document.createElement("div");
-                inner.className = "holder";
-                holder.appendChild(inner);
-                grid.appendChild(holder);
-              }
-              const gcs = getComputedStyle(grid);
-              const gr = grid.getBoundingClientRect();
-              const gap = parseFloat(gcs.rowGap) || 0;
-              const padTop = parseFloat(gcs.paddingTop) || 0;
-              const padBottom = parseFloat(gcs.paddingBottom) || 0;
-              const explicitRows = gcs.gridTemplateRows
-                .trim()
-                .split(/\\s+/)
-                .map(parseFloat)
-                .filter(Number.isFinite);
-              const holders = [...grid.children].map((el) => {
-                const r = el.getBoundingClientRect();
-                return { x: r.x, y: r.y, width: r.width, height: r.height };
-              });
-              const expectedHeight =
-                holdersCount > 0
-                  ? (gr.height - padTop - padBottom - (holdersCount - 1) * gap) /
-                    holdersCount
-                  : null;
-              out[String(holdersCount)] = {
-                gridHeight: gr.height,
-                gap,
-                padTop,
-                padBottom,
-                explicitRows,
-                holders,
-                expectedHeight,
-              };
-            }
-            host.remove();
-            return out;
-          })())`,
-        ),
-      );
-      const stackFixtureOk = (() => {
-        const zero = stackFixture["0"];
-        if (
-          !zero ||
-          zero.explicitRows.length !== 4 ||
-          !near(zero.explicitRows[0], zero.explicitRows[3], 1.5)
-        ) {
-          return false;
-        }
-        // Single live holder: fixed 4-row grid remains; tile occupies row 1
-        // (one quarter row) and leaves rows 2-4 for the parent crow backdrop.
-        const one = stackFixture["1"];
-        if (!one || one.holders.length !== 1) return false;
-        if (one.explicitRows.length !== 4) return false;
-        const singleRowHeight =
-          (one.gridHeight - one.padTop - one.padBottom - 3 * one.gap) / 4;
-        const single = one.holders[0];
-        if (!near(single.height, singleRowHeight, 2)) return false;
-        if (single.height >= one.gridHeight * 0.35) return false;
-        if (!near(single.height, one.explicitRows[0], 2)) return false;
-        for (const n of [2, 3, 4]) {
-          const entry = stackFixture[String(n)];
-          if (!entry || entry.holders.length !== n) return false;
-          if (!entry.expectedHeight || entry.expectedHeight <= 0) return false;
-          const top = entry.holders[0];
-          for (let i = 0; i < n; i++) {
-            const tile = entry.holders[i];
-            if (!near(tile.height, entry.expectedHeight, 2)) return false;
-            if (!near(tile.width, top.width, 1)) return false;
-            if (!near(tile.x, top.x, 1)) return false;
-            if (i > 0) {
-              const prev = entry.holders[i - 1];
-              if (!near(tile.y, prev.y + prev.height + entry.gap, 2)) {
-                return false;
-              }
-            }
-          }
-          const sum =
-            entry.holders.reduce((acc, h) => acc + h.height, 0) +
-            (n - 1) * entry.gap +
-            entry.padTop +
-            entry.padBottom;
-          if (!near(sum, entry.gridHeight, 3)) return false;
-        }
-        return true;
-      })();
-      ctx.check(
-        assert(
-          stackFixtureOk,
-          "Stack theme CSS fixture keeps single-holder camera in row 1 of 4 fixed rows and splits 2/3/4 holders into equal rows",
-          stackFixture,
+          lowerRows.sameSize && lowerRows.rowChangePct.slice(2).every((pct) => pct < 8),
+          "Rows 3 and 4 still match the empty crow backdrop",
+          lowerRows,
         ),
       );
 
@@ -2620,20 +2462,6 @@ const SCENARIOS = [
       fs.writeFileSync(afterPath, afterShot.buf);
 
       const green = cameraGreenCoverage(afterShot.buf);
-      const rowBackdropInfo = JSON.parse(
-        await ctx.cdpA.eval(
-          `JSON.stringify((() => {
-            const root = document.querySelector(".stage__row-backdrop");
-            const rows = root ? [...root.querySelectorAll(".stage__row-bg")].map((el) => {
-              const r = el.getBoundingClientRect();
-              return { top: r.top, height: r.height, width: r.width, bg: getComputedStyle(el).backgroundImage.slice(0, 30) };
-            }) : [];
-            const stage = document.querySelector(".stage");
-            const sr = stage ? stage.getBoundingClientRect() : null;
-            return { present: Boolean(root), rows, stage: sr ? { top: sr.top, height: sr.height } : null };
-          })())`,
-        ),
-      );
       ctx.check(
         assert(
           Boolean(diff) &&
@@ -2643,9 +2471,7 @@ const SCENARIOS = [
             green.bboxHeightPct >= 10 &&
             green.bboxHeightPct <= 35 &&
             green.bboxWidthPct >= 65 &&
-            rowBackdropInfo.present &&
-            rowBackdropInfo.rows.length === 3 &&
-            rowBackdropInfo.rows.every((r) => /url\(/.test(r.bg)),
+            diff.rowChangePct.slice(1).every((pct) => pct < 8),
           "Single remote camera stays in row 1 over 3 crow backdrop rows",
           {
             elapsedMs,

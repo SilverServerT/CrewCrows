@@ -115,6 +115,7 @@ import {
 } from "../lib/agentAvailability";
 import { AgentsRoom } from "./AgentsRoom";
 import type { Session } from "../lib/invite";
+import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import { clearSession, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
@@ -159,6 +160,7 @@ import {
 } from "../lib/uiSounds";
 import {
   reconcileTileSlots,
+  stackLayout,
   TILE_ABSENT_GRACE_MS,
   type TileSlot,
 } from "../lib/viewTiles";
@@ -431,6 +433,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [selfLevelId, setSelfLevelId] = useState<string | null>(null);
 
   const [channel, setChannel] = useState<Channel | null>(null);
+  const cameraStack = layoutPreset === "stack" && channel?.mode === "video";
+  const [cameraStreamId, setCameraStreamId] = useState<string | null>(null);
   // Mic starts muted on every fresh join; the user unmutes explicitly.
   const [micMuted, setMicMuted] = useState(true);
   // Incoming call audio (speaker/headphones) mute preference, persisted.
@@ -928,25 +932,26 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       ? selfLevelId
       : null);
 
-  // `tiles` slot registry: recomputed from visible peers + director
-  // video presence whenever either changes (and on cam/share toggles
-  // for the self seat). Self video state comes from camEnabled /
-  // shareJoin, not the director flag (see viewTiles.ts). Leaving a
-  // channel clears the registry in leaveChannel/joinChannel below.
+  // Stack and Tiles share the slot registry and its guest-reload grace
+  // period. Leaving or changing channels clears the registry.
   // The update is deferred a tick so the registry state lands after
   // the peers/presence commit that triggered it, not mid-effect.
   useEffect(() => {
     if (!channel) return;
     const now = Date.now();
-    const peersForTiles = visiblePeers
-      .filter((p): p is typeof p & { streamID: string } => Boolean(p.streamID))
-      .map((p) => ({ streamID: p.streamID, label: p.label }));
+    const peersForTiles = (cameraStack ? visibleHumanPeers : visiblePeers)
+      .filter((p): p is VdoPeer & { streamID: string } => Boolean(p.streamID));
+    // A disabled camera track can still be visible to the presence director.
+    // The stage knows which of its received tracks are actually unmuted.
+    const videoByStream = cameraStack
+      ? Object.fromEntries(peersForTiles.map((p) => [p.streamID, !!p.videoOn]))
+      : presenceStreamVideo;
     const timer = window.setTimeout(() => {
       setTileSlots((prev) =>
         reconcileTileSlots(prev, {
           peers: peersForTiles,
-          videoByStream: presenceStreamVideo,
-          selfStreamID: selfTileStreamId,
+          videoByStream,
+          selfStreamID: cameraStack ? cameraStreamId : selfTileStreamId,
           selfLabel: session.displayName,
           selfVideoOn: camEnabled,
           now,
@@ -954,7 +959,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       );
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [channel, visiblePeers, presenceStreamVideo, selfTileStreamId, camEnabled, session.displayName]);
+  }, [channel, visiblePeers, visibleHumanPeers, presenceStreamVideo, selfTileStreamId, camEnabled, session.displayName, cameraStack, cameraStreamId]);
+
+  // Send a new layout only when a seat changes, not on every presence poll.
+  const stackLayoutRef = useRef<ReturnType<typeof stackLayout>>(false);
+  useEffect(() => {
+    if (!cameraStack) {
+      stackLayoutRef.current = false;
+      return;
+    }
+    const layout = legacyScreenShareActive ? false : stackLayout(tileSlots);
+    if (JSON.stringify(layout) === JSON.stringify(stackLayoutRef.current)) return;
+    stackLayoutRef.current = layout;
+    bridgeRef.current?.send({ layout });
+  }, [cameraStack, tileSlots, legacyScreenShareActive]);
 
   // Vacate absent slots promptly at grace expiry even when no peer /
   // presence update lands in between (presence polls are 8s apart).
@@ -3678,11 +3696,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     selectedCamRef.current = sel;
     appliedCamRef.current = null;
     persistCamSelection(sel);
-    if (deviceId && deviceId !== "default") {
+    if (deviceId && deviceId !== "default" && (!cameraStack || prefsRef.current.camEnabled)) {
       bridgeRef.current?.send({ changeVideoDevice: deviceId });
       appliedCamRef.current = deviceId;
     }
-  }, []);
+  }, [cameraStack]);
 
   const onTypingActivity = useCallback(() => {
     const now = Date.now();
@@ -3745,6 +3763,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setConnected(false);
     setPeers([]);
     setTileSlots([]);
+    setCameraStreamId(null);
     setLevels({});
     peerStreamIdsRef.current = new Set();
     selfLevelStreamIdRef.current = null;
@@ -3837,6 +3856,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       joinWatchdogFiredForRef.current = null;
       setPeers([]);
       setTileSlots([]);
+      setCameraStreamId(null);
       setLevels({});
       peerStreamIdsRef.current = new Set();
       selfLevelStreamIdRef.current = null;
@@ -4022,6 +4042,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       accent,
       light: resolvedTheme === "light",
       layout: layoutPreset,
+      cameraStack,
       audioDevice: micSelection?.deviceId ?? undefined,
       videoDevice: mainCamDeviceId,
       micEnabled,
@@ -4048,7 +4069,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setInlineReloadNonce((n) => n + 1);
       }
     });
-  }, [accent, audioFilters, camEnabled, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, mainCamDeviceId, stagePopped, videoAspect, videoQuality]);
+  }, [accent, audioFilters, camEnabled, cameraStack, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, mainCamDeviceId, stagePopped, videoAspect, videoQuality]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -4068,6 +4089,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         accent,
         light: resolvedTheme === "light",
         layout: layoutPreset,
+        cameraStack,
         audioDevice: micSelection?.deviceId ?? undefined,
         videoDevice:
           overrides.videoDevice === undefined
@@ -4098,6 +4120,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       resolvedTheme,
       audioFilters,
       camEnabled,
+      cameraStack,
       channel,
       crew.password,
       crew.room,
@@ -4259,6 +4282,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     appliedMicRef.current = null;
     appliedCamRef.current = null;
     const handlers = {
+      onCameraStream: cameraStack ? setCameraStreamId : undefined,
       onPeers: (next: VdoPeer[]) => {
         if (next.length > 0) setConnected(true);
         // Hide our own presence-director observer from the member list.
@@ -4515,6 +4539,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             // Cache is best-effort.
           }
           const physical = cams.filter((d) => !isVirtualCamera(d.label));
+          // Changing devices starts a track. Keep camera-off joins audio-only
+          // and let the camera toggle load the selected device when enabled.
+          const applyCamera = !cameraStack || prefsRef.current.camEnabled;
           const stored = selectedCamRef.current;
           if (stored && isVirtualCamera(stored.label)) {
             selectedCamRef.current = null;
@@ -4539,7 +4566,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               setCamSelection(adopted);
               persistCamSelection(adopted);
             }
-            if (appliedCamRef.current !== effective.deviceId) {
+            if (applyCamera && appliedCamRef.current !== effective.deviceId) {
               bridgeRef.current?.send({
                 changeVideoDevice: effective.deviceId,
               });
@@ -4559,7 +4586,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               selectedCamRef.current = adopted;
               setCamSelection(adopted);
               persistCamSelection(adopted);
-              if (appliedCamRef.current !== preferred.deviceId) {
+              if (applyCamera && appliedCamRef.current !== preferred.deviceId) {
                 bridgeRef.current?.send({
                   changeVideoDevice: preferred.deviceId,
                 });
@@ -4649,6 +4676,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       },
       onJoinedRoom: () => {
         setConnected(true);
+        if (cameraStack) {
+          // Camera and mic switches reload the iframe, even when the row IDs stay the same.
+          bridgeRef.current?.send({
+            style: `body#main{background:url("${camSlotsBackdrop}") center/100% 100% no-repeat!important}`,
+            layout: stackLayoutRef.current,
+          });
+        }
         // Catch up the active channel's text chat from connected peers.
         requestChatSync(channel.id, { coalesce: true });
         // Announce the room catalog (rooms + per-room project configs) so
@@ -4759,6 +4793,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     replaceChatImage,
     upgradeChatUid,
     channel,
+    cameraStack,
     notify,
     stagePopped,
     desktop,
@@ -4894,6 +4929,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           accent,
           light: resolvedTheme === "light",
           layout: layoutPreset,
+          cameraStack,
           audioDevice: micSelection?.deviceId ?? undefined,
           videoDevice: mainCamDeviceId,
           micEnabled,
@@ -5544,11 +5580,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   channel &&
                     !camEnabled &&
                     !legacyScreenShareActive &&
-                    (!connected ||
+                    (cameraStack || !connected ||
                       (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                 )}
                 singleRowBackdrop={Boolean(
-                  channel && !legacyScreenShareActive,
+                  channel && !cameraStack && !legacyScreenShareActive,
                 )}
               />
             )}

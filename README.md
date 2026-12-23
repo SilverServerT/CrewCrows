@@ -198,12 +198,10 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 
 ### Stage & media
 
-- **Adaptive crow stage** — Stack / Grid 2×2 / Single-row / featured Tiles
-  layouts; Stack keeps the 4-crow backdrop/4 rows with no live cameras and
-  expands 1 live camera to fill the stage (2–4 split equal rows), tiles split
-  equally via `data-tile-count`; per-tile placeholder crows when a camera is
-  off, backdrop hidden behind live video, pop-out floating stage,
-  always-on-top pin, system tray, and join/mention notifications
+- **Crow stage** keeps four fixed rows in Stack for video rooms. Turn off
+  a camera to reveal the crow in its row. You can also choose Grid 2×2,
+  Single row or Tiles, pop out the stage and pin it above other windows.
+  The desktop app includes a system tray and join and mention notifications.
 - **Quick recovery** — a manual Retry appears in the control bar after 7s stuck
   connecting (remounts the guest; the 20s auto-watchdog remains)
 - **Screenshare + OBS fallback** — native VDO screenshare via a separate screen

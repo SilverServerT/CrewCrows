@@ -151,8 +151,10 @@ export type BuildVdoUrlOptions = {
   accent?: string;
   /** Light stage background when true (default dark). */
   light?: boolean;
-  /** Mixer layout preset id (see LAYOUT_PRESETS); app-side CSS grid. */
+  /** Mixer layout preset id (see LAYOUT_PRESETS). */
   layout?: string;
+  /** Embedded video Stack uses the iframe mixer and a bundled backdrop. */
+  cameraStack?: boolean;
   /**
    * Join as a screen-share publisher (&screenshare autostart) instead of
    * the webcam autostart. Dedicated screen guests use the same param via
@@ -180,38 +182,41 @@ export type VdoDevice = {
   label: string;
 };
 
-/**
- * Crew theme injected into the VDO.Ninja iframe page via `&base64css=`
- * (parent-page CSS cannot cross into the cross-origin iframe). Targets
- * VDO's documented mixer classes: `.holder`, `.video-label`,
- * `video[data-speaking]`. Palette matches src/index.css.
- */
-export const VDO_THEME_CSS = `
+const COMMON_THEME_CSS = `
 body{background:#14211c!important}
 #main,.main,#videos,.videoContainer{background:#14211c!important}
+.holder>video{border:2px solid #3dba8c73!important;border-radius:14px;background:transparent!important}
+.holder::after{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:2;background:linear-gradient(180deg,transparent 55%,#0309077a)}
+video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!important;outline-offset:-3px;box-shadow:0 0 0 2px #3dba8c59,0 0 20px #3dba8c80!important}
+.video-label{z-index:5;background:linear-gradient(180deg,#182c24f0,#0e1a15f0)!important;color:#e8f2ed!important;border:1px solid #b4d2c629!important;border-radius:8px!important;padding:5px 10px!important;font-family:Fredoka,system-ui,-apple-system,'Segoe UI',sans-serif!important;font-weight:600}
+.video-label>span:nth-child(2){color:#9bb5aa!important}
+.video-label::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#3dba8c;margin-right:6px;vertical-align:1px}
+`.trim();
+
+export const VDO_THEME_CSS = COMMON_THEME_CSS + `
 #videos,#gridlayout{counter-reset:crew-tile}
 .holder{position:relative;counter-increment:crew-tile;border-radius:14px;box-shadow:0 8px 24px #00000059;background:#0f1e18 url("${slot1}") center/cover no-repeat!important}
 .container_holder_video:nth-child(4n+2) .holder{background-image:url("${slot2}")!important}
 .container_holder_video:nth-child(4n+3) .holder{background-image:url("${slot3}")!important}
 .container_holder_video:nth-child(4n+4) .holder{background-image:url("${slot4}")!important}
-.holder>video{border:2px solid #3dba8c73!important;border-radius:14px;background:transparent!important}
-.holder::after{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:2;background:linear-gradient(180deg,transparent 55%,#0309077a)}
 .holder::before{content:counter(crew-tile);position:absolute;top:8px;left:8px;z-index:6;min-width:22px;height:22px;padding:0 6px;display:grid;place-items:center;border-radius:999px;background:linear-gradient(135deg,#4fd39f,#2f9a74);color:#04120c;font-size:12px;font-weight:800;line-height:1;box-shadow:0 2px 8px #00000073}
 .container_holder_video:nth-child(4n+2) .holder::before{background:linear-gradient(135deg,#7fb0ff,#4d84e8);color:#061224}
 .container_holder_video:nth-child(4n+3) .holder::before{background:linear-gradient(135deg,#c39aff,#8b5ce8);color:#170b2e}
 .container_holder_video:nth-child(4n+4) .holder::before{background:linear-gradient(135deg,#ffc46b,#e08a2e);color:#2b1602}
-video[data-speaking="1"],video[data-speaking="2"]{outline:3px solid #3dba8c!important;outline-offset:-3px;box-shadow:0 0 0 2px #3dba8c59,0 0 20px #3dba8c80!important}
-.video-label{z-index:5;background:linear-gradient(180deg,#182c24f0,#0e1a15f0)!important;color:#e8f2ed!important;border:1px solid #b4d2c629!important;border-radius:8px!important;padding:5px 10px!important;font-family:Fredoka,system-ui,-apple-system,'Segoe UI',sans-serif!important;font-weight:600}
-.video-label>span:nth-child(2){color:#9bb5aa!important}
-.video-label::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#3dba8c;margin-right:6px;vertical-align:1px}
 .container_holder_video:nth-child(4n+2) .video-label::before{background:#4da3e8}
 .container_holder_video:nth-child(4n+3) .video-label::before{background:#9b7bea}
 .container_holder_video:nth-child(4n+4) .video-label::before{background:#e8a33d}
 `.trim();
 
+// The layout supplies each camera's row number, even when earlier rows are empty.
+const CAMERA_STACK_CSS = COMMON_THEME_CSS + `
+.holder{box-shadow:0 8px 24px #00000059}
+.textOverlay{left:8px;width:34px!important;height:22px;padding:0!important;display:grid;place-items:center;border-radius:999px;font-weight:800;line-height:1;box-shadow:0 2px 8px #00000073;pointer-events:none}
+`.trim();
+
 /**
- * Mixer layout presets, applied as CSS grid overrides on #gridlayout
- * in the injected theme (the app owns layout; VDO's &rows= is unused).
+ * The embedded video Stack uses the iframe layout API. Other mixer
+ * presets and standalone links use CSS grid overrides on #gridlayout.
  */
 export const LAYOUT_PRESETS = [
   { id: "stack", label: "Stack" },
@@ -377,20 +382,17 @@ function layoutThemeCss(layoutId: string | undefined): string {
   );
 }
 
-/**
- * Full stage theme for a given accent/light combination. Shipped via
- * &base64css= (the only reliable way into the cross-origin iframe);
- * the four per-slot placeholder crows are 96px WebPs so the whole URL
- * stays well under nginx's ~8KB header limit (414 otherwise).
- */
+/** Keep only the small theme in the URL. Stack artwork travels separately. */
 export function buildVdoThemeCss(
   accentId = "green",
   light = false,
   layoutId?: string,
   hideSelfPreview = false,
+  cameraStack = false,
 ): string {
   const p = accentPreset(accentId);
-  let themed = VDO_THEME_CSS.replaceAll("rgba(61,186,140", `rgba(${p.rgb}`)
+  const css = cameraStack ? CAMERA_STACK_CSS : VDO_THEME_CSS;
+  let themed = css.replaceAll("rgba(61,186,140", `rgba(${p.rgb}`)
     .replaceAll("#4fd39f", p.light)
     .replaceAll("#2f9a74", p.strong)
     .replaceAll("#3dba8c", p.accent);
@@ -402,6 +404,7 @@ export function buildVdoThemeCss(
     ? backgroundVarsFor(p, "light")["--bg-deep"]
     : "#101814";
   if (pageBg) themed = themed.replaceAll("#14211c", pageBg);
+  if (cameraStack) return themed;
   // With the camera off, VDO still paints a black disabled self-preview
   // track over the tile; hide it so the slot placeholder crow shows.
   const selfPreviewCss = hideSelfPreview
@@ -452,13 +455,19 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
     (opts.channel.mode === "voice"
       ? opts.camEnabled !== true
       : opts.camEnabled === false);
-  // Theme travels via &base64css= — the only proven delivery into the
-  // cross-origin iframe (preload/insertCSS/CDP do not reach OOPIFs).
-  // Kept minimal on purpose: small theme + 96px slots, length-tested.
+  if (opts.cameraStack) {
+    // Native rows keep the first camera at quarter height even before the
+    // stream IDs arrive. The bridge sends the artwork and slot positions.
+    url.searchParams.set("rows", "4");
+    url.searchParams.set("style", "1");
+    url.searchParams.set("cover", "");
+    url.searchParams.set("margin", "5");
+    url.searchParams.set("rounded", "14");
+  }
   url.searchParams.set(
     "base64css",
     base64Encode(
-      buildVdoThemeCss(opts.accent, opts.light, opts.layout, camOff),
+      buildVdoThemeCss(opts.accent, opts.light, opts.layout, camOff, opts.cameraStack),
     ),
   );
   // Publisher-side video crop: aspect ratio crop and/or auto face crop.
@@ -1002,6 +1011,7 @@ export type VdoPeer = {
   label?: string;
   /** True once a view/push connection exists (vs. signaling placeholder). */
   connected: boolean;
+  videoOn?: boolean;
 };
 
 type PeerState = {
@@ -1010,6 +1020,8 @@ type PeerState = {
   label?: string;
   view: boolean;
   push: boolean;
+  videoTrack?: boolean;
+  videoMuted?: boolean;
 };
 
 export type VdoBridge = {
@@ -1026,6 +1038,8 @@ export type VdoBridge = {
 export type VdoBridgeHandlers = {
   onPeers?: (peers: VdoPeer[]) => void;
   onJoinedRoom?: () => void;
+  /** Track local and remote camera events for the embedded video Stack. */
+  onCameraStream?: (streamID: string) => void;
   /** Per-stream loudness levels (streamID -> 0..1), from `getLoudness` push. */
   onLevels?: (levels: Record<string, number>) => void;
   /** Media device list (from `getDeviceList` replies), unfiltered. */
@@ -1267,16 +1281,38 @@ export class VdoPeerTracker {
       return;
     }
 
+    if (action === "push-video-track" && typeof payload.streamID === "string") {
+      this.handlers.onCameraStream?.(payload.streamID);
+      return;
+    }
+
     const uuid = typeof payload.UUID === "string" ? payload.UUID : null;
     if (!uuid) return;
     const streamID =
       typeof payload.streamID === "string" ? payload.streamID : undefined;
+
+    if (
+      this.handlers.onCameraStream &&
+      (action === "new-video-track-added" || action === "remote-video-mute-state")
+    ) {
+      const peer = this.peers.get(uuid) ?? { uuid, view: false, push: false };
+      if (streamID) peer.streamID = streamID;
+      if (action === "new-video-track-added") peer.videoTrack = true;
+      else peer.videoMuted = payload.value === true;
+      this.peers.set(uuid, peer);
+      if (peer.view) this.emitPeers();
+      return;
+    }
 
     if (action === "view-connection" || action === "push-connection") {
       const direction = action === "view-connection" ? "view" : "push";
       const connected = payload.value === true;
       const peer = this.peers.get(uuid) ?? { uuid, view: false, push: false };
       peer[direction] = connected;
+      if (direction === "view" && !connected) {
+        delete peer.videoTrack;
+        delete peer.videoMuted;
+      }
       if (streamID) peer.streamID = streamID;
       if (!peer.view && !peer.push) {
         this.peers.delete(uuid);
@@ -1310,6 +1346,7 @@ export class VdoPeerTracker {
         streamID: p.streamID,
         label: p.label,
         connected: p.view || p.push,
+        ...(this.handlers.onCameraStream && { videoOn: p.view && !!p.videoTrack && !p.videoMuted }),
       })),
     );
   }

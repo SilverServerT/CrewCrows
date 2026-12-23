@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useRef, useState } from "react";
 import type { Channel } from "../config";
 import camOffBanner from "../assets/brand/cam-off-banner.webp";
-import camSlotsBackdrop from "../assets/brand/cam-slots.webp";
+import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import welcomeCard from "../assets/brand/welcome-card.webp";
 import {
   buildTileUrl,
@@ -26,10 +26,7 @@ type Props = {
   frameKey?: string | number;
   /** No cameras connected: show the 4callers stack as the stage background. */
   showSlotsBg?: boolean;
-  /**
-   * Stack layout: with exactly one live camera, show crow rows 2-4 behind
-   * the single tile's top-row slot instead of filling the whole stage.
-   */
+  /** Parent overlay for layouts without the in-frame Stack backdrop. */
   singleRowBackdrop?: boolean;
   /**
    * `tiles` layout preset: the group guest becomes a hidden offscreen
@@ -118,10 +115,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     ? tileSlots.findIndex((slot) => isScreenShareLabel(slot.label))
     : -1;
   const hasScreenTile = firstScreenIndex >= 0;
-  // Stack layout: 0 live cameras -> full 4-crow backdrop; 1 live camera ->
-  // VDO keeps 4 fixed rows so the tile sits in row 1 while parent crow rows
-  // 2-4 render underneath; 2+ live cameras -> VDO adapts equal rows and the
-  // parent backdrop is hidden.
+  // Stack draws the artwork inside the mixer as soon as a camera is live.
   const liveVideoCount = tileSlots.filter(
     (slot) => slot.videoOn && slot.present,
   ).length;
@@ -228,9 +222,6 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             allow="camera;microphone;fullscreen;display-capture;autoplay"
             allowFullScreen
           />
-          {/* 0 live cameras: full 4-crow backdrop. 1 live camera: VDO keeps
-              the tile in row 1; overlay crow rows 2-4 in the empty grid rows.
-              2+ cameras: adaptive rows fill the stage, no backdrop. */}
           {showFullBackdrop ? (
             <img
               className="stage__slots-bg"
