@@ -170,6 +170,9 @@ export default [
           "visual-chat-cards-1440x900",
           ".chat__messages",
           "chat message list crop matches baseline",
+          // Small text crops vary slightly with host FreeType/font hinting
+          // (CI Ubuntu vs local); allow sub-pixel anti-aliasing drift.
+          { thresholdPct: 0.6 },
         ),
       );
       return { checks };

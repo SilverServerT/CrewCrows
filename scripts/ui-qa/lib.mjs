@@ -971,7 +971,7 @@ export async function captureElement(cdp, selector) {
  * Capture an element screenshot and compare/create its baseline.
  * Strict mode (CI or --strict-baselines) fails when a baseline is missing.
  */
-export async function compareBaseline(ctx, id, selector, checkName) {
+export async function compareBaseline(ctx, id, selector, checkName, options = {}) {
   const shot = await captureElement(ctx.cdp, selector);
   if (!shot) {
     return assert(false, checkName || `screenshot matches baseline (${id})`, {
@@ -1001,11 +1001,15 @@ export async function compareBaseline(ctx, id, selector, checkName) {
   }
   const baselineBuf = fs.readFileSync(baselinePath);
   const diff = diffPngs(baselineBuf, shot.buf);
-  const ok = diff.sameSize && diff.diffPct <= VISUAL_THRESHOLD_PCT;
+  const thresholdPct =
+    typeof options?.thresholdPct === "number" && options.thresholdPct > 0
+      ? options.thresholdPct
+      : VISUAL_THRESHOLD_PCT;
+  const ok = diff.sameSize && diff.diffPct <= thresholdPct;
   return assert(ok, checkName || "stage screenshot matches baseline", {
     diffPct: Number(diff.diffPct.toFixed(4)),
     changedPixels: diff.changedPixels,
-    thresholdPct: VISUAL_THRESHOLD_PCT,
+    thresholdPct,
     baseline: relBaseline,
     ...(diff.sameSize ? {} : { reason: diff.detail }),
   });

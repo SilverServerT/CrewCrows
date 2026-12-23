@@ -239,8 +239,8 @@ async function main() {
           artifacts.push(rel);
           return rel;
         },
-        baseline: (id, selector, checkName) =>
-          compareBaseline(ctx, id, selector, checkName),
+        baseline: (id, selector, checkName, options) =>
+          compareBaseline(ctx, id, selector, checkName, options),
       };
 
       let checks = [];
