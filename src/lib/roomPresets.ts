@@ -56,9 +56,10 @@ export const ROOM_PRESETS: readonly RoomPresetDefinition[] = [
     id: "image-gen",
     label: "ImageGen",
     defaultName: "ImageGen",
-    mode: "idle",
+    mode: "video",
     icon: "🎨",
-    description: "Chat-only room for AI image generation and sharing images.",
+    description:
+      "Room for AI image generation and sharing — chat, voice and camera available.",
   },
   {
     id: "custom",

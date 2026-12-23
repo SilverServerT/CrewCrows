@@ -43,11 +43,12 @@ describe("room preset definitions", () => {
     expect(imageGen).toMatchObject({
       label: "ImageGen",
       defaultName: "ImageGen",
-      mode: "idle",
+      mode: "video",
       icon: "🎨",
     });
     expect(imageGen?.disabled).toBeFalsy();
     expect(imageGen?.description).toMatch(/image/i);
+    expect(imageGen?.description).toMatch(/voice.*camera/i);
 
     const watchParty = presetById("watch-party");
     expect(watchParty?.disabled).toBe(true);
@@ -90,10 +91,10 @@ describe("createRoomFromPreset", () => {
     });
   });
 
-  it("creates ImageGen as an idle chat room", () => {
+  it("creates ImageGen as a video room with voice and camera", () => {
     expect(createRoomFromPreset("image-gen", defaults)).toEqual({
       name: "ImageGen",
-      mode: "idle",
+      mode: "video",
       preset: "image-gen",
     });
   });
@@ -114,7 +115,7 @@ describe("createRoomFromPreset", () => {
     const second = createRoomFromPreset("image-gen", taken);
     expect(second).toEqual({
       name: "ImageGen 2",
-      mode: "idle",
+      mode: "video",
       preset: "image-gen",
     });
     const id = uniqueRoomId(second!.name, taken.map((c) => c.id));

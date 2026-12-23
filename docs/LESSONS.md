@@ -126,17 +126,20 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   when opening Connections and resume on close; corrupt records fail soft to
   “show again”. Use `public/onboarding/{welcome,ai,build}.webp` with bundled
   fallback.
-- **Room defaults are General/Hangout/AFK/Build Room (code) + ImageGen (idle,
-  AI image chat); presets are additive.** Build Room is where the crew's
-  AI/build work lives and ImageGen is the chat-only AI image room, so both are
-  defaults for new crews and a load/upsert migration adds missing ones to
-  existing crews/invites. Skip Build Room when any `mode:"code"` channel or
-  `build-room` preset exists; skip ImageGen when any `image-gen` preset or
-  normalized `imagegen`/`image gen` room name exists in
+- **Room defaults are General/Hangout/AFK/Build Room (code) + ImageGen (video,
+  AI image room); presets are additive.** AFK is the only muted/`idle` default
+  room; ImageGen supports chat, voice and camera like a normal video room.
+  Build Room is where the crew's AI/build work lives and ImageGen is the AI
+  image room, so both are defaults for new crews and a load/upsert migration
+  adds missing ones to existing crews/invites. Upgrade rooms with
+  `preset === "image-gen"` and old `mode:"idle"` to `video`; leave custom
+  non-preset idle rooms untouched. Skip Build Room when any `mode:"code"`
+  channel or `build-room` preset exists; skip ImageGen when any `image-gen`
+  preset or normalized `imagegen`/`image gen` room name exists in
   `channels`+`customChannels`; suffix default ids when an unrelated room owns
-  `build-room`/`image-gen`; keep `customChannels` untouched and reuse the
-  legacy Voice strip without re-adding Voice. `Channel.preset` must survive
-  storage, invites, and `crewRooms`. Disable Watch Party honestly:
+  `build-room`/`image-gen`; keep `customChannels` untouched otherwise and
+  reuse the legacy Voice strip without re-adding Voice. `Channel.preset` must
+  survive storage, invites, and `crewRooms`. Disable Watch Party honestly:
   screen-share audio is video-only right now (`screensharevideoonly`) — show a
   Soon card rather than shipping a broken room. Number duplicate preset names
   (`Game Night 2`, `Build Room 2`, `ImageGen 2`).

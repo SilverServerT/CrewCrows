@@ -54,7 +54,7 @@ describe("createCrew", () => {
       {
         id: "image-gen",
         name: "ImageGen",
-        mode: "idle",
+        mode: "video",
         preset: "image-gen",
       },
     ]);
@@ -357,7 +357,7 @@ describe("upsertCrew channel merge", () => {
       {
         id: "image-gen",
         name: "ImageGen",
-        mode: "idle",
+        mode: "video",
         preset: "image-gen",
       },
     ]);
@@ -387,7 +387,7 @@ describe("legacy default Voice room migration", () => {
   const defaultImageGen = {
     id: "image-gen",
     name: "ImageGen",
-    mode: "idle" as const,
+    mode: "video" as const,
     preset: "image-gen" as const,
   };
   const defaultFour: Channel[] = [
@@ -669,7 +669,7 @@ describe("default Build Room migration", () => {
   const imageGen = {
     id: "image-gen",
     name: "ImageGen",
-    mode: "idle" as const,
+    mode: "video" as const,
     preset: "image-gen" as const,
   };
   const baseThree: Channel[] = [
@@ -869,7 +869,7 @@ describe("default ImageGen migration", () => {
   const imageGen = {
     id: "image-gen",
     name: "ImageGen",
-    mode: "idle" as const,
+    mode: "video" as const,
     preset: "image-gen" as const,
   };
   const baseThree: Channel[] = [
@@ -900,6 +900,31 @@ describe("default ImageGen migration", () => {
     expect(crew?.channels).toEqual(baseFive);
   });
 
+  it("upgrades old preset image-gen idle rooms to video and leaves custom idle rooms alone", () => {
+    const channels: Channel[] = [
+      ...baseFour,
+      { id: "image-gen", name: "ImageGen", mode: "idle", preset: "image-gen" },
+    ];
+    const customChannels: Channel[] = [
+      { id: "pics", name: "Pictures", mode: "idle", preset: "image-gen" },
+      { id: "chill", name: "Chill", mode: "idle" },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([crewRecord({ channels, customChannels })]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual(baseFive);
+    expect(crew?.customChannels).toEqual([
+      { id: "pics", name: "Pictures", mode: "video", preset: "image-gen" },
+      { id: "chill", name: "Chill", mode: "idle" },
+    ]);
+    const saved = storage.getItem(CREWS_KEY) ?? "";
+    expect(saved).toContain('"id":"image-gen","name":"ImageGen","mode":"video"');
+    const second = loadCrews(storage);
+    expect(second).toEqual([crew]);
+    expect(storage.getItem(CREWS_KEY)).toBe(saved);
+  });
+
   it("does not duplicate ImageGen when customChannels has a matching name, id, or preset", () => {
     const variants: Channel[][] = [
       [{ id: "my-image", name: "ImageGen", mode: "idle" }],
@@ -909,7 +934,7 @@ describe("default ImageGen migration", () => {
         {
           id: "my-image",
           name: "Pictures",
-          mode: "idle",
+          mode: "video",
           preset: "image-gen",
         },
       ],
@@ -975,6 +1000,33 @@ describe("default ImageGen migration", () => {
     ]);
     const joined = crewFromInvite(payload!, []);
     expect(joined.channels).toEqual(baseFive);
+
+    const upgradedPayload = decodeCrewInvite(
+      encodeCrewInvite({
+        id: "crew-old-idle",
+        name: "Old Idle Crew",
+        room: "crew-old-idle-abc123",
+        password: "s3cret-password-value",
+        channels: [
+          ...baseFour,
+          {
+            id: "image-gen",
+            name: "ImageGen",
+            mode: "idle",
+            preset: "image-gen",
+          },
+        ],
+        customChannels: [],
+      }),
+    );
+    expect(
+      upgradedPayload?.channels?.find((c) => c.id === "image-gen")?.mode,
+    ).toBe("video");
+    expect(
+      crewFromInvite(upgradedPayload!, []).channels.find(
+        (c) => c.id === "image-gen",
+      )?.mode,
+    ).toBe("video");
   });
 
   it("adds ImageGen on upsert for an existing crew missing it", () => {
@@ -1181,7 +1233,7 @@ describe("per-room project config", () => {
       {
         id: "image-gen",
         name: "ImageGen",
-        mode: "idle",
+        mode: "video",
         preset: "image-gen",
       },
     ]);
@@ -1214,7 +1266,7 @@ describe("per-room project config", () => {
       {
         id: "image-gen",
         name: "ImageGen",
-        mode: "idle",
+        mode: "video",
         preset: "image-gen",
       },
     ]);

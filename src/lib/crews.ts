@@ -135,7 +135,7 @@ export function defaultImageGenChannel(
   return {
     id: uniqueRoomId("ImageGen", existingIds),
     name: "ImageGen",
-    mode: "idle",
+    mode: "video",
     preset: "image-gen",
   };
 }
@@ -207,12 +207,33 @@ export function ensureDefaultImageGenRoom(
   ];
 }
 
-/** Apply all default-room migrations (Build Room, then ImageGen). */
+/**
+ * ImageGen is a normal audio/video-capable room, not an AFK/idle room.
+ * Upgrade preset-bearing ImageGen rooms that were created with the old
+ * `idle` default to `video`; custom non-preset idle rooms are untouched.
+ */
+export function upgradeImageGenChannelModes(channels: Channel[]): Channel[] {
+  let changed = false;
+  const upgraded = channels.map((channel): Channel => {
+    if (channel.preset === "image-gen" && channel.mode === "idle") {
+      changed = true;
+      return { ...channel, mode: "video" };
+    }
+    return channel;
+  });
+  return changed ? upgraded : channels;
+}
+
+/** Apply all default-room migrations (ImageGen mode, Build Room, ImageGen). */
 export function ensureDefaultChannels(
   channels: Channel[],
   customChannels: Channel[] = [],
 ): Channel[] {
-  const withBuildRoom = ensureDefaultBuildRoom(channels, customChannels);
+  const upgradedChannels = upgradeImageGenChannelModes(channels);
+  const withBuildRoom = ensureDefaultBuildRoom(
+    upgradedChannels,
+    customChannels,
+  );
   return ensureDefaultImageGenRoom(withBuildRoom, customChannels);
 }
 
@@ -297,7 +318,9 @@ function parseCrew(value: unknown): Crew | null {
   ) {
     return null;
   }
-  const customChannels = validChannels(c.customChannels) ?? [];
+  const customChannels = upgradeImageGenChannelModes(
+    validChannels(c.customChannels) ?? [],
+  );
   return {
     id: c.id,
     name: c.name,
@@ -353,7 +376,9 @@ function migrateLegacyChatHistory(storage: CrewStorage): void {
 function builtinCrewFromConfig(storage: CrewStorage): Crew | null {
   if (!config.vdoRoom || !config.vdoPassword) return null;
   migrateLegacyChatHistory(storage);
-  const customChannels = loadLegacyCustomChannels(storage);
+  const customChannels = upgradeImageGenChannelModes(
+    loadLegacyCustomChannels(storage),
+  );
   return {
     id: BUILTIN_CREW_ID,
     name: config.serverName || "Crew",
@@ -870,14 +895,23 @@ export function crewJoinCodeFromLocation(
 export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Crew } {
   const existing = findCrewByRoomPassword(crews, crew.room, crew.password);
   if (!existing) {
-    const channels = ensureDefaultChannels(crew.channels, crew.customChannels);
-    if (channels === crew.channels) return { crews: [...crews, crew], crew };
-    const normalized: Crew = { ...crew, channels };
+    const customChannels = upgradeImageGenChannelModes(crew.customChannels);
+    const channels = ensureDefaultChannels(crew.channels, customChannels);
+    if (
+      channels === crew.channels &&
+      customChannels === crew.customChannels
+    ) {
+      return { crews: [...crews, crew], crew };
+    }
+    const normalized: Crew = { ...crew, channels, customChannels };
     return { crews: [...crews, normalized], crew: normalized };
   }
+  const existingCustomChannels = upgradeImageGenChannelModes(
+    existing.customChannels,
+  );
   const knownIds = new Set([
     ...existing.channels.map((c) => c.id),
-    ...existing.customChannels.map((c) => c.id),
+    ...existingCustomChannels.map((c) => c.id),
   ]);
   const additions = crew.channels.filter(
     (c) => !knownIds.has(c.id) && !isLegacyDefaultVoiceChannel(c),
@@ -886,20 +920,30 @@ export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Cr
   // local descriptor always wins; an invite fills in only when absent.
   const adoptProject =
     !existing.project && crew.project ? crew.project : undefined;
-  // Migrate an existing crew missing default rooms (Build Room, ImageGen);
-  // incoming code/ImageGen rooms or local custom rooms suppress defaults.
+  // Migrate an existing crew missing default rooms (Build Room, ImageGen)
+  // and upgrade old preset ImageGen idle rooms; incoming code/ImageGen rooms
+  // or local custom rooms suppress defaults.
   const mergedChannels = ensureDefaultChannels(
     additions.length > 0
       ? [...existing.channels, ...additions]
       : existing.channels,
-    existing.customChannels,
+    existingCustomChannels,
   );
-  if (mergedChannels === existing.channels && !adoptProject) {
+  const customChannelsChanged =
+    existingCustomChannels !== existing.customChannels;
+  if (
+    mergedChannels === existing.channels &&
+    !customChannelsChanged &&
+    !adoptProject
+  ) {
     return { crews, crew: existing };
   }
   const merged: Crew = {
     ...existing,
     channels: mergedChannels,
+    ...(customChannelsChanged
+      ? { customChannels: existingCustomChannels }
+      : {}),
     ...(adoptProject ? { project: adoptProject } : {}),
   };
   return {

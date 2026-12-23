@@ -66,7 +66,7 @@ describe("parseChannels", () => {
       {
         id: "image-gen",
         name: "ImageGen",
-        mode: "idle",
+        mode: "video",
         preset: "image-gen",
       },
     ]);

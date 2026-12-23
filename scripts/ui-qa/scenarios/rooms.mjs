@@ -90,7 +90,7 @@ export default [
         {
           id: "image-gen",
           name: "ImageGen",
-          mode: "idle",
+          mode: "video",
           preset: "image-gen",
         },
       ];
@@ -112,7 +112,7 @@ export default [
         assert(
           channels.length === 5 &&
             JSON.stringify(channels) === JSON.stringify(expected),
-          "new crew has exactly 5 default channels (General video, Hangout video, AFK idle, Build Room code preset build-room, ImageGen idle preset image-gen)",
+          "new crew has exactly 5 default channels (General video, Hangout video, AFK idle, Build Room code preset build-room, ImageGen video preset image-gen)",
           channels,
         ),
         assert(
@@ -139,8 +139,8 @@ export default [
         assert(
           imageSidebar &&
             imageSidebar.glyph === "🎨" &&
-            /idle/.test(imageSidebar.ariaLabel),
-          "sidebar shows ImageGen with its palette icon and idle label",
+            /cam/.test(imageSidebar.ariaLabel),
+          "sidebar shows ImageGen with its palette icon and cam label",
           imageSidebar,
         ),
         assert(
@@ -165,7 +165,7 @@ export default [
       const seed = seedState({ layout: "stack", lastChannel: "general" });
       const seededCrews = JSON.parse(seed["crew.crews.v1"]);
       seededCrews[0].customChannels = [
-        { id: "pics", name: "Pictures", mode: "idle", preset: "image-gen" },
+        { id: "pics", name: "Pictures", mode: "video", preset: "image-gen" },
       ];
       seed["crew.crews.v1"] = JSON.stringify(seededCrews);
       await ctx.seed(seed, {
@@ -351,7 +351,7 @@ export default [
       await ctx.click('button[data-preset="image-gen"]');
       const imageCreated = await ctx.waitFor(
         customChannelExistsExpression(
-          `c.name === "ImageGen" && c.mode === "idle" && c.preset === "image-gen"`,
+          `c.name === "ImageGen" && c.mode === "video" && c.preset === "image-gen"`,
         ),
         4000,
       );
@@ -368,17 +368,17 @@ export default [
         assert(
           imageCreated &&
             imageChannel &&
-            imageChannel.mode === "idle" &&
+            imageChannel.mode === "video" &&
             imageChannel.preset === "image-gen" &&
             imageChannel.id === "image-gen",
-          "ImageGen preset creates an idle ImageGen room with preset image-gen",
+          "ImageGen preset creates a video ImageGen room with preset image-gen",
           imageChannel,
         ),
         assert(
           imageSidebar &&
             imageSidebar.glyph === "🎨" &&
-            /idle/.test(imageSidebar.ariaLabel),
-          "sidebar shows ImageGen with its palette icon and idle label",
+            /cam/.test(imageSidebar.ariaLabel),
+          "sidebar shows ImageGen with its palette icon and cam label",
           { imageSidebar, sidebar },
         ),
       );
@@ -388,7 +388,7 @@ export default [
       await ctx.click('button[data-preset="image-gen"]');
       const imageDuplicateCreated = await ctx.waitFor(
         customChannelExistsExpression(
-          `c.name === "ImageGen 2" && c.mode === "idle" && c.preset === "image-gen"`,
+          `c.name === "ImageGen 2" && c.mode === "video" && c.preset === "image-gen"`,
         ),
         4000,
       );
@@ -406,7 +406,7 @@ export default [
         assert(
           imageDuplicateCreated &&
             imageChannel2 &&
-            imageChannel2.mode === "idle" &&
+            imageChannel2.mode === "video" &&
             imageChannel2.id === "image-gen-2",
           "clicking ImageGen again creates ImageGen 2 with unique id image-gen-2",
           imageChannel2,
@@ -414,8 +414,8 @@ export default [
         assert(
           imageSidebar &&
             imageSidebar.glyph === "🎨" &&
-            /idle/.test(imageSidebar.ariaLabel),
-          "sidebar shows ImageGen 2 with its palette icon and idle label",
+            /cam/.test(imageSidebar.ariaLabel),
+          "sidebar shows ImageGen 2 with its palette icon and cam label",
           { imageSidebar, sidebar },
         ),
       );
@@ -575,7 +575,7 @@ export default [
         {
           id: "image-gen",
           name: "ImageGen",
-          mode: "idle",
+          mode: "video",
           preset: "image-gen",
         },
       ];
@@ -636,8 +636,8 @@ export default [
         assert(
           imageSidebar &&
             imageSidebar.glyph === "🎨" &&
-            /idle/.test(imageSidebar.ariaLabel),
-          "sidebar shows the migrated ImageGen with its palette icon and idle label",
+            /cam/.test(imageSidebar.ariaLabel),
+          "sidebar shows the migrated ImageGen with its palette icon and cam label",
           imageSidebar,
         ),
         assert(

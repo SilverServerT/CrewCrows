@@ -39,7 +39,7 @@ export function parseChannels(raw: string | undefined): Channel[] {
     {
       id: "image-gen",
       name: "ImageGen",
-      mode: "idle",
+      mode: "video",
       preset: "image-gen",
     },
   ];
