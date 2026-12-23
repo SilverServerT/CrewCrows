@@ -10,7 +10,7 @@ Last updated: 2026-12-23 · HEAD: see `git log --oneline -5` · Installers in `r
 - **Tests:** 734 Vitest tests + 144 node:test electron checks + 27 worker tests at last count (see [`PROJECT.md`](../PROJECT.md) §11 for latest verified counts/status); UI QA 40 single-instance scenarios strict; `npm run lint` 4 baseline warnings; generic `npm run build` green at last run.
 - **CI:** `.github/workflows/ci.yml` gates every push/PR (lint, tests, electron checks, generic build, isolated UI QA with strict baselines); `release.yml` runs the same gate (including the Linux-only UI QA gate) before publishing a tag.
 - **Published:** CrewCrows releases on `SilverServerT/CrewCrows` (GitHub Releases + `assets` branch). Updater feed matches `build.publish` in `package.json`.
-- **Not yet built / deferred:** passkey lobby + guardian (design only), landing chat cards (CodePanel landing panel works), persistent MCP stdio sessions, MCP tool-loop warning surfacing, more image provider templates beyond Gemini/Cloudflare/ComfyUI, merge-master AI.
+- **Not yet built / deferred:** passkey lobby + guardian (design only), landing chat cards (CodePanel landing panel works), persistent MCP stdio sessions, MCP tool-loop warning surfacing, more image provider templates beyond Gemini/Cloudflare/ComfyUI, merge-master AI, agent health checks (local/LAN polling + failure cooldown — future idea: [`docs/agent-health-polling-idea.md`](agent-health-polling-idea.md)).
 - If placeholders ever “disappear”, check the loaded bundle hash first (§16).
 
 ---
