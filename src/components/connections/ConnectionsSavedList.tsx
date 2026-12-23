@@ -134,6 +134,11 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                     Paused
                   </span>
                 ) : null}
+                {conn.kind === "mcp" && conn.allowRemoteTools === true ? (
+                  <span className="connections__chip">
+                    The room can use this
+                  </span>
+                ) : null}
                 {rowTemplate && rowTemplate.auth.type !== "none" ? (
                   <span
                     className={`connections__chip${

@@ -57,6 +57,7 @@ export function useConnectionForm() {
   const [tagsText, setTagsText] = useState("");
   const [enabledFlag, setEnabledFlag] = useState(true);
   const [publicSpeech, setPublicSpeech] = useState(false);
+  const [allowRemoteTools, setAllowRemoteTools] = useState(false);
   const [agentHandle, setAgentHandle] = useState("");
   const [agentName, setAgentName] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -142,6 +143,7 @@ export function useConnectionForm() {
     setTagsText("");
     setEnabledFlag(true);
     setPublicSpeech(false);
+    setAllowRemoteTools(false);
     setAgentHandle("");
     setAgentName("");
     setError(null);
@@ -224,11 +226,14 @@ export function useConnectionForm() {
     const existingConn = editingId
       ? connections.find((c) => c.id === editingId)
       : undefined;
+    const isMcpSelected =
+      kind === "mcp" || template.kind === "mcp" || template.exec === "mcp";
     const input: ConnectionInput = {
       name,
       kind,
       enabled: enabledFlag,
       publicSpeech,
+      allowRemoteTools: isMcpSelected ? allowRemoteTools : false,
       ...(existingConn?.shared === true ? { shared: true } : {}),
       agentHandle: agentHandle.trim() || undefined,
       agentName: agentName.trim() || undefined,
@@ -289,6 +294,7 @@ export function useConnectionForm() {
     setTagsText((conn.tags ?? []).join(", "));
     setEnabledFlag(isConnectionEnabled(conn));
     setPublicSpeech(conn.publicSpeech === true);
+    setAllowRemoteTools(conn.allowRemoteTools === true);
     setAgentHandle(conn.agentHandle ?? "");
     setAgentName(conn.agentName ?? "");
     setError(null);
@@ -584,6 +590,7 @@ export function useConnectionForm() {
     tagsText,
     enabledFlag,
     publicSpeech,
+    allowRemoteTools,
     agentHandle,
     agentName,
     nameInputRef,
@@ -618,6 +625,7 @@ export function useConnectionForm() {
     setTagsText,
     setEnabledFlag,
     setPublicSpeech,
+    setAllowRemoteTools,
     setAgentHandle,
     setAgentName,
     setSecretInput,

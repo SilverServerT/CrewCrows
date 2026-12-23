@@ -59,6 +59,12 @@ export type ConnectionEntry = {
   shared?: boolean;
   /** Agent replies spoken publicly into the active VDO room (absent = owner-only whisper). */
   publicSpeech?: boolean;
+  /**
+   * MCP connections only: allow remote shared-agent jobs (other room
+   * members) to use this connection's tools/secrets. Absent/false = only
+   * local owner-started jobs get this MCP server.
+   */
+  allowRemoteTools?: boolean;
 };
 
 export type ConnectionInput = {
@@ -75,6 +81,7 @@ export type ConnectionInput = {
   agentName?: string;
   shared?: boolean;
   publicSpeech?: boolean;
+  allowRemoteTools?: boolean;
 };
 
 export type ConnectionValidation =
@@ -261,6 +268,13 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     return { ok: false, error: "Public speech flag is invalid." };
   }
   const publicSpeechOn = input.publicSpeech === true;
+  if (
+    input.allowRemoteTools !== undefined &&
+    typeof input.allowRemoteTools !== "boolean"
+  ) {
+    return { ok: false, error: "Remote MCP sharing flag is invalid." };
+  }
+  const allowRemoteToolsOn = input.allowRemoteTools === true;
   let agentHandle: string | undefined;
   if (input.agentHandle !== undefined) {
     if (typeof input.agentHandle !== "string") {
@@ -341,6 +355,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(agentName ? { agentName } : {}),
       ...(sharedOn ? { shared: true } : {}),
       ...(publicSpeechOn ? { publicSpeech: true } : {}),
+      ...(allowRemoteToolsOn ? { allowRemoteTools: true } : {}),
     },
   };
 }
@@ -350,6 +365,26 @@ export function isConnectionEnabled(
   conn: Pick<ConnectionEntry, "enabled">,
 ): boolean {
   return conn.enabled !== false;
+}
+
+/**
+ * SECURITY: remote shared-agent jobs get NO MCP servers by default.
+ * Local owner-started jobs can use every enabled MCP connection; remote
+ * jobs (and their chain follow-ups, which inherit the same local=false
+ * provenance) only see MCP connections the owner explicitly marked
+ * `allowRemoteTools: true`.
+ */
+export function mcpConnectionsForJob(
+  connections: ConnectionEntry[],
+  isLocalJob: boolean,
+): ConnectionEntry[] {
+  return (Array.isArray(connections) ? connections : []).filter(
+    (c) =>
+      Boolean(c) &&
+      c.kind === "mcp" &&
+      isConnectionEnabled(c) &&
+      (isLocalJob || c.allowRemoteTools === true),
+  );
 }
 
 function duplicateKey(entry: {
@@ -411,6 +446,10 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
     shared: typeof c.shared === "boolean" ? c.shared : undefined,
     publicSpeech:
       typeof c.publicSpeech === "boolean" ? c.publicSpeech : undefined,
+    allowRemoteTools:
+      typeof c.allowRemoteTools === "boolean"
+        ? c.allowRemoteTools
+        : undefined,
   });
   if (!checked.ok) return null;
   return { id: c.id, ...checked.value };

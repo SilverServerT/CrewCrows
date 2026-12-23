@@ -93,7 +93,7 @@ other camera stays exactly where it was.
 
 ## QA pipeline (how it is verified)
 
-### 1. Unit tests — `npm test` (760 tests, 65 files)
+### 1. Unit tests — `npm test` (763 tests, 65 files)
 
 Camera-specific coverage:
 
@@ -164,7 +164,7 @@ Camera assertions:
 
 ### Verification status (v1.21.1)
 
-- 760 unit tests / 65 files passed
+- 763 unit tests / 65 files passed
 - 169 Electron checks passed
 - 28 worker checks passed
 - `npm run lint`: 4 known baseline warnings (no new ones)

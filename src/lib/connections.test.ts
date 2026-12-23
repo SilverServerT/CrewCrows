@@ -8,6 +8,7 @@ import {
   fetchModels,
   fetchVoiceOptions,
   isConnectionEnabled,
+  mcpConnectionsForJob,
   isStdioUrl,
   joinUrlPath,
   loadConnections,
@@ -1319,5 +1320,103 @@ describe("connection agentName", () => {
       ok: false,
       error: "That connection already exists.",
     });
+  });
+});
+
+describe("MCP remote-job sharing gate", () => {
+  const mcp = (id: string, extra: Record<string, unknown> = {}) =>
+    ({
+      id,
+      name: id,
+      kind: "mcp" as const,
+      url: "https://mcp.example/" + id,
+      templateId: "mcp-generic",
+      ...extra,
+    });
+  const llm = {
+    id: "llm",
+    name: "LLM",
+    kind: "llm" as const,
+    url: "https://llm.example/v1",
+    templateId: "openai",
+  };
+
+  it("gives remote jobs no MCP tools unless the connection is explicitly allowed", () => {
+    const all = [
+      mcp("private"),
+      mcp("shared-local-only", { allowRemoteTools: false }),
+      mcp("room-allowed", { allowRemoteTools: true }),
+      mcp("disabled-allowed", { allowRemoteTools: true, enabled: false }),
+      llm,
+    ];
+    expect(mcpConnectionsForJob(all, false).map((c) => c.id)).toEqual([
+      "room-allowed",
+    ]);
+  });
+
+  it("gives local owner jobs all enabled MCP tools and ignores non-MCP", () => {
+    const all = [
+      mcp("private"),
+      mcp("room-allowed", { allowRemoteTools: true }),
+      mcp("off", { enabled: false }),
+      llm,
+    ];
+    expect(mcpConnectionsForJob(all, true).map((c) => c.id)).toEqual([
+      "private",
+      "room-allowed",
+    ]);
+  });
+
+  it("stores allowRemoteTools only when true and tolerates invalid stored values", () => {
+    const absent = validateConnection({
+      name: "Plain MCP",
+      kind: "mcp",
+      url: "https://mcp.example/plain",
+      templateId: "mcp-generic",
+    });
+    expect(absent.ok).toBe(true);
+    if (absent.ok) expect(absent.value).not.toHaveProperty("allowRemoteTools");
+
+    const added = addConnection([], {
+      name: "Room MCP",
+      kind: "mcp",
+      url: "https://mcp.example/room",
+      templateId: "mcp-generic",
+      allowRemoteTools: true,
+    });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.connection.allowRemoteTools).toBe(true);
+    expect(connectionToBridgeExport(added.connection)).not.toHaveProperty(
+      "allowRemoteTools",
+    );
+    const storeOn = fakeStorage();
+    saveConnections(added.connections, storeOn);
+    expect(loadConnections(storeOn)[0]?.allowRemoteTools).toBe(true);
+
+    expect(
+      validateConnection({
+        name: "Bad MCP",
+        kind: "mcp",
+        url: "https://mcp.example/bad",
+        templateId: "mcp-generic",
+        allowRemoteTools: "yes" as unknown as boolean,
+      }),
+    ).toEqual({ ok: false, error: "Remote MCP sharing flag is invalid." });
+
+    const store = fakeStorage({
+      "crew.connections.v1": JSON.stringify([
+        {
+          id: "conn-mcp",
+          name: "Kept MCP",
+          kind: "mcp",
+          url: "https://mcp.example/kept",
+          allowRemoteTools: "nope",
+        },
+      ]),
+    });
+    const loaded = loadConnections(store);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.allowRemoteTools).toBeUndefined();
   });
 });

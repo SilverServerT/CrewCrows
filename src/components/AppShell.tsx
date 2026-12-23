@@ -96,6 +96,7 @@ import { getSecret } from "../lib/connectionSecrets";
 import {
   isConnectionEnabled,
   loadConnections,
+  mcpConnectionsForJob,
   type ConnectionEntry,
 } from "../lib/connections";
 import {
@@ -2101,9 +2102,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         try {
           // Enabled MCP connections on this device become tools the
           // model may call (OpenAI-compatible / Anthropic adapters).
-          const mcpConnections = loadConnections()
-            .filter((c) => c.kind === "mcp" && isConnectionEnabled(c))
-            .map((c) => ({ connection: c, secret: getSecret(c.id) }));
+          // MCP tools/secrets follow job provenance: remote shared-agent
+          // jobs (and their chain follow-ups, which inherit local=false)
+          // get none unless the owner explicitly allowed that connection.
+          const mcpConnections = mcpConnectionsForJob(
+            loadConnections(),
+            local,
+          ).map((c) => ({ connection: c, secret: getSecret(c.id) }));
           // Build-room repo tools (opt-in per room on THIS device): the
           // agent job carries its origin channel; only code rooms with
           // owner-granted access expose the bound clone's tools.

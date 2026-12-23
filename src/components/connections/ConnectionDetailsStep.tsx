@@ -24,6 +24,8 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
     setEnabledFlag,
     publicSpeech,
     setPublicSpeech,
+    allowRemoteTools,
+    setAllowRemoteTools,
     agentHandle,
     setAgentHandle,
     agentName,
@@ -152,6 +154,19 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             />
             <span>
               Speak replies publicly in the voice room (VDO) — off = owner-only whisper
+            </span>
+          </label>
+        ) : null}
+        {kind === "mcp" || template.kind === "mcp" || template.exec === "mcp" ? (
+          <label className="audio-filter">
+            <input
+              type="checkbox"
+              checked={allowRemoteTools}
+              onChange={(e) => setAllowRemoteTools(e.target.checked)}
+            />
+            <span>
+              The room can use this — remote shared-agent jobs may call this
+              MCP server's tools with its saved key (off = only your own jobs)
             </span>
           </label>
         ) : null}
