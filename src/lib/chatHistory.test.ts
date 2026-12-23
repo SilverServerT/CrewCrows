@@ -207,3 +207,32 @@ describe("stored image validation", () => {
     expect(loadChatHistory("ch", storage).map((e) => e.id)).toEqual([4]);
   });
 });
+
+describe("Build Room image git metadata", () => {
+  it("round-trips valid imageRepo push metadata and drops invalid entries", () => {
+    const s = fakeStorage();
+    const valid = entry(1, "", {
+      image: "crew-image://local/" + "a".repeat(64) + ".webp",
+      imageName: "logo.webp",
+      imageRepo: {
+        path: ".crewcrows/images/logo-1a2b3c4d.webp",
+        branch: "crew-images",
+        commit: "abcdef12",
+        remote: "origin",
+        pushedAt: 1760000000000,
+      },
+    });
+    const invalid = entry(2, "", {
+      imageRepo: {
+        path: "../escape.png",
+        branch: "bad branch",
+        pushedAt: "x" as unknown as number,
+      },
+    });
+    s.setItem("crew.chatHistory.v1", JSON.stringify({ dev: [valid, invalid] }));
+    const loaded = loadChatHistory("dev", s);
+    expect(loaded).toHaveLength(2);
+    expect(loaded[0]?.imageRepo).toEqual(valid.imageRepo);
+    expect(loaded[1]?.imageRepo).toBeUndefined();
+  });
+});

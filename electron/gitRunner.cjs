@@ -62,6 +62,7 @@ const SYNC_MESSAGES = {
 const LANDING_MESSAGES = {
   "invalid-remote": "That remote isn't one of this repo's configured remotes.",
   "invalid-ref": "That git reference isn't valid for this repo.",
+  "invalid-commit-paths": "Couldn't commit that file path inside the repo.",
   "ref-not-found": "That branch doesn't exist on the remote.",
   "head-mismatch":
     "The topic moved since it was proposed — re-check the new head and propose again.",
@@ -1784,6 +1785,108 @@ async function commitAll(repoPath, message) {
 }
 
 /**
+ * Stage only the given repo-relative paths and commit them on the current
+ * branch. Leaves unrelated worktree changes untouched (unlike commitAll).
+ */
+async function commitPaths(repoPath, relPaths, message) {
+  await validateRepoRootLite(repoPath);
+  if (
+    typeof message !== "string" ||
+    message.includes("\0") ||
+    message.length > MAX_COMMIT_MESSAGE_LENGTH
+  ) {
+    throw gitError(
+      "invalid-commit-message",
+      LANDING_MESSAGES["invalid-commit-message"],
+    );
+  }
+  const trimmed = message.trim();
+  if (!trimmed || trimmed.length > MAX_COMMIT_MESSAGE_LENGTH) {
+    throw gitError(
+      "invalid-commit-message",
+      LANDING_MESSAGES["invalid-commit-message"],
+    );
+  }
+  if (!Array.isArray(relPaths) || relPaths.length === 0 || relPaths.length > MAX_COMMIT_FILES) {
+    throw gitError("invalid-commit-paths", LANDING_MESSAGES["invalid-commit-paths"]);
+  }
+  const cleanPaths = [];
+  for (const raw of relPaths) {
+    if (typeof raw !== "string" || !raw || raw.length > 512 || /[\0\r\n\\]/.test(raw)) {
+      throw gitError("invalid-commit-paths", LANDING_MESSAGES["invalid-commit-paths"]);
+    }
+    if (raw.startsWith("/") || raw.split("/").some((part) => !part || part === "." || part === "..")) {
+      throw gitError("invalid-commit-paths", LANDING_MESSAGES["invalid-commit-paths"]);
+    }
+    cleanPaths.push(raw);
+  }
+  if (await detectInProgress(repoPath)) {
+    throw gitError("in-progress", LANDING_MESSAGES["in-progress"]);
+  }
+  const fail = () =>
+    gitError("commit-failed", LANDING_MESSAGES["commit-failed"]);
+  try {
+    await runGit(repoPath, ["add", "--", ...cleanPaths], {
+      timeoutMs: COMMIT_TIMEOUT_MS,
+    });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  let diffResult;
+  try {
+    diffResult = await runGitStatus(
+      repoPath,
+      ["diff", "--cached", "--quiet"],
+      { timeoutMs: COMMIT_TIMEOUT_MS },
+    );
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  if (diffResult.exitCode === 0) {
+    const head = await shortHeadOrEmpty(repoPath);
+    return { clean: true, head, subject: "", files: 0 };
+  }
+  if (diffResult.exitCode !== 1) throw fail();
+  let namesOut;
+  try {
+    namesOut = await runGit(repoPath, ["diff", "--cached", "--name-only"], {
+      timeoutMs: COMMIT_TIMEOUT_MS,
+    });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  const stagedCount = String(namesOut)
+    .split(/\r?\n/)
+    .filter((line) => line.length > 0).length;
+  const files = Math.min(stagedCount, MAX_COMMIT_FILES);
+  const [hasName, hasEmail] = await Promise.all([
+    gitConfigHas(repoPath, "user.name"),
+    gitConfigHas(repoPath, "user.email"),
+  ]);
+  const commitArgs = [];
+  if (!hasName) commitArgs.push("-c", "user.name=CrewCrows Agent");
+  if (!hasEmail) commitArgs.push("-c", "user.email=crewagent@localhost");
+  commitArgs.push("commit", "-m", trimmed);
+  try {
+    await runGit(repoPath, commitArgs, { timeoutMs: COMMIT_TIMEOUT_MS });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  const head = await shortHeadOrEmpty(repoPath);
+  if (!head) throw fail();
+  const subject = trimmed.split(/\r?\n/)[0].slice(0, 200);
+  return { clean: false, head, subject, files };
+}
+
+/**
  * Push the current branch (never protected trunk) to its upstream remote
  * when one exists, else origin. Uses pushTopic's explicit refspec (no
  * force) and best-effort sets upstream when the branch has none.
@@ -2091,6 +2194,8 @@ module.exports = {
   revParseExists,
   isAncestor,
   commitAll,
+  commitPaths,
+  isProtectedTrunkName,
   pushCurrentBranch,
   pullCurrentBranch,
   recentCommits,

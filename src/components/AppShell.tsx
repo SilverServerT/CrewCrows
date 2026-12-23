@@ -222,6 +222,7 @@ import {
   type ChatReadState,
 } from "../lib/chatRead";
 import { isChatImageRef, persistChatImage } from "../lib/chatImageStore";
+import { buildPushedImagesPrompt } from "../lib/pushedImages";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
@@ -1552,6 +1553,98 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [],
   );
 
+  // Update metadata on a single existing chat entry (used by Build Room
+  // image pushes to store the pushed git path/branch persistently).
+  const updateChatEntryMeta = useCallback(
+    (
+      messageId: number,
+      channelId: string,
+      crewId: string,
+      patch: Partial<ChatEntry>,
+    ) => {
+      const storageKey = `${crewId}:${channelId}`;
+      const apply = (entries: ChatEntry[]) => {
+        let changed = false;
+        const next = entries.map((entry) => {
+          if (entry.id !== messageId) return entry;
+          changed = true;
+          return { ...entry, ...patch };
+        });
+        return changed ? next : entries;
+      };
+      const visible =
+        crewRef.current.id === crewId && channelId === channelIdRef.current;
+      if (visible) {
+        setChatMessages((prev) => {
+          const next = apply(prev);
+          if (next === prev) return prev;
+          saveChatHistory(storageKey, next);
+          return next;
+        });
+        return;
+      }
+      const existing = loadChatHistory(storageKey);
+      const next = apply(existing);
+      if (next !== existing) saveChatHistory(storageKey, next);
+    },
+    [],
+  );
+
+  const pushChatImageToRepo = useCallback(
+    async (
+      messageId: number,
+      dataUrl: string,
+      name: string,
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      path?: string;
+      branch?: string;
+      commit?: string;
+    }> => {
+      if (!desktop?.pushChatImageToProject || !channel) {
+        return {
+          ok: false,
+          error: "Pushing images to git is only available in the desktop app.",
+        };
+      }
+      const crewId = crewRef.current.id;
+      const channelId = channel.id;
+      try {
+        const result = await desktop.pushChatImageToProject(
+          crewId,
+          channelId,
+          dataUrl,
+          name,
+        );
+        if (!result.ok) {
+          return {
+            ok: false,
+            error: result.error || "Couldn't push image to the repo.",
+          };
+        }
+        updateChatEntryMeta(messageId, channelId, crewId, {
+          imageRepo: {
+            path: result.path,
+            branch: result.branch,
+            ...(result.commit ? { commit: result.commit } : {}),
+            ...(result.remote ? { remote: result.remote } : {}),
+            pushedAt: Date.now(),
+          },
+        });
+        return {
+          ok: true,
+          path: result.path,
+          branch: result.branch,
+          commit: result.commit,
+        };
+      } catch {
+        return { ok: false, error: "Couldn't push image to the repo." };
+      }
+    },
+    [channel, desktop, updateChatEntryMeta],
+  );
+
   // Attach the sender's stable uid to an entry first stored from VDO's native
   // chat echo (no uid), avoiding a duplicate when the crewChat pipe lands next.
   const upgradeChatUid = useCallback(
@@ -2270,6 +2363,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     : {}),
                 },
               });
+            }
+            if (room?.mode === "code") {
+              const pushedContext = buildPushedImagesPrompt(
+                loadChatHistory(`${crewIdNow}:${jobChannelId}`),
+                room.project?.repoUrl,
+              );
+              if (pushedContext) {
+                systemContext = systemContext
+                  ? `${systemContext}\n\n${pushedContext}`
+                  : pushedContext;
+              }
             }
           }
           if (localGpuBackend(conn) === "ollama") {
@@ -5446,6 +5550,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onDownloadImage={
               desktop
                 ? (dataUrl, name) => desktop.saveImageAs({ dataUrl, name })
+                : undefined
+            }
+            onPushImageToRepo={
+              desktop && channel?.mode === "code"
+                ? pushChatImageToRepo
                 : undefined
             }
             onOpenHotBuild={

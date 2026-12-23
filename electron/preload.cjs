@@ -198,6 +198,15 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(channelId || ""),
       typeof limit === "number" ? limit : 10,
     ),
+  /** Push one chat image into the bound repo (commit + push on working branch). */
+  pushChatImageToProject: (crewId, channelId, dataUrl, name) =>
+    ipcRenderer.invoke(
+      "project:push-chat-image",
+      String(crewId || ""),
+      String(channelId || ""),
+      typeof dataUrl === "string" ? dataUrl : "",
+      typeof name === "string" ? name : "",
+    ),
   /** Create+switch to a branch (or switch to an existing local branch). */
   branchProject: (crewId, channelId, branch) =>
     ipcRenderer.invoke(

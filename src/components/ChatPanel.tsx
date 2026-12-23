@@ -88,6 +88,12 @@ type Props = {
     dataUrl: string,
     name: string,
   ) => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
+  /** Desktop Build Room only: push an image into the bound git repo. */
+  onPushImageToRepo?: (
+    messageId: number,
+    dataUrl: string,
+    name: string,
+  ) => Promise<{ ok: boolean; error?: string; path?: string; branch?: string }>;
 };
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
@@ -134,6 +140,7 @@ export function ChatPanel({
   screenSharePreview,
   onPopOutScreen,
   onDownloadImage,
+  onPushImageToRepo,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -160,6 +167,7 @@ export function ChatPanel({
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const downloadBusyRef = useRef(false);
+  const [pushingImageId, setPushingImageId] = useState<number | null>(null);
 
   const atBottomRef = useRef(true);
   const prevChannelRef = useRef<string | null>(null);
@@ -498,6 +506,51 @@ export function ChatPanel({
     });
   }
 
+  async function pushImageToRepo(message: ChatEntry) {
+    if (!onPushImageToRepo || !message.image || pushingImageId !== null) return;
+    setError(null);
+    setPushingImageId(message.id);
+    try {
+      let dataUrl = message.image;
+      if (!dataUrl.startsWith("data:")) {
+        const blob = await (await fetch(dataUrl)).blob();
+        dataUrl = await blobToDataUrl(blob);
+      }
+      const result = await onPushImageToRepo(
+        message.id,
+        dataUrl,
+        message.imageName || "crew-image.jpg",
+      );
+      if (!result.ok) {
+        setError(result.error || "Couldn't push image to repo.");
+      }
+    } catch {
+      setError("Couldn't push image to repo.");
+    } finally {
+      setPushingImageId(null);
+    }
+  }
+
+  function imagePushButton(message: ChatEntry) {
+    if (!onPushImageToRepo || !message.image) return null;
+    const busy = pushingImageId === message.id;
+    return (
+      <button
+        type="button"
+        className={`chat__imgpush${busy ? " chat__imgpush--busy" : ""}`}
+        title="Push image to git repo"
+        aria-label="Push image to git repo"
+        disabled={pushingImageId !== null}
+        onClick={(e) => {
+          e.stopPropagation();
+          void pushImageToRepo(message);
+        }}
+      >
+        {busy ? "…" : "⇧"}
+      </button>
+    );
+  }
+
   return (
     <section
       ref={panelRef}
@@ -649,6 +702,7 @@ export function ChatPanel({
                       ) : null}
                     </div>
                     </div>
+                    {imagePushButton(message)}
                     <span
                       className="chat__media-chip chat__media-chip--ai"
                       title="AI image"
@@ -687,6 +741,7 @@ export function ChatPanel({
                         onLoad={() => pinBottomSoon()}
                       />
                     </button>
+                    {imagePushButton(message)}
                     <span
                       className="chat__media-chip chat__media-chip--brand"
                       title="Shared via CrewCrows"
@@ -703,6 +758,14 @@ export function ChatPanel({
                   </div>
                   </div>
                 )
+              ) : null}
+              {message.image && message.imageRepo ? (
+                <span
+                  className="chat__repo-pushed"
+                  title={`Pushed to ${message.imageRepo.branch}${message.imageRepo.commit ? ` @ ${message.imageRepo.commit}` : ""}`}
+                >
+                  Git · {message.imageRepo.branch} · {message.imageRepo.path}
+                </span>
               ) : null}
               {message.hotBuild ? (
                 <span

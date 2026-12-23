@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
@@ -1459,6 +1460,133 @@ function registerIpc() {
           "project:agent-branch",
           err,
           "Couldn't switch branches.",
+        );
+      }
+    },
+  );
+  // Push one chat image into the bound Build Room repo as a git commit on a
+  // working branch (auto-creates/switches off protected trunk), then pushes
+  // it. Renderer supplies only the bounded image data URL + display name.
+  ipcHandle(
+    "project:push-chat-image",
+    async (_event, crewIdRaw, channelIdRaw, dataUrlRaw, nameRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      const prepared = chatImageStore.prepareImageDownload(
+        typeof dataUrlRaw === "string" ? dataUrlRaw : "",
+        typeof nameRaw === "string" ? nameRaw : "",
+      );
+      if (!prepared.ok) {
+        return {
+          ok: false,
+          code: "invalid-image",
+          error: "That image couldn't be pushed to the repo.",
+        };
+      }
+      const ext = prepared.ext;
+      const base =
+        path
+          .basename(prepared.filename, `.${ext}`)
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+          .replace(/^[-.]+|[-.]+$/g, "")
+          .slice(0, 48) || "image";
+      const hash = crypto
+        .createHash("sha256")
+        .update(prepared.buf)
+        .digest("hex")
+        .slice(0, 8);
+      const fileName = `${base}-${hash}.${ext}`;
+      const relPath = `.crewcrows/images/${fileName}`;
+      try {
+        const repoRoot = await fs.promises.realpath(bound.repoPath);
+        const imagesDir = path.join(repoRoot, ".crewcrows", "images");
+        await fs.promises.mkdir(imagesDir, { recursive: true });
+        const realImagesDir = await fs.promises.realpath(imagesDir);
+        if (!realImagesDir.startsWith(repoRoot + path.sep)) {
+          throw new Error("outside-repo");
+        }
+        const target = path.join(realImagesDir, fileName);
+        try {
+          const existing = await fs.promises.lstat(target);
+          if (!existing.isFile() || existing.isSymbolicLink()) {
+            throw new Error("bad-target");
+          }
+        } catch (err) {
+          if (!err || err.code !== "ENOENT") throw err;
+        }
+        const tmp = path.join(
+          realImagesDir,
+          `.crew-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`,
+        );
+        await fs.promises.writeFile(tmp, prepared.buf, {
+          mode: 0o644,
+          flag: "wx",
+        });
+        await fs.promises.rename(tmp, target);
+      } catch (err) {
+        console.error(
+          `[project:push-chat-image:write] ${err?.code || "failed"}`,
+        );
+        return {
+          ok: false,
+          code: "write-failed",
+          error: "Couldn't save the image into the repo.",
+        };
+      }
+      try {
+        let status = await gitRunner.introspect(bound.repoPath);
+        if (!status.branch || gitRunner.isProtectedTrunkName(status.branch)) {
+          await gitRunner.createOrSwitchBranch(bound.repoPath, "crew-images");
+          status = await gitRunner.introspect(bound.repoPath);
+        }
+        const branch = status.branch || "crew-images";
+        let commit;
+        try {
+          commit = await gitRunner.commitPaths(
+            bound.repoPath,
+            [relPath],
+            `Add chat image ${fileName}`,
+          );
+        } catch (err) {
+          return landingFailure(
+            "project:push-chat-image:commit",
+            err,
+            "Couldn't commit the image to the repo.",
+          );
+        }
+        try {
+          const pushed = await gitRunner.pushCurrentBranch(bound.repoPath);
+          return {
+            ok: true,
+            path: relPath,
+            branch: pushed.branch,
+            remote: pushed.remote,
+            commit: commit.head || pushed.head,
+            clean: commit.clean,
+          };
+        } catch (err) {
+          const code =
+            typeof err?.code === "string" && err.code
+              ? err.code
+              : "push-failed";
+          console.error(`[project:push-chat-image:push] ${code}`);
+          return {
+            ok: false,
+            code,
+            error:
+              `Saved ${relPath} in the repo, but couldn't push it to git yet — check the repo connection/credentials and try again.`,
+            saved: true,
+            path: relPath,
+            branch,
+            commit: commit.head,
+          };
+        }
+      } catch (err) {
+        return landingFailure(
+          "project:push-chat-image",
+          err,
+          "Couldn't push the image to the repo.",
         );
       }
     },

@@ -93,7 +93,7 @@ other camera stays exactly where it was.
 
 ## QA pipeline (how it is verified)
 
-### 1. Unit tests — `npm test` (737 tests, 61 files)
+### 1. Unit tests — `npm test` (741 tests, 62 files)
 
 Camera-specific coverage:
 
@@ -113,7 +113,7 @@ Camera-specific coverage:
   - existing slot lifecycle (grace period, self seat, audio-only excluded)
     remains covered.
 
-### 2. Electron helper checks — `npm run test:electron` (144 checks)
+### 2. Electron helper checks — `npm run test:electron` (145 checks)
 
 Node-side `node:test` checks for main-process helpers (git runner, build
 room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud
@@ -129,7 +129,7 @@ renderer-side, so the directed coverage lives in units + UI/sync QA.
   stage sizing across viewports, code-room panel.
 - `chat.mjs` also covers locked stage width (380px) + flexible 300px-min chat.
 - `visual.mjs` checks settings/chat/code-panel baselines.
-- Overall latest run: **42/42 passed** (also gates the Linux release job in
+- Overall latest run: **43/43 passed** (also gates the Linux release job in
   `.github/workflows/release.yml`; Windows release jobs skip Xvfb-only QA).
 
 ### 4. Two-instance live VDO sync QA — `node scripts/ui-qa/sync.mjs`
@@ -164,12 +164,12 @@ Camera assertions:
 
 ### Verification status (v1.21.1)
 
-- 737 unit tests / 61 files passed
-- 144 Electron checks passed
+- 741 unit tests / 62 files passed
+- 145 Electron checks passed
 - 27 worker checks passed
 - `npm run lint`: 4 known baseline warnings (no new ones)
 - `npm run build`: green (larger chunk warning only from inlined artwork)
-- UI QA: **42/42** strict scenarios
+- UI QA: **43/43** strict scenarios
 - Sync QA: **5/5** default, **7/7** with `--peer-tiles`
 - PR #1 was reviewed on its branch with the same suite before merge
   (`7aa5f30`), then released as v1.21.0 and refined in v1.21.1 (name pills,

@@ -12,7 +12,7 @@ no accounts, no server to run, no ads, no tracking.
 [![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
-![Tests](https://img.shields.io/badge/tests-737%20unit%20%2B%20144%20Electron%20%2B%2027%20worker-brightgreen)
+![Tests](https://img.shields.io/badge/tests-741%20unit%20%2B%20145%20Electron%20%2B%2027%20worker-brightgreen)
 
 [Crews](#crews--channels) · [Show & tell](#-show--tell) · [AI agents](#-ai-agents-in-the-room) · [Download](#-download) · [Build](#-build-from-source)
 
@@ -196,6 +196,8 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
   full-size viewer/download, left-aligned cards with crow-mark attribution
   chips, and local image persistence
 
+Build Room chat images have a **⇧ push-to-git** icon: pushes the image into the room repo's `crew-images` branch (auto-created off `main`), shows the path/branch on the card, and includes it automatically in agent prompts so you can tag any agent to fetch and use it.
+
 ### Stage & media
 
 Working camera-stage architecture + QA pipeline write-up: [`docs/camera-stage-and-qa.md`](docs/camera-stage-and-qa.md).
@@ -371,10 +373,10 @@ classes, duplicate rules, cascade-order follow-ups).
 | `npm run dev:electron` | Desktop app against the Vite dev server |
 | `npm run dev` | Browser dev server |
 | `npm run build` | Typecheck + production build |
-| `npm test` | Vitest unit tests (737 at last count) |
-| `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store; 144 checks) |
+| `npm test` | Vitest unit tests (741 at last count) |
+| `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store; 145 checks) |
 | `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests (27 checks) |
-| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 42 single-instance scenarios): start/join + invite join + 5-step welcome wizard (complete/skip/replay with live state), default 5 rooms + presets + legacy migration, stage/4-crow + adaptive single-camera/tiles geometry, build-room tabs + join-project + end-to-end build & publish, chat images/lightbox/composer/badges/system lines, provider key links + AI agent names/binding, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI + the Linux release gate (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
+| `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 43 single-instance scenarios): start/join + invite join + 5-step welcome wizard (complete/skip/replay with live state), default 5 rooms + presets + legacy migration, stage/4-crow + adaptive single-camera/tiles geometry, build-room tabs + join-project + end-to-end build & publish, chat images/lightbox/composer/badges/system lines, provider key links + AI agent names/binding, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI + the Linux release gate (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
 | `node scripts/ui-qa/capture-docs.mjs` | Regenerate `docs/images/` screenshots from fake seed data in an isolated Electron profile (after `npm run build`; Linux Xvfb + Python/Pillow for the demo image resize; never touches the live profile) |
 | `npm run live -- status` / `npm run live:refresh` | Owner live app helper: inspect CDP 9321 state (no secrets printed), or `git pull --ff-only` + build + restart the live Electron window; `npm run live -- screenshot --selector .stage` captures a stage image |
 | `npm run fake-guest -- start --source steve --channel general` | Start/stop/status a hidden VDO.Ninja fake guest in the active crew (`--source steve` uses VDO.Ninja's sample clip, `testmedia` uses synthetic bars, `fakecam` uses Chromium fake camera; reads live room creds in memory, never logs them) |

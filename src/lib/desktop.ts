@@ -163,6 +163,13 @@ export type CrewDesktop = {
     channelId: string,
     limit?: number,
   ) => Promise<ProjectLogResult>;
+  /** Push one chat image into the bound repo (commit + push on a working branch). */
+  pushChatImageToProject: (
+    crewId: string,
+    channelId: string,
+    dataUrl: string,
+    name: string,
+  ) => Promise<ProjectPushChatImageResult>;
   /** Create+switch to a branch (or switch to an existing local branch). */
   branchProject: (
     crewId: string,
@@ -393,6 +400,22 @@ export type ProjectLogEntry = {
 export type ProjectLogResult =
   | { ok: true; commits: ProjectLogEntry[] }
   | ProjectOpFailure;
+
+export type ProjectPushChatImageResult =
+  | {
+      ok: true;
+      path: string;
+      branch: string;
+      remote: string;
+      commit: string;
+      clean: boolean;
+    }
+  | (ProjectOpFailure & {
+      saved?: boolean;
+      path?: string;
+      branch?: string;
+      commit?: string;
+    });
 
 export type ProjectBranchSwitchResult =
   | { ok: true; branch: string; created: boolean; status: ProjectStatus | null }

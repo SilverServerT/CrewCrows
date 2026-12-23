@@ -35,6 +35,7 @@ const {
   revParseExists,
   isAncestor,
   commitAll: runnerCommitAll,
+  commitPaths,
   pushCurrentBranch,
   pullCurrentBranch,
   recentCommits,
@@ -1435,5 +1436,49 @@ describe("agent collaboration git integration (temp bare remote)", () => {
     } finally {
       await fs.promises.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("commitPaths (single-file chat image pushes)", () => {
+  it("commits only the selected path and leaves unrelated changes untouched", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      await fs.promises.writeFile(
+        path.join(cloneA, "unrelated.txt"),
+        "leave me dirty\n",
+      );
+      await fs.promises.mkdir(path.join(cloneA, ".crewcrows", "images"), {
+        recursive: true,
+      });
+      await fs.promises.writeFile(
+        path.join(cloneA, ".crewcrows", "images", "logo.webp"),
+        Buffer.from([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]),
+      );
+      const result = await commitPaths(
+        cloneA,
+        [".crewcrows/images/logo.webp"],
+        "Add chat image logo.webp",
+      );
+      assert.equal(result.clean, false);
+      assert.equal(result.files, 1);
+      assert.equal(result.subject, "Add chat image logo.webp");
+      const names = await git(cloneA, ["show", "--pretty=format:", "--name-only", "HEAD"]);
+      assert.equal(names.trim(), ".crewcrows/images/logo.webp");
+      const status = await git(cloneA, ["status", "--porcelain=v1"]);
+      assert.match(status, /\?\? unrelated\.txt/);
+      const again = await commitPaths(
+        cloneA,
+        [".crewcrows/images/logo.webp"],
+        "Add chat image logo.webp",
+      );
+      assert.equal(again.clean, true);
+      await assertRejectCode(
+        commitPaths(cloneA, ["../escape.txt"], "bad"),
+        "invalid-commit-paths",
+      );
+      await assertRejectCode(
+        commitPaths(cloneA, ["/abs.txt"], "bad"),
+        "invalid-commit-paths",
+      );
+    });
   });
 });
