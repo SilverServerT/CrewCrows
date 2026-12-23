@@ -53,6 +53,8 @@ docked — CrewCrows remembers the layout per device.
 | <img src="docs/images/onboarding.png" alt="CrewCrows 5-step welcome tour with FLUX illustration" width="100%"> | <img src="docs/images/build-room.png" alt="Build Room with Project/Build/Agent/Preview tabs, Join this project card, and saved project config" width="100%"> |
 | **Settings: Appearance, Video & camera, replay tour** | **Agents & models: AI agent name + connection binding** |
 | <img src="docs/images/settings.png" alt="Settings popup showing Appearance, Video & camera sections and Replay welcome tour" width="100%"> | <img src="docs/images/agents-room.png" alt="Agents & models modal showing custom AI agent name Builder bound via Ollama12gb" width="100%"> |
+| **Skills: built-in demo + 3-step setup** | **One-time mic/camera prompt on first join** |
+| <img src="docs/images/skills.png" alt="Settings Skills section with Try demo skills active, three sample skills, and setup guide" width="100%"> | <img src="docs/images/media-prompt.png" alt="First join microphone and camera prompt with media off, plus headphones button in control bar" width="100%"> |
 
 ### Make images together, right in chat
 

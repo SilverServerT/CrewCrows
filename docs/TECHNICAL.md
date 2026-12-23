@@ -208,7 +208,7 @@ Artifacts land in `release/` (gitignored). Current on-disk installers (1.12.0) p
   `VITE_VDO_ROOM= VITE_VDO_PASSWORD= VITE_INVITE_HASHES= VITE_GUEST_PASSWORD_HASH= npm run build`
   Verify with the secrets scan (room/password/hashes must count 0 in `dist/` and in `win-unpacked/resources/app.asar`). Filenames: `Crew-Crows-Setup-<v>-x64.exe`, `Crew-Crows-<v>-x64.exe` (portable). Unsigned — SmartScreen “More info → Run anyway” is expected.
 - **Linux baked (owner builds):** plain `npm run build` (uses `.env.local`) then `electron-builder --linux AppImage deb`. Filenames: `Crew-Crows-<v>.AppImage`, `Crew-Crows-<v>.deb` (`linux.artifactName` in package.json; productName is `Crew Crows` without apostrophe because AppImage validates `productFilename`).
-- Versioning: minor bump per feature batch (`npm version minor --no-git-tag-version`). Current package version: 1.18.0 (installers remain paused per the note above).
+- Versioning: minor bump per feature batch (`npm version minor --no-git-tag-version`). Current package version: 1.19.0 (installers remain paused per the note above).
 - **Never rebuild `dist/` while an electron-builder run is packaging it** (mixed assets / secret leakage into generic Windows builds is the real risk; the localStorage scan catches leaks after the fact).
 
 ## 10. Testing

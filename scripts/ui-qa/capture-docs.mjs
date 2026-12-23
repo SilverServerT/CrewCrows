@@ -168,6 +168,15 @@ function baseSeed(fluxDataUrl, overrides = {}) {
     "crew.themeMode.v1": overrides.themeMode ?? "dark",
     "crew.accent.v1": overrides.accent ?? "green",
     "crew.layoutPreset.v1": overrides.layout ?? "stack",
+    ...(overrides.mediaPromptUnanswered
+      ? {}
+      : {
+          "crew.mediaPrompt.v1": JSON.stringify({
+            v: 1,
+            answered: true,
+            answeredAt: FIXED_TIME,
+          }),
+        }),
     ...(overrides.onboardingComplete !== false
       ? {
           "crew.onboarding.v1": JSON.stringify({
@@ -485,6 +494,38 @@ async function main() {
     await pressKey(cdp, "Escape");
     await wait('!document.querySelector(".settings-popup")', 2000);
 
+    // 6b) Skills: Try demo skills + 3-step setup flow (no GitHub/token needed)
+    log("▶ skills");
+    await clickText("button", "Settings");
+    await waitSel('.settings-popup[role="dialog"][aria-label="Settings"]', 3000);
+    const skillsNavIndex = await cdp.eval(
+      `[...document.querySelectorAll(".settings-nav-btn")].findIndex(
+        (el) => (el.textContent || "").trim() === "Skills"
+      )`,
+    );
+    await click(".settings-nav-btn", skillsNavIndex);
+    await waitSel("#settings-section-skills", 3000);
+    await clickText(".skill-library__demo button", "Try demo skills", {
+      exact: true,
+    });
+    await wait(
+      `(() => {
+        const status = document.querySelector("#settings-section-skills .skill-library__status");
+        return Boolean(status && /Demo/.test(status.textContent || "") && /3 sample skills/.test(status.textContent || ""));
+      })()`,
+      4000,
+    );
+    await cdp.eval(
+      `(() => {
+        const el = document.querySelector("#settings-section-skills .skill-library__status");
+        el?.scrollIntoView({ block: "end" });
+      })()`,
+    );
+    await sleep(500);
+    await shot("skills", ".settings-popup");
+    await pressKey(cdp, "Escape");
+    await wait('!document.querySelector(".settings-popup")', 2000);
+
     // 7) Agents & models modal: custom AI agent name + connection binding
     log("▶ agents-room");
     await seed(
@@ -501,6 +542,23 @@ async function main() {
     await waitSel(".agents-room__row", 3000);
     await sleep(500);
     await shot("agents-room", ".agents-room__panel");
+
+    // 7b) One-time mic/camera prompt on first voice/video join
+    log("▶ media-prompt");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        connections: [BUILDER_CONNECTION],
+        chatHistory: mainChat(fluxDataUrl),
+        mediaPromptUnanswered: true,
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".shell", 5000);
+    await waitSel(".media-prompt", 4000);
+    await imagesLoaded();
+    await sleep(600);
+    await shot("media-prompt");
 
     // 8) Narrow 1024x768 shell layout
     log("▶ narrow");
