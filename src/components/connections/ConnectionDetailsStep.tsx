@@ -92,7 +92,7 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             onChange={(e) => setEnabledFlag(e.target.checked)}
           />
           <span>
-            Enabled — available to shared agents and image generation
+            Enabled — available to shared agents, image generation and speech
           </span>
         </label>
         <label className="field">

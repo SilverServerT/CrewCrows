@@ -27,8 +27,8 @@ describe("connection template catalog", () => {
     }
   });
 
-  it("covers the catalog (21 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(21);
+  it("covers the catalog (22 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(22);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -61,6 +61,9 @@ describe("connection template catalog", () => {
     expect(byId.get("comfyui-image")?.defaultUrl).toBe(
       "http://127.0.0.1:8188",
     );
+    expect(byId.get("elevenlabs")?.defaultUrl).toBe(
+      "https://api.elevenlabs.io",
+    );
     expect(byId.get("anthropic")?.defaultUrl).toBe(
       "https://api.anthropic.com/v1",
     );
@@ -91,6 +94,14 @@ describe("connection template catalog", () => {
     expect(templateById("anthropic")).toMatchObject({
       auth: { type: "apiKey" },
       exec: "anthropic",
+    });
+    expect(templateById("elevenlabs")).toMatchObject({
+      auth: { type: "apiKey", headerName: "xi-api-key" },
+      kind: "tts",
+      group: "cloud",
+      exec: null,
+      modelsPath: "/v1/voices",
+      probe: { method: "GET", path: "/v1/voices" },
     });
     expect(templateById("opencode")).toMatchObject({
       auth: { type: "basic", basicUser: "opencode" },

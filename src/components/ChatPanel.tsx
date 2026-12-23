@@ -60,6 +60,15 @@ type Props = {
   getImageConnections?: () => Array<{ id: string; name: string }>;
   /** Preload local image models (e.g. ComfyUI) when the bar opens/selection changes. */
   onWarmImageConnections?: (connectionId?: string) => void;
+  /** Owner-only local ElevenLabs speech; omitted in browser dev. */
+  onSpeakMessage?: (
+    messageId: number,
+    text: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  /** Chat message currently being synthesized/played in-app. */
+  speakingMessageId?: number | null;
+  /** Last TTS error (shown inline near the composer). */
+  ttsError?: string | null;
   /** Open a hotload card's build (starts/verifies the local replica). */
   onOpenHotBuild?: (entry: ChatEntry) => void;
   /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
@@ -96,6 +105,9 @@ export function ChatPanel({
   onGenerateImage,
   getImageConnections,
   onWarmImageConnections,
+  onSpeakMessage,
+  speakingMessageId,
+  ttsError,
   onOpenHotBuild,
   hotBuildState,
   screenSharePreview,
@@ -610,6 +622,35 @@ export function ChatPanel({
                   )}
                 </span>
               ) : null}
+              {onSpeakMessage &&
+              message.text &&
+              message.text.trim() &&
+              !message.hotBuild ? (
+                <button
+                  type="button"
+                  className={`chat__speak${
+                    speakingMessageId === message.id
+                      ? " chat__speak--on"
+                      : ""
+                  }`}
+                  onClick={() =>
+                    void onSpeakMessage(message.id, message.text)
+                  }
+                  title={
+                    speakingMessageId === message.id
+                      ? "Stop speaking"
+                      : "Speak message"
+                  }
+                  aria-label={
+                    speakingMessageId === message.id
+                      ? "Stop speaking message"
+                      : "Speak message"
+                  }
+                  aria-pressed={speakingMessageId === message.id}
+                >
+                  {speakingMessageId === message.id ? "■" : "🔊"}
+                </button>
+              ) : null}
             </div>
           ))
         )}
@@ -617,6 +658,11 @@ export function ChatPanel({
       {error ? (
         <p className="chat__error" role="alert">
           {error}
+        </p>
+      ) : null}
+      {ttsError ? (
+        <p className="chat__error" role="alert">
+          {ttsError}
         </p>
       ) : null}
       {typingLabel ? (

@@ -37,14 +37,19 @@ export function ConnectionModelStep({ controller }: Props) {
       </div>
       <div className="connections__step-body">
         <label className="field">
-          <span>Model (optional)</span>
+          <span>
+            {template.kind === "tts" ? "Voice ID (optional)" : "Model (optional)"}
+          </span>
           <input
             value={model}
             onChange={(e) => {
               modelTouchedRef.current = true;
               setModel(e.target.value);
             }}
-            placeholder={template.modelHint ?? "e.g. qwen3:8b"}
+            placeholder={
+              template.modelHint ??
+              (template.kind === "tts" ? "voice ID" : "e.g. qwen3:8b")
+            }
             list="connection-models"
             autoComplete="off"
             spellCheck={false}

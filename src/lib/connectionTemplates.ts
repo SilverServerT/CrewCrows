@@ -282,6 +282,23 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     hint: "Replace YOUR_ACCOUNT_ID with your Cloudflare account id (Workers & Pages dashboard); key is a Cloudflare API token with Workers AI permission. Fetch models uses /ai/models/search to list models; chat calls /ai/run/<model> automatically. Free allocation: 10,000 neurons/day (00:00 UTC reset); some models require a paid plan. Owner-only: runs on this device with your key and is never shared with the crew.",
   },
   {
+    id: "elevenlabs",
+    label: "ElevenLabs",
+    summary: "Text-to-speech voices in chat (owner only)",
+    group: "cloud",
+    kind: "tts",
+    defaultUrl: "https://api.elevenlabs.io",
+    auth: { type: "apiKey", headerName: "xi-api-key" },
+    probe: { method: "GET", path: "/v1/voices" },
+    modelsPath: "/v1/voices",
+    // TTS providers are dispatched by templateId (useChatTts), not by
+    // the shared-agent execution adapters.
+    exec: null,
+    defaultModel: "21m00Tcm4TlvDq8ikWAM",
+    modelHint: "voice ID (Fetch models lists your voices)",
+    hint: "ElevenLabs text-to-speech (key sent as xi-api-key). Paid API usage. Owner-only: the key stays on this device and is never shared with the crew or included in exports. After saving, click the speaker on a chat message to hear it. Model = voice ID; leave the default (Rachel) or pick one with Fetch models.",
+  },
+  {
     id: "anthropic",
     label: "Anthropic (Claude)",
     summary: "Claude models (Anthropic API)",

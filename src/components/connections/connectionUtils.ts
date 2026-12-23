@@ -11,6 +11,7 @@ export const KIND_LABELS: Record<ConnectionKind, string> = {
   llm: "LLM",
   agent: "Agent host",
   image: "Image",
+  tts: "TTS",
   mcp: "MCP",
 };
 

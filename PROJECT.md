@@ -111,6 +111,10 @@ Done and committed (verify via `git log` in each repo; recent first):
   `image` connection kind + templates (Gemini, Cloudflare flux-1-schnell, local
   ComfyUI with GPU preload), chat composer “AI image” → bounded JPEG shared in
   chat; MCP tools driven by the shared-agent loop (OpenAI-compatible/Anthropic).
+  **AI speech** (owner-only, local key; `useChatTts` hook): `tts` connection
+  kind + ElevenLabs template (key sealed locally, explicit-click probe/fetch
+  voices), speaker button on chat messages → ElevenLabs
+  `/v1/text-to-speech/{voice_id}` MP3 played in-app; no auto-speak, never shared.
 - **Camera cap done right:** counts *actual cameras* via director
   `videoVisible` (not raw streams), 4-cam cap per video channel; at cap,
   cam is denied and the peer gets a **live audio-only seat** (mic on)
@@ -136,10 +140,10 @@ Done and committed (verify via `git log` in each repo; recent first):
 - **Git bind/sync P1–P3** (fork-first, mirrored): bind, stacked topics,
   ff/rebase sync, refusal matrix, verified-gate landing.
 - **Invite/crew:** invite codes w/ project descriptor, connections kinds
-  (`web|api|ws|bot|llm|agent|mcp|image`) + template-aware probe/fetch-models
+  (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: **505 Vitest** (fork) / **501** (Crew) + 73 `node:test` checks
+Tests: **513 Vitest** (fork) / **510** (Crew) + 73 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
 only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
@@ -301,7 +305,7 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 505 Vitest (fork) / 501 (Crew) +
+  verified in Crew. Every commit green: 513 Vitest (fork) / 510 (Crew) +
   73 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
@@ -361,5 +365,5 @@ Known loose ends:
   available, plaintext fallback otherwise.
 - **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
   local backup bundles in `~/Projects/crew-backups/`.
-- Tests: 505 Vitest (fork) / 501 (Crew) + 73 node:test checks, lint 4 baseline
+- Tests: 513 Vitest (fork) / 510 (Crew) + 73 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

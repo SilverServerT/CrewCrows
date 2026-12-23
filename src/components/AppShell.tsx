@@ -12,6 +12,7 @@ import {
   isImageConnectionReady,
   useChatImageGen,
 } from "../hooks/useChatImageGen";
+import { useChatTts } from "../hooks/useChatTts";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
 import {
@@ -2106,6 +2107,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
+  const { speakMessage, speakingMessageId, ttsError } = useChatTts();
   // Consented screenshot sharing (desktop only): explicit composer
   // click → Chromium getDisplayMedia picker (the reliable path on
   // Linux; desktopCapturer enumeration proved flaky-to-hanging here,
@@ -3695,6 +3697,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onSendImage={sendChatImage}
             onGenerateImage={desktop ? generateChatImage : undefined}
             onWarmImageConnections={desktop ? warmImageConnection : undefined}
+            onSpeakMessage={desktop ? speakMessage : undefined}
+            speakingMessageId={speakingMessageId}
+            ttsError={ttsError}
             getImageConnections={
               desktop
                 ? () =>

@@ -479,6 +479,17 @@ describe("template-aware probeConnection", () => {
     expect(calls[0]?.url).toBe("https://api.anthropic.com/v1/models");
   });
 
+  it("sends xi-api-key for ElevenLabs and probes /v1/voices", async () => {
+    const { calls, fetchFn } = captureFetch({ status: 200 });
+    await probeConnection(
+      { url: "https://api.elevenlabs.io", templateId: "elevenlabs" },
+      { fetchFn, secret: "xi-secret", now: () => 0 },
+    );
+    expect(calls[0]?.url).toBe("https://api.elevenlabs.io/v1/voices");
+    const headers = calls[0]?.init?.headers as Record<string, string>;
+    expect(headers["xi-api-key"]).toBe("xi-secret");
+  });
+
   it("sends Basic opencode:<secret> by default, honouring a username override", async () => {
     const first = captureFetch({ status: 200 });
     await probeConnection(
@@ -1026,6 +1037,25 @@ describe("fetchModelOptions", () => {
       { id: "meta/llama:free", free: "free" },
       { id: "anthropic/claude", free: "paid" },
     ]);
+  });
+
+  it("reads ElevenLabs voice ids from { voices: [...] }", async () => {
+    const body = JSON.stringify({
+      voices: [
+        { voice_id: "voice-1", name: "Rachel" },
+        { voice_id: " voice-2 " },
+      ],
+    });
+    expect(parseModelList(body)).toEqual(["voice-1", "voice-2"]);
+    const { fetchFn } = captureFetch({
+      status: 200,
+      text: async () => body,
+    });
+    const result = await fetchModels(
+      { url: "https://api.elevenlabs.io", templateId: "elevenlabs" },
+      { fetchFn, secret: "xi-secret", now: () => 0 },
+    );
+    expect(result).toEqual({ ok: true, models: ["voice-1", "voice-2"] });
   });
 
   it("marks Cloudflare models free unless on the paid-only list", async () => {

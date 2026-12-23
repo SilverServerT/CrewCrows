@@ -33,6 +33,7 @@ export const CONNECTION_KINDS = [
   "llm",
   "agent",
   "image",
+  "tts",
   "mcp",
 ] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
@@ -876,6 +877,20 @@ export function parseModelList(bodyText: string): string[] | null {
     }
     return out.slice(0, FETCH_MODELS_CAP);
   }
+  // ElevenLabs voices: { voices: [{ voice_id, name, ... }] } — the
+  // Model field stores the voice_id used by /v1/text-to-speech.
+  if (Array.isArray(obj.voices)) {
+    for (const item of obj.voices) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      push(
+        typeof rec.voice_id === "string" && rec.voice_id.trim()
+          ? rec.voice_id
+          : rec.id,
+      );
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
   // Some catalogs wrap the array as { models: [{ id }] } (already
   // handled above) or { items: [...] }; keep the shape strict otherwise.
   return null;
@@ -943,6 +958,20 @@ export function parseModelOptions(
   }
   if (!parsed || typeof parsed !== "object") return null;
   const obj = parsed as Record<string, unknown>;
+  // ElevenLabs voices: { voices: [{ voice_id, name, ... }] }.
+  if (Array.isArray(obj.voices)) {
+    for (const item of obj.voices) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      push(
+        typeof rec.voice_id === "string" && rec.voice_id.trim()
+          ? rec.voice_id
+          : rec.id,
+        rec,
+      );
+    }
+    return out.slice(0, FETCH_MODELS_CAP);
+  }
   if (Array.isArray(obj.models)) {
     for (const item of obj.models) {
       if (item && typeof item === "object") {
