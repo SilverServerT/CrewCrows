@@ -1,16 +1,16 @@
 # Crew Crow's — Technical Handoff
 
-Last updated: 2026-12-22 (late) · HEAD: see `git log --oneline -5` · Installers in `release/` are **paused** (see §9)
+Last updated: 2026-12-23 · HEAD: see `git log --oneline -5` · Installers in `release/` are **paused** (see §9)
 
 **Start with [`PROJECT.md`](../PROJECT.md) for current status, roadmap and handoff.** This file remains the canonical architecture / contracts / lessons reference. Companion design docs: `docs/passkey-lobby-plan.md`, `docs/view-tiles-design.md`, `docs/design/` (connections, hotload, merge-master, git-landing audit, camera crash report, view-links spike).
 
-## Where we are now (2026-12-22 late)
+## Where we are now (2026-12-23)
 
-- **Fork (prototype lab, `crew-ai-crows`, no remote):** all features land here first — view-link tiles, connection templates/secrets/probe + `net:fetch` proxy, camera cap by video counts + audio-only seat, backdrop gate + GitHub-served backdrop, 24h time, capture tiers, mic tester, git bind/sync P1–P3, agent share, and **hotload builds** (replica-per-device, mirrored to Crew; see `PROJECT.md` for current status).
+- **Fork (prototype lab, `crew-ai-crows`, no remote):** all features land here first, then are mirrored to Crew separately. Local git bundles for both repos are created under `~/Projects/crew-backups/`; `CrewAiCrows` still has no remote. Latest batch: hooks refactor (`useScreenShare`, `useAgentChat`), shared-agent owner-aware dedupe/follow-ups, model-picker validation, screenshare lifecycle fixes, chat preview/scroll fixes, redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`).
 - **Tests:** 499 Vitest tests + 73 node:test electron checks, all passing at last run; `npm run lint` 4 baseline warnings; generic `npm run build` green. Current verification counts/status: see [`PROJECT.md`](../PROJECT.md) §11.
 - **CI:** `.github/workflows/ci.yml` gates every push/PR (lint, tests, electron checks, generic build); `release.yml` runs the same gate before publishing a tag.
 - **Published (Crew repo):** v1.17.0 plus the `assets` branch (crow backdrop image only). Fork pushes nothing.
-- **Designs ready, not yet built:** connections P2–P4 execution adapters, git landing loop + merge-master AI (see `docs/design/`).
+- **Not yet built / deferred:** passkey lobby + guardian (design only), landing chat cards (CodePanel landing panel works), persistent MCP stdio sessions, MCP tool-loop warning surfacing, more image provider templates beyond Gemini/Cloudflare/ComfyUI, merge-master AI.
 - If placeholders ever “disappear”, check the loaded bundle hash first (§16).
 
 ---

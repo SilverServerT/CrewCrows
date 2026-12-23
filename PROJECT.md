@@ -130,7 +130,7 @@ Done and committed (verify via `git log` in each repo; recent first):
 - **Invite/crew:** invite codes w/ project descriptor, connections kinds
   (`llm|agent|mcp`) + manual probe (pre-P1 form; see above).
 
-Tests: **499 Vitest** (fork) / **489** (Crew) + 73 `node:test` checks
+Tests: **499 Vitest** (fork) / **496** (Crew) + 73 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
 only (AppShell refs/set-state-in-effect, ControlBar/Sidebar purity) —
@@ -281,7 +281,7 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 499 Vitest (fork) / 489 (Crew) +
+  verified in Crew. Every commit green: 499 Vitest (fork) / 496 (Crew) +
   73 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
@@ -335,5 +335,5 @@ Known loose ends:
   delete with two-click confirms; gate bound to remote shas).
 - **Model picker**: persisted Free-only filter, favourites (★ + quick chips),
   24h model list cache.
-- Tests: 499 Vitest (fork) / 489 (Crew) + 73 node:test checks, lint 4 baseline
+- Tests: 499 Vitest (fork) / 496 (Crew) + 73 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

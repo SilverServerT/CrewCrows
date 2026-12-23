@@ -50,10 +50,15 @@ No account is ever created. Leaving a crew (the × on its row) removes it from y
 
 - **Crews & channels** — multiple private servers per device; video, voice, and chat-only (idle) channels; custom rooms; owner can rotate a crew’s room key & password if one leaks
 - **Chat that keeps up** — history per crew/channel, images (paste, drag, or attach), links, emoji picker (the 🙂 button in the message field), `@mention` autocomplete with suggestions, typing indicators, smart scroll
-- **Stage & controls** — stacked camera tiles (Stack / Grid 2×2 / Single-row layouts), per-tile placeholder crows when a camera is off, pop-out floating stage, always-on-top pin, system tray, tray notifications for joins/mentions
+- **Stage & controls** — stacked camera tiles (Stack / Grid 2×2 / Single-row / featured Tiles layouts), per-tile placeholder crows when a camera is off, pop-out floating stage, always-on-top pin, system tray, tray notifications for joins/mentions
+- **Screenshare + OBS fallback** — native VDO screenshare via a separate screen guest (your camera stays live), compact screen preview above chat with a dedicated larger pop-out window, or `Share via OBS` using OBS Virtual Camera as a separate stream
+- **Agents & models** — bring-your-own connections (Ollama/LM Studio/vLLM, OpenAI-compatible, Anthropic, OpenCode, MCP servers); agents are room members with `@handle` + AI badge, owner-aware routing (`@handle@Owner`), share with crew (execution stays on the owner’s device/key), free-only/favorites model picking, and chat model switching (`@ollama models`, `@ollama use <model>`, etc.)
+- **AI images** — owner-only image generation in chat with Gemini, Cloudflare Workers AI (flux-1-schnell), or local ComfyUI; selector in the AI image bar, AI image badge + prompt/model attribution in chat
+- **Whisper** — optional device-global whisper playback with session-only transcript rows
+- **Code channels & git** — LivePanel preview, hotload build cards, project bind + git sync/landing safety rails
 - **Privacy-first joins** — every join is media-off until you enable mic/cam; device selection and audio filters (echo cancellation, noise suppression, gain, gate/compressor/limiter) live in Settings
 - **Your look** — 15 accent colors (light→deep in five hues) that retint backgrounds; Auto follows your OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow profile pictures per display name
-- **Connections panel** — save service endpoints (web/API/WebSocket/bot) with optional crew links; copy them out as JSON for your own tooling. Crew itself never contacts them
+- **Connections panel** — device-local endpoints for LLM/agent/MCP/image providers with separate local secrets (never exported/logged), manual Test/Fetch models/probe, and JSON export for your own tooling; never contacted automatically
 - **Deep links** — packaged builds register `crew://join/<code>` so an invite link opens the app and imports the crew
 
 ## 🔒 How privacy works (honestly)
@@ -115,7 +120,8 @@ Deeper docs: [`PROJECT.md`](PROJECT.md) (goal, current status, roadmap, handoff)
 | `npm run dev` | Browser dev server |
 | `npm run build` | Typecheck + production build |
 | `npm test` | Vitest unit tests |
-| `npm run test:electron` | Electron helper checks (`node:test`: git runner + hotload server) |
+| `npm run test:electron` | Electron helper checks (`node:test`: git runner, hotload server, MCP stdio) |
+| `npm run smoke:ui -- --port <cdp-port>` | Read-only CDP UI smoke check (URL-redacted) |
 | `npm run lint` | Oxlint |
 | `npm run dist:win` / `dist:linux` | Package installers into `release/` |
 | `npm run dist:generic` | Generic Windows build (secrets cleared + scanned) |
