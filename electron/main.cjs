@@ -1376,11 +1376,9 @@ function registerIpc() {
       await autoUpdater.downloadUpdate();
       return { ok: true };
     } catch {
-      // Unsupported self-update target (deb/portable): send the user to
-      // this fork's own release page instead of failing silently. This
-      // fork ships no publish feed (UPDATE_RELEASES_URL is null), so
-      // this is a no-op that simply reports failure to the renderer,
-      // which clears its update banner/busy state.
+      // Unsupported self-update target (deb/portable) or feed failure:
+      // send the user to the CrewCrows release page instead of failing
+      // silently.
       if (UPDATE_RELEASES_URL) {
         await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
       }
@@ -1388,9 +1386,7 @@ function registerIpc() {
     }
   });
   ipcHandle("update:openReleases", async () => {
-    // No releases page is configured for this fork (see
-    // UPDATE_RELEASES_URL below): never send users to upstream Crew's
-    // releases, which would "update" them onto a different app.
+    // Manual fallback to the CrewCrows releases page.
     if (!UPDATE_RELEASES_URL) return;
     await shell.openExternal(UPDATE_RELEASES_URL).catch(() => {});
   });
@@ -1850,17 +1846,12 @@ function createTray() {
 // ---------------------------------------------------------------------------
 // Auto-updates (GitHub Releases via electron-updater; packaged builds only)
 // ---------------------------------------------------------------------------
-// No auto-update feed for this fork: package.json carries no
-// `build.publish` block, so there is deliberately no releases URL
-// to point users at (the upstream repo's releases are a different
-// app with a different appId/profile and must never be offered as
-// an update here). Null is the safe state: setupAutoUpdates returns
-// early (no feed checks, no error broadcasts), update:download
-// reports { ok: false } without opening anything, and
-// update:openReleases is a no-op. Re-enable only by adding a
-// `build.publish` feed for this fork's own repo AND setting this
-// URL to that repo's releases page.
-const UPDATE_RELEASES_URL = null;
+// Final CrewCrows releases live at SilverServerT/CrewCrows. package.json
+// carries the matching `build.publish` feed so electron-builder embeds
+// app-update.yml in packaged builds; this URL is the manual fallback for
+// targets that cannot self-update (portable/deb) or when a download fails.
+const UPDATE_RELEASES_URL =
+  "https://github.com/SilverServerT/CrewCrows/releases/latest";
 let updateDownloadedVersion = null;
 let autoUpdateTimer = null;
 let autoUpdateInterval = null;
@@ -1881,10 +1872,8 @@ function setupAutoUpdates() {
   // One set of updater listeners/timers per process: re-registering
   // would duplicate broadcasts and background downloads.
   if (!app.isPackaged || autoUpdatesInstalled) return;
-  // Fail safe with no publish feed configured (this fork): without
-  // `build.publish`, electron-updater has no feed to check and every
-  // check would just error. Skip registering listeners/timers
-  // entirely instead of error-broadcasting on a timer.
+  // Fail safe if no publish feed/URL is configured: skip registering
+  // listeners/timers instead of error-broadcasting on a timer.
   if (!UPDATE_RELEASES_URL) return;
   autoUpdatesInstalled = true;
   autoUpdater.autoDownload = false;

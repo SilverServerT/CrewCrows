@@ -175,9 +175,10 @@ Grab the latest build from [**GitHub Releases**](https://github.com/SilverServer
   SmartScreen may warn (*More info → Run anyway*)
 - **Linux:** AppImage (`CrewCrows-<version>.AppImage`) or `.deb`
 
-Tagged releases are built by GitHub Actions (`.github/workflows/release.yml`).
-This build does not pull auto-updates from a feed — download the latest release
-when you want to upgrade.
+Tagged releases are built and published by GitHub Actions
+(`.github/workflows/release.yml`). Packaged Windows/Linux builds check GitHub
+Releases for updates and show an in-app banner; portable/deb builds offer the
+releases page instead.
 
 ## 🚀 Getting started
 
