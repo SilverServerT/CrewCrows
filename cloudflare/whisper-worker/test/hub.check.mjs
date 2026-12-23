@@ -1,0 +1,486 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { MAX_BODY_BYTES, PENDING_LIMIT } from "../src/core.js";
+import { WhisperHub } from "../src/hub.js";
+import worker from "../src/index.js";
+
+const ADMIN = "admin-secret-token";
+const ALICE_TOKEN = "alice-token-0123456789";
+const AGENT_TOKEN = "agent-token-0123456789";
+
+function makeState() {
+  const data = new Map();
+  return {
+    data,
+    storage: {
+      async get(key) {
+        return data.has(key) ? structuredClone(data.get(key)) : undefined;
+      },
+      async put(key, value) {
+        data.set(key, structuredClone(value));
+      },
+    },
+  };
+}
+
+class FakeSocket {
+  constructor() {
+    this.readyState = 0;
+    this.sent = [];
+    this.listeners = new Map();
+    this.closed = null;
+  }
+  accept() {
+    this.readyState = 1;
+  }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  emit(type, event = {}) {
+    for (const fn of this.listeners.get(type) ?? []) fn(event);
+  }
+  send(data) {
+    if (this.readyState !== 1) throw new Error("not open");
+    this.sent.push(JSON.parse(data));
+  }
+  close(code, reason = "") {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.closed = { code, reason };
+    this.emit("close", {});
+    this.emit("error", {});
+  }
+  receive(obj) {
+    this.emit("message", { data: typeof obj === "string" ? obj : JSON.stringify(obj) });
+  }
+}
+
+let lastPair = null;
+class FakeWebSocketPair {
+  constructor() {
+    const client = new FakeSocket();
+    const server = new FakeSocket();
+    this[0] = client;
+    this[1] = server;
+    lastPair = [client, server];
+  }
+}
+
+function installGlobals() {
+  const originalWebSocketPair = globalThis.WebSocketPair;
+  const originalResponse = globalThis.Response;
+  globalThis.WebSocketPair = FakeWebSocketPair;
+  globalThis.Response = class extends originalResponse {
+    constructor(body, init) {
+      if (init && init.status === 101) {
+        super(null, { status: 200 });
+        this.webSocket = init.webSocket;
+      } else {
+        super(body, init);
+      }
+    }
+  };
+  return () => {
+    globalThis.WebSocketPair = originalWebSocketPair;
+    globalThis.Response = originalResponse;
+  };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settle = async () => {
+  await tick();
+  await tick();
+};
+
+function req(url, init = {}) {
+  return new Request("https://example.test" + url, init);
+}
+
+function adminPost(payload) {
+  return req("/admin/users", {
+    method: "POST",
+    headers: { "X-Admin-Token": ADMIN, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+function whisperPost(token, body) {
+  return req("/whisper", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("worker /health, method rejection, and DO forwarding", async () => {
+  const state = makeState();
+  const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+  const env = {
+    WHISPER_HUB: {
+      idFromName: (name) => name,
+      get: () => hub,
+    },
+  };
+
+  const health = await worker.fetch(req("/health"), env);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true, service: "crew-whisper-cloud" });
+
+  const options = await worker.fetch(req("/whisper", { method: "OPTIONS" }), env);
+  assert.equal(options.status, 405);
+  assert.deepEqual(await options.json(), { ok: false, error: "method_not_allowed" });
+
+  const notFound = await worker.fetch(req("/nope"), env);
+  assert.equal(notFound.status, 404);
+  assert.deepEqual(await notFound.json(), { ok: false, error: "not_found" });
+
+  const forwarded = await worker.fetch(
+    req("/admin/users", { headers: { "X-Admin-Token": "bad" } }),
+    env,
+  );
+  assert.equal(forwarded.status, 401);
+});
+
+test("admin user CRUD, token rotation, and no token echo/leak", async () => {
+  const state = makeState();
+  const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+
+  // Missing ADMIN_TOKEN -> 503
+  const unconfigured = new WhisperHub(makeState(), {});
+  const res503 = await unconfigured.fetch(adminPost({}));
+  assert.equal(res503.status, 503);
+  assert.deepEqual(await res503.json(), { ok: false, error: "admin_not_configured" });
+
+  // Register Alice with default receive permission
+  const created = await hub.fetch(
+    adminPost({ crewId: "room", ownerName: "Alice", token: ALICE_TOKEN }),
+  );
+  assert.equal(created.status, 200);
+  const createdText = await created.text();
+  assert.equal(createdText.includes(ALICE_TOKEN), false);
+  assert.deepEqual(JSON.parse(createdText), {
+    ok: true,
+    ownerName: "Alice",
+    crewId: "room",
+    permissions: ["receive"],
+  });
+
+  // Register agent token (send + public)
+  const agentRes = await hub.fetch(
+    adminPost({
+      crewId: "room",
+      ownerName: "Agent",
+      token: AGENT_TOKEN,
+      permissions: ["send", "public"],
+    }),
+  );
+  assert.equal(agentRes.status, 200);
+
+  // Listing never includes tokens or hashes
+  const listRes = await hub.fetch(
+    req("/admin/users?crewId=room", { headers: { "X-Admin-Token": ADMIN } }),
+  );
+  assert.equal(listRes.status, 200);
+  const listText = await listRes.text();
+  assert.equal(listText.includes(ALICE_TOKEN), false);
+  assert.equal(listText.includes(AGENT_TOKEN), false);
+  const list = JSON.parse(listText);
+  assert.equal(list.ok, true);
+  assert.equal(list.users.length, 2);
+  assert.deepEqual(
+    list.users.map((u) => ({ ownerName: u.ownerName, crewId: u.crewId, permissions: u.permissions })),
+    [
+      { ownerName: "Agent", crewId: "room", permissions: ["send", "public"] },
+      { ownerName: "Alice", crewId: "room", permissions: ["receive"] },
+    ],
+  );
+  assert.equal(Object.keys(list.users[0]).sort().join(","), "crewId,ownerName,permissions");
+
+  // Filter by other crew returns empty
+  const otherListRes = await hub.fetch(
+    req("/admin/users?crewId=other", { headers: { "X-Admin-Token": ADMIN } }),
+  );
+  assert.deepEqual((await otherListRes.json()).users, []);
+
+  // Rotate Alice's token: old key removed, new key stored
+  const rotatedToken = "alice-token-rotated-0001";
+  const rotateRes = await hub.fetch(
+    adminPost({ crewId: "room", ownerName: "Alice", token: rotatedToken }),
+  );
+  assert.equal(rotateRes.status, 200);
+  const storedUsers = await state.storage.get("users");
+  const storedIndex = await state.storage.get("ownerIndex");
+  assert.equal(Object.keys(storedUsers).length, 2);
+  assert.equal(storedIndex["room\0Alice"] !== undefined, true);
+  const oldUsers = await hub.fetch(
+    req("/admin/users?crewId=room", { headers: { "X-Admin-Token": ADMIN } }),
+  );
+  assert.equal((await oldUsers.json()).users.length, 2);
+  // Old token no longer authenticates
+  const oldWhisper = await hub.fetch(
+    whisperPost(ALICE_TOKEN, { text: "hi" }),
+  );
+  assert.equal(oldWhisper.status, 401);
+
+  // DELETE Alice removes user and returns 404 on repeat
+  const delRes = await hub.fetch(
+    req("/admin/users?crewId=room&ownerName=Alice", {
+      method: "DELETE",
+      headers: { "X-Admin-Token": ADMIN },
+    }),
+  );
+  assert.equal(delRes.status, 200);
+  assert.deepEqual(await delRes.json(), { ok: true, ownerName: "Alice", crewId: "room" });
+
+  const delAgain = await hub.fetch(
+    req("/admin/users?crewId=room&ownerName=Alice", {
+      method: "DELETE",
+      headers: { "X-Admin-Token": ADMIN },
+    }),
+  );
+  assert.equal(delAgain.status, 404);
+
+  const missingQuery = await hub.fetch(
+    req("/admin/users?crewId=room", { method: "DELETE", headers: { "X-Admin-Token": ADMIN } }),
+  );
+  assert.equal(missingQuery.status, 400);
+});
+
+test("POST /whisper auth, permissions, body limits, queueing, and 429", async () => {
+  const state = makeState();
+  const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+
+  await hub.fetch(adminPost({ crewId: "room", ownerName: "Alice", token: ALICE_TOKEN }));
+  await hub.fetch(
+    adminPost({
+      crewId: "room",
+      ownerName: "Agent",
+      token: AGENT_TOKEN,
+      permissions: ["send", "public"],
+    }),
+  );
+
+  // Missing / bad token -> 401
+  assert.equal(
+    (await hub.fetch(req("/whisper", { method: "POST", body: "{}" }))).status,
+    401,
+  );
+  assert.equal((await hub.fetch(whisperPost("wrong-token-0000000000", { text: "hi" }))).status, 401);
+
+  // Alice has no send permission -> 403
+  assert.equal((await hub.fetch(whisperPost(ALICE_TOKEN, { text: "hi" }))).status, 403);
+
+  // Agent token via X-Whisper-Token header works; queued=true with no socket
+  const viaHeader = await hub.fetch(
+    req("/whisper", {
+      method: "POST",
+      headers: { "X-Whisper-Token": AGENT_TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "  hello crew  ", sender: "Agent", public: true }),
+    }),
+  );
+  assert.equal(viaHeader.status, 200);
+  const queued = await viaHeader.json();
+  assert.equal(queued.ok, true);
+  assert.match(queued.id, /^w-/);
+  assert.equal(queued.queued, true);
+
+  // Public denied for receive-only record
+  const receiveSending = await hub.fetch(
+    adminPost({
+      crewId: "room",
+      ownerName: "Sender",
+      token: "sender-token-0123456789",
+      permissions: ["send"],
+    }),
+  );
+  assert.equal(receiveSending.status, 200);
+  assert.equal(
+    (await hub.fetch(
+      whisperPost("sender-token-0123456789", { text: "hi", public: true }),
+    )).status,
+    403,
+  );
+
+  // Body too large -> 413
+  const huge = JSON.stringify({ text: "a".repeat(MAX_BODY_BYTES) });
+  assert.equal(new TextEncoder().encode(huge).length > MAX_BODY_BYTES, true);
+  const tooBig = await hub.fetch(whisperPost(AGENT_TOKEN, huge));
+  assert.equal(tooBig.status, 413);
+  assert.deepEqual(await tooBig.json(), { ok: false, error: "payload_too_large" });
+
+  // Invalid JSON / invalid fields -> 400
+  assert.equal((await hub.fetch(whisperPost(AGENT_TOKEN, "{nope"))).status, 400);
+  assert.equal((await hub.fetch(whisperPost(AGENT_TOKEN, { text: "" }))).status, 400);
+
+  // Wrong target -> 403
+  assert.equal((await hub.fetch(whisperPost(AGENT_TOKEN, { text: "hi", to: "Alice" }))).status, 403);
+  assert.equal((await hub.fetch(whisperPost(AGENT_TOKEN, { text: "hi", to: "Agent" }))).status, 200);
+
+  // Queue cap: already 2 pending for Agent (ownerName Agent) — fill to 20 then 429
+  const pendingNow = await state.storage.get("pending");
+  let count = Object.values(pendingNow).filter((e) => e.ownerKey === "room\0Agent").length;
+  while (count < PENDING_LIMIT) {
+    const r = await hub.fetch(whisperPost(AGENT_TOKEN, { text: `msg ${count}` }));
+    assert.equal(r.status, 200);
+    count += 1;
+  }
+  const full = await hub.fetch(whisperPost(AGENT_TOKEN, { text: "overflow" }));
+  assert.equal(full.status, 429);
+  assert.deepEqual(await full.json(), { ok: false, error: "queue_full" });
+});
+
+test("GET /crew hello, ready, pending replay, ack, replacement, unauthorized, delete close", async () => {
+  const restore = installGlobals();
+  try {
+    const state = makeState();
+    const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+    await hub.fetch(adminPost({ crewId: "room", ownerName: "Alice", token: ALICE_TOKEN }));
+    await hub.fetch(
+      adminPost({
+        crewId: "room",
+        ownerName: "Agent",
+        token: AGENT_TOKEN,
+        permissions: ["send", "public"],
+      }),
+    );
+
+    // Register Bob with send+receive so the same token can queue and consume whispers.
+    const BOB_TOKEN = "bob-token-01234567890";
+    await hub.fetch(
+      adminPost({
+        crewId: "room",
+        ownerName: "Bob",
+        token: BOB_TOKEN,
+        permissions: ["send", "receive", "public"],
+      }),
+    );
+    const bobKey = "room\0Bob";
+
+    // Whispers queued for Bob while offline
+    const w1 = await (await hub.fetch(whisperPost(BOB_TOKEN, { text: "first", to: "Bob" }))).json();
+    await tick();
+    const w2 = await (await hub.fetch(whisperPost(BOB_TOKEN, { text: "second" }))).json();
+    assert.equal(w1.queued, true);
+    assert.equal(w2.queued, true);
+
+    // Non-upgrade GET /crew -> 400
+    const noUpgrade = await hub.fetch(req("/crew"));
+    assert.equal(noUpgrade.status, 400);
+    assert.deepEqual(await noUpgrade.json(), { ok: false, error: "upgrade_required" });
+
+    const upgradeReq = () =>
+      req("/crew", { headers: { Upgrade: "websocket" } });
+
+    // Invalid hello -> error unauthorized + close 4401
+    const badResp = await hub.fetch(upgradeReq());
+    const badServer = lastPair[1];
+    assert.equal(badResp.webSocket, lastPair[0]);
+    badServer.receive({ type: "hello", token: "wrong-token-0000000000", crewId: "room" });
+    await settle();
+    assert.deepEqual(badServer.sent[0], { type: "error", error: "unauthorized" });
+    assert.equal(badServer.closed.code, 4401);
+
+    // Wrong crew -> 4401
+    const wrongCrewResp = await hub.fetch(upgradeReq());
+    const wrongCrewServer = lastPair[1];
+    assert.equal(wrongCrewResp.status, 200);
+    wrongCrewServer.receive({ type: "hello", token: BOB_TOKEN, crewId: "other" });
+    await settle();
+    assert.equal(wrongCrewServer.closed.code, 4401);
+
+    // Send permission but no receive permission -> 4401 (Alice rotated register had receive; test sender-only)
+    const SENDER_ONLY = "sender-only-token-0001";
+    await hub.fetch(
+      adminPost({
+        crewId: "room",
+        ownerName: "Sender",
+        token: SENDER_ONLY,
+        permissions: ["send"],
+      }),
+    );
+    await hub.fetch(upgradeReq());
+    const senderServer = lastPair[1];
+    senderServer.receive({ type: "hello", token: SENDER_ONLY, crewId: "room" });
+    await settle();
+    assert.deepEqual(senderServer.sent[0], { type: "error", error: "unauthorized" });
+    assert.equal(senderServer.closed.code, 4401);
+
+    // Valid hello -> ready + pending in ts order
+    const resp = await hub.fetch(upgradeReq());
+    const server = lastPair[1];
+    assert.equal(resp.webSocket, lastPair[0]);
+    server.receive({ type: "hello", token: BOB_TOKEN, crewId: "room" });
+    await settle();
+    assert.deepEqual(server.sent[0], { type: "ready", ownerName: "Bob", crewId: "room" });
+    const delivered = server.sent.slice(1).map((m) => m.type);
+    assert.deepEqual(delivered, ["whisper", "whisper"]);
+    const deliveredIds = server.sent.slice(1).map((m) => m.job.id);
+    assert.deepEqual(deliveredIds, [w1.id, w2.id]);
+    assert.equal(server.sent[1].job.text, "first");
+    assert.equal(server.sent[2].job.text, "second");
+
+    // Pending still present until ack
+    let pending = await state.storage.get("pending");
+    assert.equal(pending[w1.id].ownerKey, bobKey);
+
+    // Ack removes only that job
+    server.receive({ type: "ack", id: w1.id });
+    await settle();
+    pending = await state.storage.get("pending");
+    assert.equal(w1.id in pending, false);
+    assert.equal(w2.id in pending, true);
+
+    // Ping -> pong
+    server.receive({ type: "ping" });
+    await settle();
+    assert.deepEqual(server.sent.at(-1), { type: "pong" });
+
+    // While connected, whisper is delivered immediately and queued=false
+    const liveRes = await hub.fetch(whisperPost(BOB_TOKEN, { text: "live" }));
+    const live = await liveRes.json();
+    assert.equal(live.queued, false);
+    await settle();
+    assert.deepEqual(server.sent.at(-1), {
+      type: "whisper",
+      job: { id: live.id, text: "live", public: false, ts: server.sent.at(-1).job.ts },
+    });
+
+    // Replacement closes previous socket with 4001
+    await hub.fetch(upgradeReq());
+    const server2 = lastPair[1];
+    server2.receive({ type: "hello", token: BOB_TOKEN, crewId: "room" });
+    await settle();
+    assert.equal(server.closed.code, 4001);
+    assert.deepEqual(server2.sent[0], { type: "ready", ownerName: "Bob", crewId: "room" });
+
+    // Old socket close must not remove current connection: live send still unqueued
+    const live2Res = await hub.fetch(whisperPost(BOB_TOKEN, { text: "live2" }));
+    assert.equal((await live2Res.json()).queued, false);
+
+    // DELETE closes socket with 4003 and removes pending for owner
+    const delRes = await hub.fetch(
+      req("/admin/users?crewId=room&ownerName=Bob", {
+        method: "DELETE",
+        headers: { "X-Admin-Token": ADMIN },
+      }),
+    );
+    assert.equal(delRes.status, 200);
+    assert.equal(server2.closed.code, 4003);
+    pending = await state.storage.get("pending");
+    assert.equal(
+      Object.values(pending).some((entry) => entry.ownerKey === bobKey),
+      false,
+    );
+
+    // Token now unauthorized
+    const afterDelete = await hub.fetch(whisperPost(BOB_TOKEN, { text: "gone" }));
+    assert.equal(afterDelete.status, 401);
+  } finally {
+    restore();
+  }
+});

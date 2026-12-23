@@ -14,6 +14,7 @@ import {
 } from "../hooks/useChatImageGen";
 import { useChatTts } from "../hooks/useChatTts";
 import { useAgentVoice } from "../hooks/useAgentVoice";
+import { useCloudWhisper } from "../hooks/useCloudWhisper";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
 import {
@@ -2110,6 +2111,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (typeof off === "function") off();
     };
   }, [desktop, handleIntakeWhisper]);
+
+  useCloudWhisper({
+    room: crew.room,
+    onJob: handleIntakeWhisper,
+  });
   // Consented screenshot sharing (desktop only): explicit composer
   // click → Chromium getDisplayMedia picker (the reliable path on
   // Linux; desktopCapturer enumeration proved flaky-to-hanging here,

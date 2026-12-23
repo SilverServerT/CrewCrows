@@ -116,6 +116,11 @@ Done and committed (verify via `git log` in each repo; recent first):
   Whisper): optional token-gated LAN `POST /whisper` endpoint for external
   agents (e.g. Home Assistant OpenCode CLI) — text only, owner-private playback
   via ElevenLabs by default, `public: true` publishes to the active VDO channel.
+  **Cloud whisper** (`cloudflare/whisper-worker/` + `useCloudWhisper` /
+  `cloudWhisperConfig`): Cloudflare Worker + Durable Object, per-crew outbound
+  WSS from Crew with per-user tokens (`send`/`receive`/`public`, `targetOwner`
+  for agent send-only tokens, crewId group scope), pending queue/ack, admin
+  user API; no LAN binding and no agent-side VDO client.
 - **Camera cap done right:** counts *actual cameras* via director
   `videoVisible` (not raw streams), 4-cam cap per video channel; at cap,
   cam is denied and the peer gets a **live audio-only seat** (mic on)
@@ -143,7 +148,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: **507 Vitest** (fork) / **504** (Crew) + 74 `node:test` checks
+Tests: **519 Vitest** (fork) / **516** (Crew) + 80 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
 only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
@@ -302,8 +307,8 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 507 Vitest (fork) / 504 (Crew) +
-  74 node:test checks, build OK, 4 lint warnings baseline. Evidence:
+  verified in Crew. Every commit green: 519 Vitest (fork) / 516 (Crew) +
+  80 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
   before hotload works there.**
@@ -362,5 +367,5 @@ Known loose ends:
   available, plaintext fallback otherwise.
 - **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
   local backup bundles in `~/Projects/crew-backups/`.
-- Tests: 507 Vitest (fork) / 504 (Crew) + 74 node:test checks, lint 4 baseline
+- Tests: 519 Vitest (fork) / 516 (Crew) + 80 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

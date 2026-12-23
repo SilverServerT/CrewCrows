@@ -1,16 +1,23 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   getDesktop,
+  type CloudWhisperConfigStatus,
   type WhisperIntakeStatus,
 } from "../lib/desktop";
+import { normalizeCloudWhisperUrl } from "../lib/cloudWhisper";
+
+type Props = {
+  /** Shared crew room key; scopes the Cloudflare Worker connection/group. */
+  crewRoom: string;
+};
 
 /**
- * Owner-only LAN whisper intake settings. External agents (e.g. the OpenCode
- * CLI on Home Assistant) POST short text whispers with the device token;
- * Crew synthesizes and plays them locally with the owner's ElevenLabs TTS
- * connection (or publishes them to the voice room when public is requested).
+ * Whisper settings: Cloudflare Worker WebSocket connection (per-user token,
+ * crew/group scoped, no LAN binding) plus the optional local LAN HTTP intake.
+ * External agents send text only; Crew synthesizes/plays it with the owner's
+ * ElevenLabs connection (or publishes to the VDO room when public).
  */
-export function WhisperSettings() {
+export function WhisperSettings({ crewRoom }: Props) {
   const desktop = getDesktop();
   const [status, setStatus] = useState<WhisperIntakeStatus | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -20,6 +27,21 @@ export function WhisperSettings() {
   const [saved, setSaved] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const [cloudStatus, setCloudStatus] =
+    useState<CloudWhisperConfigStatus | null>(null);
+  const [cloudEnabled, setCloudEnabled] = useState(false);
+  const [cloudUrl, setCloudUrl] = useState("");
+  const [cloudToken, setCloudToken] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudSaved, setCloudSaved] = useState(false);
+  const [cloudShowToken, setCloudShowToken] = useState(false);
+  const [cloudLink, setCloudLink] = useState<{
+    status: string;
+    error?: string;
+    ownerName?: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!desktop) return;
@@ -44,13 +66,76 @@ export function WhisperSettings() {
     };
   }, [desktop]);
 
+  useEffect(() => {
+    if (!desktop || !crewRoom) return;
+    let alive = true;
+    void desktop
+      .getCloudWhisper(crewRoom)
+      .then((res) => {
+        if (!alive) return;
+        setCloudStatus(res);
+        if (res.ok) {
+          setCloudEnabled(res.enabled);
+          setCloudUrl(res.url);
+          setCloudToken(res.token);
+        } else {
+          setCloudError(res.error);
+        }
+      })
+      .catch(() => {
+        if (alive) setCloudError("Couldn't load cloud whisper settings.");
+      });
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent).detail as
+        | { room?: string; status?: string; error?: string; ownerName?: string }
+        | undefined;
+      if (!alive || !detail || detail.room !== crewRoom) return;
+      setCloudLink({
+        status: detail.status ?? "off",
+        ...(detail.error ? { error: detail.error } : {}),
+        ...(detail.ownerName ? { ownerName: detail.ownerName } : {}),
+      });
+    };
+    window.addEventListener("crew-cloud-whisper-status", onStatus);
+    return () => {
+      alive = false;
+      window.removeEventListener("crew-cloud-whisper-status", onStatus);
+    };
+  }, [desktop, crewRoom]);
+
   if (!desktop) {
     return (
       <p className="connections__hint">
-        Whisper intake is desktop-only (it runs a small LAN endpoint in
-        Electron).
+        Whisper intake and Cloudflare whisper are desktop-only.
       </p>
     );
+  }
+
+  async function saveCloud(e: FormEvent) {
+    e.preventDefault();
+    if (!crewRoom) {
+      setCloudError("Join a crew first.");
+      return;
+    }
+    setCloudBusy(true);
+    setCloudError(null);
+    setCloudSaved(false);
+    const res = await desktop!.setCloudWhisper(crewRoom, {
+      enabled: cloudEnabled,
+      url: cloudUrl,
+      token: cloudToken,
+    });
+    setCloudBusy(false);
+    setCloudStatus(res);
+    if (res.ok) {
+      setCloudUrl(res.url);
+      setCloudToken(res.token);
+      window.dispatchEvent(new Event("crew-cloud-whisper-changed"));
+      setCloudSaved(true);
+      window.setTimeout(() => setCloudSaved(false), 1600);
+    } else {
+      setCloudError(res.error);
+    }
   }
 
   async function save(e: FormEvent) {
@@ -98,111 +183,213 @@ export function WhisperSettings() {
     status?.ok && status.lanUrls.length > 0
       ? status.lanUrls[0]
       : `http://<this-PC>:${status?.ok ? status.port : port}/whisper`;
+  const cloudBase = normalizeCloudWhisperUrl(cloudUrl);
+  const cloudEndpoint = cloudBase ? `${cloudBase}/whisper` : "https://<worker>/whisper";
+  const cloudLinkLabel = cloudLink
+    ? cloudLink.status === "connected"
+      ? `connected${cloudLink.ownerName ? ` as ${cloudLink.ownerName}` : ""}`
+      : cloudLink.status === "connecting"
+        ? "connecting…"
+        : cloudLink.status === "error"
+          ? `error${cloudLink.error ? ` — ${cloudLink.error}` : ""}`
+          : "off"
+    : cloudStatus?.ok && cloudStatus.enabled
+      ? "saved — starts when Crew connects"
+      : "off";
 
   return (
-    <form className="connections__form" onSubmit={save}>
-      <p className="connections__hint">
-        Let external agents (e.g. OpenCode on Home Assistant) whisper to you.
-        They POST short text to this PC; Crew speaks it locally with your
-        ElevenLabs connection. Add{" "}
-        <code>{'"public": true'}</code> to play it into the active voice room
-        instead. Off by default; token stays on this device.
-      </p>
-      <label className="audio-filter">
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />
-        <span>Enable whisper intake (LAN)</span>
-      </label>
-      <label className="field">
-        <span>Port</span>
-        <input
-          value={port}
-          onChange={(e) => setPort(e.target.value)}
-          inputMode="numeric"
-          placeholder="8900"
-          aria-label="Whisper intake port"
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </label>
-      {status?.ok ? (
-        <>
-          <div className="field">
-            <label htmlFor="whisper-intake-token">Device token</label>
-            <div className="connections__secret">
-              <input
-                id="whisper-intake-token"
-                type={showToken ? "text" : "password"}
-                value={status.token}
-                readOnly
-                aria-label="Whisper intake token"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button
-                type="button"
-                className="connections__secret-toggle"
-                aria-label={showToken ? "Hide token" : "Show token"}
-                aria-pressed={showToken}
-                onClick={() => setShowToken((v) => !v)}
-              >
-                {showToken ? "Hide" : "Show"}
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost connections__btn"
-                onClick={() => void copyToken()}
-              >
-                {copied ? "Copied!" : "Copy"}
-              </button>
-            </div>
-          </div>
-          <p className="connections__meta">
-            POST endpoint: <code>{endpoint}</code> ·{" "}
-            {status.listening
-              ? "listening on LAN"
-              : status.enabled
-                ? "not listening"
-                : "disabled"}
+    <>
+      <form className="connections__form" onSubmit={saveCloud}>
+        <p className="connections__hint">
+          <strong>Cloudflare Worker (recommended):</strong> connect this crew
+          to your whisper Worker over outbound WSS. Each member uses their own
+          per-user token, scoped to this crew; private whispers are routed to
+          the owner only, public ones are spoken into the VDO room. No LAN
+          port or agent-side software needed — external agents just POST to
+          the Worker.
+        </p>
+        {!crewRoom ? (
+          <p className="connections__hint">
+            Join or select a crew to configure cloud whisper for it.
           </p>
-          {status.error ? (
-            <p className="gate__error" role="alert">
-              {status.error}
-            </p>
-          ) : null}
-          <p className="connections__meta">
-            HA agent:{" "}
-            <code>{`curl -X POST ${endpoint} -H "X-Whisper-Token: $TOKEN" -H "Content-Type: application/json" -d '{"text":"Build finished."}'`}</code>
-          </p>
-          <div className="room-create__row">
+        ) : null}
+        <label className="audio-filter">
+          <input
+            type="checkbox"
+            checked={cloudEnabled}
+            onChange={(e) => setCloudEnabled(e.target.checked)}
+          />
+          <span>Enable Cloudflare whisper for this crew</span>
+        </label>
+        <label className="field">
+          <span>Worker URL</span>
+          <input
+            value={cloudUrl}
+            onChange={(e) => setCloudUrl(e.target.value)}
+            placeholder="https://crew-whisper.your-subdomain.workers.dev"
+            aria-label="Cloudflare Worker URL"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        <div className="field">
+          <label htmlFor="cloud-whisper-token">Per-user token</label>
+          <div className="connections__secret">
+            <input
+              id="cloud-whisper-token"
+              type={cloudShowToken ? "text" : "password"}
+              value={cloudToken}
+              onChange={(e) => setCloudToken(e.target.value)}
+              placeholder="Issued by the Worker admin (one per member)"
+              aria-label="Cloud whisper user token"
+              autoComplete="off"
+              spellCheck={false}
+            />
             <button
               type="button"
-              className="btn btn--ghost room-create__btn"
-              onClick={() => void regenerate()}
-              disabled={busy}
+              className="connections__secret-toggle"
+              aria-label={cloudShowToken ? "Hide token" : "Show token"}
+              aria-pressed={cloudShowToken}
+              onClick={() => setCloudShowToken((v) => !v)}
             >
-              Regenerate token
+              {cloudShowToken ? "Hide" : "Show"}
             </button>
           </div>
-        </>
-      ) : null}
-      {error ? (
-        <p className="gate__error" role="alert">
-          {error}
+        </div>
+        <p className="connections__meta">
+          Connection: <strong>{cloudLinkLabel}</strong>
+          {crewRoom ? (
+            <>
+              {" "}
+              · crew scope <code>{crewRoom}</code>
+            </>
+          ) : null}
         </p>
-      ) : null}
-      <div className="room-create__row">
-        <button
-          type="submit"
-          className="btn btn--primary room-create__btn"
-          disabled={busy}
-        >
-          {saved ? "Saved!" : "Save whisper settings"}
-        </button>
-      </div>
-    </form>
+        {cloudLink?.error ? (
+          <p className="gate__error" role="alert">
+            {cloudLink.error}
+          </p>
+        ) : null}
+        {cloudError ? (
+          <p className="gate__error" role="alert">
+            {cloudError}
+          </p>
+        ) : null}
+        <p className="connections__meta">
+          Agent endpoint:{" "}
+          <code>
+            {`curl -X POST ${cloudEndpoint} -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"text":"Build finished."}'`}
+          </code>
+        </p>
+        <div className="room-create__row">
+          <button
+            type="submit"
+            className="btn btn--primary room-create__btn"
+            disabled={cloudBusy}
+          >
+            {cloudSaved ? "Saved!" : "Save cloud whisper"}
+          </button>
+        </div>
+      </form>
+
+      <form className="connections__form" onSubmit={save}>
+        <p className="connections__hint">
+          <strong>LAN fallback (optional):</strong> local token-gated HTTP
+          endpoint for agents on this network. Off by default; uses your
+          ElevenLabs connection locally.
+        </p>
+        <label className="audio-filter">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
+          <span>Enable LAN whisper intake</span>
+        </label>
+        <label className="field">
+          <span>Port</span>
+          <input
+            value={port}
+            onChange={(e) => setPort(e.target.value)}
+            inputMode="numeric"
+            placeholder="8900"
+            aria-label="Whisper intake port"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        {status?.ok ? (
+          <>
+            <div className="field">
+              <label htmlFor="whisper-intake-token">Device token</label>
+              <div className="connections__secret">
+                <input
+                  id="whisper-intake-token"
+                  type={showToken ? "text" : "password"}
+                  value={status.token}
+                  readOnly
+                  aria-label="Whisper intake token"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="connections__secret-toggle"
+                  aria-label={showToken ? "Hide token" : "Show token"}
+                  aria-pressed={showToken}
+                  onClick={() => setShowToken((v) => !v)}
+                >
+                  {showToken ? "Hide" : "Show"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost connections__btn"
+                  onClick={() => void copyToken()}
+                >
+                  {copied ? "Copied!" : "Copy"}
+                </button>
+              </div>
+            </div>
+            <p className="connections__meta">
+              POST endpoint: <code>{endpoint}</code> ·{" "}
+              {status.listening
+                ? "listening on LAN"
+                : status.enabled
+                  ? "not listening"
+                  : "disabled"}
+            </p>
+            {status.error ? (
+              <p className="gate__error" role="alert">
+                {status.error}
+              </p>
+            ) : null}
+            <div className="room-create__row">
+              <button
+                type="button"
+                className="btn btn--ghost room-create__btn"
+                onClick={() => void regenerate()}
+                disabled={busy}
+              >
+                Regenerate token
+              </button>
+            </div>
+          </>
+        ) : null}
+        {error ? (
+          <p className="gate__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="room-create__row">
+          <button
+            type="submit"
+            className="btn btn--primary room-create__btn"
+            disabled={busy}
+          >
+            {saved ? "Saved!" : "Save LAN settings"}
+          </button>
+        </div>
+      </form>
+    </>
   );
 }

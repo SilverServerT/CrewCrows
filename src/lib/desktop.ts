@@ -156,6 +156,12 @@ export type CrewDesktop = {
   onWhisperJob: (handler: (job: WhisperIntakeJob) => void) => () => void;
   getPendingWhispers: () => Promise<WhisperIntakeJob[]>;
   ackWhisper: (id: string) => Promise<boolean>;
+  /** Per-room Cloudflare Worker whisper config (URL + per-user token). */
+  getCloudWhisper: (room: string) => Promise<CloudWhisperConfigStatus>;
+  setCloudWhisper: (
+    room: string,
+    opts: { enabled: boolean; url: string; token: string },
+  ) => Promise<CloudWhisperConfigStatus>;
   /** Seal a connection secret with OS-backed safeStorage; null if unavailable. */
   sealSecret: (plain: string) => string | null;
   /** Unseal a stored connection secret; null on failure/unavailable. */
@@ -370,6 +376,16 @@ export type WhisperIntakeJob = {
   channelId?: string;
   ts: number;
 };
+
+export type CloudWhisperConfigStatus =
+  | {
+      ok: true;
+      room: string;
+      enabled: boolean;
+      url: string;
+      token: string;
+    }
+  | { ok: false; error: string };
 
 export type CrewUpdateInfo = {
   type: "available" | "downloaded" | "error";

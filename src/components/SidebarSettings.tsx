@@ -274,7 +274,7 @@ export function SidebarSettings({
 
           <div className="settings-group" id="settings-section-whisper">
             <h2 className="sidebar__label">Whisper</h2>
-            <WhisperSettings />
+            <WhisperSettings crewRoom={activeCrew?.room ?? ""} />
           </div>
 
           <div className="settings-group" id="settings-section-agents">

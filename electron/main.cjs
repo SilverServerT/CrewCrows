@@ -6,6 +6,7 @@ const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
+const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const os = require("node:os");
 
 // Pin the profile directory explicitly: launching via
@@ -208,6 +209,7 @@ function installPermissionHandlers() {
 let mainWindow = null;
 let stageWindow = null;
 let whisperIntake = null;
+let cloudWhisperConfig = null;
 let screenWindow = null;
 let tray = null;
 let mainPinned = false;
@@ -517,6 +519,26 @@ function registerIpc() {
   ipcMain.handle("whisper:ack", (_event, id) =>
     whisperIntake ? whisperIntake.ack(typeof id === "string" ? id : "") : false,
   );
+  // Per-room Cloudflare Worker whisper settings (URL + per-user token).
+  ipcMain.handle("cloud-whisper:get", (_event, room) => {
+    if (!cloudWhisperConfig) {
+      return { ok: false, error: "Cloud whisper isn't ready yet." };
+    }
+    return cloudWhisperConfig.getConfig(typeof room === "string" ? room : "");
+  });
+  ipcMain.handle("cloud-whisper:set", (_event, room, opts) => {
+    if (!cloudWhisperConfig) {
+      return { ok: false, error: "Cloud whisper isn't ready yet." };
+    }
+    if (typeof room !== "string" || !opts || typeof opts !== "object") {
+      return { ok: false, error: "Invalid cloud whisper settings." };
+    }
+    return cloudWhisperConfig.setConfig(room, {
+      enabled: opts.enabled === true,
+      url: typeof opts.url === "string" ? opts.url : "",
+      token: typeof opts.token === "string" ? opts.token : "",
+    });
+  });
   ipcMain.handle("notify", (_event, opts) => {
     try {
       const n = new Notification({
@@ -1753,6 +1775,13 @@ if (!hasLock) {
       void whisperIntake.start().catch(() => {});
     } catch {
       whisperIntake = null;
+    }
+    try {
+      cloudWhisperConfig = createCloudWhisperConfig({
+        userDataDir: app.getPath("userData"),
+      });
+    } catch {
+      cloudWhisperConfig = null;
     }
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);

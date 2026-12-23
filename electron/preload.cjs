@@ -172,6 +172,19 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   onWhisperJob: (handler) => on("whisper:job", handler),
   getPendingWhispers: () => ipcRenderer.invoke("whisper:pending"),
   ackWhisper: (id) => ipcRenderer.invoke("whisper:ack", String(id || "")),
+  /** Per-room Cloudflare Worker whisper config (URL + per-user token). */
+  getCloudWhisper: (room) =>
+    ipcRenderer.invoke("cloud-whisper:get", String(room || "")),
+  setCloudWhisper: (room, opts) =>
+    ipcRenderer.invoke(
+      "cloud-whisper:set",
+      String(room || ""),
+      {
+        enabled: Boolean(opts && opts.enabled),
+        url: opts && typeof opts.url === "string" ? opts.url : "",
+        token: opts && typeof opts.token === "string" ? opts.token : "",
+      },
+    ),
   /** Seal a connection secret via OS-backed safeStorage (null if unavailable). */
   sealSecret: (plain) => {
     if (typeof plain !== "string") return null;

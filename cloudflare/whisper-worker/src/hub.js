@@ -1,0 +1,398 @@
+import {
+  MAX_BODY_BYTES,
+  PENDING_LIMIT,
+  buildJob,
+  checkAdminAuth,
+  extractWhisperToken,
+  hasPermission,
+  ownerKeyFor,
+  ownerPendingCount,
+  pendingJobsForOwner,
+  prunePending,
+  readRequestJson,
+  routeRequest,
+  sha256Hex,
+  validateAdminUserPayload,
+  validateHelloMessage,
+  validateWhisperPayload,
+} from "./core.js";
+
+const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8" };
+const WS_OPEN = 1;
+const HELLO_TIMEOUT_MS = 5000;
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+}
+
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export class WhisperHub {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    // ownerKey -> WebSocket (in-memory; DO is single-threaded)
+    this.connections = new Map();
+  }
+
+  async readUsers() {
+    const users = await this.state.storage.get("users");
+    return isPlainObject(users) ? users : {};
+  }
+
+  async readOwnerIndex() {
+    const index = await this.state.storage.get("ownerIndex");
+    return isPlainObject(index) ? index : {};
+  }
+
+  async readPending() {
+    const pending = await this.state.storage.get("pending");
+    return isPlainObject(pending) ? pending : {};
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const route = routeRequest(request.method, url.pathname);
+    if (route.kind === "error") {
+      return jsonResponse({ ok: false, error: route.error }, route.status);
+    }
+    if (route.kind === "health") {
+      return jsonResponse({ ok: true, service: "crew-whisper-cloud" }, 200);
+    }
+    if (route.kind === "admin_users") {
+      return this.handleAdminUsers(request, url, route.method);
+    }
+    if (route.kind === "whisper") {
+      return this.handleWhisper(request);
+    }
+    if (route.kind === "crew") {
+      return this.handleCrewSocket(request);
+    }
+    return jsonResponse({ ok: false, error: "not_found" }, 404);
+  }
+
+  async handleAdminUsers(request, url, method) {
+    const auth = checkAdminAuth(request.headers, this.env?.ADMIN_TOKEN);
+    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+
+    if (method === "GET") {
+      const crewFilterRaw = url.searchParams.get("crewId");
+      const crewFilter =
+        typeof crewFilterRaw === "string" && crewFilterRaw.trim().length > 0
+          ? crewFilterRaw.trim()
+          : null;
+      const users = await this.readUsers();
+      const list = Object.values(users)
+        .filter((record) => isPlainObject(record))
+        .filter((record) => crewFilter === null || record.crewId === crewFilter)
+        .map((record) => ({
+          ownerName: record.ownerName,
+          crewId: record.crewId,
+          ...(record.targetOwner ? { targetOwner: record.targetOwner } : {}),
+          permissions: Array.isArray(record.permissions) ? record.permissions : [],
+        }))
+        .sort((a, b) => {
+          const crewCmp = String(a.crewId).localeCompare(String(b.crewId));
+          if (crewCmp !== 0) return crewCmp;
+          return String(a.ownerName).localeCompare(String(b.ownerName));
+        });
+      return jsonResponse({ ok: true, users: list }, 200);
+    }
+
+    if (method === "POST") {
+      const parsed = await readRequestJson(request, MAX_BODY_BYTES);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const validated = validateAdminUserPayload(parsed.value);
+      if (!validated.ok) {
+        return jsonResponse({ ok: false, error: validated.error }, validated.status);
+      }
+      const { crewId, ownerName, targetOwner, token, permissions } = validated.value;
+      const tokenHash = await sha256Hex(token);
+      const ownerKey = ownerKeyFor(crewId, ownerName);
+
+      const users = await this.readUsers();
+      const ownerIndex = await this.readOwnerIndex();
+
+      // Rotate: drop the previous token for this owner.
+      const oldHash = ownerIndex[ownerKey];
+      if (typeof oldHash === "string" && oldHash !== tokenHash) {
+        delete users[oldHash];
+      }
+
+      // If this token hash was attached to a different owner, clean that index entry.
+      const existingRecord = users[tokenHash];
+      if (isPlainObject(existingRecord)) {
+        const existingKey = ownerKeyFor(existingRecord.crewId, existingRecord.ownerName);
+        if (existingKey !== ownerKey) {
+          delete ownerIndex[existingKey];
+        }
+      }
+
+      users[tokenHash] = {
+        ownerName,
+        crewId,
+        ...(targetOwner ? { targetOwner } : {}),
+        permissions: [...permissions],
+      };
+      ownerIndex[ownerKey] = tokenHash;
+
+      await this.state.storage.put("users", users);
+      await this.state.storage.put("ownerIndex", ownerIndex);
+
+      // Never echo the token or its hash.
+      return jsonResponse(
+        {
+          ok: true,
+          ownerName,
+          crewId,
+          ...(targetOwner ? { targetOwner } : {}),
+          permissions,
+        },
+        200,
+      );
+    }
+
+    if (method === "DELETE") {
+      const crewIdRaw = url.searchParams.get("crewId");
+      const ownerNameRaw = url.searchParams.get("ownerName");
+      const crewId = typeof crewIdRaw === "string" ? crewIdRaw.trim() : "";
+      const ownerName = typeof ownerNameRaw === "string" ? ownerNameRaw.trim() : "";
+      if (crewId.length < 1 || crewId.length > 64) {
+        return jsonResponse({ ok: false, error: "invalid_crew_id" }, 400);
+      }
+      if (ownerName.length < 1 || ownerName.length > 64) {
+        return jsonResponse({ ok: false, error: "invalid_owner_name" }, 400);
+      }
+      const ownerKey = ownerKeyFor(crewId, ownerName);
+
+      const users = await this.readUsers();
+      const ownerIndex = await this.readOwnerIndex();
+      const tokenHash = ownerIndex[ownerKey];
+      if (typeof tokenHash !== "string" || !isPlainObject(users[tokenHash])) {
+        return jsonResponse({ ok: false, error: "not_found" }, 404);
+      }
+
+      delete users[tokenHash];
+      delete ownerIndex[ownerKey];
+
+      const pending = await this.readPending();
+      let pendingChanged = false;
+      for (const [jobId, entry] of Object.entries(pending)) {
+        if (isPlainObject(entry) && entry.ownerKey === ownerKey) {
+          delete pending[jobId];
+          pendingChanged = true;
+        }
+      }
+
+      await this.state.storage.put("users", users);
+      await this.state.storage.put("ownerIndex", ownerIndex);
+      if (pendingChanged) await this.state.storage.put("pending", pending);
+
+      const socket = this.connections.get(ownerKey);
+      if (socket) {
+        this.connections.delete(ownerKey);
+        try {
+          socket.close(4003, "removed");
+        } catch {
+          // Socket may already be closed.
+        }
+      }
+
+      return jsonResponse({ ok: true, ownerName, crewId }, 200);
+    }
+
+    return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
+  }
+
+  async handleWhisper(request) {
+    const token = extractWhisperToken(request.headers);
+    if (!token) return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+
+    const tokenHash = await sha256Hex(token);
+    const users = await this.readUsers();
+    const record = users[tokenHash];
+    if (!isPlainObject(record)) return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+    if (!hasPermission(record, "send")) {
+      return jsonResponse({ ok: false, error: "forbidden" }, 403);
+    }
+
+    const parsed = await readRequestJson(request, MAX_BODY_BYTES);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+
+    const validated = validateWhisperPayload(parsed.value, record);
+    if (!validated.ok) {
+      return jsonResponse({ ok: false, error: validated.error }, validated.status);
+    }
+
+    const now = Date.now();
+    const job = buildJob(validated.value, { now });
+    const targetOwner =
+      typeof record.targetOwner === "string" && record.targetOwner.trim()
+        ? record.targetOwner.trim()
+        : record.ownerName;
+    const ownerKey = ownerKeyFor(record.crewId, targetOwner);
+
+    const pruned = prunePending(await this.readPending(), now);
+    if (ownerPendingCount(pruned, ownerKey) >= PENDING_LIMIT) {
+      // Persist cleanup even when rejecting so expired jobs do not linger.
+      await this.state.storage.put("pending", pruned);
+      return jsonResponse({ ok: false, error: "queue_full" }, 429);
+    }
+
+    pruned[job.id] = { job, ownerKey };
+    await this.state.storage.put("pending", pruned);
+
+    let queued = true;
+    const socket = this.connections.get(ownerKey);
+    if (socket && socket.readyState === WS_OPEN) {
+      try {
+        socket.send(JSON.stringify({ type: "whisper", job }));
+        queued = false;
+      } catch {
+        queued = true;
+      }
+    }
+
+    return jsonResponse({ ok: true, id: job.id, queued }, 200);
+  }
+
+  handleCrewSocket(request) {
+    const upgrade = request.headers.get("Upgrade");
+    if (!upgrade || upgrade.toLowerCase() !== "websocket") {
+      return jsonResponse({ ok: false, error: "upgrade_required" }, 400);
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    server.accept();
+
+    let authed = false;
+    let ownerKey = null;
+    let closed = false;
+    let messageChain = Promise.resolve();
+
+    const safeSend = (payload) => {
+      try {
+        if (server.readyState === WS_OPEN) {
+          server.send(JSON.stringify(payload));
+        }
+      } catch {
+        // Ignore sends to a closing socket.
+      }
+    };
+
+    const closeUnauthorized = () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(helloTimeout);
+      safeSend({ type: "error", error: "unauthorized" });
+      try {
+        server.close(4401, "unauthorized");
+      } catch {
+        // Already closed.
+      }
+    };
+
+    const helloTimeout = setTimeout(() => {
+      if (!authed) closeUnauthorized();
+    }, HELLO_TIMEOUT_MS);
+
+    const cleanupSocket = () => {
+      clearTimeout(helloTimeout);
+      if (ownerKey && this.connections.get(ownerKey) === server) {
+        this.connections.delete(ownerKey);
+      }
+    };
+    server.addEventListener("close", cleanupSocket);
+    server.addEventListener("error", cleanupSocket);
+
+    const processMessage = async (raw) => {
+      if (closed) return;
+      let message;
+      if (typeof raw === "string") {
+        try {
+          message = JSON.parse(raw);
+        } catch {
+          if (!authed) closeUnauthorized();
+          return;
+        }
+      } else {
+        if (!authed) closeUnauthorized();
+        return;
+      }
+      if (!isPlainObject(message)) {
+        if (!authed) closeUnauthorized();
+        return;
+      }
+
+      if (!authed) {
+        const hello = validateHelloMessage(message);
+        if (!hello) {
+          closeUnauthorized();
+          return;
+        }
+        const tokenHash = await sha256Hex(hello.token);
+        const users = await this.readUsers();
+        const record = users[tokenHash];
+        if (
+          !isPlainObject(record) ||
+          record.crewId !== hello.crewId ||
+          !hasPermission(record, "receive")
+        ) {
+          closeUnauthorized();
+          return;
+        }
+
+        authed = true;
+        clearTimeout(helloTimeout);
+        ownerKey = ownerKeyFor(record.crewId, record.ownerName);
+
+        const previous = this.connections.get(ownerKey);
+        this.connections.set(ownerKey, server);
+        if (previous && previous !== server) {
+          try {
+            previous.close(4001, "replaced");
+          } catch {
+            // Previous socket may already be gone.
+          }
+        }
+
+        safeSend({ type: "ready", ownerName: record.ownerName, crewId: record.crewId });
+
+        const pending = await this.readPending();
+        for (const job of pendingJobsForOwner(pending, ownerKey)) {
+          safeSend({ type: "whisper", job });
+        }
+        return;
+      }
+
+      if (message.type === "ack" && typeof message.id === "string") {
+        const pending = await this.readPending();
+        const entry = pending[message.id];
+        if (isPlainObject(entry) && entry.ownerKey === ownerKey) {
+          delete pending[message.id];
+          await this.state.storage.put("pending", pending);
+        }
+        return;
+      }
+      if (message.type === "ping") {
+        safeSend({ type: "pong" });
+      }
+    };
+
+    server.addEventListener("message", (event) => {
+      const raw = event.data;
+      messageChain = messageChain
+        .then(() => processMessage(raw))
+        .catch(() => {
+          // Do not leak details or crash the DO on malformed input.
+          if (!authed) closeUnauthorized();
+        });
+    });
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+}
