@@ -934,13 +934,25 @@ export function parseModelOptions(
   }
   const out: ModelOption[] = [];
   const seen = new Set<string>();
-  const push = (rawId: unknown, rec?: Record<string, unknown>) => {
+  const push = (
+    rawId: unknown,
+    rec?: Record<string, unknown>,
+    rawLabel?: unknown,
+  ) => {
     if (typeof rawId !== "string") return;
     const id = rawId.trim();
     if (!id || seen.has(id)) return;
     seen.add(id);
     const priced = rec ? pricingFreeClass(rec) : null;
-    out.push({ id, free: priced ?? classifyModelFree(id, templateId) });
+    const label =
+      typeof rawLabel === "string" && rawLabel.trim()
+        ? rawLabel.trim()
+        : undefined;
+    out.push({
+      id,
+      free: priced ?? classifyModelFree(id, templateId),
+      ...(label ? { label } : {}),
+    });
   };
   if (Array.isArray(parsed)) {
     for (const item of parsed) {
@@ -968,6 +980,7 @@ export function parseModelOptions(
           ? rec.voice_id
           : rec.id,
         rec,
+        rec.name,
       );
     }
     return out.slice(0, FETCH_MODELS_CAP);
@@ -1080,6 +1093,30 @@ export async function fetchModels(
   const result = await fetchModelOptions(entry, deps);
   if (!result.ok) return result;
   return { ok: true, models: result.models.map((m) => m.id) };
+}
+
+export type VoiceOption = { id: string; name: string };
+export type FetchVoicesResult =
+  | { ok: true; voices: VoiceOption[] }
+  | { ok: false; error: string };
+
+/**
+ * Fetch provider "voice" choices (ElevenLabs `/v1/voices`) with display
+ * names. The stored Model field still holds the voice id.
+ */
+export async function fetchVoiceOptions(
+  entry: Pick<ConnectionEntry, "url" | "templateId">,
+  deps: ProbeConnectionDeps & { modelsPath?: string } = {},
+): Promise<FetchVoicesResult> {
+  const result = await fetchModelOptions(entry, deps);
+  if (!result.ok) return result;
+  return {
+    ok: true,
+    voices: result.models.map((m) => ({
+      id: m.id,
+      name: m.label ?? m.id,
+    })),
+  };
 }
 
 export type OllamaModelInfo = {

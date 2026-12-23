@@ -9,7 +9,7 @@ export const MODEL_FAVORITES_KEY = "crew.models.favorites.v1";
 export const MAX_FAVORITES_PER_CONNECTION = 24;
 
 export type ModelFreeClass = "free" | "paid" | "unknown";
-export type ModelOption = { id: string; free: ModelFreeClass };
+export type ModelOption = { id: string; free: ModelFreeClass; label?: string };
 export type ModelFavorites = Record<string, string[]>;
 
 export type PrefStorage = {

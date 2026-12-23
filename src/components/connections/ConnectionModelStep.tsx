@@ -12,6 +12,7 @@ export function ConnectionModelStep({ controller }: Props) {
     modelTouchedRef,
     setModel,
     fetchedModels,
+    fetchedVoices,
     modelsPending,
     modelsStatus,
     modelsTone,
@@ -36,6 +37,30 @@ export function ConnectionModelStep({ controller }: Props) {
         </h4>
       </div>
       <div className="connections__step-body">
+        {template.kind === "tts" && fetchedVoices.length > 0 ? (
+          <label className="field">
+            <span>Voice</span>
+            <select
+              className="mic-select"
+              value={model}
+              onChange={(e) => {
+                modelTouchedRef.current = true;
+                setModel(e.target.value);
+              }}
+            >
+              {!fetchedVoices.some((v) => v.id === model) ? (
+                <option value={model}>{model || "Default voice"}</option>
+              ) : null}
+              {fetchedVoices.map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.name !== voice.id
+                    ? `${voice.name} (${voice.id})`
+                    : voice.id}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="field">
           <span>
             {template.kind === "tts" ? "Voice ID (optional)" : "Model (optional)"}

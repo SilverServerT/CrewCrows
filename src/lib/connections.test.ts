@@ -6,6 +6,7 @@ import {
   connectionToBridgeJson,
   fetchModelOptions,
   fetchModels,
+  fetchVoiceOptions,
   isConnectionEnabled,
   isStdioUrl,
   joinUrlPath,
@@ -1056,6 +1057,17 @@ describe("fetchModelOptions", () => {
       { fetchFn, secret: "xi-secret", now: () => 0 },
     );
     expect(result).toEqual({ ok: true, models: ["voice-1", "voice-2"] });
+    const voices = await fetchVoiceOptions(
+      { url: "https://api.elevenlabs.io", templateId: "elevenlabs" },
+      { fetchFn, secret: "xi-secret", now: () => 0 },
+    );
+    expect(voices).toEqual({
+      ok: true,
+      voices: [
+        { id: "voice-1", name: "Rachel" },
+        { id: "voice-2", name: "voice-2" },
+      ],
+    });
   });
 
   it("marks Cloudflare models free unless on the paid-only list", async () => {

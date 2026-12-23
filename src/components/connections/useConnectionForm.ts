@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   addConnection,
   fetchModels,
+  fetchVoiceOptions,
   isConnectionEnabled,
   isStdioUrl,
   loadConnections,
@@ -17,6 +18,7 @@ import {
 import {
   CUSTOM_TEMPLATE_ID,
   templateById,
+  type ConnectionTemplate,
 } from "../../lib/connectionTemplates";
 import {
   deleteSecret,
@@ -71,6 +73,9 @@ export function useConnectionForm() {
   const [secretSaved, setSecretSaved] = useState(false);
   const [clearSecret, setClearSecret] = useState(false);
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [fetchedVoices, setFetchedVoices] = useState<
+    Array<{ id: string; name: string }>
+  >([]);
   const [modelsStatus, setModelsStatus] = useState<string | null>(null);
   const [modelsTone, setModelsTone] = useState<"ok" | "warn" | "error" | null>(null);
   const [modelsPending, setModelsPending] = useState(false);
@@ -138,6 +143,7 @@ export function useConnectionForm() {
     setSecretSaved(false);
     setClearSecret(false);
     setFetchedModels([]);
+    setFetchedVoices([]);
     setModelsStatus(null);
     setModelsTone(null);
     setFormProbeState();
@@ -158,6 +164,7 @@ export function useConnectionForm() {
     setSecretInput("");
     setShowSecret(false);
     setFetchedModels([]);
+    setFetchedVoices([]);
     setModelsStatus(null);
     setModelsTone(null);
     setFormTest(null);
@@ -276,6 +283,7 @@ export function useConnectionForm() {
     setShowSecret(false);
     setClearSecret(false);
     setFetchedModels([]);
+    setFetchedVoices([]);
     setModelsStatus(null);
     setModelsTone(null);
     setFormTest(null);
@@ -331,6 +339,35 @@ export function useConnectionForm() {
         text: probeSummary(result),
       },
     }));
+  }
+
+  async function fetchTemplateChoices(
+    entry: { url: string; templateId?: string },
+    deps: { template: ConnectionTemplate; secret?: string; username?: string },
+  ): Promise<
+    | { ok: true; count: number; noun: string }
+    | { ok: false; error: string }
+  > {
+    if (deps.template.kind === "tts") {
+      const result = await fetchVoiceOptions(entry, deps);
+      if (!result.ok) return result;
+      setFetchedVoices(result.voices);
+      setFetchedModels(result.voices.map((v) => v.id));
+      return {
+        ok: true,
+        count: result.voices.length,
+        noun: result.voices.length === 1 ? "voice" : "voices",
+      };
+    }
+    const result = await fetchModels(entry, deps);
+    if (!result.ok) return result;
+    setFetchedVoices([]);
+    setFetchedModels(result.models);
+    return {
+      ok: true,
+      count: result.models.length,
+      noun: result.models.length === 1 ? "model" : "models",
+    };
   }
 
   async function handleFormTest() {
@@ -421,20 +458,19 @@ export function useConnectionForm() {
       return;
     }
     if (template.modelsPath) {
-      const modelsResult = await fetchModels(entry, deps);
+      const modelsResult = await fetchTemplateChoices(entry, deps);
       if (modelsResult.ok) {
-        const count = modelsResult.models.length;
-        setFetchedModels(modelsResult.models);
+        const { count, noun } = modelsResult;
         setModelsStatus(
           count > 0
-            ? `Fetched ${count} models — pick one or keep typing.`
-            : "The server returned no models — type the model name.",
+            ? `Fetched ${count} ${noun} — pick one or keep typing.`
+            : `The server returned no ${noun} — type one instead.`,
         );
         setModelsTone(count > 0 ? "ok" : "warn");
         setFormTest({
           status: "done",
           tone: "ok",
-          title: `Connected · ${count} ${count === 1 ? "model" : "models"}`,
+          title: `Connected · ${count} ${noun}`,
           detail: `HTTP ${probe.status} · ${probe.latencyMs}ms`,
         });
       } else {
@@ -460,7 +496,7 @@ export function useConnectionForm() {
     setModelsStatus(null);
     setModelsTone(null);
     const secret = formSecret();
-    const result = await fetchModels(
+    const result = await fetchTemplateChoices(
       {
         url: resolveFormUrl(template, url),
         templateId:
@@ -470,15 +506,15 @@ export function useConnectionForm() {
     );
     setModelsPending(false);
     if (result.ok) {
-      setFetchedModels(result.models);
       setModelsStatus(
-        result.models.length > 0
-          ? `Fetched ${result.models.length} models — pick one or keep typing.`
-          : "The server returned no models — type the model name.",
+        result.count > 0
+          ? `Fetched ${result.count} ${result.noun} — pick one or keep typing.`
+          : `The server returned no ${result.noun} — type one instead.`,
       );
-      setModelsTone(result.models.length > 0 ? "ok" : "warn");
+      setModelsTone(result.count > 0 ? "ok" : "warn");
     } else {
       setFetchedModels([]);
+      setFetchedVoices([]);
       setModelsStatus(result.error);
       setModelsTone("error");
     }
@@ -539,6 +575,7 @@ export function useConnectionForm() {
     secretSaved,
     clearSecret,
     fetchedModels,
+    fetchedVoices,
     modelsStatus,
     modelsTone,
     modelsPending,
