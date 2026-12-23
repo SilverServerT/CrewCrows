@@ -163,6 +163,8 @@ const FROM_MAX = 64;
 const AGENT_LABEL_MAX = 60;
 const JOB_ID_MAX = 64;
 const JOB_ID_RE = /^[A-Za-z0-9_-]+$/;
+const CHANNEL_ID_MAX = 64;
+const CHANNEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const CHAIN_MAX_STEPS = 2;
 
 export type AgentChainStep = { agent: string; prompt: string };
@@ -177,6 +179,8 @@ export type CrewAgentJob = {
   agent: string;
   /** Optional owner display name to route to (owner-aware mentions). */
   targetOwner?: string;
+  /** Origin channel id so replies land in the channel that asked. */
+  channelId?: string;
   prompt: string;
   hops: number;
   ts: number;
@@ -193,6 +197,8 @@ export type CrewAgentResult = {
   handle?: string;
   /** Model label at execution time (optional, newer clients). */
   model?: string;
+  /** Origin channel id echoed from the job (optional, newer clients). */
+  channelId?: string;
   text: string;
   hops: number;
   ts: number;
@@ -208,6 +214,19 @@ function validJobId(value: unknown): string {
   return typeof value === "string" && value.length > 0 && value.length <= JOB_ID_MAX && JOB_ID_RE.test(value)
     ? value
     : "";
+}
+
+function validChannelId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (
+    !trimmed ||
+    trimmed.length > CHANNEL_ID_MAX ||
+    !CHANNEL_ID_RE.test(trimmed)
+  ) {
+    return undefined;
+  }
+  return trimmed;
 }
 
 function cleanChain(value: unknown): AgentChainStep[] | undefined {
@@ -230,6 +249,7 @@ export function buildCrewAgentJob(input: {
   origin?: string;
   agent: string;
   targetOwner?: string;
+  channelId?: string;
   prompt: string;
   hops?: number;
   ts?: number;
@@ -251,6 +271,7 @@ export function buildCrewAgentJob(input: {
       : 0;
   const origin = cleanShort(input?.origin, FROM_MAX) || from;
   const targetOwner = cleanShort(input?.targetOwner, FROM_MAX) || undefined;
+  const channelId = validChannelId(input?.channelId);
   const ts =
     typeof input?.ts === "number" && Number.isFinite(input.ts) && input.ts > 0
       ? input.ts
@@ -262,6 +283,7 @@ export function buildCrewAgentJob(input: {
     origin,
     agent,
     ...(targetOwner ? { targetOwner } : {}),
+    ...(channelId ? { channelId } : {}),
     prompt,
     hops,
     ts,
@@ -275,6 +297,7 @@ export function buildCrewAgentResult(input: {
   owner: string;
   handle?: string;
   model?: string;
+  channelId?: string;
   text?: string;
   error?: string;
   hops?: number;
@@ -286,6 +309,7 @@ export function buildCrewAgentResult(input: {
   if (!jobId || !from || !owner) return null;
   const handle = normalizeAgentHandle(input?.handle) || undefined;
   const model = cleanShort(input?.model, 80) || undefined;
+  const channelId = validChannelId(input?.channelId);
   const error =
     typeof input?.error === "string" && input.error.trim()
       ? input.error.trim().slice(0, 500)
@@ -312,6 +336,7 @@ export function buildCrewAgentResult(input: {
     owner,
     ...(handle ? { handle } : {}),
     ...(model ? { model } : {}),
+    ...(channelId ? { channelId } : {}),
     text,
     hops,
     ts,
@@ -344,6 +369,7 @@ export function parseCrewAgentJob(value: unknown): CrewAgentJob | null {
     origin: typeof e.origin === "string" ? e.origin : undefined,
     agent: typeof e.agent === "string" ? e.agent : "",
     targetOwner: typeof e.targetOwner === "string" ? e.targetOwner : undefined,
+    channelId: typeof e.channelId === "string" ? e.channelId : undefined,
     prompt: typeof e.prompt === "string" ? e.prompt : "",
     hops: typeof e.hops === "number" ? e.hops : undefined,
     ts: typeof e.ts === "number" ? e.ts : undefined,
@@ -364,6 +390,7 @@ export function parseCrewAgentResult(
     owner: typeof e.owner === "string" ? e.owner : "",
     handle: typeof e.handle === "string" ? e.handle : undefined,
     model: typeof e.model === "string" ? e.model : undefined,
+    channelId: typeof e.channelId === "string" ? e.channelId : undefined,
     text: typeof e.text === "string" ? e.text : undefined,
     error: typeof e.error === "string" ? e.error : undefined,
     hops: typeof e.hops === "number" ? e.hops : undefined,
@@ -411,6 +438,7 @@ export function nextJobAfterResult(
     from: job.agent,
     origin: job.origin,
     agent: step.agent,
+    channelId: job.channelId,
     prompt,
     hops: job.hops + 1,
     chain: rest.length > 0 ? rest : undefined,

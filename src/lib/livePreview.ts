@@ -206,7 +206,7 @@ export type CrewLivePresence = {
   topic: string;
   head: string;
   state: CrewLivePresenceState;
-  /** True while this peer publishes a screen/window share (VDO publishScreen). */
+  /** True while this peer publishes a screen/window share (dedicated screen guest). */
   sharing?: boolean;
 };
 

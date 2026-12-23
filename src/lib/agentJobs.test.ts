@@ -252,3 +252,69 @@ describe("agent job targetOwner", () => {
     expect(noOwner).not.toHaveProperty("targetOwner");
   });
 });
+
+describe("agent job/result channelId attribution", () => {
+  it("round-trips validated channelId on job and result envelopes", () => {
+    const job = buildCrewAgentJob({
+      jobId: "job-chan-1",
+      from: "Bob",
+      agent: "Ollama",
+      channelId: " general ",
+      prompt: "hi",
+    });
+    expect(job?.channelId).toBe("general");
+    expect(parseCrewAgentJob({ sendData: { crewAgentJob: job } })?.channelId).toBe(
+      "general",
+    );
+    const result = buildCrewAgentResult({
+      jobId: "job-chan-1",
+      from: "Ollama",
+      owner: "Alice",
+      channelId: "general",
+      text: "hello",
+    });
+    expect(result?.channelId).toBe("general");
+    expect(parseCrewAgentResult({ sendData: { crewAgentResult: result } })).toEqual(
+      result,
+    );
+    const noChannel = buildCrewAgentResult({
+      jobId: "job-chan-2",
+      from: "Ollama",
+      owner: "Alice",
+      text: "hello",
+    });
+    expect(noChannel).not.toHaveProperty("channelId");
+  });
+
+  it("drops malformed channelIds on build and parse", () => {
+    const job = buildCrewAgentJob({
+      jobId: "job-chan-3",
+      from: "Bob",
+      agent: "Ollama",
+      channelId: "bad channel!",
+      prompt: "hi",
+    });
+    expect(job).not.toHaveProperty("channelId");
+    const parsed = parseCrewAgentJob({
+      jobId: "job-chan-4",
+      from: "Bob",
+      agent: "Ollama",
+      channelId: "x".repeat(65),
+      prompt: "hi",
+    });
+    expect(parsed).not.toHaveProperty("channelId");
+  });
+
+  it("carries channelId to chained follow-up jobs", () => {
+    const base = buildCrewAgentJob({
+      jobId: "job-chan-5",
+      from: "Bob",
+      agent: "Coder",
+      channelId: "general",
+      prompt: "first",
+      chain: [{ agent: "Reviewer", prompt: "review" }],
+    });
+    const next = base ? nextJobAfterResult(base, "output") : null;
+    expect(next?.channelId).toBe("general");
+  });
+});

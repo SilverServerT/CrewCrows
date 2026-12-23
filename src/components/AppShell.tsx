@@ -7,6 +7,8 @@ import {
   type CSSProperties,
 } from "react";
 import { uniqueRoomId, type Channel, type ChannelMode } from "../config";
+import { useAgentChat } from "../hooks/useAgentChat";
+import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
 import {
   applyThemeMode,
@@ -45,42 +47,16 @@ import {
 } from "../lib/agentRunner";
 import { getSecret } from "../lib/connectionSecrets";
 import {
-  fetchModels,
-  fetchOllamaModelInfo,
   isConnectionEnabled,
   loadConnections,
-  saveConnections,
-  updateConnection,
-  warmOllamaModel,
   type ConnectionEntry,
 } from "../lib/connections";
 import { templateById } from "../lib/connectionTemplates";
-import { isObsVirtualCamera } from "../lib/obsCamera";
-import {
-  parseModelChatCommand,
-  type ConnectionModelCommand,
-} from "../lib/agentModelCommand";
 import {
   localGpuBackend,
   prepareLocalGpuFor,
 } from "../lib/localGpu";
-import { loadModelFavorites } from "../lib/modelPrefs";
-import {
-  buildFullModelList,
-  formatModelListPrompt,
-  formatModelPickerPrompt,
-  MODEL_LIST_MAX,
-  MODEL_PICKER_TTL_MS,
-  parseModelPickerReply,
-  pickRelevantModels,
-  type ModelPickerOption,
-  type ModelPickerReply,
-} from "../lib/agentModelPicker";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
-import {
-  AGENT_FOLLOWUP_WINDOW_MS,
-  routeChatMessage,
-} from "../lib/agentRouting";
 import {
   buildSharedAgentDetail,
   mergeSharedAgents,
@@ -99,6 +75,7 @@ import {
   generateCloudflareImage,
   generateComfyImage,
   generateGeminiImage,
+  probeComfyServer,
   warmComfyModel,
 } from "../lib/imageGen";
 import type { Session } from "../lib/invite";
@@ -106,14 +83,11 @@ import { clearSession, updateDisplayName } from "../lib/invite";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
-  buildObsShareUrl,
-  buildScreenShareUrl,
   buildStandaloneVdoLink,
   buildVdoUrl,
   isAgentGuest,
   isScreenShareLabel,
   screenGroupFor,
-  screenShareLabel,
   loadLayoutPreset,
   saveLayoutPreset,
   loadVideoQuality,
@@ -140,18 +114,19 @@ import {
   type MediaCapReason,
 } from "../lib/mediaCaps";
 import {
-  buildScreenFeedUrl,
   reconcileTileSlots,
   TILE_ABSENT_GRACE_MS,
   type TileSlot,
 } from "../lib/viewTiles";
 import {
+  createWhisperPlayer,
   createWhisperPoller,
-  decodeWhisperAudio,
   loadWhisperSettings,
   loadWhisperToken,
   saveWhisperSettings,
   saveWhisperToken,
+  type WhisperAudioLike,
+  type WhisperJob,
   type WhisperSettings,
 } from "../lib/whisper";
 import {
@@ -195,6 +170,7 @@ import {
 import { ControlBar } from "./ControlBar";
 import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
+import { ScreenShareGuest } from "./ScreenShareGuest";
 import { Stage } from "./Stage";
 
 type StartResult = { ok: true } | { ok: false; error: string };
@@ -636,16 +612,33 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       const model = (c.model ?? "").trim();
       const key = `${c.url}\u0000${model}`;
-      if (comfyWarmedRef.current.has(key)) continue;
+      if (
+        comfyWarmedRef.current.has(key) ||
+        comfyWarmingRef.current.has(key)
+      ) {
+        continue;
+      }
+      comfyWarmingRef.current.add(key);
       const secret = getSecret(c.id);
       void (async () => {
-        await prepareLocalGpuFor(c, all);
-        const res = await warmComfyModel({
-          baseUrl: c.url,
-          model: model || undefined,
-          apiKey: secret?.secret,
-        });
-        if (res.ok) comfyWarmedRef.current.add(key);
+        try {
+          // Probe reachability before evicting Ollama so a stopped ComfyUI
+          // never frees another local backend's model for nothing.
+          const reachable = await probeComfyServer({
+            baseUrl: c.url,
+            apiKey: secret?.secret,
+          });
+          if (!reachable.ok) return;
+          await prepareLocalGpuFor(c, all);
+          const res = await warmComfyModel({
+            baseUrl: c.url,
+            model: model || undefined,
+            apiKey: secret?.secret,
+          });
+          if (res.ok) comfyWarmedRef.current.add(key);
+        } finally {
+          comfyWarmingRef.current.delete(key);
+        }
       })();
     }
   }, []);
@@ -727,21 +720,31 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const lastHotAnnounceRef = useRef(0);
   const hotViewingSentRef = useRef<Record<string, number>>({});
 
-  // Screen/window live share (VDO publishScreen) + watching a peer's
-  // share inside a code channel. `screenSharing` is what we announce in
-  // presence; publishScreen opens the OS/browser picker, so it is only
-  // ever started by the explicit ControlBar click.
-  const [screenSharing, setScreenSharing] = useState(false);
-  const screenSharingRef = useRef(false);
-  const screenModeRef = useRef<"native" | "obs" | null>(null);
-  // Hidden dedicated screen publisher guest: "native" = VDO &screenshare
-  // display capture; "obs" = OBS Virtual Camera published as a second
-  // camera stream. The main webcam/chat guest is never reloaded or changed.
-  const [screenMode, setScreenMode] = useState<"native" | "obs" | null>(null);
-  const [screenObsDeviceId, setScreenObsDeviceId] = useState<string | null>(
-    null,
-  );
-  const [screenSession, setScreenSession] = useState(0);
+  const {
+    screenSharing,
+    screenSharingRef,
+    screenMode,
+    screenObsDeviceId,
+    screenSession,
+    toggleShareWindow,
+    toggleObsScreenShare,
+    obsCamSharing,
+    activeScreenShare,
+    legacyScreenShareActive,
+    screenSharePreview,
+    openScreenPopout,
+    resetScreenShare,
+  } = useScreenShare({
+    channel,
+    crew,
+    displayName: session.displayName,
+    desktop,
+    presenceScreenStreams,
+    presenceStreamVideo,
+    visiblePeers,
+    videoDevices,
+    setMediaNotice,
+  });
 
   // Self streamID for tiles: the guest's peer tracker never lists
   // self (rig-verified), so resolve it from the director map — the
@@ -933,35 +936,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [],
   );
 
-  const toggleShareWindow = useCallback(() => {
-    if (!channel) return;
-    if (channel.mode === "idle") {
-      setMediaNotice("Screen sharing needs a voice or video channel.");
-      return;
-    }
-    if (screenSharingRef.current && screenModeRef.current === "native") {
-      // Unmount the dedicated screen-share guest; the main camera/chat
-      // guest is never reloaded.
-      screenSharingRef.current = false;
-      screenModeRef.current = null;
-      setScreenSharing(false);
-      setScreenMode(null);
-      setScreenObsDeviceId(null);
-      return;
-    }
-    if (screenSharingRef.current) {
-      // Switching from OBS share to native screenshare: replace guest.
-      screenSharingRef.current = false;
-      setScreenSharing(false);
-    }
-    screenSharingRef.current = true;
-    screenModeRef.current = "native";
-    setScreenSharing(true);
-    setScreenMode("native");
-    setScreenObsDeviceId(null);
-    setScreenSession((n) => n + 1);
-  }, [channel]);
-
   // Announce our own presence when topic/head/sharing/channel changes
   // (send is best-effort via the bridge; also re-sent on joined-room).
   useEffect(() => {
@@ -995,9 +969,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [whisperUi, setWhisperUi] = useState<"idle" | "playing" | "done">(
     "idle",
   );
-  const whisperAudioRef = useRef<HTMLAudioElement | null>(null);
-  const whisperUrlRef = useRef<string | null>(null);
   const whisperSeqRef = useRef(0);
+  // Serializing player: play() resolves only on ended/error/stop, so
+  // the poller cannot fetch or ack the next whisper mid-playback.
+  const [whisperPlayer] = useState(() =>
+    createWhisperPlayer({
+      createAudio: (url) => new Audio(url) as unknown as WhisperAudioLike,
+      createObjectURL: (blob) => URL.createObjectURL(blob),
+      revokeObjectURL: (url) => URL.revokeObjectURL(url),
+      onEnded: () => setWhisperUi("done"),
+    }),
+  );
 
   const saveWhisper = useCallback(
     (settings: WhisperSettings, token: string): string | null => {
@@ -1012,56 +994,32 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const stopWhisperPlayback = useCallback(() => {
-    const audio = whisperAudioRef.current;
-    whisperAudioRef.current = null;
-    if (audio) {
-      audio.onended = null;
-      audio.onerror = null;
-      audio.pause();
-    }
-    if (whisperUrlRef.current) {
-      URL.revokeObjectURL(whisperUrlRef.current);
-      whisperUrlRef.current = null;
-    }
+    whisperPlayer.stop();
     setWhisperUi("idle");
-  }, []);
+  }, [whisperPlayer]);
 
-  const playWhisper = useCallback(async (job: {
-    whisperId: string;
-    text: string;
-    audioBase64: string;
-  }) => {
-    const blob = decodeWhisperAudio(job.audioBase64);
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
-    whisperAudioRef.current = audio;
-    whisperUrlRef.current = url;
-    whisperSeqRef.current += 1;
-    const lineId = -whisperSeqRef.current;
-    setWhisperLines((prev) => [
-      ...prev.slice(-49),
-      {
-        id: lineId,
-        text: job.text,
-        from: "Whisper",
-        self: false,
-        time: Date.now(),
-        whisper: true,
-      },
-    ]);
-    setWhisperUi("playing");
-    const cleanup = () => {
-      URL.revokeObjectURL(url);
-      if (whisperUrlRef.current === url) whisperUrlRef.current = null;
-      if (whisperAudioRef.current === audio) {
-        whisperAudioRef.current = null;
-        setWhisperUi("done");
-      }
-    };
-    audio.onended = cleanup;
-    audio.onerror = cleanup;
-    await audio.play();
-  }, []);
+  const playWhisper = useCallback(
+    async (job: WhisperJob) => {
+      whisperSeqRef.current += 1;
+      const lineId = -whisperSeqRef.current;
+      setWhisperLines((prev) => [
+        ...prev.slice(-49),
+        {
+          id: lineId,
+          text: job.text,
+          from: "Whisper",
+          self: false,
+          time: Date.now(),
+          whisper: true,
+        },
+      ]);
+      setWhisperUi("playing");
+      // Resolves on ended/error/stop — poller acks only after this,
+      // and cannot fetch the next whisper while this one plays.
+      await whisperPlayer.play(job);
+    },
+    [whisperPlayer],
+  );
 
   useEffect(() => {
     if (!whisperSettings.enabled || !whisperToken) return;
@@ -1103,14 +1061,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     Record<string, { agent: string; owner?: string; ts: number }>
   >({});
   const comfyWarmedRef = useRef<Set<string>>(new Set());
-  const modelPickerRef = useRef<{
-    channelId: string;
-    connectionId: string;
-    connectionName: string;
-    handle: string;
-    options: ModelPickerOption[];
-    ts: number;
-  } | null>(null);
+  const comfyWarmingRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     channelIdRef.current = channel?.id ?? null;
   }, [channel]);
@@ -1121,14 +1072,24 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     (entry: Omit<ChatEntry, "id">, channelId: string) => {
       chatIdRef.current += 1;
       const full: ChatEntry = { ...entry, id: chatIdRef.current };
-      setChatMessages((prev) => {
-        // Same cap as persistence (100/channel): the live list must not
-        // hold messages a reload would drop, and each image entry can be
-        // up to ~256k chars of data URL held in the DOM.
-        const next = [...prev.slice(-(MAX_STORED_PER_CHANNEL - 1)), full];
-        saveChatHistory(`${crewRef.current.id}:${channelId}`, next);
-        return next;
-      });
+      const storageKey = `${crewRef.current.id}:${channelId}`;
+      if (channelId === channelIdRef.current) {
+        setChatMessages((prev) => {
+          // Same cap as persistence (100/channel): the live list must not
+          // hold messages a reload would drop, and each image entry can be
+          // up to ~256k chars of data URL held in the DOM.
+          const next = [...prev.slice(-(MAX_STORED_PER_CHANNEL - 1)), full];
+          saveChatHistory(storageKey, next);
+          return next;
+        });
+        return;
+      }
+      // Async result for a channel that is not on screen (e.g. an agent
+      // reply or generated image finishing after a channel switch):
+      // persist to that channel's history without polluting the visible list.
+      const existing = loadChatHistory(storageKey);
+      const next = [...existing.slice(-(MAX_STORED_PER_CHANNEL - 1)), full];
+      saveChatHistory(storageKey, next);
     },
     [],
   );
@@ -1204,7 +1165,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const appendAgentResult = useCallback(
     (result: CrewAgentResult) => {
-      const channelId = channelIdRef.current;
+      // Replies carry the requesting channel so a late result still lands
+      // in its origin channel's history after a channel switch.
+      const channelId = result.channelId ?? channelIdRef.current;
       if (!channelId) return;
       // Follow-up window: remember which agent answered most recently here.
       lastAgentAnswerRef.current[channelId] = {
@@ -1327,6 +1290,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         owner: sessionRef.current.displayName,
         handle: agentHandleFor(conn),
         model: conn.model?.trim() || undefined,
+        channelId: job.channelId,
         text: errorText ? undefined : text,
         error: errorText,
         hops: job.hops,
@@ -2078,17 +2042,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       echo = true,
       targetOwner?: string,
     ) => {
+      const channelId = channelIdRef.current;
       const job = buildCrewAgentJob({
         jobId: newAgentJobId(),
         from: sessionRef.current.displayName,
         agent,
         targetOwner,
+        channelId: channelId ?? undefined,
         prompt,
         hops: 0,
         chain: chainStep ? [chainStep] : undefined,
       });
       if (!job) return;
-      const channelId = channelIdRef.current;
       if (echo && channelId) {
         appendChat(
           {
@@ -2113,346 +2078,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [appendChat, receiveAgentJob],
   );
 
-  const appendLocalAgentReply = useCallback(
-    (
-      channelId: string,
-      name: string,
-      handle: string,
-      model: string | undefined,
-      text: string,
-    ) => {
-      appendChat(
-        {
-          text,
-          from: sessionRef.current.displayName,
-          agent: {
-            name,
-            handle,
-            ...(model ? { model } : {}),
-          },
-          self: false,
-          time: Date.now(),
-        },
-        channelId,
-      );
-    },
-    [appendChat],
-  );
-
-  const switchLocalAgentModel = useCallback(
-    async (
-      connectionId: string,
-      connectionName: string,
-      handle: string,
-      nextModelRaw: string,
-      channelId: string,
-    ) => {
-      const all = loadConnections();
-      const conn = all.find((c) => c.id === connectionId);
-      if (!conn) {
-        appendLocalAgentReply(
-          channelId,
-          connectionName,
-          handle,
-          undefined,
-          "That agent connection is no longer available on this device.",
-        );
-        return;
-      }
-      const nextModel = nextModelRaw.trim();
-      const updated = updateConnection(all, conn.id, {
-        name: conn.name,
-        kind: conn.kind,
-        url: conn.url,
-        note: conn.note,
-        crewId: conn.crewId,
-        model: nextModel,
-        tags: conn.tags,
-        templateId: conn.templateId,
-        enabled: isConnectionEnabled(conn),
-        agentHandle: conn.agentHandle,
-        shared: conn.shared,
-      });
-      if (!updated.ok) {
-        appendLocalAgentReply(
-          channelId,
-          conn.name,
-          handle,
-          undefined,
-          `Couldn't switch model: ${updated.error}`,
-        );
-        return;
-      }
-      saveConnections(updated.connections);
-      refreshConnections();
-      lastAgentAnswerRef.current[channelId] = {
-        agent: conn.name,
-        owner: sessionRef.current.displayName,
-        ts: Date.now(),
-      };
-      if (conn.templateId === "ollama") {
-        appendLocalAgentReply(
-          channelId,
-          conn.name,
-          handle,
-          nextModel,
-          `Switching to ${nextModel} — loading…`,
-        );
-        const template = templateById(conn.templateId ?? undefined) ?? undefined;
-        const secret = getSecret(conn.id);
-        await prepareLocalGpuFor(conn, all);
-        const loaded = await warmOllamaModel(conn, nextModel, {
-          template,
-          secret: secret?.secret,
-          username: secret?.username,
-        });
-        if (loaded.ok) {
-          appendLocalAgentReply(
-            channelId,
-            conn.name,
-            handle,
-            nextModel,
-            `Switched to ${nextModel} — loaded and ready.`,
-          );
-        } else {
-          appendLocalAgentReply(
-            channelId,
-            conn.name,
-            handle,
-            nextModel,
-            `Switched to ${nextModel}, but loading failed: ${loaded.error}`,
-          );
-        }
-        return;
-      }
-      appendLocalAgentReply(
-        channelId,
-        conn.name,
-        handle,
-        nextModel,
-        `Model set to ${nextModel}.`,
-      );
-    },
-    [appendLocalAgentReply, refreshConnections],
-  );
-
-  const handleModelPickerReply = useCallback(
-    async (
-      picker: {
-        channelId: string;
-        connectionId: string;
-        connectionName: string;
-        handle: string;
-        options: ModelPickerOption[];
-        ts: number;
-      },
-      reply: ModelPickerReply,
-    ) => {
-      if (reply.kind === "cancel") {
-        modelPickerRef.current = null;
-        const conn = loadConnections().find((c) => c.id === picker.connectionId);
-        appendLocalAgentReply(
-          picker.channelId,
-          picker.connectionName,
-          picker.handle,
-          conn?.model,
-          `Cancelled — keeping ${conn?.model || "the current model"}.`,
-        );
-        return;
-      }
-      const option = picker.options[reply.index - 1];
-      if (!option) {
-        const range =
-          picker.options.length > 1 ? `1-${picker.options.length}` : "1";
-        appendLocalAgentReply(
-          picker.channelId,
-          picker.connectionName,
-          picker.handle,
-          undefined,
-          `Pick ${range} or x to cancel.`,
-        );
-        picker.ts = Date.now();
-        return;
-      }
-      modelPickerRef.current = null;
-      await switchLocalAgentModel(
-        picker.connectionId,
-        picker.connectionName,
-        picker.handle,
-        option.model,
-        picker.channelId,
-      );
-    },
-    [appendLocalAgentReply, switchLocalAgentModel],
-  );
-
-  // Chat-driven local model switching: "@ollama models" shows a small
-  // numbered picker (favorites/current/text/image), "@ollama use <model>"
-  // switches directly. Local-only admin: never broadcast to the room.
-  const runModelChatCommand = useCallback(
-    async (cmd: ConnectionModelCommand) => {
-      const channelId = channelIdRef.current;
-      if (!channelId) return;
-      const reply = (text: string, model?: string) => {
-        appendLocalAgentReply(
-          channelId,
-          cmd.connectionName,
-          cmd.handle,
-          model,
-          text,
-        );
-      };
-      const all = loadConnections();
-      const conn = all.find((c) => c.id === cmd.connectionId);
-      if (!conn) {
-        reply("That agent connection is no longer available on this device.");
-        return;
-      }
-      const template = templateById(conn.templateId ?? undefined) ?? undefined;
-      const secret = getSecret(conn.id);
-      const fetchDeps = {
-        template,
-        secret: secret?.secret,
-        username: secret?.username,
-      };
-      if (cmd.kind === "help") {
-        const currentModel = conn.model?.trim() || "not set";
-        const example = /^ollama$/i.test(cmd.handle)
-          ? "qwen3.5:9b"
-          : "<model>";
-        reply(
-          [
-            `Current model: ${currentModel}.`,
-            `Change it from chat:`,
-            `• @${cmd.handle} models — pick a relevant installed model (reply 1-4 or x)`,
-            `• @${cmd.handle} list — numbered list (up to 30) with short purpose notes; reply a number to switch`,
-            `• @${cmd.handle} use <model> — switch directly, e.g. @${cmd.handle} use ${example}`,
-            `• @${cmd.handle} model <model> / switch to <model>`,
-            `Ollama loads the new model automatically and announces when it's ready.`,
-          ].join("\n"),
-        );
-        return;
-      }
-      if (cmd.kind === "list") {
-        let infos: Array<{ id: string; capabilities?: string[] }>;
-        if (conn.templateId === "ollama") {
-          const listed = await fetchOllamaModelInfo(conn, fetchDeps);
-          if (!listed.ok) {
-            reply(`Couldn't list models: ${listed.error}`);
-            return;
-          }
-          infos = listed.models.map((m) => ({
-            id: m.id,
-            capabilities: m.capabilities,
-          }));
-        } else {
-          const listed = await fetchModels(conn, fetchDeps);
-          if (!listed.ok) {
-            reply(`Couldn't list models: ${listed.error}`);
-            return;
-          }
-          infos = listed.models.map((id) => ({ id }));
-        }
-        if (infos.length === 0) {
-          reply("The provider returned no models.");
-          return;
-        }
-        const favorites = loadModelFavorites()[conn.id] ?? [];
-        const options = pickRelevantModels(infos, favorites, conn.model ?? "");
-        if (options.length === 0) {
-          reply("The provider returned no models.");
-          return;
-        }
-        modelPickerRef.current = {
-          channelId,
-          connectionId: conn.id,
-          connectionName: conn.name,
-          handle: cmd.handle,
-          options,
-          ts: Date.now(),
-        };
-        reply(formatModelPickerPrompt(conn.name, options));
-        return;
-      }
-      if (cmd.kind === "all") {
-        let infos: Array<{ id: string }>;
-        if (conn.templateId === "ollama") {
-          const listed = await fetchOllamaModelInfo(conn, fetchDeps);
-          if (!listed.ok) {
-            reply(`Couldn't list models: ${listed.error}`);
-            return;
-          }
-          infos = listed.models;
-        } else {
-          const listed = await fetchModels(conn, fetchDeps);
-          if (!listed.ok) {
-            reply(`Couldn't list models: ${listed.error}`);
-            return;
-          }
-          infos = listed.models.map((id) => ({ id }));
-        }
-        if (infos.length === 0) {
-          reply("The provider returned no models.");
-          return;
-        }
-        const favorites = loadModelFavorites()[conn.id] ?? [];
-        const options = buildFullModelList(
-          infos,
-          favorites,
-          conn.model ?? "",
-          MODEL_LIST_MAX,
-        );
-        if (options.length === 0) {
-          reply("The provider returned no models.");
-          return;
-        }
-        modelPickerRef.current = {
-          channelId,
-          connectionId: conn.id,
-          connectionName: conn.name,
-          handle: cmd.handle,
-          options,
-          ts: Date.now(),
-        };
-        reply(
-          formatModelListPrompt(
-            conn.name,
-            options,
-            infos.length,
-            cmd.handle,
-          ),
-        );
-        return;
-      }
-      modelPickerRef.current = null;
-      let nextModel = cmd.model.trim();
-      if (conn.templateId === "ollama") {
-        const listed = await fetchModels(conn, fetchDeps);
-        if (!listed.ok) {
-          reply(`Couldn't check installed Ollama models: ${listed.error}`);
-          return;
-        }
-        const match = listed.models.find(
-          (m) => m.toLowerCase() === nextModel.toLowerCase(),
-        );
-        if (!match) {
-          reply(
-            `Model "${nextModel}" isn't installed on Ollama. Use @${cmd.handle} models to see installed ones.`,
-          );
-          return;
-        }
-        nextModel = match;
-      }
-      await switchLocalAgentModel(
-        conn.id,
-        conn.name,
-        cmd.handle,
-        nextModel,
-        channelId,
-      );
-    },
-    [appendLocalAgentReply, switchLocalAgentModel],
-  );
+  const { handleLocalModelChat, routeChat } = useAgentChat({
+    appendChat,
+    refreshConnections,
+    dispatchAgentJob,
+    setMediaNotice,
+    channelIdRef,
+    channelKey: channel ? `${crew.id}:${channel.id}` : null,
+    sessionRef,
+    sharedAgentsRef,
+    lastAgentAnswerRef,
+  });
 
   const sendAgentJob = useCallback(
     (
@@ -2477,113 +2113,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         channel.id,
       );
       lastSentChatRef.current = { text: trimmed, ts: Date.now() };
-      // Pending in-chat model picker: numeric/x replies are local-only.
-      const pendingPicker = modelPickerRef.current;
-      if (pendingPicker) {
-        if (
-          pendingPicker.channelId === channel.id &&
-          Date.now() - pendingPicker.ts <= MODEL_PICKER_TTL_MS
-        ) {
-          const pickerReply = parseModelPickerReply(trimmed);
-          if (pickerReply) {
-            void handleModelPickerReply(pendingPicker, pickerReply);
-            return;
-          }
-        }
-        modelPickerRef.current = null;
-      }
-      // Local model-admin command in chat: handled locally (not broadcast).
-      const modelCommand = parseModelChatCommand(trimmed, loadConnections());
-      if (modelCommand) {
-        void runModelChatCommand(modelCommand);
-        return;
-      }
+      // Pending in-chat model picker + local model-admin commands are
+      // handled locally (not broadcast).
+      if (handleLocalModelChat(channel.id, trimmed)) return;
       // Legacy action format: the modern {sendChat} form is suppressed
       // by VDO when the receiving page uses &hidechat (verified live);
       // {action:"sendChat", value} delivers to hidechat guests.
       bridgeRef.current?.send({ action: "sendChat", value: trimmed });
-      // Crew-native conversation router: explicit @mentions are exclusive;
-      // a plain follow-up within the window goes to the agent that just
-      // answered in this channel; otherwise nothing answers (no broadcast).
-      const channelId = channelIdRef.current;
-      const directory: Array<{
-        agent: string;
-        handle: string;
-        owner: string;
-        online: boolean;
-        local?: boolean;
-      }> = [];
-      const seenAgents = new Set<string>();
-      const addDirectoryAgent = (entry: {
-        agent: string;
-        handle: string;
-        owner: string;
-        online: boolean;
-        local?: boolean;
-      }) => {
-        const key = `${entry.owner.toLowerCase()}\u0000${entry.agent.toLowerCase()}`;
-        if (seenAgents.has(key)) return;
-        seenAgents.add(key);
-        directory.push(entry);
-      };
-      for (const c of loadConnections()) {
-        if (c.kind !== "llm" && c.kind !== "agent") continue;
-        const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
-        addDirectoryAgent({
-          agent: c.name,
-          handle: agentHandleFor(c),
-          owner: sessionRef.current.displayName,
-          online: av.online,
-          local: true,
-        });
-      }
-      for (const s of sharedAgentsRef.current) {
-        addDirectoryAgent({
-          agent: s.agent,
-          handle: s.handle,
-          owner: s.owner,
-          online: true,
-        });
-      }
-      let followUpAgent: string | undefined;
-      if (channelId) {
-        const last = lastAgentAnswerRef.current[channelId];
-        if (last && Date.now() - last.ts <= AGENT_FOLLOWUP_WINDOW_MS) {
-          followUpAgent = last.agent;
-        }
-      }
-      const route = routeChatMessage({
-        text: trimmed,
-        agents: directory,
-        senderName: sessionRef.current.displayName,
-        followUpAgent,
-      });
-      if (route.reason === "ambiguous-mention") {
-        setMediaNotice(
-          "Several agents match that @handle — qualify it as @handle@Owner.",
-        );
-      } else if (route.offline.length > 0 && route.targets.length === 0) {
-        setMediaNotice(
-          `${route.offline[0]} is offline — check its connection in Agents & models.`,
-        );
-      }
-      for (const target of route.targets) {
-        dispatchAgentJob(
-          target.agent,
-          route.prompt,
-          undefined,
-          false,
-          target.owner,
-        );
-      }
+      routeChat(trimmed);
     },
-    [
-      appendChat,
-      channel,
-      dispatchAgentJob,
-      handleModelPickerReply,
-      runModelChatCommand,
-    ],
+    [appendChat, channel, handleLocalModelChat, routeChat],
   );
 
   const sendChatImage = useCallback(
@@ -2611,16 +2150,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         },
         channel.id,
       );
-      bridgeRef.current?.send({
-        sendData: {
-          crewChatImage: {
-            dataUrl,
-            from: sessionRef.current.displayName,
-            name,
-            ...(hasMeta ? { aiImage: meta } : {}),
+      if (channelIdRef.current === channel.id) {
+        bridgeRef.current?.send({
+          sendData: {
+            crewChatImage: {
+              dataUrl,
+              from: sessionRef.current.displayName,
+              name,
+              ...(hasMeta ? { aiImage: meta } : {}),
+            },
           },
-        },
-      });
+        });
+      }
     },
     [appendChat, channel],
   );
@@ -2891,11 +2432,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setCrewLivePresence([]);
     setAgentStatusByFrom({});
     stopAllHotSessions();
-    screenSharingRef.current = false;
-    screenModeRef.current = null;
-    setScreenSharing(false);
-    setScreenMode(null);
-    setScreenObsDeviceId(null);
+    resetScreenShare();
     setWatchSharedScreen(false);
     lastSentChatRef.current = null;
     lastTypingSentRef.current = 0;
@@ -2904,7 +2441,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions]);
+  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare]);
 
   function mediaNoticeFor(reason: MediaCapReason): string {
     switch (reason) {
@@ -2942,82 +2479,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   };
 
 
-  // Active screen share (own or remote) → label + stream ID for the
-  // compact chat preview and the dedicated pop-out feed window.
-  const activeScreenShare = useMemo(() => {
-    if (!channel) return null;
-    const ownLabel = screenShareLabel(session.displayName);
-    const ownLower = ownLabel.toLowerCase();
-    const screenGroup = screenGroupFor(channel.id);
-    const inChannel = Object.entries(presenceScreenStreams)
-      .filter(
-        ([, s]) =>
-          s.groups.includes(channel.id) || s.groups.includes(screenGroup),
-      )
-      .map(([id, s]) => ({ id, ...s }));
-    const ownPresence = inChannel.find(
-      (s) => (s.label ?? "").toLowerCase() === ownLower,
-    );
-    const ownPeer = visiblePeers.find(
-      (p) => p.streamID && (p.label ?? "").toLowerCase() === ownLower,
-    );
-    const ownId = ownPresence?.id ?? ownPeer?.streamID ?? null;
-    if (screenSharing) {
-      return ownId ? { streamID: ownId, label: ownLabel, own: true } : null;
-    }
-    const remotePresence = inChannel.find(
-      (s) =>
-        (s.label ?? "").toLowerCase() !== ownLower &&
-        (s.active || s.screenshareUrl || isScreenShareLabel(s.label)),
-    );
-    const remotePeer = visiblePeers.find(
-      (p) =>
-        p.streamID &&
-        isScreenShareLabel(p.label) &&
-        (p.label ?? "").toLowerCase() !== ownLower,
-    );
-    const remoteId = remotePresence?.id ?? remotePeer?.streamID ?? null;
-    if (!remoteId) return null;
-    return {
-      streamID: remoteId,
-      label: remotePresence?.label ?? remotePeer?.label ?? "Screen",
-      own: false,
-    };
-  }, [
-    channel,
-    presenceScreenStreams,
-    screenSharing,
-    visiblePeers,
-    session.displayName,
-  ]);
-
-  const screenSharePreview = useMemo(() => {
-    if (!activeScreenShare) return null;
-    return {
-      label: activeScreenShare.label,
-      own: activeScreenShare.own,
-      url: buildScreenFeedUrl({
-        room: crew.room,
-        password: crew.password,
-        streamID: activeScreenShare.streamID,
-        scale: 60,
-      }),
-    };
-  }, [activeScreenShare, crew.room, crew.password]);
-
-  const openScreenPopout = useCallback(() => {
-    if (!desktop || !channel || !activeScreenShare) return;
-    const url = buildScreenFeedUrl({
-      room: crew.room,
-      password: crew.password,
-      streamID: activeScreenShare.streamID,
-    });
-    void desktop.openScreenWindow({
-      url,
-      title: `Crew screen · ${channel.name}`,
-    });
-  }, [desktop, channel, activeScreenShare, crew.room, crew.password]);
-
   const joinChannel = useCallback(
     (next: Channel) => {
       teardownBridge();
@@ -3047,11 +2508,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         ? ownHotTabId(ownHotRef.current.slug)
         : DEV_HOT_TAB_ID,
     );
-    screenSharingRef.current = false;
-    screenModeRef.current = null;
-    setScreenSharing(false);
-    setScreenMode(null);
-    setScreenObsDeviceId(null);
+    resetScreenShare();
     setWatchSharedScreen(false);
       const history = loadChatHistory(`${crew.id}:${next.id}`);
       chatIdRef.current = history.reduce((max, e) => Math.max(max, e.id), 0);
@@ -3095,7 +2552,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setMediaNotice(mediaNoticeFor(joinDecision.reason));
       }
     },
-    [crew.id, desktop, stagePopped, teardownBridge],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
@@ -3772,6 +3229,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     receiveHotViewing,
     announceOwnHot,
     sendAgentStatus,
+    screenSharingRef,
   ]);
 
   const toggleMic = () => {
@@ -3842,50 +3300,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // Inline reload via derived iframeSrc applies videodevice on/off;
     // the popped stage is rebuilt with the new URL instead.
     if (stagePopped) void repopStage({ camEnabled: next });
-  };
-
-  const obsCamDevice = useMemo(
-    () => videoDevices.find((d) => isObsVirtualCamera(d.label)),
-    [videoDevices],
-  );
-  const obsCamSharing = Boolean(screenMode === "obs" && screenSharing);
-
-  // OBS Virtual Camera fallback: publish OBS as a SEPARATE hidden guest
-  // (second camera stream) — the main webcam/camera selection is untouched.
-  const toggleObsScreenShare = () => {
-    if (!channel || channel.mode === "idle") {
-      setMediaNotice("OBS screen sharing needs a voice or video channel.");
-      return;
-    }
-    if (screenSharingRef.current && screenModeRef.current === "obs") {
-      screenSharingRef.current = false;
-      screenModeRef.current = null;
-      setScreenSharing(false);
-      setScreenMode(null);
-      setScreenObsDeviceId(null);
-      setMediaNotice("Stopped OBS screen share.");
-      return;
-    }
-    if (!obsCamDevice) {
-      setMediaNotice(
-        "OBS Virtual Camera not found — in OBS start Virtual Camera, then try again.",
-      );
-      return;
-    }
-    if (screenSharingRef.current) {
-      // Replace native screenshare guest with the OBS screen guest.
-      screenSharingRef.current = false;
-      setScreenSharing(false);
-    }
-    screenSharingRef.current = true;
-    screenModeRef.current = "obs";
-    setScreenSharing(true);
-    setScreenMode("obs");
-    setScreenObsDeviceId(obsCamDevice.deviceId);
-    setScreenSession((n) => n + 1);
-    setMediaNotice(
-      "OBS screen sharing on — capture a window in OBS and start Virtual Camera. Your camera stays separate.",
-    );
   };
 
   const renameName = (name: string) => {
@@ -4015,7 +3429,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     .map((c) => ({ name: c.name, handle: agentHandleFor(c) }));
   // Agents shown as channel members: own llm/agent connections (even
   // when offline, with an honest reason) plus shared agents from peers
-  // (fresh or stale, deduped by name, local wins).
+  // (fresh or stale, deduped by owner+name; local wins same identity).
   const sidebarAgents: Array<{
     name: string;
     handle: string;
@@ -4026,8 +3440,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     shared?: boolean;
   }> = [];
   const seenSidebarAgents = new Set<string>();
+  const selfOwnerKey = session.displayName.trim().toLowerCase();
   for (const conn of localAgentConnections) {
-    const key = conn.name.toLowerCase();
+    const key = `${selfOwnerKey}\u0000${conn.name.toLowerCase()}`;
     if (seenSidebarAgents.has(key)) continue;
     seenSidebarAgents.add(key);
     const availability = connectionAvailability(
@@ -4046,7 +3461,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     });
   }
   for (const shared of knownPeerAgentList) {
-    const key = shared.agent.toLowerCase();
+    const key = `${shared.owner.trim().toLowerCase()}\u0000${shared.agent.toLowerCase()}`;
     if (seenSidebarAgents.has(key)) continue;
     seenSidebarAgents.add(key);
     sidebarAgents.push({
@@ -4171,32 +3586,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onCameraVideoCounts={setRoomCameraCounts}
         onScreenStreams={setPresenceScreenStreams}
       />
-      {screenSharing && channel && channel.mode !== "idle" ? (
-        <iframe
-          key={`${crew.id}:${channel.id}:${screenSession}`}
-          className="presence-frame screen-share-frame"
-          src={
-            screenMode === "obs" && screenObsDeviceId
-              ? buildObsShareUrl({
-                  displayName: session.displayName,
-                  channel,
-                  room: crew.room,
-                  password: crew.password,
-                  deviceId: screenObsDeviceId,
-                })
-              : buildScreenShareUrl({
-                  displayName: session.displayName,
-                  channel,
-                  room: crew.room,
-                  password: crew.password,
-                })
-          }
-          title="Crew screen share"
-          aria-hidden
-          tabIndex={-1}
-          allow="camera;display-capture;autoplay"
-        />
-      ) : null}
+      <ScreenShareGuest
+        crew={crew}
+        channel={channel}
+        displayName={session.displayName}
+        screenSharing={screenSharing}
+        screenMode={screenMode}
+        screenObsDeviceId={screenObsDeviceId}
+        screenSession={screenSession}
+        onStopped={resetScreenShare}
+      />
       {updateInfo ? (
         <div className="update-banner" role="status">
           <span>
@@ -4449,6 +3848,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     showSlotsBg={Boolean(
                       channel &&
                         !camEnabled &&
+                        !legacyScreenShareActive &&
                         (!connected ||
                           (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                     )}
@@ -4531,6 +3931,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 showSlotsBg={Boolean(
                   channel &&
                     !camEnabled &&
+                    !legacyScreenShareActive &&
                     (!connected ||
                       (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                 )}

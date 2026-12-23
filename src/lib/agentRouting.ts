@@ -18,7 +18,8 @@
  * - No mention = quiet by default. An optional follow-up target (recently
  *   answered agent in this channel, within AGENT_FOLLOWUP_WINDOW_MS) for
  *   question/continuation messages, or a room default agent, may answer;
- *   never a broadcast.
+ *   never a broadcast. Follow-up/default targets may carry an owner, in
+ *   which case only that owner's same-named agent matches.
  * - Mentioned agents that are offline are not dispatched; reported in
  *   `offline` so the UI can explain why nobody answered.
  */
@@ -46,6 +47,9 @@ export type RoutedAgentTarget = {
   owner?: string;
 };
 
+/** Agent identity reference for follow-up/default targets. */
+export type AgentIdentityRef = string | { agent: string; owner?: string };
+
 export type RouteMessageInput = {
   text: string;
   agents: RoutableAgent[];
@@ -54,9 +58,9 @@ export type RouteMessageInput = {
   /** Agent-authored/system text — never routed (loop guard). */
   fromAgent?: boolean;
   /** Optional room default agent (plain messages without mentions). */
-  defaultAgent?: string;
+  defaultAgent?: AgentIdentityRef;
   /** Optional follow-up target within the follow-up window. */
-  followUpAgent?: string;
+  followUpAgent?: AgentIdentityRef;
 };
 
 export type AgentRouteReason =
@@ -257,11 +261,29 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
     return { targets: [], prompt: text, reason: "unknown-mention", offline: [] };
   }
 
-  const findUniqueByName = (name?: string): RoutableAgent | undefined => {
-    const needle = (name ?? "").trim().toLowerCase();
+  const findUniqueByName = (
+    ref?: AgentIdentityRef,
+  ): RoutableAgent | undefined => {
+    const rawName = typeof ref === "string" ? ref : ref?.agent;
+    const needle = (typeof rawName === "string" ? rawName : "")
+      .trim()
+      .toLowerCase();
     if (!needle) return undefined;
+    const targetOwner =
+      typeof ref === "object" && ref
+        ? (ref.owner ?? "").trim().toLowerCase()
+        : "";
     const candidates = entries.filter((e) => e.agent.toLowerCase() === needle);
     if (candidates.length === 0) return undefined;
+    if (targetOwner) {
+      // Owner-qualified identity: only the owner who answered matches.
+      const owned = candidates.filter(
+        (e) => ownerKey(e.owner) === targetOwner,
+      );
+      if (owned.length === 1) return owned[0];
+      const onlineOwned = owned.filter((e) => e.online !== false);
+      return onlineOwned.length === 1 ? onlineOwned[0] : undefined;
+    }
     const own = candidates.filter((e) => sameOwner(e, input.senderName));
     if (own.length === 1) return own[0];
     const online = candidates.filter((e) => e.online !== false);

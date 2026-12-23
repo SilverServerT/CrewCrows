@@ -42,10 +42,6 @@ export type CrewDesktop = {
   openReleases: () => Promise<void>;
   /** Subscribe to validated crew://join/<code> deep-link deliveries. */
   onJoinLink: (handler: (code: string) => void) => () => void;
-  /** List screen/window sources for the consented screenshot picker. */
-  listScreenSources: () => Promise<ScreenSource[]>;
-  /** Capture one listed source id to a PNG data URL, or null. */
-  captureScreen: (sourceId: string) => Promise<string | null>;
   /** Pick+bind this device's local repo clone for a crew (native dialog). */
   pickProjectRepo: (crewId: string) => Promise<ProjectResult>;
   /** Read-only status of the bound repo clone, or null when unbound. */
@@ -337,13 +333,6 @@ export type HotStatus = {
   active: boolean;
   name: string | null;
   buildId: string | null;
-};
-
-export type ScreenSource = {
-  id: string;
-  name: string;
-  /** Small preview data URL (may be ""). */
-  thumbnail: string;
 };
 
 export type CrewUpdateInfo = {

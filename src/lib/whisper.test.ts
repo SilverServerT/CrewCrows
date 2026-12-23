@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  createWhisperPlayer,
   createWhisperPoller,
   decodeWhisperAudio,
   loadWhisperSettings,
@@ -206,5 +207,135 @@ describe("createWhisperPoller", () => {
     expect(errors).toHaveLength(1);
     expect(handled).toHaveLength(1);
     expect(handled[0]?.whisperId).toBe("w-abc");
+  });
+});
+
+describe("whisper playback serialization", () => {
+  class FakeAudio {
+    static instances: FakeAudio[] = [];
+    onended: (() => void) | null = null;
+    onerror: ((event?: unknown) => void) | null = null;
+    url: string;
+    paused = false;
+    constructor(url: string) {
+      this.url = url;
+      FakeAudio.instances.push(this);
+    }
+    play = vi.fn(async () => {});
+    pause = vi.fn(() => {
+      this.paused = true;
+    });
+    emitEnded() {
+      this.onended?.();
+    }
+  }
+
+  const job = (id: number) => ({
+    id,
+    whisper_id: `w-${id}`,
+    text: `t${id}`,
+    speak_text: `t${id}`,
+    audio_base64: btoa("RIFF"),
+  });
+
+  async function waitFor(cond: () => boolean, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (cond()) return;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error("waitFor timed out");
+  }
+
+  it("plays queued whispers one at a time; stop mid-play leaves the rest pending", async () => {
+    FakeAudio.instances = [];
+    const events: string[] = [];
+    let urlSeq = 0;
+    const player = createWhisperPlayer({
+      createAudio: (url) => new FakeAudio(url),
+      createObjectURL: () => `blob:${(urlSeq += 1)}`,
+      revokeObjectURL: () => {},
+    });
+    const fetchFn = vi.fn(async (url: string, _init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("/ack")) {
+        const id = u.split("/whisper/")[1]?.replace("/ack", "");
+        events.push(`ack:${id}`);
+        return { ok: true, json: async () => ({ ok: true }) } as Response;
+      }
+      const after = Number(new URL(u).searchParams.get("after") ?? 0);
+      if (after >= 3) {
+        await new Promise((r) => setTimeout(r, 1));
+        return {
+          ok: true,
+          json: async () => ({ whisper: null, after }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({ whisper: job(after + 1), after: after + 1 }),
+      } as Response;
+    });
+    const poller = createWhisperPoller({
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getConfig: () => ({ endpoint: "http://127.0.0.1:8897", token: "tok-1" }),
+      onJob: async (j) => {
+        events.push(`play:${j.id}`);
+        await player.play(j);
+      },
+      sleep: async () => {},
+    });
+    const running = poller.start();
+
+    // Job 1 starts; nothing else may start or ack while it plays.
+    await waitFor(() => FakeAudio.instances.length === 1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toEqual(["play:1"]);
+    expect(FakeAudio.instances).toHaveLength(1);
+
+    // Ending job 1 acks it, then job 2 starts — strictly sequential.
+    FakeAudio.instances[0]?.emitEnded();
+    await waitFor(() => FakeAudio.instances.length === 2);
+    expect(events).toEqual(["play:1", "ack:w-1", "play:2"]);
+
+    // Stop mid-play of job 2: it resolves + acks; job 3 stays pending.
+    player.stop();
+    poller.stop();
+    await running.catch(() => {});
+    await new Promise((r) => setTimeout(r, 30));
+    expect(events).toEqual(["play:1", "ack:w-1", "play:2", "ack:w-2"]);
+    expect(FakeAudio.instances).toHaveLength(2);
+  });
+
+  it("polls headerless when no token is configured (trusted networks)", async () => {
+    const handled: WhisperJob[] = [];
+    const headersSeen: string[] = [];
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      headersSeen.push(
+        String(
+          (init?.headers as Record<string, string>)?.["X-Whisper-Token"] ??
+            "<missing>",
+        ),
+      );
+      if (u.includes("/ack")) {
+        return { ok: true, json: async () => ({ ok: true }) } as Response;
+      }
+      return { ok: true, json: async () => jobJson } as Response;
+    });
+    const poller = createWhisperPoller({
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getConfig: () => ({ endpoint: "http://127.0.0.1:8897", token: "" }),
+      onJob: async (j) => {
+        handled.push(j);
+        poller.stop();
+      },
+      sleep: async () => {},
+    });
+    await poller.start();
+    expect(handled).toHaveLength(1);
+    expect(handled[0]?.whisperId).toBe("w-abc");
+    expect(headersSeen.length).toBeGreaterThan(0);
+    expect(headersSeen.every((h) => h === "")).toBe(true);
   });
 });

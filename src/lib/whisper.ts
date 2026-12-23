@@ -178,6 +178,96 @@ export function decodeWhisperAudio(base64: string): Blob {
   return new Blob([bytes], { type: "audio/wav" });
 }
 
+export type WhisperAudioLike = {
+  play: () => Promise<void>;
+  pause: () => void;
+  onended: (() => void) | null;
+  onerror: ((event?: unknown) => void) | null;
+};
+
+export type WhisperPlayer = {
+  /** Resolves when playback ends, errors after starting, or is stopped. */
+  play: (job: WhisperJob) => Promise<void>;
+  /** Halt current playback (resolving its play promise); no-op if idle. */
+  stop: () => void;
+};
+
+/**
+ * Single-audio player that serializes playback: `play()` resolves only
+ * on ended/error/stop, so a poller awaiting it cannot start (or ack)
+ * the next whisper while one is still playing. `stop()` pauses and
+ * resolves the in-flight play so ack-after-start semantics hold for
+ * the interrupted job; jobs not yet fetched stay pending server-side.
+ */
+export function createWhisperPlayer(deps: {
+  createAudio: (url: string) => WhisperAudioLike;
+  createObjectURL: (blob: Blob) => string;
+  revokeObjectURL: (url: string) => void;
+  onEnded?: () => void;
+}): WhisperPlayer {
+  let current: {
+    audio: WhisperAudioLike;
+    url: string;
+    resolve: () => void;
+    reject: (err: unknown) => void;
+  } | null = null;
+
+  const finish = (err?: unknown) => {
+    if (!current) return;
+    const { audio, url, resolve, reject } = current;
+    current = null;
+    audio.onended = null;
+    audio.onerror = null;
+    deps.revokeObjectURL(url);
+    if (err) reject(err);
+    else resolve();
+  };
+
+  return {
+    play(job) {
+      // Supersede any in-flight playback (resolves it as stopped).
+      if (current) {
+        const prev = current;
+        current = null;
+        prev.audio.onended = null;
+        prev.audio.onerror = null;
+        prev.audio.pause();
+        deps.revokeObjectURL(prev.url);
+        prev.resolve();
+      }
+      const blob = decodeWhisperAudio(job.audioBase64);
+      const url = deps.createObjectURL(blob);
+      const audio = deps.createAudio(url);
+      return new Promise<void>((resolve, reject) => {
+        current = { audio, url, resolve, reject };
+        audio.onended = () => {
+          finish();
+          deps.onEnded?.();
+        };
+        audio.onerror = () => {
+          finish();
+          deps.onEnded?.();
+        };
+        audio.play().catch((err) => {
+          if (current?.audio === audio) {
+            current = null;
+            deps.revokeObjectURL(url);
+            reject(err);
+          }
+        });
+      });
+    },
+    stop() {
+      if (!current) return;
+      const { audio } = current;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      finish();
+    },
+  };
+}
+
 export type WhisperPollerDeps = {
   fetchFn: typeof fetch;
   getConfig: () => { endpoint: string; token: string };

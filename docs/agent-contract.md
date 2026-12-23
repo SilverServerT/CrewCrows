@@ -3,7 +3,7 @@
 Status: **v0, partially implemented (2026-12-22).** Implemented:
 identity separation (§0), the `crewAgentStatus` / `crewLivePresence`
 envelopes (§3, as-built deviations noted inline), screenshot sharing
-(§5, desktop picker flow), code channels + LivePanel, and per-device
+(§5, getDisplayMedia picker flow), code channels + LivePanel, and per-device
 git bind/sync P1+P2 (`docs/git-sync-design.md`), and the invite
 project descriptor (§2). Still proposed: the agent endpoint
 poll/ack (§4).
@@ -284,17 +284,17 @@ Poll/ack shape (proposed, whisper-shaped):
 
 ## 5. Screenshot consent rules (implemented, desktop only)
 
-As built: composer **Screen** button → native-source picker
-(`ScreenSharePicker`, thumbnails from Electron `desktopCapturer` via
-narrow `screen:listSources`/`screen:capture` IPC) → click a source →
-capture → bounded JPEG re-encode (`dataUrlToChatImage`) → existing
+As built: composer **Screen** button → Chromium `getDisplayMedia`
+picker (OS/browser source picker; the explicit pick is the consent) →
+`grabStreamFrame` grabs one frame (`src/lib/image.ts`, 5s frame
+timeout) → bounded JPEG re-encode (`dataUrlToChatImage`) → existing
 `crewChatImage` pipe. Deviations from the sketch below: there is no
-separate post-capture preview/confirm step — the picker thumbnails
-are the preview surface and the pick itself is the consent+send;
-source enumeration is timeout-guarded at 8s in main (the portal can
-hang indefinitely on some Linux setups, verified). The rules below
-remain the design record; the no-silent-capture and own-device-only
-invariants hold as built.
+Electron `desktopCapturer` IPC and no separate post-capture
+preview/confirm step — the system picker is the preview/consent
+surface and the pick sends immediately; cancelling the picker sends
+nothing, and a picked source with no picture surfaces a generic
+error. The rules below remain the design record; the
+no-silent-capture and own-device-only invariants hold as built.
 
 - **Explicit, local, per-capture consent:** a screenshot is taken
   only from an explicit action by the user on the device that owns

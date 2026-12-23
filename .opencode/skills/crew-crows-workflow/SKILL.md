@@ -132,14 +132,17 @@ Transport + presence:
 Screenshare (§18):
 
 - After a webcam-autostart join, VDO latches `activatedStream` in `previewWebcam` with no
-  reset.
-- `{function:"publishScreen"}` therefore silently no-ops — never rely on it (§18).
-- Share window rejoins as a screen publisher via `&screenshare` in `buildVdoUrl` (§18).
-- Toggling share off rejoins normal guest and ends capture (§18).
-- The joined-room `{camera:false}` re-apply (video mode, cam off) must never land on the
-  screenshare guest: keep `!shareJoinRef.current` (§18).
-- Without that guard the screen track dies before peers subscribe (audio-only ghost)
-  (§18).
+  reset; `{function:"publishScreen"}` therefore silently no-ops — never rely on it.
+- Native screenshare = second hidden VDO guest (`buildScreenShareUrl`), never a main-guest
+  rejoin: the main camera/mic/chat guest never carries `&screenshare` and never reloads
+  when sharing. Unmounting the hidden guest ends capture.
+- OBS fallback = second hidden camera guest too (`buildObsShareUrl`, 1080p, no audio); the
+  main webcam stays untouched.
+- Screen guests join sibling group `<channel>:screen` (`screenGroupFor`), so the main
+  webcam mixer never renders them as an extra participant/tile; direct view URLs (chat
+  preview, pop-out screen feed, tiles layout) still resolve them.
+- Dedicated screen streams are excluded from people counts, camera cap, member lists,
+  mentions, and join rows via `isScreenShareLabel`; tiles still include them.
 
 ## 3. Electron security posture (as-built)
 
@@ -168,10 +171,11 @@ Screenshare (§18):
   handlers no-op by design (contract §0).
 - Never point this fork at the upstream releases feed and never bake a token (§9, §14).
 - Do not copy upstream `setupAutoUpdates` feed wiring here; the null-URL guard stays (§3, §9).
-- Screenshot IPC (`screen:listSources` / `screen:capture`) is desktop-only; the explicit
-  source pick is the consent; both calls are timeout-guarded (8s) in main (§18).
+- Screenshots are desktop-only renderer `getDisplayMedia` (Chromium picker = consent) →
+  one frame grab (`grabStreamFrame`, 5s frame timeout) → bounded JPEG; no Electron
+  `desktopCapturer` IPC exists (removed; enumeration hangs on Linux) (§18).
 - Stage pop-out commands/events forward over narrow IPC (`stage:command` / `stage:event`)
-  (§4).
+  (§4); screen shares use a dedicated view-only feed window (`screen-window:open`).
 
 ## 4. Verification ladder (§16)
 
@@ -185,8 +189,8 @@ Run in order — do not stop at rung one:
 
 Rules:
 
-- Lint baseline: one pre-existing `react(refs)` warning in AppShell is expected — anything
-  beyond that baseline is yours to fix.
+- Lint baseline: 4 pre-existing warnings (AppShell refs/set-state-in-effect,
+  ControlBar/Sidebar purity) are expected — anything beyond that baseline is yours to fix.
 - Before debugging UI, prove which bundle is running: loaded asset hash, DOM markers,
   decoded iframe URL (§16 lesson 1).
 - `dist/` on disk ≠ window in memory (§16 lesson 1).

@@ -116,11 +116,13 @@ export type BuildVdoUrlOptions = {
   layout?: string;
   /**
    * Join as a screen-share publisher (&screenshare autostart) instead of
-   * the webcam autostart. Required because VDO's previewWebcam latches
-   * its internal activatedStream flag with no reset, after which the
-   * publishScreen iframe command silently no-ops (verified in VDO's
-   * live lib.js during the CrewAiCrows share spike). Screenshare mode
-   * publishes the display track from page load instead.
+   * the webcam autostart. Dedicated screen guests use the same param via
+   * `buildScreenShareUrl` (hidden second guest); the main
+   * camera/mic/chat guest never requests screenshare. Required because
+   * VDO's previewWebcam latches its internal activatedStream flag with
+   * no reset, after which the publishScreen iframe command silently
+   * no-ops (verified in VDO's live lib.js during the CrewAiCrows share
+   * spike). Screenshare mode publishes the display track from page load.
    */
   screenshare?: boolean;
   /** Capture-quality tier for this publisher (see VIDEO_QUALITIES). */
@@ -461,9 +463,10 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
 
   const micOn = opts.micEnabled !== false;
   if (opts.screenshare) {
-    // Screen-share join: autostart publishes the display instead of the
-    // webcam preview (see BuildVdoUrlOptions.screenshare). Empty value
-    // keeps session.screenshare === true (picker flow, no auto-source).
+    // Screen-share publisher join: autostart publishes the display
+    // instead of the webcam preview (see BuildVdoUrlOptions.screenshare).
+    // Empty value keeps session.screenshare === true (VDO picker flow,
+    // no auto-source).
     url.searchParams.set("screenshare", "");
     url.searchParams.set("push", "");
     if (!micOn) url.searchParams.set("audiodevice", "0");
@@ -733,8 +736,43 @@ export type PresenceScreenStream = {
   active: boolean;
   /** Joined in screenshare URL mode (`screenshare_url`). */
   screenshareUrl: boolean;
+  /** Director reports a visible video track (`videoVisible`). */
+  videoVisible: boolean;
   groups: string[];
 };
+
+/**
+ * A screen stream counts as active only with a real publishing signal:
+ * VDO's active flag, or a screenshare/dedicated screen guest that also has
+ * a visible video track. A stale screen-suffixed guest with no video must
+ * not render a dead preview.
+ */
+export function isScreenStreamActive(stream: PresenceScreenStream): boolean {
+  return (
+    stream.active ||
+    ((stream.screenshareUrl || isScreenShareLabel(stream.label)) &&
+      stream.videoVisible)
+  );
+}
+
+/**
+ * Legacy main-guest screen shares live in the channel's own group with
+ * screenshare flags (not a dedicated `(screen)` second guest). Sibling
+ * `channel:screen` guests deliberately do not trigger the stage backdrop
+ * suppression.
+ */
+export function isLegacyScreenShareInGroup(
+  streams: Record<string, PresenceScreenStream>,
+  channelId: string,
+): boolean {
+  return Object.entries(streams).some(
+    ([id, stream]) =>
+      !isScreenShareLabel(stream.label) &&
+      !/:s$/i.test(id) &&
+      stream.groups.includes(channelId) &&
+      (stream.active || stream.screenshareUrl),
+  );
+}
 
 /** Screen-share streams currently in each group (for backdrop/cancel/tiles). */
 export function parsePresenceScreenStreams(
@@ -756,6 +794,8 @@ export function parsePresenceScreenStreams(
       rec.screenShareState === true || misc?.screenShareState === true;
     const screenshareUrl =
       rec.screenshare_url === true || misc?.screenshare_url === true;
+    const videoVisible =
+      (detail as { videoVisible?: unknown }).videoVisible === true;
     const groups = Array.isArray(rec.group)
       ? rec.group.filter(
           (g): g is string => typeof g === "string" && g.length > 0,
@@ -769,6 +809,7 @@ export function parsePresenceScreenStreams(
       ...(label ? { label } : {}),
       active,
       screenshareUrl,
+      videoVisible,
       groups,
     };
   }
@@ -823,7 +864,11 @@ export function parsePresenceCounts(
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
     for (const g of groups) {
-      if (typeof g === "string" && g) counts[g] = (counts[g] ?? 0) + 1;
+      // Dedicated screen guests join a sibling `<channel>:screen` group;
+      // it is not a room channel and must never surface as occupancy.
+      if (typeof g === "string" && g && !g.endsWith(":screen")) {
+        counts[g] = (counts[g] ?? 0) + 1;
+      }
     }
   }
   return counts;

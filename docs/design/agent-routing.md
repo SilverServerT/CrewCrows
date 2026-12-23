@@ -139,7 +139,7 @@ embedding-only models are hidden. Ollama capabilities come from
 (`warmOllamaModel` → `/api/generate` empty prompt + keep_alive), announcing
 `Switching to … — loading…` and then `Switched to … — loaded and ready.`;
 `x` cancels. These replies are local-only (never broadcast); the picker expires
-after 2 minutes and any other chat message dismisses it.
+after 5 minutes and any other chat message dismisses it.
 
 ### Full model list (`@handle list`)
 
@@ -172,10 +172,12 @@ Shown in the AI image selector alongside Gemini and Cloudflare.
 
 `warmComfyModel` submits a tiny 64×64 1-step warm-up workflow to `/prompt`
 and waits for `/history`, forcing ComfyUI to load and cache the checkpoint.
-AppShell preloads enabled `comfyui-image` connections on launch (and when the
-AI image bar opens / selection changes), once per URL+model per session;
-ComfyUI keeps the cached model warm for subsequent prompts, avoiding the
-cold-load delay. `GenerateComfyImage` reuses the loaded model.
+AppShell preloads enabled `comfyui-image` connections when the AI image bar
+opens / selection changes (not on launch), once per URL+model per session with
+an in-flight guard; it probes `/system_stats` before freeing Ollama so an
+unreachable ComfyUI never evicts another local model. ComfyUI keeps the cached
+model warm for subsequent prompts, avoiding the cold-load delay.
+`GenerateComfyImage` reuses the loaded model.
 
 ### Shared-GPU local model coordination (backend-agnostic)
 

@@ -934,6 +934,12 @@ export async function generateComfyImage(
             deps,
           );
           if (!view.ok) return { ok: false, error: view.error };
+          if (view.truncated) {
+            return {
+              ok: false,
+              error: "ComfyUI's image response was too large to load.",
+            };
+          }
           if (view.status < 200 || view.status >= 300 || !view.bodyBase64) {
             return {
               ok: false,
@@ -965,6 +971,37 @@ export async function generateComfyImage(
 // ---------------------------------------------------------------------------
 
 export const COMFYUI_WARM_TIMEOUT_MS = 180_000;
+export const COMFYUI_PROBE_TIMEOUT_MS = 5_000;
+
+/**
+ * Cheap reachability probe (`GET /system_stats`) for local ComfyUI before
+ * evicting another local backend. No workflow is queued and no model load
+ * happens. `deps` can inject fetch for tests.
+ */
+export async function probeComfyServer(
+  input: { baseUrl: string; apiKey?: string; timeoutMs?: number },
+  deps: GenerateComfyImageDeps = {},
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const base = comfyBase(input.baseUrl);
+  if (!/^https?:\/\//i.test(base)) {
+    return { ok: false, error: "ComfyUI URL must start with http:// or https://." };
+  }
+  const apiKey = (input.apiKey ?? "").trim();
+  const res = await comfyRequest(
+    `${base}/system_stats`,
+    {
+      method: "GET",
+      ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+      timeoutMs: input.timeoutMs ?? COMFYUI_PROBE_TIMEOUT_MS,
+    },
+    deps,
+  );
+  if (!res.ok) return { ok: false, error: res.error };
+  if (res.status < 200 || res.status >= 300) {
+    return { ok: false, error: `ComfyUI answered HTTP ${res.status}.` };
+  }
+  return { ok: true };
+}
 
 export type WarmComfyModelInput = {
   baseUrl: string;

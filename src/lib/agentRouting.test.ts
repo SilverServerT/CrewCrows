@@ -153,6 +153,61 @@ describe("routeChatMessage", () => {
     expect(res.reason).toBe("quiet");
   });
 
+  it("follow-up/default identity keeps the answering owner", () => {
+    const same: RoutableAgent[] = [
+      { agent: "Cloudflare Workers AI", handle: "cloudflare-workers-ai", owner: "Alice", online: true },
+      { agent: "Cloudflare Workers AI", handle: "cloudflare-workers-ai", owner: "Bob", online: true },
+    ];
+    // Explicit owner wins even when the sender owns a same-named agent.
+    expect(
+      routeChatMessage({
+        text: "what about that?",
+        agents: same,
+        senderName: "Alice",
+        followUpAgent: { agent: "Cloudflare Workers AI", owner: "Bob" },
+      }),
+    ).toMatchObject({
+      targets: [t("Cloudflare Workers AI", "Bob")],
+      reason: "follow-up",
+    });
+    // Owner-qualified default agent works the same way.
+    expect(
+      routeChatMessage({
+        text: "hello",
+        agents: same,
+        senderName: "Alice",
+        defaultAgent: { agent: "cloudflare workers ai", owner: "Bob" },
+      }),
+    ).toMatchObject({
+      targets: [t("Cloudflare Workers AI", "Bob")],
+      reason: "default-agent",
+    });
+    // Unknown owner never falls back to a different owner's agent.
+    expect(
+      routeChatMessage({
+        text: "why?",
+        agents: same,
+        senderName: "Alice",
+        followUpAgent: { agent: "Cloudflare Workers AI", owner: "Carol" },
+      }).reason,
+    ).toBe("quiet");
+    // Without an owner, a unique online match disambiguates.
+    expect(
+      routeChatMessage({
+        text: "why?",
+        agents: [
+          { agent: "Ollama", handle: "ollama", owner: "Alice", online: true },
+          { agent: "Ollama", handle: "ollama", owner: "Bob", online: false },
+        ],
+        senderName: "Charlie",
+        followUpAgent: "Ollama",
+      }),
+    ).toMatchObject({
+      targets: [t("Ollama", "Alice")],
+      reason: "follow-up",
+    });
+  });
+
   it("owner-aware: prefers sender's own agent when two members share a handle", () => {
     const cf: RoutableAgent[] = [
       { agent: "Cloudflare Workers AI", handle: "cloudflare-workers-ai", owner: "Me", online: true, local: true },

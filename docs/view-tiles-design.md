@@ -28,7 +28,7 @@ Stage (parent page)
 │   ├─ peer tile(s): view iframe per remote video streamID, muted
 │   └─ empty slots: backdrop bands show through
 ├─ hidden group guest iframe (existing bridge guest, visually hidden):
-│   chat send/receive, presence, publish (mic/cam/screenshare),
+│   chat send/receive, presence, publish (mic/cam),
 │   MASTER audio path (all remote audio + own publish)
 └─ director guest (unchanged, PresenceObserver)
 ```
@@ -58,11 +58,17 @@ Stage (parent page)
   overhead only. 4 people ≈ 3 inbound ≤1000 kbps-capped streams,
   same as today.
 - **Screenshare:** a screenshare publish is just another streamID —
-  its tile is a view iframe like any other; Share Window flow
-  (publisher `&screenshare` join) unchanged.
-- **Pop-out:** v1 keeps pop-out = mixer guest window (existing
-  stage.html); tiles grid stays inline-only. Later: pop-out could
-  host the same tile grid (parent page already owns it).
+  its tile is a view iframe like any other. Native/OBS screen guests
+  are dedicated hidden second guests in the sibling group
+  `<channel>:screen` (`screenGroupFor`), so the main webcam mixer
+  never renders them; direct feed URLs (`buildScreenFeedUrl`) drive
+  the compact chat preview (`scale: 60`) and the full-res pop-out screen
+  window (no `scale`).
+- **Pop-out:** the stage pop-out keeps the mixer guest window
+  (existing stage.html); tiles grid stays inline-only. Screen shares
+  have their own pop-out feed window (`screen-window:open`). Later
+  the stage pop-out could host the same tile grid (parent page
+  already owns it).
 
 ## Layout integration
 

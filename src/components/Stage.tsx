@@ -108,8 +108,10 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     img.src = CROWS_BG_REMOTE;
   }, []);
   const tilesActive = tilesMode && !popped;
-  const hasScreenTile =
-    tilesActive && tileSlots.some((slot) => isScreenShareLabel(slot.label));
+  const firstScreenIndex = tilesActive
+    ? tileSlots.findIndex((slot) => isScreenShareLabel(slot.label))
+    : -1;
+  const hasScreenTile = firstScreenIndex >= 0;
   return (
     <section className={`stage${tilesActive ? " stage--tiles" : ""}`}>
       {!channel || !iframeSrc ? (
@@ -175,7 +177,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             {tileSlots.map((slot, i) => (
               <div
                 key={slot.streamID}
-                className={`stage__tile${isScreenShareLabel(slot.label) ? " stage__tile--screen" : ""}`}
+                className={`stage__tile${i === firstScreenIndex ? " stage__tile--screen" : ""}`}
                 data-stream-id={slot.streamID}
                 data-tile-index={i}
                 data-tile-self={slot.isSelf ? "yes" : undefined}

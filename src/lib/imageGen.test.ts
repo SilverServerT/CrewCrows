@@ -10,6 +10,7 @@ import {
   parseGeminiImageResponse,
   buildComfyWorkflow,
   generateComfyImage,
+  probeComfyServer,
   warmComfyModel,
 } from "./imageGen";
 import type { NetFetchArgs } from "./connections";
@@ -419,7 +420,71 @@ describe("ComfyUI image generation", () => {
     expect(slow.ok).toBe(false);
     if (!slow.ok) expect(slow.error).toContain("timeout");
   });
+
+  it("fails clearly when the ComfyUI /view response is truncated", async () => {
+    const res = await generateComfyImage(
+      { baseUrl: "http://127.0.0.1:8188", model: "jug.safetensors", prompt: "x" },
+      {
+        now: () => 0,
+        sleep: async () => {},
+        netFetchFn: async (args) => {
+          if (args.url.endsWith("/prompt")) {
+            return { status: 200, bodyText: JSON.stringify({ prompt_id: "p3" }) };
+          }
+          if (args.url.includes("/history/p3")) {
+            return {
+              status: 200,
+              bodyText: JSON.stringify({
+                p3: {
+                  outputs: {
+                    "7": { images: [{ filename: "out.png", subfolder: "", type: "output" }] },
+                  },
+                  status: { status_str: "success", completed: true },
+                },
+              }),
+            };
+          }
+          if (args.url.includes("/view?")) {
+            return { status: 200, bodyText: "", bodyBase64: tinyPng, truncated: true };
+          }
+          throw new Error("unexpected url " + args.url);
+        },
+      },
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toContain("too large");
+  });
 });
+
+describe("ComfyUI reachability probe", () => {
+  it("GETs /system_stats and reports unreachable servers", async () => {
+    const urls: string[] = [];
+    const ok = await probeComfyServer(
+      { baseUrl: "http://127.0.0.1:8188/", apiKey: "secret" },
+      {
+        netFetchFn: async (args) => {
+          urls.push(args.url);
+          expect(args.method).toBe("GET");
+          expect(args.headers?.Authorization).toBe("Bearer secret");
+          return { status: 200, bodyText: "{}" };
+        },
+      },
+    );
+    expect(ok).toEqual({ ok: true });
+    expect(urls).toEqual(["http://127.0.0.1:8188/system_stats"]);
+    const down = await probeComfyServer(
+      { baseUrl: "http://127.0.0.1:8188" },
+      {
+        netFetchFn: async () => {
+          throw new Error("ECONNREFUSED");
+        },
+      },
+    );
+    expect(down.ok).toBe(false);
+    if (!down.ok) expect(down.error).toContain("couldn't reach ComfyUI");
+  });
+});
+
 describe("ComfyUI warm-up / preload", () => {
   it("submits a tiny 64x64 1-step workflow and resolves when loaded", async () => {
     const bodies: Record<string, unknown>[] = [];

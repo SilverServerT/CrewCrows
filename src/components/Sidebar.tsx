@@ -1305,7 +1305,7 @@ export function Sidebar({
               const offline = agent.online === false;
               return (
                 <li
-                  key={`agent:${agent.name}`}
+                  key={`agent:${agent.owner ?? ""}\u0000${agent.name}`}
                   className={`member member--agent${offline ? " member--agent--offline" : ""}`}
                   title={`@${agent.handle}${
                     agent.owner ? ` · via ${agent.owner}` : ""

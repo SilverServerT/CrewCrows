@@ -76,6 +76,28 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   sentences, no code/links. The beeps we chased were PipeWire link churn +
   Chromium fake-mic test tones, not whisper audio.
 
+### Screenshare & stage (2026-12-23)
+- **Screen guests need a sibling group, not the channel group.** A hidden
+  `&screenshare` guest joined to the same `group=<channel>` gets rendered by
+  the main webcam mixer as an extra participant/tile. Join it to
+  `<channel>:screen` (`screenGroupFor`) instead; direct `&view=` URLs (chat
+  preview, pop-out feed, tiles layout) still resolve the screen stream, and
+  `screenGroupFor` peers are treated as in-channel for screen labels only.
+- **Notices must overlay the stage, never resize it.** Putting media/whisper
+  notices in normal flow changed the stage box height on show/hide, which
+  made VDO redraw and the webcam preview jump; float them absolutely above
+  the controls (`.shell__notices`) and keep the backdrop visible during
+  screen share instead of forcing `showSlotsBg` off.
+- **Screenshots use renderer `getDisplayMedia`, not Electron
+  `desktopCapturer`.** `desktopCapturer.getSources` enumeration hung on this
+  Linux Wayland portal; Chromium's `getDisplayMedia` picker + one frame grab
+  (`grabStreamFrame`, 5s frame timeout) is the reliable consent+capture path.
+  The old `screen:listSources`/`screen:capture` IPC and picker were removed.
+- **Re-pin chat after images decode.** Image messages grow after the messages
+  effect runs, so a text-only `scrollTop = scrollHeight` leaves an image-last
+  message below the fold on reopen/channel switch. Re-pin on a double
+  `requestAnimationFrame` and on image `onLoad` (only while pinned to bottom).
+
 ---
 
 ## 2. QA — what actually caught bugs

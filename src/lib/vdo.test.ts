@@ -11,6 +11,8 @@ import {
   parsePresenceCameraVideoCounts,
   parsePresenceCounts,
   parsePresenceScreenStreams,
+  isLegacyScreenShareInGroup,
+  isScreenStreamActive,
   isAgentGuest,
   isScreenShareLabel,
   screenShareLabel,
@@ -925,15 +927,90 @@ describe("dedicated screen-share guest", () => {
       label: "Sam (screen)",
       active: false,
       screenshareUrl: false,
+      videoVisible: true,
       groups: ["general"],
     });
     expect(screens.legacy).toMatchObject({
       label: "Alex",
       active: true,
       screenshareUrl: true,
+      videoVisible: true,
       groups: ["general"],
     });
     expect(screens.main).toBeUndefined();
+  });
+
+  it("requires an active or visible-video signal for screen streams", () => {
+    const streams = parsePresenceScreenStreams({
+      cib: "crew-presence",
+      stopped: {
+        group: ["general:screen"],
+        label: "Sam (screen)",
+        videoVisible: false,
+        screenshare_url: true,
+        miscellaneous: { screenShareState: false },
+      },
+      live: {
+        group: ["general:screen"],
+        label: "Alex (screen)",
+        videoVisible: true,
+      },
+      activeLegacy: {
+        group: ["general"],
+        label: "Legacy",
+        videoVisible: false,
+        screenshare_url: true,
+        miscellaneous: { screenShareState: true },
+      },
+    });
+    expect(streams.stopped).toMatchObject({
+      active: false,
+      screenshareUrl: true,
+      videoVisible: false,
+    });
+    expect(isScreenStreamActive(streams.stopped!)).toBe(false);
+    expect(isScreenStreamActive(streams.live!)).toBe(true);
+    expect(isScreenStreamActive(streams.activeLegacy!)).toBe(true);
+  });
+
+  it("ignores :screen sibling groups in people counts", () => {
+    expect(
+      parsePresenceCounts({
+        cib: "crew-presence",
+        main: { group: ["general", "general:screen"], label: "Sam" },
+        lone: { group: ["afk:screen"], label: "Alex" },
+      }),
+    ).toEqual({ general: 1 });
+  });
+
+  it("flags only legacy main-guest shares for backdrop suppression", () => {
+    const streams = parsePresenceScreenStreams({
+      cib: "crew-presence",
+      legacy: {
+        group: ["general"],
+        label: "Alex",
+        videoVisible: true,
+        screenshare_url: true,
+        miscellaneous: { screenShareState: true },
+      },
+      other: {
+        group: ["afk"],
+        label: "Bob",
+        screenshare_url: true,
+      },
+    });
+    expect(isLegacyScreenShareInGroup(streams, "general")).toBe(true);
+    expect(isLegacyScreenShareInGroup(streams, "afk")).toBe(true);
+    expect(isLegacyScreenShareInGroup(streams, "elsewhere")).toBe(false);
+    const dedicatedOnly = parsePresenceScreenStreams({
+      cib: "crew-presence",
+      dedicated: {
+        group: ["general"],
+        label: "Sam (screen)",
+        videoVisible: true,
+      },
+    });
+    expect(isLegacyScreenShareInGroup(dedicatedOnly, "general")).toBe(false);
   });
 
   it("relays VDO screen-share-state events without a UUID", () => {

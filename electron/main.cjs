@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
@@ -494,80 +494,6 @@ function registerIpc() {
       n.show();
     } catch {
       // Notifications are best-effort.
-    }
-  });
-  // Consented screenshot sharing: the renderer lists sources only after
-  // an explicit user click, shows thumbnails, and captures only the
-  // source the user picks. Nothing here runs on a timer, remote request,
-  // or room message — consent is the picker click (see agent contract).
-  // desktopCapturer.getSources can hang forever on some Linux portal
-  // setups (verified: Wayland ScreenCastPortal failure leaves the
-  // promise pending indefinitely). Race every call against a timeout so
-  // the picker renders its empty/error state instead of spinning; a
-  // hung underlying call is abandoned, never awaited twice.
-  const SCREEN_TIMEOUT_MS = 8000;
-  const getSourcesTimed = (options, timeoutMs = SCREEN_TIMEOUT_MS) =>
-    Promise.race([
-      desktopCapturer.getSources(options),
-      new Promise((_resolve, reject) =>
-        setTimeout(
-          () => reject(new Error("screen source enumeration timed out")),
-          timeoutMs,
-        ),
-      ),
-    ]);
-  ipcMain.handle("screen:listSources", async () => {
-    try {
-      const sources = await getSourcesTimed(
-        {
-          types: ["screen", "window"],
-          thumbnailSize: { width: 320, height: 180 },
-          fetchWindowIcons: false,
-        },
-        20_000,
-      );
-      return sources.map((s) => ({
-        id: s.id,
-        name: s.name,
-        thumbnail: s.thumbnail?.isEmpty() ? "" : s.thumbnail.toDataURL(),
-      }));
-    } catch {
-      return [];
-    }
-  });
-  ipcMain.handle("screen:capture", async (_event, sourceId) => {
-    try {
-      if (typeof sourceId !== "string" || !sourceId || sourceId.length > 128) {
-        return null;
-      }
-      // Capture gets a longer budget than listing: on slow portals the
-      // second enumeration can take well over the 8s listing timeout
-      // (rig-verified ~4s per call here, capture raced out at 8s).
-      // Fall back to a smaller thumbnail if the large one never lands.
-      for (const size of [
-        { width: 1600, height: 900 },
-        { width: 640, height: 360 },
-      ]) {
-        try {
-          const sources = await getSourcesTimed(
-            {
-              types: ["screen", "window"],
-              thumbnailSize: size,
-              fetchWindowIcons: false,
-            },
-            20_000,
-          );
-          const hit = sources.find((s) => s.id === sourceId);
-          if (hit && !hit.thumbnail?.isEmpty()) {
-            return hit.thumbnail.toDataURL();
-          }
-        } catch {
-          // Try the smaller size before giving up.
-        }
-      }
-      return null;
-    } catch {
-      return null;
     }
   });
   // Per-device project bind (docs/git-sync-design.md P1): the picked

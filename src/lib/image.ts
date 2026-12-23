@@ -101,11 +101,6 @@ export async function fileToChatImage(file: File): Promise<string> {
 }
 
 /**
- * Same bounded encode for an already-decoded data URL (e.g. a screen
- * capture from Electron's desktopCapturer). The input is re-encoded to
- * JPEG at chat size, so capture resolution never hits the wire as-is.
- */
-/**
  * Grab the current frame of a MediaStream (e.g. from getDisplayMedia)
  * as a PNG data URL at native video size. Caller stops the tracks.
  * Rejects if no frame arrives within 5s (distinguishes a picker that
@@ -155,6 +150,12 @@ export async function grabStreamFrame(stream: MediaStream): Promise<string> {
   }
 }
 
+/**
+ * Same bounded encode for an already-decoded data URL (e.g. a frame
+ * grabbed from a getDisplayMedia stream or a generated image). The
+ * input is re-encoded to JPEG at chat size, so capture resolution never
+ * hits the wire as-is.
+ */
 export async function dataUrlToChatImage(dataUrl: string): Promise<string> {
   if (!dataUrl.startsWith("data:image/")) {
     throw new Error("Captured image is not an image.");

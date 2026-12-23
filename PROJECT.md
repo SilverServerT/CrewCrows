@@ -115,8 +115,10 @@ Done and committed (verify via `git log` in each repo; recent first):
   bundled-first paint → GitHub swap (no load flash); per-tile holders
   full-width cover-fit.
 - **Video:** capture tiers 1080p/720p(default)/360p with bitrate caps
-  (`trb`), full-res receiver (no `&scale=`), screenshare via `&screenshare`
-  join, stills via renderer `getDisplayMedia` (desktopCapturer hangs here).
+  (`trb`), full-res receiver (no `&scale=`), screenshare as a second hidden
+  VDO guest (`&screenshare`, sibling `<channel>:screen` group) with OBS
+  Virtual Camera fallback, stills via renderer `getDisplayMedia`
+  (desktopCapturer hangs here; no picker IPC).
 - **Audio:** mic tester (Settings→Audio), loudness normalization (labels vs
   streamIDs, percent scale), speaking badges, 24h timestamps on by default
   (toggle in Appearance).
@@ -128,13 +130,13 @@ Done and committed (verify via `git log` in each repo; recent first):
 - **Invite/crew:** invite codes w/ project descriptor, connections kinds
   (`llm|agent|mcp`) + manual probe (pre-P1 form; see above).
 
-Tests: **273 Vitest** in both repos (262 + 11 hotload) + 52 `node:test`
-checks (`electron/gitRunner.check.cjs` 44 + `hotloadServer.check.cjs` 8;
-`npm run test:electron`). Lint: 4 pre-existing warnings only (AppShell
-refs/set-state-in-effect, ControlBar/Sidebar purity) — don't add new
-ones. CI (`.github/workflows/ci.yml`) gates every push/PR on lint + tests
-+ electron checks + generic build; `release.yml` runs the same gate
-before publishing a tag.
+Tests: **499 Vitest** (fork) / **489** (Crew) + 73 `node:test` checks
+(`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
+`mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
+only (AppShell refs/set-state-in-effect, ControlBar/Sidebar purity) —
+don't add new ones. CI (`.github/workflows/ci.yml`) gates every push/PR
+on lint + tests + electron checks + generic build; `release.yml` runs the
+same gate before publishing a tag.
 
 ## 5. Publishing state (read carefully)
 
@@ -154,9 +156,12 @@ before publishing a tag.
 - **VDO:** theme only via `&base64css=` (preload/insertCSS/protocol-rewrite
   proven dead). Legacy `{action:"sendChat"}` required (modern API unreliable
   here). `previewWebcam` latches `activatedStream` with no reset —
-  `publishScreen` command dies after webcam autostart; screenshare must
-  **join with `&screenshare`**. Joined-room `{camera:false}` disables a
-  screenshare publisher's track (guarded by `!shareJoinRef.current`).
+  `publishScreen` command dies after webcam autostart. Native screenshare
+  is a **second hidden VDO guest** (`&screenshare` join in sibling group
+  `<channel>:screen`, `buildScreenShareUrl`) so the main camera/mic/chat
+  guest never reloads; OBS fallback is a second hidden camera guest
+  (`buildObsShareUrl`). Screen guests stay out of the webcam mixer; chat
+  stills use renderer `getDisplayMedia` (no desktopCapturer picker IPC).
   View-link tiles need the **room-included** form (`?room=…&view=…&viewonly…`);
   bare `?view=` never connects for room publishers (spike-proven).
 - **Transparency does NOT composite:** `&transparent` guest + always-behind
@@ -265,7 +270,7 @@ Landed & committed (both repos, local-only unless noted):
 - **Transparency reverted** (`78ef36a`): native `&transparent` paints WHITE on
   the real display (OOPIF) — opaque guest + overlay stands. Remote backdrop
   serving + `assets` branch push KEPT.
-- Tests: 262 passing in both repos. Owner window (9321) runs the final dist
+- Tests: see current verification in §11. Owner window (9321) runs the final dist
   (arm-fix build): alone in General, mic muted, cam off, guest rigs killed.
 
 Running at handoff (check these first on pickup):
@@ -276,8 +281,8 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 273 Vitest + 52 node:test checks,
-  build OK, 4 lint warnings baseline. Evidence:
+  verified in Crew. Every commit green: 499 Vitest (fork) / 489 (Crew) +
+  73 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
   before hotload works there.**
@@ -330,5 +335,5 @@ Known loose ends:
   delete with two-click confirms; gate bound to remote shas).
 - **Model picker**: persisted Free-only filter, favourites (★ + quick chips),
   24h model list cache.
-- Tests: 439 Vitest + 73 node:test checks in both repos, lint 4 baseline
+- Tests: 499 Vitest (fork) / 489 (Crew) + 73 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

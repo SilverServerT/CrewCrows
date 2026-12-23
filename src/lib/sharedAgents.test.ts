@@ -263,9 +263,12 @@ describe("mergeSharedAgents", () => {
     ).toHaveLength(0);
   });
 
-  it("dedupes case-insensitively with own entries winning", () => {
+  it("dedupes case-insensitively by owner+agent, preserving same names from different owners", () => {
     const merged = mergeSharedAgents(
-      [{ owner: "Me", agent: "Gemini Free", handle: "mine" }],
+      [
+        { owner: "Me", agent: "Gemini Free", handle: "mine" },
+        { owner: "me", agent: "gemini free", handle: "duplicate-own" },
+      ],
       [
         {
           owner: "Maya",
@@ -282,6 +285,11 @@ describe("mergeSharedAgents", () => {
           detail: detail("other", "dup"),
           ts: now,
         },
+        {
+          owner: "Me",
+          detail: detail("Gemini Free", "override-own"),
+          ts: now,
+        },
       ],
       { now },
     );
@@ -292,7 +300,9 @@ describe("mergeSharedAgents", () => {
         handle: "mine",
         local: true,
       },
+      { agent: "gemini free", owner: "Maya", handle: "theirs" },
       { agent: "Other", owner: "Maya", handle: "other" },
+      { agent: "other", owner: "Leo", handle: "dup" },
     ]);
   });
 

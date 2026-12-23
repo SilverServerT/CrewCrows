@@ -545,7 +545,7 @@ changes settle, or queue the patches. Fork first (`CrewAiCrows`), mirror
 to upstream `crew` per-feature only when inert-by-default + additive
 (envelope unknown-key drop, browser-inert) per merge-back contract §6.
 Each phase separate/revertible; verification ladder = `npm test`, lint
-(baseline: one pre-existing `react(refs)` warning), `npm run build`,
+(baseline: 4 pre-existing warnings — see PROJECT.md), `npm run build`,
 node checks, two-peer rig (§10 rules: isolated HOMEs, Vite 5199,
 CDP 9231+, fake media, never 9226/5173).
 

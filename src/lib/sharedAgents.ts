@@ -148,8 +148,10 @@ function cleanModel(value: unknown): string | undefined {
 
 /**
  * Merge own shared agents with peer announcements into a roster.
- * Own entries come first and win dedupe (agent name lowercased);
- * announcements older than `freshnessMs` (default 5 min) are ignored.
+ * Own entries come first and win dedupe by (owner, agent) identity
+ * (both lowercased), so same-named agents from different owners both
+ * survive; announcements older than `freshnessMs` (default 5 min) are
+ * ignored.
  */
 export function mergeSharedAgents(
   own: SharedAgentOwnEntry[],
@@ -173,7 +175,8 @@ export function mergeSharedAgents(
     if (!entry) continue;
     const agent = typeof entry.agent === "string" ? entry.agent.trim() : "";
     if (!agent) continue;
-    const key = agent.toLowerCase();
+    const owner = typeof entry.owner === "string" ? entry.owner.trim() : "";
+    const key = `${owner.toLowerCase()}\u0000${agent.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const handle =
@@ -181,7 +184,7 @@ export function mergeSharedAgents(
     const model = cleanModel(entry.model);
     out.push({
       agent,
-      owner: typeof entry.owner === "string" ? entry.owner.trim() : "",
+      owner,
       handle,
       ...(model ? { model } : {}),
       local: true,
@@ -204,7 +207,7 @@ export function mergeSharedAgents(
     if (!owner) continue;
     const parsed = parseSharedAgentDetail(announcement.detail);
     if (!parsed) continue;
-    const key = parsed.agent.toLowerCase();
+    const key = `${owner.toLowerCase()}\u0000${parsed.agent.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({

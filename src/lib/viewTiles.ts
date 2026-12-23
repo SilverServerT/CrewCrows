@@ -38,7 +38,7 @@ export type TileSlot = {
   streamID: string;
   label?: string;
   isSelf: boolean;
-  /** Last known video presence (director `videoVisible`; camEnabled for self). */
+  /** Last known video presence (director `videoVisible`; `selfVideoOn` for self). */
   videoOn: boolean;
   /** Peer currently present in the channel (vs. absent/reloading). */
   present: boolean;
@@ -76,8 +76,9 @@ export function buildTileUrl(opts: {
 }
 
 /**
- * Full-resolution silent view URL for the dedicated screenshare feed
- * (chat preview / pop-out window): no labels, no audio, full receive scale.
+ * Silent view URL for the dedicated screenshare feed: no labels, no audio.
+ * The chat preview passes `scale: 60` (compact 60% receive scale); the
+ * pop-out screen window omits `scale` for full-resolution viewing.
  */
 export function buildScreenFeedUrl(opts: {
   room?: string;
@@ -127,7 +128,10 @@ export function reconcileTileSlots(
     /** Learned self streamID (peer entry / loudness), or null if unknown. */
     selfStreamID: string | null;
     selfLabel: string;
-    /** Self video state from camEnabled (director self flag lies). */
+    /**
+     * Self video state from AppShell's camEnabled (the director self
+     * flag can stay true while the local cam is off).
+     */
     selfVideoOn: boolean;
     now: number;
   },

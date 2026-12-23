@@ -31,11 +31,6 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   quitAndInstallUpdate: () => ipcRenderer.invoke("update:quitAndInstall"),
   openReleases: () => ipcRenderer.invoke("update:openReleases"),
   onJoinLink: (handler) => on("crew:join-link", handler),
-  /** List screen/window sources for the consented screenshot picker. */
-  listScreenSources: () => ipcRenderer.invoke("screen:listSources"),
-  /** Capture one previously listed source id to a PNG data URL (or null). */
-  captureScreen: (sourceId) =>
-    ipcRenderer.invoke("screen:capture", String(sourceId || "")),
   /** Pick+bind this device's local repo clone for a crew (native dialog). */
   pickProjectRepo: (crewId) => ipcRenderer.invoke("project:pick", String(crewId || "")),
   /** Read-only status of the bound repo clone, or null when unbound. */

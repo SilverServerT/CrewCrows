@@ -20,6 +20,10 @@ import { formatChatTime } from "../lib/timeFormat";
 import { hotBuildKey, shortBuildId } from "../lib/hotload";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
+import {
+  ScreenSharePreview,
+  type ScreenSharePreviewInfo,
+} from "./ScreenSharePreview";
 
 import type { ChatEntry } from "../lib/chatHistory";
 
@@ -61,7 +65,7 @@ type Props = {
   /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
   hotBuildState?: Record<string, string>;
   /** Compact live preview of the active channel screen share (own/remote). */
-  screenSharePreview?: { label: string; url: string; own: boolean } | null;
+  screenSharePreview?: ScreenSharePreviewInfo | null;
   /** Open the screen share feed in its own bigger window. */
   onPopOutScreen?: (() => void) | null;
 };
@@ -127,6 +131,7 @@ export function ChatPanel({
   useEffect(() => {
     channelIdentityRef.current = channelIdentity;
   }, [channelIdentity]);
+  const screenSharePreviewUrl = screenSharePreview?.url ?? null;
 
   // A resize drag registers window listeners outside React's lifecycle;
   // never leave them (or a pending commit) behind on unmount.
@@ -186,6 +191,13 @@ export function ChatPanel({
       setShowJump(true);
     }
   }, [messages, channelIdentity]);
+
+  // The screen preview sits above the message list and shrinks the
+  // available scroll area when it appears/changes. Re-pin only when the
+  // user was already at the bottom; preserve their position if scrolled up.
+  useEffect(() => {
+    if (atBottomRef.current) pinBottomSoon(true);
+  }, [screenSharePreviewUrl]);
 
   function onListScroll() {
     const el = scrollRef.current;
@@ -300,10 +312,14 @@ export function ChatPanel({
     if (!onGenerateImage || !canChat || genBusy) return;
     const prompt = genPrompt.trim();
     if (!prompt) return;
+    const identityAtStart = channelIdentity;
     setGenBusy(true);
     setGenError(null);
     try {
       const result = await onGenerateImage(prompt, genConnId || undefined);
+      // The channel may have switched while generating; drop the result
+      // so it cannot touch the new channel's composer/preview state.
+      if (channelIdentityRef.current !== identityAtStart) return;
       if (result.ok) {
         setGenPrompt("");
         setGenOpen(false);
@@ -311,6 +327,7 @@ export function ChatPanel({
         setGenError(result.error || "Image generation failed.");
       }
     } catch {
+      if (channelIdentityRef.current !== identityAtStart) return;
       setGenError("Image generation failed.");
     } finally {
       setGenBusy(false);
@@ -441,35 +458,10 @@ export function ChatPanel({
       <h2 className="sidebar__label chat__title">
         Chat{channelName ? ` · ${channelName}` : ""}
       </h2>
-      {screenSharePreview ? (
-        <div className="chat__screenshare" aria-label="Screen share preview">
-          <div className="chat__screenshare-head">
-            <span className="chat__screenshare-title">
-              Screen share · {screenSharePreview.label}
-              {screenSharePreview.own ? " (you)" : ""}
-            </span>
-            {onPopOutScreen ? (
-              <button
-                type="button"
-                className="btn btn--ghost chat__screenshare-popout"
-                onClick={onPopOutScreen}
-                title="Open this screen share in its own larger window"
-              >
-                Pop out
-              </button>
-            ) : null}
-          </div>
-          <div className="chat__screenshare-frame-wrap">
-            <iframe
-              key={screenSharePreview.url}
-              className="chat__screenshare-frame"
-              src={screenSharePreview.url}
-              title={`Screen share · ${screenSharePreview.label}`}
-              allow="autoplay;fullscreen"
-            />
-          </div>
-        </div>
-      ) : null}
+      <ScreenSharePreview
+        preview={screenSharePreview}
+        onPopOutScreen={onPopOutScreen}
+      />
       <div className="chat__messages" ref={scrollRef} onScroll={onListScroll}>
         {showJump ? (
           <button
@@ -799,18 +791,17 @@ export function ChatPanel({
             className="btn btn--ghost chat__imgpick"
             disabled={!canChat || busy || genBusy}
             onClick={() => {
-              setGenOpen((v) => {
-                if (!v) {
-                  const conns = getImageConnections?.() ?? [];
-                  setGenConns(conns);
-                  const initial = conns.some((c) => c.id === genConnId)
-                    ? genConnId
-                    : (conns[0]?.id ?? "");
-                  setGenConnId(initial);
-                  onWarmImageConnections?.(initial);
-                }
-                return !v;
-              });
+              const next = !genOpen;
+              setGenOpen(next);
+              if (next) {
+                const conns = getImageConnections?.() ?? [];
+                setGenConns(conns);
+                const initial = conns.some((c) => c.id === genConnId)
+                  ? genConnId
+                  : (conns[0]?.id ?? "");
+                setGenConnId(initial);
+                onWarmImageConnections?.(initial);
+              }
               setGenError(null);
             }}
             title="Generate an image with your Gemini connection (owner only — runs on this device with your key)"
