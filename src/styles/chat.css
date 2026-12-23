@@ -83,10 +83,15 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.chat__messages-inner {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  padding-right: 0.15rem;
+  min-height: 100%;
+  width: 100%;
 }
 
 .chat__empty {

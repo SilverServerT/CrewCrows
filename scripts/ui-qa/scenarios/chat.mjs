@@ -827,4 +827,122 @@ export default [
       };
     },
   },
+  {
+    id: "chat-autoscroll-1440x900",
+    title:
+      "Chat opens at latest, follows injected messages, and shows jump pill after manual scroll-up",
+    async run(ctx) {
+      const FIXED = Date.UTC(2026, 0, 15, 18, 30);
+      const many = [];
+      for (let i = 1; i <= 28; i += 1) {
+        many.push({
+          id: i,
+          text: `Seeded message number ${i} with enough text to fill a row.`,
+          from: i % 2 ? "Maya" : "Alex",
+          self: i % 2 === 0,
+          time: FIXED + i * 1000,
+        });
+      }
+      many.push({
+        id: 29,
+        text: "",
+        from: "Alex",
+        self: true,
+        time: FIXED + 30000,
+        image: IMAGE_DATA_URL,
+        imageName: "scroll.webp",
+      });
+      const seed = seedState({ layout: "stack", lastChannel: "general" });
+      seed["crew.chatHistory.v1"] = JSON.stringify({
+        "qa-crew:general": many,
+      });
+      await ctx.seed(seed, { width: 1440, height: 900 });
+      await ctx.waitForSelector(".chat__messages", 4000);
+      await ctx.sleep(500);
+
+      const readScroll = async () =>
+        JSON.parse(
+          await ctx.evaluate(`JSON.stringify((() => {
+            const el = document.querySelector(".chat__messages");
+            if (!el) return null;
+            const last = el.querySelector(".chat__msg:last-child");
+            const er = el.getBoundingClientRect();
+            const lr = last ? last.getBoundingClientRect() : null;
+            return {
+              scrollTop: el.scrollTop,
+              scrollHeight: el.scrollHeight,
+              clientHeight: el.clientHeight,
+              bottomGap: el.scrollHeight - el.scrollTop - el.clientHeight,
+              lastVisible: Boolean(lr && lr.bottom <= er.bottom + 2 && lr.top >= er.top - 2),
+              jump: Boolean(document.querySelector(".chat__jump")),
+            };
+          })())`),
+        );
+
+      const initial = await readScroll();
+
+      // Inject a new message while pinned; the list should follow it to the bottom.
+      await ctx.injectChat("Auto-scroll follow test");
+      await ctx.waitFor(
+        `[...document.querySelectorAll(".chat__msg")].some((el) => (el.textContent || "").includes("Auto-scroll follow test"))`,
+        3000,
+      );
+      await ctx.sleep(300);
+      const afterInject = await readScroll();
+
+      // Scroll up manually; new messages must not yank the view, jump pill shows.
+      await ctx.evaluate(`(() => {
+        const el = document.querySelector(".chat__messages");
+        el.scrollTop = 0;
+        el.dispatchEvent(new Event("scroll", { bubbles: false }));
+      })()`);
+      await ctx.sleep(150);
+      const afterScrollUp = await readScroll();
+      await ctx.injectChat("While reading history");
+      await ctx.waitFor(
+        `[...document.querySelectorAll(".chat__msg")].some((el) => (el.textContent || "").includes("While reading history"))`,
+        3000,
+      );
+      await ctx.sleep(300);
+      const afterInjectScrolledUp = await readScroll();
+
+      // Clicking the jump pill returns to the bottom.
+      const jump = await ctx.waitForSelector(".chat__jump", 1500);
+      if (jump) await ctx.click(".chat__jump");
+      await ctx.sleep(450);
+      const afterJump = await readScroll();
+
+      return {
+        checks: [
+          assert(
+            initial && initial.bottomGap <= 8 && initial.lastVisible,
+            "chat opens at the latest message even with a lazy-loaded image",
+            initial,
+          ),
+          assert(
+            afterInject && afterInject.bottomGap <= 8 && afterInject.lastVisible,
+            "new injected message auto-scrolls the chat to the bottom",
+            afterInject,
+          ),
+          assert(
+            afterScrollUp && afterScrollUp.bottomGap > 40 && afterScrollUp.jump,
+            "manual scroll-up shows the jump-to-latest pill",
+            afterScrollUp,
+          ),
+          assert(
+            afterInjectScrolledUp &&
+              afterInjectScrolledUp.scrollTop === 0 &&
+              afterInjectScrolledUp.jump,
+            "new message does not yank a user who scrolled up",
+            afterInjectScrolledUp,
+          ),
+          assert(
+            afterJump && afterJump.bottomGap <= 8 && !afterJump.jump,
+            "jump pill returns the chat to the latest message",
+            afterJump,
+          ),
+        ],
+      };
+    },
+  },
 ];

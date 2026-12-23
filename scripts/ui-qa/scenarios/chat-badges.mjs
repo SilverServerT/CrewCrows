@@ -574,7 +574,7 @@ export default [
             (el.textContent || "").includes("Welcome Bella!")
           );
           const chat = document.querySelector(".chat");
-          const list = document.querySelector(".chat__messages");
+          const list = document.querySelector(".chat__messages-inner");
           const children = list
             ? [...list.children].map((el) => ({
                 className: el.className,

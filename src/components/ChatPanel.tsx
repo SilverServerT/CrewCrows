@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -163,6 +164,7 @@ export function ChatPanel({
   const [mentionIndex, setMentionIndex] = useState(0);
   const [dismissedMention, setDismissedMention] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messagesInnerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -204,27 +206,39 @@ export function ChatPanel({
   // Scroll pinning helper: re-pin after layout settles (images decode
   // after the message effect runs, so a text-only scroll misses the last
   // image row and leaves it below the fold after reopening a channel).
-  const pinBottomSoon = (force = false) => {
-    window.requestAnimationFrame(() => {
-      const el = scrollRef.current;
-      if (!el) return;
-      if (!force && !atBottomRef.current) return;
-      el.scrollTop = el.scrollHeight;
-      window.requestAnimationFrame(() => {
-        const el2 = scrollRef.current;
-        if (!el2) return;
-        if (!force && !atBottomRef.current) return;
-        el2.scrollTop = el2.scrollHeight;
-      });
-    });
+  const pinBottomNow = (force = false) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (!force && !atBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
   };
+
+  const pinBottomSoon = (force = false) => {
+    pinBottomNow(force);
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => pinBottomNow(force));
+    }
+  };
+
+  // Content height changes after paint (lazy images, image-replace swaps,
+  // web fonts, image cards) — keep the view pinned when it was at bottom.
+  // ResizeObserver runs even when rAF is throttled by an occluded window.
+  useLayoutEffect(() => {
+    const inner = messagesInnerRef.current;
+    if (!inner || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (atBottomRef.current) pinBottomNow(true);
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
 
   // Follow new messages only while pinned to the bottom; when the user
   // has scrolled up, show a jump-to-latest pill instead of yanking them.
   // On a channel change, also drop channel-scoped composer state (draft,
   // error, lightbox, emoji picker): carrying a draft into the new channel
   // would send it to the wrong room.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     if (prevChannelRef.current !== channelIdentity) {
@@ -242,11 +256,12 @@ export function ChatPanel({
       setGenOpen(false);
       setGenPrompt("");
       setGenError(null);
-      el.scrollTop = el.scrollHeight;
+      pinBottomNow(true);
       pinBottomSoon(true);
       return;
     }
     if (atBottomRef.current) {
+      pinBottomNow(true);
       pinBottomSoon(true);
     } else {
       setShowJump(true);
@@ -276,6 +291,7 @@ export function ChatPanel({
     atBottomRef.current = true;
     setShowJump(false);
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    pinBottomNow(true);
     pinBottomSoon(true);
   }
 
@@ -580,6 +596,7 @@ export function ChatPanel({
             ↓ Jump to latest
           </button>
         ) : null}
+        <div className="chat__messages-inner" ref={messagesInnerRef}>
         {messages.length === 0 ? (
           <p className="chat__empty">
             {channelName ? "Say hello…" : "Join a channel to chat."}
@@ -862,6 +879,7 @@ export function ChatPanel({
             ),
           )
         )}
+        </div>
       </div>
       {error ? (
         <p className="chat__error" role="alert">
