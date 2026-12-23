@@ -383,4 +383,99 @@ export default [
       return { checks };
     },
   },
+  {
+    id: "legacy-crew-defaults-migrated-1440x900",
+    title:
+      "Existing crew with legacy default Voice migrates on load: Voice is removed and persisted, last channel moves to Hangout",
+    async run(ctx) {
+      await ctx.seed(
+        seedState({
+          channels: [
+            { id: "general", name: "General", mode: "video" },
+            { id: "hangout", name: "Hangout", mode: "video" },
+            { id: "voice", name: "Voice", mode: "voice" },
+            { id: "afk", name: "AFK", mode: "idle" },
+          ],
+          lastChannel: "voice",
+        }),
+        { width: 1440, height: 900 },
+      );
+
+      const hangoutActive = await ctx.waitFor(
+        `(() => {
+          const el = document.querySelector(".sidebar .channel--active");
+          return Boolean(el && (el.getAttribute("aria-label") || "").startsWith("Hangout ("));
+        })()`,
+        5000,
+      );
+
+      const rawCrews = await ctx.evaluate(
+        `localStorage.getItem("crew.crews.v1") || ""`,
+      );
+      const crews = await ctx.readStorage("crew.crews.v1");
+      const qaCrew = (Array.isArray(crews) ? crews : []).find(
+        (c) => c?.id === "qa-crew",
+      );
+      const channels = Array.isArray(qaCrew?.channels) ? qaCrew.channels : [];
+      const lastChannelMap = await ctx.readStorage("crew.lastChannel.v1");
+      const sidebar = await sidebarChannelsSnapshot(ctx);
+      const overflow = JSON.parse(
+        await ctx.evaluate(`JSON.stringify({
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        })`),
+      );
+
+      const expected = [
+        { id: "general", name: "General", mode: "video" },
+        { id: "hangout", name: "Hangout", mode: "video" },
+        { id: "afk", name: "AFK", mode: "idle" },
+      ];
+
+      const checks = [
+        assert(
+          qaCrew && Array.isArray(qaCrew.channels),
+          "crew.crews.v1 still stores the seeded crew",
+          qaCrew,
+        ),
+        assert(
+          channels.length === 3 &&
+            JSON.stringify(channels) === JSON.stringify(expected) &&
+            !channels.some((c) => c.id === "voice" || c.name === "Voice"),
+          "migrated crew removes legacy Voice and keeps General/Hangout/AFK",
+          channels,
+        ),
+        assert(
+          rawCrews.includes('"id":"hangout"') &&
+            rawCrews.includes('"id":"afk"') &&
+            !rawCrews.includes('"id":"voice","name":"Voice"'),
+          "migration is persisted back to crew.crews.v1",
+          rawCrews,
+        ),
+        assert(
+          lastChannelMap &&
+            lastChannelMap["qa-crew"] === "hangout" &&
+            hangoutActive,
+          "remembered last channel voice migrates to Hangout and auto-joins it",
+          { lastChannelMap, hangoutActive },
+        ),
+        assert(
+          sidebar.length === 3 &&
+            ["General", "Hangout", "AFK"].every((name) =>
+              sidebar.some((c) => c.ariaLabel.startsWith(`${name} (`)),
+            ) &&
+            !sidebar.some((c) => c.ariaLabel.startsWith("Voice (")),
+          "sidebar displays no Voice channel after migration",
+          sidebar,
+        ),
+        assert(
+          overflow.scrollWidth <= overflow.innerWidth + 1,
+          "migrated shell has no horizontal overflow",
+          overflow,
+        ),
+      ];
+
+      return { checks };
+    },
+  },
 ];

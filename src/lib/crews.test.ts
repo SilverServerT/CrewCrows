@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { config } from "../config";
+import { config, type Channel } from "../config";
 import {
   CREWS_KEY,
+  LAST_CHANNEL_KEY,
   canRotateCrewCredentials,
   createCrew,
   crewFromInvite,
   decodeCrewInvite,
   encodeCrewInvite,
   findCrewByRoomPassword,
+  isLegacyDefaultVoiceChannel,
   loadCrews,
   loadLastChannelId,
   clearLastChannelId,
@@ -79,11 +81,8 @@ describe("crew invite codes", () => {
       room: "crew-game-night-abc123",
       password: "s3cret-password-value",
     });
-    expect(payload?.channels?.map((c) => c.id)).toEqual([
-      "general",
-      "voice",
-      "movies",
-    ]);
+    // Legacy default Voice is dropped when decoding old invites.
+    expect(payload?.channels?.map((c) => c.id)).toEqual(["general", "movies"]);
   });
 
   it("decodes an app #/join/ link", () => {
@@ -345,6 +344,246 @@ describe("upsertCrew channel merge", () => {
     const { crews, crew } = upsertCrew([first], dupe);
     expect(crews).toEqual([first]);
     expect(crew).toBe(first);
+  });
+});
+
+describe("legacy default Voice room migration", () => {
+  const defaultThree: Channel[] = [
+    { id: "general", name: "General", mode: "video" },
+    { id: "hangout", name: "Hangout", mode: "video" },
+    { id: "afk", name: "AFK", mode: "idle" },
+  ];
+  const legacyFour: Channel[] = [
+    { id: "general", name: "General", mode: "video" },
+    { id: "hangout", name: "Hangout", mode: "video" },
+    { id: "voice", name: "Voice", mode: "voice" },
+    { id: "afk", name: "AFK", mode: "idle" },
+  ];
+  function legacyRecord(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "crew-legacy",
+      name: "Legacy Crew",
+      room: "crew-legacy-abc123",
+      password: "s3cret-password-value",
+      owned: true,
+      channels: legacyFour,
+      customChannels: [],
+      ...overrides,
+    };
+  }
+
+  it("recognizes only the exact legacy default Voice shape", () => {
+    expect(
+      isLegacyDefaultVoiceChannel({ id: "voice", name: "Voice", mode: "voice" }),
+    ).toBe(true);
+    expect(
+      isLegacyDefaultVoiceChannel({
+        id: "voice",
+        name: "Voice",
+        mode: "voice",
+        preset: "game-night",
+      }),
+    ).toBe(false);
+    expect(
+      isLegacyDefaultVoiceChannel({ id: "voice", name: "Voice Chat", mode: "voice" }),
+    ).toBe(false);
+    expect(
+      isLegacyDefaultVoiceChannel({ id: "voice", name: "Voice", mode: "video" }),
+    ).toBe(false);
+    expect(
+      isLegacyDefaultVoiceChannel({ id: "voice-2", name: "Voice", mode: "voice" }),
+    ).toBe(false);
+  });
+
+  it("drops legacy default Voice from existing crews and keeps General/Hangout/AFK", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([legacyRecord()]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual(defaultThree);
+    expect(crew?.channels.some((c) => c.id === "voice")).toBe(false);
+  });
+
+  it("is idempotent across repeated loads", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([legacyRecord()]),
+    });
+    const first = loadCrews(storage);
+    const savedAfterFirst = storage.getItem(CREWS_KEY);
+    const second = loadCrews(storage);
+    expect(second).toEqual(first);
+    expect(storage.getItem(CREWS_KEY)).toBe(savedAfterFirst);
+    expect(JSON.parse(savedAfterFirst ?? "[]")).toEqual(first);
+  });
+
+  it("preserves customChannels named voice with the legacy shape", () => {
+    const customVoice = { id: "voice", name: "Voice", mode: "voice" };
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([
+        legacyRecord({ customChannels: [customVoice] }),
+      ]),
+    });
+    const [crew] = loadCrews(storage);
+    expect(crew?.channels).toEqual(defaultThree);
+    expect(crew?.customChannels).toEqual([customVoice]);
+  });
+
+  it("preserves renamed or modified voice channels", () => {
+    const modified = [
+      { id: "general", name: "General", mode: "video" },
+      { id: "voice", name: "Voice Chat", mode: "voice" },
+      { id: "voice-video", name: "Voice", mode: "video" },
+      { id: "voice-chat", name: "Voice", mode: "voice" },
+      { id: "afk", name: "AFK", mode: "idle" },
+    ];
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([
+        legacyRecord({ channels: modified }),
+      ]),
+    });
+    expect(loadCrews(storage)[0]?.channels).toEqual(modified);
+
+    const presetVoice = [
+      { id: "general", name: "General", mode: "video" },
+      {
+        id: "voice",
+        name: "Voice",
+        mode: "voice",
+        preset: "game-night",
+      },
+      { id: "afk", name: "AFK", mode: "idle" },
+    ];
+    const presetStorage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([
+        legacyRecord({ channels: presetVoice }),
+      ]),
+    });
+    expect(loadCrews(presetStorage)[0]?.channels).toEqual(presetVoice);
+  });
+
+  it("drops legacy Voice from old invite payloads when joining", () => {
+    const oldInvite: Crew = {
+      id: "crew-old",
+      name: "Old Crew",
+      room: "crew-old-abc123",
+      password: "s3cret-password-value",
+      channels: legacyFour,
+      customChannels: [{ id: "movies", name: "Movies", mode: "video" }],
+    };
+    const payload = decodeCrewInvite(encodeCrewInvite(oldInvite));
+    expect(payload?.channels?.map((c) => c.id)).toEqual([
+      "general",
+      "hangout",
+      "afk",
+      "movies",
+    ]);
+    const joined = crewFromInvite(payload!, [oldInvite.id]);
+    expect(joined.channels).toEqual([
+      ...defaultThree,
+      { id: "movies", name: "Movies", mode: "video" },
+    ]);
+    expect(joined.channels.some((c) => isLegacyDefaultVoiceChannel(c))).toBe(
+      false,
+    );
+  });
+
+  it("falls back to the three defaults when an old invite only had Voice", () => {
+    const payload = decodeCrewInvite(
+      encodeCrewInvite({
+        id: "crew-old",
+        name: "Old Crew",
+        room: "crew-old-abc123",
+        password: "s3cret-password-value",
+        channels: [{ id: "voice", name: "Voice", mode: "voice" }],
+        customChannels: [],
+      }),
+    );
+    expect(payload?.channels).toBeUndefined();
+    expect(crewFromInvite(payload!, []).channels).toEqual(defaultThree);
+  });
+
+  it("preserves truly custom voice rooms from invites", () => {
+    const payload = decodeCrewInvite(
+      JSON.stringify({
+        v: 1,
+        name: "VoiceCrew",
+        room: "crew-voice-abc123",
+        password: "s3cret-password-value",
+        channels: [
+          { id: "general", name: "General", mode: "video" },
+          { id: "voice-chat", name: "VoiceChat", mode: "voice" },
+          { id: "hangout", name: "Hangout", mode: "voice", preset: "game-night" },
+        ],
+      }),
+    );
+    expect(payload?.channels?.map((c) => c.id)).toEqual([
+      "general",
+      "voice-chat",
+      "hangout",
+    ]);
+    expect(crewFromInvite(payload!, []).channels).toEqual([
+      { id: "general", name: "General", mode: "video" },
+      { id: "voice-chat", name: "VoiceChat", mode: "voice" },
+      { id: "hangout", name: "Hangout", mode: "voice", preset: "game-night" },
+    ]);
+  });
+
+  it("persists migrated crews back to storage", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([legacyRecord()]),
+    });
+    expect(storage.getItem(CREWS_KEY)).toContain('"voice"');
+    const crews = loadCrews(storage);
+    const saved = storage.getItem(CREWS_KEY);
+    expect(saved).toBe(JSON.stringify(crews));
+    const stored = JSON.parse(saved ?? "[]") as Crew[];
+    expect(stored[0]?.channels).toEqual(defaultThree);
+    expect(saved).not.toContain('"name":"Voice"');
+  });
+
+  it("migrates remembered lastChannel voice to hangout for migrated crews", () => {
+    const storage = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([legacyRecord()]),
+      [LAST_CHANNEL_KEY]: JSON.stringify({ "crew-legacy": "voice" }),
+    });
+    loadCrews(storage);
+    expect(loadLastChannelId("crew-legacy", storage)).toBe("hangout");
+    expect(
+      JSON.parse(storage.getItem(LAST_CHANNEL_KEY) ?? "{}"),
+    ).toEqual({ "crew-legacy": "hangout" });
+
+    // A crew without the legacy default Voice keeps its remembered value.
+    const untouched = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([
+        legacyRecord({ id: "crew-new", channels: defaultThree }),
+      ]),
+      [LAST_CHANNEL_KEY]: JSON.stringify({ "crew-new": "voice" }),
+    });
+    loadCrews(untouched);
+    expect(loadLastChannelId("crew-new", untouched)).toBe("voice");
+  });
+
+  it("does not append legacy default Voice from an old invite during upsert", () => {
+    const existing = createCrew("Current Crew", []);
+    expect(existing.channels).toEqual(defaultThree);
+    const incoming: Crew = {
+      ...createCrew("Old Invite", [existing.id]),
+      room: existing.room,
+      password: existing.password,
+      owned: false,
+      channels: [
+        ...legacyFour,
+        { id: "ai-chat", name: "AI-chat", mode: "voice" as const },
+      ],
+    };
+    const { crew } = upsertCrew([existing], incoming);
+    expect(crew.channels).toEqual([
+      ...defaultThree,
+      { id: "ai-chat", name: "AI-chat", mode: "voice" },
+    ]);
+    expect(crew.channels.some((c) => isLegacyDefaultVoiceChannel(c))).toBe(
+      false,
+    );
   });
 });
 

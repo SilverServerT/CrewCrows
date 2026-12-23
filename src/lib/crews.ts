@@ -126,6 +126,33 @@ export function defaultChannels(): Channel[] {
   ];
 }
 
+/**
+ * Exact shape of the old built-in default Voice room (from the legacy
+ * `defaultChannels()`). Only this exact built-in shape is migrated away;
+ * custom/renamed/preset-bearing voice rooms are left alone.
+ */
+export function isLegacyDefaultVoiceChannel(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const channel = value as Record<string, unknown>;
+  return (
+    channel.id === "voice" &&
+    channel.name === "Voice" &&
+    channel.mode === "voice" &&
+    channel.preset === undefined &&
+    channel.project === undefined
+  );
+}
+
+/** Drop the legacy default Voice room from a built-in channel list. */
+export function stripLegacyDefaultVoiceChannels(channels: Channel[]): Channel[] {
+  return channels.filter((channel) => !isLegacyDefaultVoiceChannel(channel));
+}
+
+function migrateDefaultChannels(channels: Channel[]): Channel[] {
+  const migrated = stripLegacyDefaultVoiceChannels(channels);
+  return migrated.length > 0 ? migrated : defaultChannels();
+}
+
 function isValidChannel(value: unknown): value is Channel {
   if (!value || typeof value !== "object") return false;
   const c = value as Record<string, unknown>;
@@ -183,7 +210,9 @@ function parseCrew(value: unknown): Crew | null {
     password: c.password,
     builtin: c.builtin === true || undefined,
     owned: c.owned !== false,
-    channels: validChannels(c.channels) ?? defaultChannels(),
+    channels: migrateDefaultChannels(
+      validChannels(c.channels) ?? defaultChannels(),
+    ),
     customChannels: validChannels(c.customChannels) ?? [],
     project: parseProjectDescriptor(c.project),
   };
@@ -235,7 +264,7 @@ function builtinCrewFromConfig(storage: CrewStorage): Crew | null {
     password: config.vdoPassword,
     builtin: true,
     owned: true,
-    channels: config.channels,
+    channels: migrateDefaultChannels(config.channels),
     customChannels: loadLegacyCustomChannels(storage),
   };
 }
@@ -260,13 +289,59 @@ export function loadCrews(storage: CrewStorage | null = defaultStorage()): Crew[
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (Array.isArray(parsed)) {
+        // Remember which stored crews had the legacy default Voice room so
+        // their remembered last channel can follow the migration.
+        const legacyVoiceCrewIds = new Set<string>();
+        for (const entry of parsed) {
+          if (!entry || typeof entry !== "object") continue;
+          const record = entry as Record<string, unknown>;
+          if (
+            typeof record.id === "string" &&
+            Array.isArray(record.channels) &&
+            record.channels.some(isLegacyDefaultVoiceChannel)
+          ) {
+            legacyVoiceCrewIds.add(record.id);
+          }
+        }
         const crews = parsed
           .map(parseCrew)
           .filter((c): c is Crew => c !== null);
         // Dedupe ids defensively.
-        return crews.filter(
+        const deduped = crews.filter(
           (c, i) => crews.findIndex((o) => o.id === c.id) === i,
         );
+        // Persist the migration (and any normalization) best-effort.
+        try {
+          if (JSON.stringify(parsed) !== JSON.stringify(deduped)) {
+            saveCrews(deduped, storage);
+          }
+        } catch {
+          // Persistence is best-effort.
+        }
+        // Move a remembered legacy "voice" channel to "hangout" only for
+        // crews whose legacy default Voice room was actually removed.
+        if (legacyVoiceCrewIds.size > 0) {
+          try {
+            const map = loadLastChannelMap(storage);
+            let mapChanged = false;
+            for (const crew of deduped) {
+              if (!legacyVoiceCrewIds.has(crew.id)) continue;
+              if (map[crew.id] !== "voice") continue;
+              const hasHangout = crew.channels.some((c) => c.id === "hangout");
+              const hasCurrentVoice =
+                crew.channels.some((c) => c.id === "voice") ||
+                crew.customChannels.some((c) => c.id === "voice");
+              if (hasHangout && !hasCurrentVoice) {
+                map[crew.id] = "hangout";
+                mapChanged = true;
+              }
+            }
+            if (mapChanged) saveLastChannelMap(map, storage);
+          } catch {
+            // Last-channel migration is best-effort.
+          }
+        }
+        return deduped;
       }
       return [];
     }
@@ -542,12 +617,19 @@ function payloadFromObject(value: unknown): CrewInvitePayload | null {
       ? p.name.trim().slice(0, 40)
       : "Joined Crew";
   const project = parseProjectDescriptor(p.project);
+  const validatedChannels = validChannels(p.channels);
+  const migratedChannels = validatedChannels
+    ? stripLegacyDefaultVoiceChannels(validatedChannels)
+    : null;
   return {
     v: 1,
     name,
     room,
     password,
-    channels: validChannels(p.channels) ?? undefined,
+    channels:
+      migratedChannels && migratedChannels.length > 0
+        ? migratedChannels
+        : undefined,
     ...(project ? { project } : {}),
   };
 }
@@ -613,13 +695,17 @@ export function crewFromInvite(
   payload: CrewInvitePayload,
   existingIds: Iterable<string> = [],
 ): Crew {
+  const inviteChannels = payload.channels
+    ? stripLegacyDefaultVoiceChannels(payload.channels)
+    : defaultChannels();
   return {
     id: uniqueCrewId(existingIds),
     name: payload.name,
     room: payload.room,
     password: payload.password,
     owned: false,
-    channels: payload.channels ?? defaultChannels(),
+    channels:
+      inviteChannels.length > 0 ? inviteChannels : defaultChannels(),
     customChannels: [],
     project: payload.project,
   };
@@ -686,7 +772,9 @@ export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Cr
     ...existing.channels.map((c) => c.id),
     ...existing.customChannels.map((c) => c.id),
   ]);
-  const additions = crew.channels.filter((c) => !knownIds.has(c.id));
+  const additions = crew.channels.filter(
+    (c) => !knownIds.has(c.id) && !isLegacyDefaultVoiceChannel(c),
+  );
   // Project descriptor adoption follows the same append-only rule: a
   // local descriptor always wins; an invite fills in only when absent.
   const adoptProject =
