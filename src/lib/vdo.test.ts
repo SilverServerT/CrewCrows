@@ -122,7 +122,25 @@ describe("buildVdoUrl", () => {
     expect(href.length).toBeLessThan(7500);
   });
 
-  it("always sends the small themed base64css (only reliable iframe delivery)", () => {
+  it("uses four native rows for the embedded video Stack and keeps the art out of the URL", () => {
+    const url = new URL(buildVdoUrl({
+      displayName: "Sam", channel: video, layout: "stack", cameraStack: true,
+      audioDevice: "a".repeat(64), videoDevice: "b".repeat(64), camEnabled: false,
+    }));
+    expect(url.searchParams.get("rows")).toBe("4");
+    expect(url.searchParams.get("style")).toBe("1");
+    expect(url.searchParams.has("cover")).toBe(true);
+    expect(url.searchParams.get("videodevice")).toBe("0");
+    expect(url.href.length).toBeLessThan(4096);
+    const css = atob(url.searchParams.get("base64css")!);
+    expect(css).not.toContain("data:image");
+    expect(css).not.toContain("grid-template");
+    expect(css).not.toContain("#videosource");
+    expect(new URL(buildVdoUrl({ displayName: "Sam", channel: video, layout: "grid" }))
+      .searchParams.has("rows")).toBe(false);
+  });
+
+  it("sends the small themed base64css on desktop", () => {
     const g = globalThis as { window?: unknown };
     const prev = g.window;
     g.window = {
@@ -572,6 +590,29 @@ describe("per-crew room/password", () => {
 });
 
 describe("VdoPeerTracker", () => {
+  it("tracks Stack cameras across mute, track and connection events", () => {
+    const seen: VdoPeer[][] = [];
+    const local: string[] = [];
+    const tracker = new VdoPeerTracker({
+      onCameraStream: (id) => local.push(id),
+      onPeers: (peers) => seen.push(peers),
+    });
+    tracker.handle({ action: "push-video-track", streamID: "self" });
+    expect(local).toEqual(["self"]);
+    const peer = { UUID: "u1", streamID: "s1" };
+    tracker.handle({ ...peer, action: "remote-video-mute-state", value: true });
+    tracker.handle({ ...peer, action: "new-video-track-added", value: true });
+    tracker.handle({ ...peer, action: "view-connection", value: true });
+    expect(seen.at(-1)?.[0]?.videoOn).toBe(false);
+    tracker.handle({ ...peer, action: "remote-video-mute-state", value: false });
+    expect(seen.at(-1)?.[0]?.videoOn).toBe(true);
+    tracker.handle({ ...peer, action: "push-connection", value: true });
+    tracker.handle({ ...peer, action: "view-connection", value: false });
+    expect(seen.at(-1)?.[0]?.videoOn).toBe(false);
+    tracker.handle({ ...peer, action: "push-connection", value: false });
+    expect(seen.at(-1)).toEqual([]);
+  });
+
   it("tracks peers by UUID across view/push directions and labels", () => {
     const seen: VdoPeer[][] = [];
     const tracker = new VdoPeerTracker({ onPeers: (p) => seen.push(p) });

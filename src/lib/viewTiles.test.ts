@@ -5,7 +5,7 @@ import {
   loadLayoutPreset,
   saveLayoutPreset,
 } from "./vdo";
-import { TILE_ABSENT_GRACE_MS, TILE_SLOT_CAP, buildTileUrl, reconcileTileSlots, tileShouldMount, type TileSlot, buildScreenFeedUrl } from "./viewTiles";
+import { TILE_ABSENT_GRACE_MS, TILE_SLOT_CAP, buildTileUrl, reconcileTileSlots, stackLayout, tileShouldMount, type TileSlot, buildScreenFeedUrl } from "./viewTiles";
 
 const peer = (streamID: string, label?: string) => ({ streamID, label });
 
@@ -67,6 +67,31 @@ describe("tiles layout preset", () => {
 });
 
 describe("reconcileTileSlots", () => {
+  it("keeps Stack cameras in their crow rows when an earlier camera turns off", () => {
+    expect(stackLayout([])).toBe(false);
+    const peers = ["a", "b", "c", "d"].map((id) => peer(id, id));
+    const videoByStream = { a: true, b: true, c: true, d: true };
+    let slots: TileSlot[] = [];
+    for (let count = 1; count <= 4; count++) {
+      slots = reconcile(slots, { peers: peers.slice(0, count), videoByStream });
+      const layout = stackLayout(slots);
+      expect(Object.keys(layout)).toHaveLength(count);
+      slots.forEach(({ streamID }, i) => {
+        expect(layout && layout[streamID]).toMatchObject({
+          x: 2, w: 96, h: 23.8, cover: true, text: String(i + 1),
+        });
+        expect(layout && layout[streamID]!.y).toBeCloseTo([1.2, 25.9, 50.6, 75.3][i]!);
+      });
+    }
+    const muted = reconcile(slots, { peers, videoByStream: { ...videoByStream, a: false } });
+    expect(stackLayout(muted)).toEqual(stackLayout(slots));
+    const rotated = reconcile(muted, {
+      peers: [peer("new", "a"), ...peers.slice(1)],
+      videoByStream: { ...videoByStream, new: true },
+    });
+    expect(stackLayout(rotated)).toMatchObject({ new: { text: "1" }, b: { text: "2" } });
+  });
+
   it("appends video peers in peer order; audio-only peers get no slot", () => {
     const slots = reconcile([], {
       peers: [peer("s1", "A"), peer("s2", "B"), peer("s3", "C")],
