@@ -1779,7 +1779,11 @@ button {
   inset: 1rem;
   width: calc(100% - 2rem);
   height: calc(100% - 2rem);
-  object-fit: cover;
+  /* The artwork is a 4-row crow stack: stretch it to exactly fill the
+     stage box so every crow row stays visible and aligned to the 4
+     fixed slots. `cover` cropped the stack to ~2.4 rows at normal
+     stage aspect ratios (guarded by scripts/ui-qa.mjs). */
+  object-fit: fill;
   border-radius: var(--radius);
   pointer-events: none;
 }

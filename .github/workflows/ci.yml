@@ -32,3 +32,6 @@ jobs:
           VITE_VDO_PASSWORD: ""
           VITE_INVITE_HASHES: ""
           VITE_GUEST_PASSWORD_HASH: ""
+      # Isolated Electron UI QA (Xvfb + throwaway profile): stage/4-crow
+      # geometry + screenshot baselines + build-room/chat layout checks.
+      - run: npm run qa:ui:run

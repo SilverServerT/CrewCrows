@@ -28,6 +28,11 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   `assets`-branch copy once loaded (identical image, no blank flash; offline
   keeps bundled). Canvas color (`#101814`) is matched in the VDO theme so
   tile gaps blend; light mode keeps the accent token.
+- **The 4-crow backdrop must stretch (`object-fit: fill`), not cover.** The
+  artwork is a 4-row stack (1020x2040); `cover` in a normal stage aspect
+  cropped it to ~2.4 rows, so the "4crows area" looked zoomed/missing rows.
+  `scripts/ui-qa.mjs` now asserts full-box coverage + all 4 rows visible and
+  pixel-compares the stage crop against a baseline.
 - **`&base64css=` URL budget is real** (~8 KB nginx 414 limit). Per-tile
   placeholder images must stay tiny WebPs; remote images don't cost URL
   bytes only when rendered by the parent page, not inside the guest theme.
