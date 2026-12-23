@@ -190,7 +190,8 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
   guest (your camera stays live), compact screen preview above chat with a
   larger pop-out window, or `Share via OBS` using OBS Virtual Camera
 - **Audio controls** — device selection, echo cancellation, noise suppression,
-  gain, noise gate, compressor, limiter, and a built-in Mic Tester
+  gain, noise gate, compressor, limiter, a built-in Mic Tester, and a
+  control-bar headphones button that mutes/unmutes incoming call audio
 - **Privacy-first joins** — every join is media-off until you enable mic/cam
 
 ### Power tools

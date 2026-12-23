@@ -343,6 +343,7 @@ function persistCamSelection(sel: MicSelection | null): void {
 }
 
 const AUDIO_FILTERS_KEY = "crew.audioFilters.v1";
+const SPEAKER_MUTED_KEY = "crew.speakerMuted.v1";
 
 function loadAudioFilters(): AudioFilters {
   try {
@@ -351,6 +352,14 @@ function loadAudioFilters(): AudioFilters {
     return { ...DEFAULT_AUDIO_FILTERS, ...(JSON.parse(raw) as Partial<AudioFilters>) };
   } catch {
     return DEFAULT_AUDIO_FILTERS;
+  }
+}
+
+function loadSpeakerMuted(): boolean {
+  try {
+    return localStorage.getItem(SPEAKER_MUTED_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -409,6 +418,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [channel, setChannel] = useState<Channel | null>(null);
   // Mic starts muted on every fresh join; the user unmutes explicitly.
   const [micMuted, setMicMuted] = useState(true);
+  // Incoming call audio (speaker/headphones) mute preference, persisted.
+  const [speakerMuted, setSpeakerMuted] = useState(loadSpeakerMuted);
   // Chat-first joins: no mic/camera is published until the user enables it.
   const [micEnabled, setMicEnabled] = useState(false);
   const [camEnabled, setCamEnabled] = useState(false);
@@ -644,7 +655,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
-  const prefsRef = useRef({ micMuted: true, camEnabled: false });
+  const prefsRef = useRef({ micMuted: true, camEnabled: false, speakerMuted });
   const autoJoinedRef = useRef(false);
   const autoJoinScheduledRef = useRef(false);
   const crewRef = useRef(crew);
@@ -4410,6 +4421,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         bridgeRef.current?.send({ getDeviceList: true, cib: "crew-devices" });
         // Re-apply preferences in case the connection reloaded internally.
         bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
+        bridgeRef.current?.setSpeakerMuted(prefsRef.current.speakerMuted);
         // Main guest is always a normal camera/chat guest now; the
         // dedicated screen guest has no bridge and never receives this.
         if (channel.mode === "video" && !prefsRef.current.camEnabled) {
@@ -4493,6 +4505,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMicMuted(next);
     prefsRef.current.micMuted = next;
     bridgeRef.current?.setMicMuted(next);
+  };
+
+  const toggleSpeaker = () => {
+    if (!channel || channel.mode === "idle") return;
+    const next = !speakerMuted;
+    setSpeakerMuted(next);
+    prefsRef.current.speakerMuted = next;
+    try {
+      localStorage.setItem(SPEAKER_MUTED_KEY, next ? "1" : "0");
+    } catch {
+      // Persistence is best-effort.
+    }
+    bridgeRef.current?.setSpeakerMuted(next);
   };
 
   const toggleCam = () => {
@@ -5233,7 +5258,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           connected={connected}
           micEnabled={micEnabled}
           selfLevel={selfLevel}
+          speakerMuted={speakerMuted}
           onToggleMic={toggleMic}
+          onToggleSpeaker={toggleSpeaker}
           onToggleCam={toggleCam}
           onLeaveChannel={handleExplicitLeave}
           pinned={desktop ? pinned : null}

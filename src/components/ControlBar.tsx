@@ -11,7 +11,10 @@ type Props = {
   micEnabled: boolean;
   /** Own microphone loudness 0..1 for the input meter, null when unknown. */
   selfLevel: number | null;
+  /** Incoming call audio (speaker/headphones) is muted. */
+  speakerMuted: boolean;
   onToggleMic: () => void;
+  onToggleSpeaker: () => void;
   onToggleCam: () => void;
   onLeaveChannel: () => void;
   /** Desktop app only: null hides the pin button. */
@@ -39,7 +42,9 @@ export function ControlBar({
   connected,
   micEnabled,
   selfLevel,
+  speakerMuted,
   onToggleMic,
+  onToggleSpeaker,
   onToggleCam,
   onLeaveChannel,
   pinned,
@@ -148,6 +153,45 @@ export function ControlBar({
           ) : (
             <CrowBadge kind="unmuted" size={32} />
           )}
+        </button>
+        <button
+          type="button"
+          className={`ctrl ctrl--icon ${speakerMuted ? "ctrl--off" : ""}`}
+          onClick={onToggleSpeaker}
+          disabled={!channel || channel.mode === "idle"}
+          aria-label={
+            channel?.mode === "idle"
+              ? "Idle channel — no audio"
+              : speakerMuted
+                ? "Turn headphones on"
+                : "Turn headphones off"
+          }
+          aria-pressed={!speakerMuted}
+          data-tooltip={
+            channel?.mode === "idle"
+              ? "Idle channel — no audio"
+              : speakerMuted
+                ? "Headphones off — click to hear the room"
+                : "Headphones on — click to mute incoming audio"
+          }
+        >
+          <svg
+            className="ctrl__glyph"
+            aria-hidden="true"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
+            <path d="M4 13.5h2.2A1.8 1.8 0 0 1 8 15.3v2.4A1.8 1.8 0 0 1 6.2 19.5H4.8A1.3 1.3 0 0 1 3.5 18.2v-3.4A1.3 1.3 0 0 1 4 13.5Z" />
+            <path d="M20 13.5h-2.2a1.8 1.8 0 0 0-1.8 1.8v2.4a1.8 1.8 0 0 0 1.8 1.8h1.4a1.3 1.3 0 0 0 1.3-1.3v-3.4a1.3 1.3 0 0 0-.5-1.3Z" />
+            {speakerMuted ? <path d="m4 3.5 16 17" /> : null}
+          </svg>
         </button>
         <button
           type="button"

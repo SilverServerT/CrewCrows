@@ -1021,6 +1021,8 @@ describe("createVdoBridgeForTransport (pop-out stage path)", () => {
     bridge.setMicMuted(true);
     bridge.setMicMuted(false);
     bridge.toggleMic();
+    bridge.setSpeakerMuted(true);
+    bridge.setSpeakerMuted(false);
     bridge.setCamera(false);
     bridge.hangup();
 
@@ -1030,6 +1032,8 @@ describe("createVdoBridgeForTransport (pop-out stage path)", () => {
       { mic: false },
       { mic: true },
       { mic: "toggle" },
+      { mute: true },
+      { mute: false },
       { camera: false },
       { close: true },
     ]);

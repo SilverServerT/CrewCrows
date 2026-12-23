@@ -532,6 +532,12 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
+.ctrl.ctrl--icon .ctrl__glyph {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+
 /* Custom tooltips for icon-only buttons (faster + prettier than title). */
 .ctrl.ctrl--icon {
   position: relative;

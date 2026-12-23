@@ -990,6 +990,8 @@ export type VdoBridge = {
   send: (message: Record<string, unknown>) => void;
   setMicMuted: (muted: boolean) => void;
   toggleMic: () => void;
+  /** Mute/unmute incoming call audio (speaker / headphones). */
+  setSpeakerMuted: (muted: boolean) => void;
   setCamera: (enabled: boolean) => void;
   hangup: () => void;
   destroy: () => void;
@@ -1307,6 +1309,10 @@ export function createVdoBridgeForTransport(
     },
     toggleMic: () => {
       send({ mic: "toggle" });
+    },
+    // VDO.Ninja `mute` command: true = mute incoming audio, false = unmute.
+    setSpeakerMuted: (muted) => {
+      send({ mute: muted });
     },
     // VDO.Ninja `camera` command: true = on, false = off, "toggle" flips.
     setCamera: (enabled) => {
