@@ -20,9 +20,16 @@ instead of disappearing when a camera connects.
 
 ## What currently happens
 
-| 0 live cameras | 1 live camera | 2 live cameras |
+| 0 live cameras | 1 live camera (current, QA fake cam) | 2 live cameras (current, QA fake cam) |
 | --- | --- | --- |
 | <img src="images/vdo-backdrop-0-cameras.png" alt="4-crow stack backdrop with no cameras" width="240"> | <img src="images/vdo-current-1-camera.png" alt="Single camera fills the whole stage, backdrop hidden" width="240"> | <img src="images/vdo-current-2-cameras.png" alt="Two cameras stacked in equal rows over dark gaps" width="240"> |
+
+**Important caveat:** the 1-camera screenshot is our own current adaptive CSS
+(1 live tile fills the stage and the parent backdrop is hidden as soon as any
+live video exists) — it is *not* VDO rendering the crow background. That's
+why there's no good current example of cameras-over-crows yet: the overlay
+mockup above is the target, and the green screenshots are only what our
+current grid/backdrop workaround produces with QA fake cameras.
 
 We also built a separate-view `tiles` layout (one muted `&view=<streamID>`
 iframe per peer in a parent-owned grid over the backdrop) as a workaround:
