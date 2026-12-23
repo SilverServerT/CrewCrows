@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, safeStorage, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
@@ -538,6 +538,17 @@ function registerIpc() {
       url: typeof opts.url === "string" ? opts.url : "",
       token: typeof opts.token === "string" ? opts.token : "",
     });
+  });
+  // Native clipboard write for renderer copy buttons (file:// pages often
+  // deny navigator.clipboard without a trusted gesture).
+  ipcMain.handle("clipboard:write", (_event, text) => {
+    if (typeof text !== "string" || text.length > 65536) return false;
+    try {
+      clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
   });
   ipcMain.handle("notify", (_event, opts) => {
     try {

@@ -185,6 +185,9 @@ contextBridge.exposeInMainWorld("crewDesktop", {
         token: opts && typeof opts.token === "string" ? opts.token : "",
       },
     ),
+  /** Write text to the OS clipboard via the main process. */
+  copyText: (text) =>
+    ipcRenderer.invoke("clipboard:write", typeof text === "string" ? text : ""),
   /** Seal a connection secret via OS-backed safeStorage (null if unavailable). */
   sealSecret: (plain) => {
     if (typeof plain !== "string") return null;

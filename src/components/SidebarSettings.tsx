@@ -31,6 +31,8 @@ type Props = {
   onClose: () => void;
   crews: Crew[];
   activeCrewId: string;
+  /** Current local display name (used for whisper owner key hints). */
+  selfName?: string;
   settingsSection: string;
   onSettingsSectionChange: Dispatch<SetStateAction<string>>;
   confirmingRotate: boolean;
@@ -69,6 +71,7 @@ export function SidebarSettings({
   onClose,
   crews,
   activeCrewId,
+  selfName,
   settingsSection,
   onSettingsSectionChange,
   confirmingRotate,
@@ -274,7 +277,10 @@ export function SidebarSettings({
 
           <div className="settings-group" id="settings-section-whisper">
             <h2 className="sidebar__label">Whisper</h2>
-            <WhisperSettings crewRoom={activeCrew?.room ?? ""} />
+            <WhisperSettings
+              crewRoom={activeCrew?.room ?? ""}
+              ownerName={selfName}
+            />
           </div>
 
           <div className="settings-group" id="settings-section-agents">

@@ -162,6 +162,8 @@ export type CrewDesktop = {
     room: string,
     opts: { enabled: boolean; url: string; token: string },
   ) => Promise<CloudWhisperConfigStatus>;
+  /** Write text to the OS clipboard via the main process. */
+  copyText: (text: string) => Promise<boolean>;
   /** Seal a connection secret with OS-backed safeStorage; null if unavailable. */
   sealSecret: (plain: string) => string | null;
   /** Unseal a stored connection secret; null on failure/unavailable. */

@@ -5,10 +5,13 @@ import {
   type WhisperIntakeStatus,
 } from "../lib/desktop";
 import { normalizeCloudWhisperUrl } from "../lib/cloudWhisper";
+import { copyText } from "./connections/connectionUtils";
 
 type Props = {
   /** Shared crew room key; scopes the Cloudflare Worker connection/group. */
   crewRoom: string;
+  /** Local display name; used as the ownerName key in Worker setup. */
+  ownerName?: string;
 };
 
 /**
@@ -17,7 +20,7 @@ type Props = {
  * External agents send text only; Crew synthesizes/plays it with the owner's
  * ElevenLabs connection (or publishes to the VDO room when public).
  */
-export function WhisperSettings({ crewRoom }: Props) {
+export function WhisperSettings({ crewRoom, ownerName }: Props) {
   const desktop = getDesktop();
   const [status, setStatus] = useState<WhisperIntakeStatus | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -38,7 +41,7 @@ export function WhisperSettings({ crewRoom }: Props) {
   const [cloudSaved, setCloudSaved] = useState(false);
   const [cloudShowToken, setCloudShowToken] = useState(false);
   const [cloudCopied, setCloudCopied] = useState<
-    "token" | "endpoint" | "prompt" | null
+    "token" | "endpoint" | "prompt" | "keys" | null
   >(null);
   const [cloudLink, setCloudLink] = useState<{
     status: string;
@@ -114,18 +117,30 @@ export function WhisperSettings({ crewRoom }: Props) {
     );
   }
 
+  async function writeClipboard(text: string): Promise<boolean> {
+    const bridge = getDesktop();
+    if (bridge && typeof bridge.copyText === "function") {
+      try {
+        if (await bridge.copyText(text)) return true;
+      } catch {
+        // Fall through to browser clipboard helpers.
+      }
+    }
+    return copyText(text);
+  }
+
   async function copyCloud(
     text: string,
-    key: "token" | "endpoint" | "prompt",
+    key: "token" | "endpoint" | "prompt" | "keys",
   ) {
     if (!text.trim()) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCloudCopied(key);
-      window.setTimeout(() => setCloudCopied(null), 1600);
-    } catch {
+    const ok = await writeClipboard(text);
+    if (!ok) {
       setCloudError("Copy failed — select the value and copy it manually.");
+      return;
     }
+    setCloudCopied(key);
+    window.setTimeout(() => setCloudCopied(null), 1600);
   }
 
   async function saveCloud(e: FormEvent) {
@@ -187,13 +202,13 @@ export function WhisperSettings({ crewRoom }: Props) {
 
   async function copyToken() {
     if (!status?.ok) return;
-    try {
-      await navigator.clipboard.writeText(status.token);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
+    const ok = await writeClipboard(status.token);
+    if (!ok) {
       setError("Copy failed — select the token and copy it manually.");
+      return;
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
   }
 
   const endpoint =
@@ -208,6 +223,16 @@ export function WhisperSettings({ crewRoom }: Props) {
     `Auth header: Authorization: Bearer ${cloudTokenValue || "<token>"}`,
     'POST JSON: {"text":"<message>","sender":"home-assistant"}',
     'Public voice room: add "public":true',
+  ].join("\n");
+  const cloudOwnerName =
+    cloudLink?.ownerName || ownerName || "<display name>";
+  const cloudKeyNames = [
+    `crewId=${crewRoom || "<room>"}`,
+    `ownerName=${cloudOwnerName}`,
+    `targetOwner=${cloudOwnerName}`,
+    "permissions=receive,send,public",
+    "headers=Authorization: Bearer | X-Whisper-Token | X-Admin-Token",
+    "bodyKeys=text,sender,public,channelId,to",
   ].join("\n");
   const cloudLinkLabel = cloudLink
     ? cloudLink.status === "connected"
@@ -349,10 +374,19 @@ export function WhisperSettings({ crewRoom }: Props) {
           >
             {cloudCopied === "prompt" ? "Copied!" : "Copy agent setup"}
           </button>
+          <button
+            type="button"
+            className="btn btn--ghost room-create__btn"
+            onClick={() => void copyCloud(cloudKeyNames, "keys")}
+          >
+            {cloudCopied === "keys" ? "Copied!" : "Copy key names"}
+          </button>
         </div>
         <p className="connections__meta">
           “Copy agent setup” copies endpoint + token + short POST instructions
-          for pasting into an agent. Keep it private.
+          for pasting into an agent. “Copy key names” copies crewId / ownerName
+          / targetOwner / permissions and header/body key names. Keep both
+          private.
         </p>
       </form>
 

@@ -419,6 +419,7 @@ export function Sidebar({
           onClose={closeSettings}
           crews={crews}
           activeCrewId={activeCrewId}
+          selfName={selfName}
           settingsSection={settingsSection}
           onSettingsSectionChange={setSettingsSection}
           confirmingRotate={confirmingRotate}
