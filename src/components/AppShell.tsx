@@ -141,6 +141,7 @@ import {
   decideMediaPublish,
   type MediaCapReason,
 } from "../lib/mediaCaps";
+import { shouldPlayBurstChime } from "../lib/intakeLimits";
 import {
   loadUiSoundSettings,
   playUiSound,
@@ -1741,6 +1742,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const whisperSeenRef = useRef<Set<string>>(new Set());
   const whisperQueueRef = useRef<Promise<void>>(Promise.resolve());
+  // Burst protection for external/agent whisper sounds: at most one chime
+  // every few seconds so image bursts don't overlap dozens of chimes.
+  const intakeChimeLastRef = useRef<number | null>(null);
   // Serial execution chain: each job appends to the tail promise, so a
   // job arriving mid-execution (e.g. a chained follow-up from the job
   // currently running) can never be dropped by a busy-flag race.
@@ -3152,7 +3156,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       );
       if (!text && !hasImage) return;
       const work = async () => {
-        playSound("whisper");
+        const now = Date.now();
+        if (shouldPlayBurstChime(now, intakeChimeLastRef.current)) {
+          intakeChimeLastRef.current = now;
+          playSound("whisper");
+        }
         try {
           if (hasImage && job.image) {
             try {
