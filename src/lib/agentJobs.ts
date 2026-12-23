@@ -193,7 +193,7 @@ export function saveAgentShareSettings(
 
 export const AGENT_JOB_PROMPT_MAX_LENGTH = 8192;
 export const AGENT_RESULT_TEXT_MAX_LENGTH = 16384;
-export const AGENT_JOB_MAX_HOPS = 3;
+export const AGENT_JOB_MAX_HOPS = 6;
 const FROM_MAX = 64;
 const AGENT_LABEL_MAX = 60;
 const JOB_ID_MAX = 64;

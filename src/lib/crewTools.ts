@@ -48,17 +48,57 @@ export type CrewRepoToolCallbacks = {
       }
     | { ok: false; error: string }
   >;
+  /** Optional: recent commits in the room's repo (read-only). */
+  log?: (limit?: number) => Promise<
+    | {
+        ok: true;
+        entries: Array<{
+          sha: string;
+          author: string;
+          date: string;
+          subject: string;
+        }>;
+      }
+    | { ok: false; error: string }
+  >;
+  /** Optional: commit all pending changes on this device's clone (only when allowWrite). */
+  commit?: (message: string) => Promise<
+    | { ok: true; clean: boolean; head: string; subject: string; files: number }
+    | { ok: false; error: string }
+  >;
+  /** Optional: push the current topic branch to the configured remote (only when allowWrite). */
+  push?: () => Promise<
+    | { ok: true; remote: string; branch: string; head: string }
+    | { ok: false; error: string }
+  >;
+  /** Optional: fetch + update the current branch from its upstream (only when allowWrite). */
+  pull?: () => Promise<
+    { ok: true; outcome: string } | { ok: false; error: string }
+  >;
+  /** Optional: create (if needed) and switch to a local branch (only when allowWrite). */
+  branch?: (branch: string) => Promise<
+    | { ok: true; branch: string; created: boolean }
+    | { ok: false; error: string }
+  >;
+  /** Optional: post a chat message into the crew room as this agent. */
+  chat?: (message: string) => Promise<
+    { ok: true; text: string } | { ok: false; error: string }
+  >;
 };
 
 export type BuildCrewRepoToolsetInput = {
   callbacks: CrewRepoToolCallbacks;
-  /** Owner opt-in: allows write_file and run_build tools. Default false (read-only). */
+  /** Owner opt-in: allows write/git tools. Default false (read-only). */
   allowWrite?: boolean;
+  /** Optional other agents in the room, e.g. ["@reviewer (Bob)"], for crew_chat guidance. */
+  chatPeers?: string[];
   maxResultChars?: number; // default 8000
   maxToolCalls?: number; // default 8
 };
 
 const MAX_WRITE_CONTENT_CHARS = 200_000;
+const MAX_COMMIT_MESSAGE_CHARS = 2000;
+const MAX_CHAT_MESSAGE_CHARS = 2000;
 const TOOL_SERVER = "crew";
 const LIST_ARGS_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -93,6 +133,48 @@ const WRITE_ARGS_SCHEMA: Record<string, unknown> = {
     },
   },
   required: ["path", "content"],
+};
+const COMMIT_ARGS_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    message: {
+      type: "string",
+      description: `Commit message (non-empty, max ${MAX_COMMIT_MESSAGE_CHARS} chars).`,
+    },
+  },
+  required: ["message"],
+};
+const LOG_ARGS_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 20,
+      description: "How many recent commits to list (1-20, default 10).",
+    },
+  },
+  required: [],
+};
+const BRANCH_ARGS_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    branch: {
+      type: "string",
+      description: "Local branch name to create (if new) and switch to.",
+    },
+  },
+  required: ["branch"],
+};
+const CHAT_ARGS_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    message: {
+      type: "string",
+      description: `Chat message to post in the crew room (max ${MAX_CHAT_MESSAGE_CHARS} chars). Include @handle to mention another agent; only explicit @mentions relay a job.`,
+    },
+  },
+  required: ["message"],
 };
 const NO_ARGS_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -199,6 +281,71 @@ export function buildCrewRepoToolset(
         "repo_build",
         "Run the locally-approved build command in the build room's repo on the owner's local clone and return the result plus output tail. Available only with owner opt-in (allowWrite).",
         { ...NO_ARGS_SCHEMA },
+      ),
+    );
+  }
+
+  if (typeof callbacks.log === "function") {
+    definitions.push(
+      defineTool(
+        "repo_log",
+        "List recent commits on the build room's repo on the owner's local clone (newest first, capped).",
+        { ...LOG_ARGS_SCHEMA },
+      ),
+    );
+  }
+
+  if (allowWrite && typeof callbacks.commit === "function") {
+    definitions.push(
+      defineTool(
+        "repo_commit",
+        "Stage all changes and commit them in the build room's repo on the owner's local clone. Available only with owner opt-in (allowWrite).",
+        { ...COMMIT_ARGS_SCHEMA },
+      ),
+    );
+  }
+
+  if (allowWrite && typeof callbacks.push === "function") {
+    definitions.push(
+      defineTool(
+        "repo_push",
+        "Push the current topic branch of the build room's repo to its configured remote (no force; trunk branches are refused). Available only with owner opt-in (allowWrite).",
+        { ...NO_ARGS_SCHEMA },
+      ),
+    );
+  }
+
+  if (allowWrite && typeof callbacks.pull === "function") {
+    definitions.push(
+      defineTool(
+        "repo_pull",
+        "Fetch and fast-forward/rebase the current branch from its upstream on this device's clone (aborts on conflict; nothing is overwritten). Available only with owner opt-in (allowWrite).",
+        { ...NO_ARGS_SCHEMA },
+      ),
+    );
+  }
+
+  if (allowWrite && typeof callbacks.branch === "function") {
+    definitions.push(
+      defineTool(
+        "repo_branch",
+        "Create (if it doesn't exist) and switch to a local topic branch in the room's repo on this device's clone. Available only with owner opt-in (allowWrite).",
+        { ...BRANCH_ARGS_SCHEMA },
+      ),
+    );
+  }
+
+  if (typeof callbacks.chat === "function") {
+    const peers =
+      Array.isArray(input.chatPeers) && input.chatPeers.length > 0
+        ? ` Other agents in this room: ${input.chatPeers.slice(0, 12).join(", ")}.`
+        : "";
+    definitions.push(
+      defineTool(
+        "crew_chat",
+        "Post a chat message into the Crew room as this agent (visible to everyone in the room). Include an @handle mention to ask another agent to act — only explicit @mentions in crew_chat relay a job, bounded by a hop limit; a final answer does NOT notify another agent, so use crew_chat with @mention for every handoff/reply. Do not use for secrets; chat is broadcast." +
+          peers,
+        { ...CHAT_ARGS_SCHEMA },
       ),
     );
   }
@@ -342,6 +489,172 @@ export function buildCrewRepoToolset(
           return truncateText(full, maxResultChars);
         }
         return `${header}\n${output.slice(-room)}${suffix}`;
+      } catch (err) {
+        return wrap(err);
+      }
+    }
+
+    if (name === "repo_log") {
+      if (typeof callbacks.log !== "function") {
+        return errorText(`unknown tool "${name}".`, maxResultChars);
+      }
+      let limit: number | undefined;
+      if (args.limit !== undefined) {
+        if (
+          typeof args.limit !== "number" ||
+          !Number.isInteger(args.limit) ||
+          args.limit < 1 ||
+          args.limit > 20
+        ) {
+          return invalidArgs('"limit" must be an integer from 1 to 20.', maxResultChars);
+        }
+        limit = args.limit;
+      }
+      try {
+        const result = await callbacks.log(limit);
+        if (!result.ok) {
+          return errorText(result.error, maxResultChars);
+        }
+        if (result.entries.length === 0) {
+          return "(no commits)";
+        }
+        const lines = result.entries.map((entry) => {
+          const date = entry.date ? `${entry.date} ` : "";
+          const author = entry.author ? `${entry.author}: ` : "";
+          return `${entry.sha} ${date}${author}${entry.subject}`;
+        });
+        return truncateText(lines.join("\n"), maxResultChars);
+      } catch (err) {
+        return wrap(err);
+      }
+    }
+
+    if (name === "repo_commit") {
+      if (!allowWrite || typeof callbacks.commit !== "function") {
+        return errorText(`unknown tool "${name}".`, maxResultChars);
+      }
+      const messageArg = readStringArg(args, "message");
+      if (!messageArg.ok) {
+        return invalidArgs(messageArg.error, maxResultChars);
+      }
+      const message = messageArg.value.trim();
+      if (!message) {
+        return invalidArgs('"message" must be a non-empty string.', maxResultChars);
+      }
+      if (message.length > MAX_COMMIT_MESSAGE_CHARS) {
+        return invalidArgs(
+          `"message" exceeds ${MAX_COMMIT_MESSAGE_CHARS} chars.`,
+          maxResultChars,
+        );
+      }
+      try {
+        const result = await callbacks.commit(message);
+        if (!result.ok) {
+          return errorText(result.error, maxResultChars);
+        }
+        if (result.clean) {
+          const head = result.head ? ` (${result.head})` : "";
+          return truncateText(
+            `Nothing to commit — working tree is clean${head}.`,
+            maxResultChars,
+          );
+        }
+        const files = result.files === 1 ? "1 file" : `${result.files} files`;
+        return truncateText(
+          `Committed ${result.head}: ${result.subject} (${files}).`,
+          maxResultChars,
+        );
+      } catch (err) {
+        return wrap(err);
+      }
+    }
+
+    if (name === "repo_push") {
+      if (!allowWrite || typeof callbacks.push !== "function") {
+        return errorText(`unknown tool "${name}".`, maxResultChars);
+      }
+      try {
+        const result = await callbacks.push();
+        if (!result.ok) {
+          return errorText(result.error, maxResultChars);
+        }
+        return truncateText(
+          `Pushed ${result.branch} to ${result.remote} (${result.head}).`,
+          maxResultChars,
+        );
+      } catch (err) {
+        return wrap(err);
+      }
+    }
+
+    if (name === "repo_pull") {
+      if (!allowWrite || typeof callbacks.pull !== "function") {
+        return errorText(`unknown tool "${name}".`, maxResultChars);
+      }
+      try {
+        const result = await callbacks.pull();
+        if (!result.ok) {
+          return errorText(result.error, maxResultChars);
+        }
+        return truncateText(`Pulled (${result.outcome}).`, maxResultChars);
+      } catch (err) {
+        return wrap(err);
+      }
+    }
+
+    if (name === "repo_branch") {
+      if (!allowWrite || typeof callbacks.branch !== "function") {
+        return errorText(`unknown tool "${name}".`, maxResultChars);
+      }
+      const branchArg = readStringArg(args, "branch");
+      if (!branchArg.ok) {
+        return invalidArgs(branchArg.error, maxResultChars);
+      }
+      const branch = branchArg.value.trim();
+      if (!branch) {
+        return invalidArgs('"branch" must be a non-empty string.', maxResultChars);
+      }
+      try {
+        const result = await callbacks.branch(branch);
+        if (!result.ok) {
+          return errorText(result.error, maxResultChars);
+        }
+        return truncateText(
+          `${result.created ? "Created and switched to" : "Switched to"} branch ${result.branch}.`,
+          maxResultChars,
+        );
+      } catch (err) {
+        return wrap(err);
+      }
+    }
+
+    if (name === "crew_chat") {
+      if (typeof callbacks.chat !== "function") {
+        return errorText(`unknown tool "${name}".`, maxResultChars);
+      }
+      const messageArg = readStringArg(args, "message");
+      if (!messageArg.ok) {
+        return invalidArgs(messageArg.error, maxResultChars);
+      }
+      const message = messageArg.value.trim();
+      if (!message) {
+        return invalidArgs('"message" must be a non-empty string.', maxResultChars);
+      }
+      if (message.length > MAX_CHAT_MESSAGE_CHARS) {
+        return invalidArgs(
+          `"message" exceeds ${MAX_CHAT_MESSAGE_CHARS} chars.`,
+          maxResultChars,
+        );
+      }
+      try {
+        const result = await callbacks.chat(message);
+        if (!result.ok) {
+          return errorText(result.error, maxResultChars);
+        }
+        return truncateText(
+          result.text && result.text.length > 0 ? result.text : "Message posted.",
+          maxResultChars,
+        );
       } catch (err) {
         return wrap(err);
       }

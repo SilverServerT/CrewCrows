@@ -139,6 +139,34 @@ export type CrewDesktop = {
     topic: string,
     trunk?: string,
   ) => Promise<ProjectDeleteBranchResult>;
+  /** Stage all changes and commit on the bound clone's current branch. */
+  commitProject: (
+    crewId: string,
+    channelId: string,
+    message: string,
+  ) => Promise<ProjectCommitResult>;
+  /** Push the bound clone's current branch (never protected trunk). */
+  pushProjectBranch: (
+    crewId: string,
+    channelId: string,
+  ) => Promise<ProjectPushBranchResult>;
+  /** Pull/fetch the bound clone's current branch (no force, no overwrite). */
+  pullProjectBranch: (
+    crewId: string,
+    channelId: string,
+  ) => Promise<ProjectPullResult>;
+  /** Recent commits of the bound clone (newest first, capped 20). */
+  logProject: (
+    crewId: string,
+    channelId: string,
+    limit?: number,
+  ) => Promise<ProjectLogResult>;
+  /** Create+switch to a branch (or switch to an existing local branch). */
+  branchProject: (
+    crewId: string,
+    channelId: string,
+    branch: string,
+  ) => Promise<ProjectBranchSwitchResult>;
   /** List files/folders in the room's bound repo (relative safe path). */
   listProjectFiles: (
     crewId: string,
@@ -230,6 +258,11 @@ export type CrewDesktop = {
   pruneChatImages: (
     refs: string[],
   ) => Promise<{ ok: boolean; removed: number }>;
+  /** Save an image via one native Save dialog; resolves ok/canceled/error. */
+  saveImageAs: (args: {
+    dataUrl: string;
+    name?: string;
+  }) => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
   /** Write text to the OS clipboard via the main process. */
   copyText: (text: string) => Promise<boolean>;
   /** Seal a connection secret with OS-backed safeStorage; null if unavailable. */
@@ -274,6 +307,39 @@ export type ProjectSyncOutcome =
 export type ProjectSyncResult =
   | { ok: true; outcome: ProjectSyncOutcome; status: ProjectStatus | null }
   | { ok: false; error: string };
+
+export type ProjectCommitResult =
+  | {
+      ok: true;
+      clean: boolean;
+      head: string;
+      subject: string;
+      files: number;
+    }
+  | ProjectOpFailure;
+
+export type ProjectPushBranchResult =
+  | { ok: true; remote: string; branch: string; head: string }
+  | ProjectOpFailure;
+
+export type ProjectPullResult =
+  | { ok: true; outcome: ProjectSyncOutcome; status: ProjectStatus | null }
+  | ProjectOpFailure;
+
+export type ProjectLogEntry = {
+  sha: string;
+  author: string;
+  date: string;
+  subject: string;
+};
+
+export type ProjectLogResult =
+  | { ok: true; commits: ProjectLogEntry[] }
+  | ProjectOpFailure;
+
+export type ProjectBranchSwitchResult =
+  | { ok: true; branch: string; created: boolean; status: ProjectStatus | null }
+  | ProjectOpFailure;
 
 export type ProjectResult =
   | { ok: true; status: ProjectStatus | null }

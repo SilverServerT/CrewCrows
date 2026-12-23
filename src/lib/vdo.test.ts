@@ -717,6 +717,40 @@ describe("VdoPeerTracker", () => {
     }
   });
 
+  it("carries optional AI agent attribution on crewChat and drops junk meta", () => {
+    const seen: VdoChatMessage[] = [];
+    const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
+    tracker.handle({
+      dataReceived: {
+        crewChat: {
+          text: "@reviewer please pull",
+          from: "Alice",
+          uid: "c-agent-1",
+          agent: { name: "Coder", handle: "coder", model: "qwen3.5:9b" },
+        },
+      },
+      UUID: "u-agent-1",
+    });
+    tracker.handle({
+      dataReceived: {
+        crewChat: {
+          text: "plain from agent",
+          from: "Alice",
+          agent: "junk",
+        },
+      },
+      UUID: "u-agent-2",
+    });
+    expect(seen[0]).toEqual({
+      text: "@reviewer please pull",
+      from: "Alice",
+      time: expect.any(Number),
+      uid: "c-agent-1",
+      agent: { name: "Coder", handle: "coder", model: "qwen3.5:9b" },
+    });
+    expect(seen[1]).not.toHaveProperty("agent");
+  });
+
   it("parses crew chat images over the sendData pipe", () => {
     const seen: unknown[] = [];
     const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });

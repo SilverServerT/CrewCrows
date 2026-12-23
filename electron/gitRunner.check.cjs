@@ -34,6 +34,11 @@ const {
   deleteRemoteBranch,
   revParseExists,
   isAncestor,
+  commitAll: runnerCommitAll,
+  pushCurrentBranch,
+  pullCurrentBranch,
+  recentCommits,
+  createOrSwitchBranch,
 } = require("./gitRunner.cjs");
 
 describe("parsePorcelain", () => {
@@ -1122,5 +1127,313 @@ describe("landing diff/verify/worktree integration (temp repos)", () => {
         "invalid-scratch-path",
       );
     });
+  });
+});
+
+describe("agent collaboration git integration (temp bare remote)", () => {
+  it("commitAll stages all changes and returns head/subject/files", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      await fs.promises.writeFile(
+        path.join(cloneA, "file1.txt"),
+        "one\ntwo\n",
+      );
+      await fs.promises.writeFile(path.join(cloneA, "new.txt"), "new\n");
+
+      const result = await runnerCommitAll(cloneA, "agent: update files");
+
+      assert.equal(result.clean, false);
+      assert.equal(result.subject, "agent: update files");
+      assert.equal(result.files, 2);
+      const head = await headOf(cloneA);
+      assert.equal(result.head, head.slice(0, 12));
+      assert.equal(
+        (await git(cloneA, ["log", "-1", "--pretty=%s"])).trim(),
+        "agent: update files",
+      );
+      assert.equal(
+        (await git(cloneA, ["status", "--porcelain"])).trim(),
+        "",
+      );
+    });
+  });
+
+  it("commitAll returns clean on a clean repo", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      const head = await headOf(cloneA);
+      const result = await runnerCommitAll(cloneA, "nothing changed");
+      assert.deepEqual(result, {
+        clean: true,
+        head: head.slice(0, 12),
+        subject: "",
+        files: 0,
+      });
+    });
+  });
+
+  it("commitAll falls back to CrewCrows Agent identity without user config", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ root, cloneA }) => {
+      const emptyConfig = path.join(root, "empty.gitconfig");
+      await fs.promises.writeFile(emptyConfig, "");
+      await fs.promises.writeFile(path.join(cloneA, "no-config.txt"), "x\n");
+      const keys = [
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+      ];
+      const saved = Object.fromEntries(
+        keys.map((key) => [key, process.env[key]]),
+      );
+      try {
+        delete process.env.GIT_AUTHOR_NAME;
+        delete process.env.GIT_AUTHOR_EMAIL;
+        delete process.env.GIT_COMMITTER_NAME;
+        delete process.env.GIT_COMMITTER_EMAIL;
+        process.env.GIT_CONFIG_GLOBAL = emptyConfig;
+        process.env.GIT_CONFIG_NOSYSTEM = "1";
+
+        const result = await runnerCommitAll(cloneA, "fallback identity");
+
+        assert.equal(result.clean, false);
+        assert.equal(
+          (await git(cloneA, ["log", "-1", "--pretty=%an%x09%ae"])).trim(),
+          "CrewCrows Agent\tcrewagent@localhost",
+        );
+      } finally {
+        for (const key of keys) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+      }
+    });
+  });
+
+  it("commitAll rejects invalid messages and in-progress repos", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      for (const bad of [
+        "",
+        "   \n\t",
+        "x".repeat(2001),
+        "bad\0msg",
+        null,
+        42,
+      ]) {
+        await assertRejectCode(
+          runnerCommitAll(cloneA, bad),
+          "invalid-commit-message",
+        );
+      }
+      const before = await headOf(cloneA);
+      await fs.promises.mkdir(path.join(cloneA, ".git", "rebase-merge"));
+      await fs.promises.writeFile(
+        path.join(cloneA, "during.txt"),
+        "blocked\n",
+      );
+      await assertRejectCode(runnerCommitAll(cloneA, "blocked"), "in-progress");
+      assert.equal(await headOf(cloneA), before);
+    });
+  });
+
+  it("pushCurrentBranch pushes non-trunk branches and refuses protected main", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ remote, cloneA }) => {
+      const mainBefore = await remoteSha(remote, "refs/heads/main");
+      await assertRejectCode(pushCurrentBranch(cloneA), "trunk-protected");
+
+      await git(cloneA, ["switch", "-c", "agent/sam/topic"]);
+      await fs.promises.writeFile(path.join(cloneA, "topic.txt"), "topic\n");
+      await commitAll(cloneA, "topic work");
+      const head = await headOf(cloneA);
+
+      const pushed = await pushCurrentBranch(cloneA);
+
+      assert.equal(pushed.remote, "origin");
+      assert.equal(pushed.branch, "agent/sam/topic");
+      assert.equal(pushed.head, head);
+      assert.equal(
+        await remoteSha(remote, "refs/heads/agent/sam/topic"),
+        head,
+      );
+      assert.equal(await remoteSha(remote, "refs/heads/main"), mainBefore);
+      assert.equal(
+        (
+          await git(cloneA, [
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+          ])
+        ).trim(),
+        "origin/agent/sam/topic",
+      );
+
+      await git(cloneA, ["checkout", "--detach", head]);
+      await assertRejectCode(pushCurrentBranch(cloneA), "detached");
+    });
+  });
+
+  it("pullCurrentBranch fast-forwards with upstream and fetches branches without one", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA, cloneB }) => {
+      // Branch with an upstream (main): cloneB pushes, cloneA pulls.
+      await fs.promises.writeFile(path.join(cloneB, "from-b.txt"), "b\n");
+      await commitAll(cloneB, "remote main change");
+      await git(cloneB, ["push", "origin", "main"]);
+      const remoteMain = await headOf(cloneB);
+
+      const pulledMain = await pullCurrentBranch(cloneA);
+
+      assert.equal(pulledMain.outcome, "ff");
+      assert.equal(await headOf(cloneA), remoteMain);
+      assert.equal(pulledMain.status.head, remoteMain.slice(0, 12));
+      assert.equal(await readText(cloneA, "from-b.txt"), "b\n");
+
+      // Branch without upstream: fetch same-named remote branch + set upstream.
+      await git(cloneB, ["switch", "-c", "agent/no-upstream"]);
+      await fs.promises.writeFile(
+        path.join(cloneB, "feature.txt"),
+        "feature\n",
+      );
+      await commitAll(cloneB, "feature branch change");
+      const featureHead = await headOf(cloneB);
+      await git(cloneB, ["push", "origin", "agent/no-upstream"]);
+
+      await git(cloneA, ["switch", "-c", "agent/no-upstream"]);
+      const pulledFeature = await pullCurrentBranch(cloneA);
+
+      assert.equal(pulledFeature.outcome, "ff");
+      assert.equal(await headOf(cloneA), featureHead);
+      assert.equal(pulledFeature.status.branch, "agent/no-upstream");
+      assert.equal(await readText(cloneA, "feature.txt"), "feature\n");
+      assert.equal(
+        (
+          await git(cloneA, [
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+          ])
+        ).trim(),
+        "origin/agent/no-upstream",
+      );
+
+      await git(cloneA, ["checkout", "--detach", featureHead]);
+      await assertRejectCode(pullCurrentBranch(cloneA), "detached");
+    });
+  });
+
+  it("recentCommits returns newest first and handles an empty repo", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      await fs.promises.writeFile(path.join(cloneA, "file2.txt"), "two\n");
+      await commitAll(cloneA, "second commit");
+      const second = await headOf(cloneA);
+
+      const commits = await recentCommits(cloneA, 10);
+
+      assert.equal(commits.length, 2);
+      assert.equal(commits[0].subject, "second commit");
+      assert.equal(second.startsWith(commits[0].sha), true);
+      assert.equal(commits[0].author, "T");
+      assert.match(commits[0].date, /^\d{4}-\d{2}-\d{2}$/);
+      assert.equal(commits[1].subject, "seed");
+      assert.equal((await recentCommits(cloneA, 1)).length, 1);
+      assert.equal((await recentCommits(cloneA, 0)).length, 1);
+      assert.equal((await recentCommits(cloneA, 100)).length, 2);
+
+      const emptyRoot = await fs.promises.mkdtemp(
+        path.join(os.tmpdir(), "gitrunner-empty-"),
+      );
+      try {
+        await git(emptyRoot, ["init", "-b", "main"]);
+        assert.deepEqual(await recentCommits(emptyRoot), []);
+      } finally {
+        await fs.promises.rm(emptyRoot, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("createOrSwitchBranch creates/switches and tracks existing origin branch", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA, cloneB }) => {
+      const created = await createOrSwitchBranch(cloneA, "feature/new");
+      assert.equal(created.created, true);
+      assert.equal(created.branch, "feature/new");
+      assert.equal(created.status.branch, "feature/new");
+      assert.equal((await introspect(cloneA)).branch, "feature/new");
+
+      const switched = await createOrSwitchBranch(cloneA, "main");
+      assert.equal(switched.created, false);
+      assert.equal(switched.branch, "main");
+      assert.equal(switched.status.branch, "main");
+
+      await git(cloneB, ["switch", "-c", "agent/remote-tracked"]);
+      await fs.promises.writeFile(path.join(cloneB, "remote.txt"), "remote\n");
+      await commitAll(cloneB, "remote branch commit");
+      await git(cloneB, ["push", "origin", "agent/remote-tracked"]);
+      await fetchRef(cloneA, "origin", "agent/remote-tracked");
+
+      const tracked = await createOrSwitchBranch(
+        cloneA,
+        "agent/remote-tracked",
+      );
+      assert.equal(tracked.created, true);
+      assert.equal(tracked.branch, "agent/remote-tracked");
+      assert.equal(tracked.status.branch, "agent/remote-tracked");
+      assert.equal(
+        (
+          await git(cloneA, [
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+          ])
+        ).trim(),
+        "origin/agent/remote-tracked",
+      );
+    });
+  });
+
+  it("createOrSwitchBranch rejects invalid names and new protected trunks", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      for (const bad of [
+        "",
+        "../evil",
+        "-x",
+        "a..b",
+        "foo/",
+        "foo.",
+        "HEAD",
+        "refs/heads/main",
+        "has space",
+        null,
+        42,
+      ]) {
+        await assertRejectCode(
+          createOrSwitchBranch(cloneA, bad),
+          "invalid-branch",
+        );
+      }
+      assert.equal((await introspect(cloneA)).branch, "main");
+    });
+
+    const root = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), "gitrunner-trunk-"),
+    );
+    try {
+      const repo = path.join(root, "repo");
+      await git(root, ["init", "-b", "develop", repo]);
+      await fs.promises.writeFile(path.join(repo, "seed.txt"), "seed\n");
+      await commitAll(repo, "seed");
+      await assertRejectCode(
+        createOrSwitchBranch(repo, "main"),
+        "trunk-protected",
+      );
+      await assertRejectCode(
+        createOrSwitchBranch(repo, "master"),
+        "trunk-protected",
+      );
+      assert.equal((await introspect(repo)).branch, "develop");
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
   });
 });

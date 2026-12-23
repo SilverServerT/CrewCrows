@@ -210,12 +210,84 @@ function protocolHandler(userDataDir) {
   };
 }
 
+const MAX_DOWNLOAD_DATA_URL_CHARS = 12_000_000;
+const MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024;
+const DOWNLOAD_MIME_TO_EXT = {
+  ...MIME_TO_EXT,
+  "image/gif": "gif",
+};
+
+function downloadMagicMatches(buf, ext) {
+  if (ext === "gif") {
+    const head = buf.subarray(0, 6).toString("ascii");
+    return head === "GIF87a" || head === "GIF89a";
+  }
+  return matchesMagic(buf, ext);
+}
+
+/**
+ * Validate a renderer image data URL for "Save image as…" and build a safe
+ * default filename (basename only, matching extension, no control chars).
+ */
+function prepareImageDownload(dataUrl, name) {
+  if (
+    typeof dataUrl !== "string" ||
+    dataUrl.length > MAX_DOWNLOAD_DATA_URL_CHARS
+  ) {
+    return { ok: false, error: "Invalid or oversize image." };
+  }
+  const match =
+    /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/.exec(
+      dataUrl,
+    );
+  if (!match) return { ok: false, error: "Invalid or oversize image." };
+  const mime = match[1].toLowerCase();
+  const ext = DOWNLOAD_MIME_TO_EXT[mime];
+  if (!ext) return { ok: false, error: "Invalid or oversize image." };
+  const b64 = match[2].replace(/\s+/g, "");
+  if (!b64 || b64.length % 4 !== 0) {
+    return { ok: false, error: "Invalid or oversize image." };
+  }
+  let buf;
+  try {
+    buf = Buffer.from(b64, "base64");
+  } catch {
+    return { ok: false, error: "Invalid or oversize image." };
+  }
+  if (!buf.length || buf.length > MAX_DOWNLOAD_BYTES) {
+    return { ok: false, error: "Invalid or oversize image." };
+  }
+  if (!downloadMagicMatches(buf, ext)) {
+    return { ok: false, error: "Invalid or oversize image." };
+  }
+  let base =
+    typeof name === "string"
+      ? [...path.basename(name.replace(/\\/g, "/"))]
+          .filter((ch) => {
+            const code = ch.charCodeAt(0);
+            return code > 0x1f && code !== 0x7f;
+          })
+          .join("")
+          .trim()
+          .slice(0, 120)
+      : "";
+  if (base === "." || base === "..") base = "";
+  if (base) {
+    base = base.replace(/\.(?:jpe?g|png|webp|gif)$/i, "");
+  }
+  if (!base) base = "image";
+  return { ok: true, buf, mime, ext, filename: `${base}.${ext}` };
+}
+
 module.exports = {
   SCHEME,
   IMAGE_DIR,
   MAX_DATA_URL_CHARS,
   MAX_IMAGE_BYTES,
+  MAX_DOWNLOAD_DATA_URL_CHARS,
+  MAX_DOWNLOAD_BYTES,
   parseChatImageDataUrl,
+  prepareImageDownload,
   saveChatImage,
   pruneChatImages,
   readChatImage,

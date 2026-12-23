@@ -414,6 +414,15 @@ export function seedState(overrides = {}) {
     "crew.themeMode.v1": overrides.themeMode ?? "dark",
     "crew.accent.v1": overrides.accent ?? "green",
     "crew.layoutPreset.v1": overrides.layout ?? "stack",
+    ...(overrides.mediaPromptUnanswered === true
+      ? {}
+      : {
+          "crew.mediaPrompt.v1": JSON.stringify({
+            v: 1,
+            answered: true,
+            answeredAt: fixedTime,
+          }),
+        }),
     ...(overrides.onboardingComplete !== false
       ? {
           "crew.onboarding.v1": JSON.stringify({

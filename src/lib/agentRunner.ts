@@ -85,7 +85,7 @@ export type RunAgentJobForConnectionDeps = AgentTransportDeps & {
 
 export const OPENAI_COMPAT_TIMEOUT_MS = 120_000;
 export const ANTHROPIC_TIMEOUT_MS = 120_000;
-export const MAX_AGENT_TOOL_ITERATIONS = 5;
+export const MAX_AGENT_TOOL_ITERATIONS = 10;
 
 function resolveTemplate(
   connection: Pick<ConnectionEntry, "templateId">,

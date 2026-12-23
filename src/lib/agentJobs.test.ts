@@ -122,9 +122,11 @@ describe("job/result envelopes", () => {
   });
 
   it("caps hops and carries error instead of text", () => {
+    expect(AGENT_JOB_MAX_HOPS).toBe(6);
     expect(buildCrewAgentJob({ ...jobInput, hops: 99 })?.hops).toBe(
       AGENT_JOB_MAX_HOPS,
     );
+    expect(buildCrewAgentJob({ ...jobInput, hops: 4 })?.hops).toBe(4);
     const failed = buildCrewAgentResult({
       jobId: "job-1",
       from: "Ollama",

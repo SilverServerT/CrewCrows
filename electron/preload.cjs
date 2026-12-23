@@ -166,6 +166,44 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(topic || ""),
       typeof trunk === "string" ? trunk : "",
     ),
+  /** Stage all changes and commit on the bound clone's current branch. */
+  commitProject: (crewId, channelId, message) =>
+    ipcRenderer.invoke(
+      "project:agent-commit",
+      String(crewId || ""),
+      String(channelId || ""),
+      String(message || ""),
+    ),
+  /** Push the bound clone's current branch (never protected trunk). */
+  pushProjectBranch: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "project:agent-push",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
+  /** Pull/fetch the bound clone's current branch (no force, no overwrite). */
+  pullProjectBranch: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "project:agent-pull",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
+  /** Recent commits of the bound clone (newest first, capped 20). */
+  logProject: (crewId, channelId, limit) =>
+    ipcRenderer.invoke(
+      "project:agent-log",
+      String(crewId || ""),
+      String(channelId || ""),
+      typeof limit === "number" ? limit : 10,
+    ),
+  /** Create+switch to a branch (or switch to an existing local branch). */
+  branchProject: (crewId, channelId, branch) =>
+    ipcRenderer.invoke(
+      "project:agent-branch",
+      String(crewId || ""),
+      String(channelId || ""),
+      String(branch || ""),
+    ),
   /** List files/folders in the room's bound repo (relative safe path). */
   listProjectFiles: (crewId, channelId, relPath) =>
     ipcRenderer.invoke(
@@ -283,6 +321,12 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       "chat-image:prune",
       Array.isArray(refs) ? refs.slice(0, 5000) : [],
     ),
+  /** Save an image via one native Save dialog (validated data URL + name). */
+  saveImageAs: (args) =>
+    ipcRenderer.invoke("image:save-as", {
+      dataUrl: String(args?.dataUrl || ""),
+      name: String(args?.name || ""),
+    }),
   /** Write text to the OS clipboard via the main process. */
   copyText: (text) =>
     ipcRenderer.invoke("clipboard:write", typeof text === "string" ? text : ""),

@@ -24,6 +24,11 @@ const FETCH_TIMEOUT_MS = 60_000;
 const MERGE_TIMEOUT_MS = 30_000;
 const REMOTE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const SWITCH_TIMEOUT_MS = 30_000;
+const COMMIT_TIMEOUT_MS = 30_000;
+const MAX_COMMIT_MESSAGE_LENGTH = 2000;
+const MAX_COMMIT_FILES = 200;
+const MAX_RECENT_COMMITS = 20;
+const DEFAULT_RECENT_COMMITS = 10;
 const MAX_BRANCHES = 200;
 const SHORT_HEAD_RE = /^[0-9a-f]{4,64}$/;
 
@@ -111,6 +116,19 @@ const LANDING_MESSAGES = {
   "not-a-repo": "The bound folder is no longer a repo root — bind it again.",
   "not-root": "The bound folder is no longer the repo root — bind it again.",
   "git-failed": "That git action failed — nothing was overwritten.",
+  "invalid-commit-message":
+    "Write a commit message between 1 and 2000 characters, then try again.",
+  "commit-failed":
+    "Couldn't commit those changes — check the repo state outside CrewCrows, then retry.",
+  detached:
+    "This clone is in detached HEAD — switch to a branch, then retry.",
+  "no-upstream":
+    "This branch has no upstream to sync from — set one up outside CrewCrows, then retry.",
+  "in-progress":
+    "A merge/rebase is already in progress in this clone — finish or abort it outside CrewCrows, then retry.",
+  "invalid-branch": "That branch name isn't valid for this repo.",
+  "switch-failed":
+    "Couldn't switch branches — nothing was overwritten. Check the repo state outside CrewCrows, then retry.",
 };
 
 const PUSH_TIMEOUT_MS = 120_000;
@@ -1589,6 +1607,461 @@ async function deleteRemoteBranch(repoPath, remote, topic, trunkRaw) {
   };
 }
 
+// --- Agent collaboration write surface (commit/push/pull/log/branch) -------
+// Fixed argv via execFile (never a shell). The bound clone path is resolved
+// main-side; branch/remote arguments are validated before use; every failure
+// carries a fixed user-safe message (raw git stderr never escapes).
+
+function envError(err) {
+  if (err?.code === "git-missing") {
+    return gitError("git-missing", LANDING_MESSAGES["git-missing"]);
+  }
+  if (err?.code === "timeout") {
+    return gitError("timeout", LANDING_MESSAGES.timeout);
+  }
+  return null;
+}
+
+async function currentBranchName(repoPath) {
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      ["symbolic-ref", "--short", "-q", "HEAD"],
+      { timeoutMs: GIT_TIMEOUT_MS },
+    );
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  if (result.exitCode !== 0) return null;
+  return parseBranch(result.stdout);
+}
+
+async function shortHeadOrEmpty(repoPath) {
+  let result;
+  try {
+    result = await runGitStatus(repoPath, ["rev-parse", "--short=12", "HEAD"], {
+      timeoutMs: GIT_TIMEOUT_MS,
+    });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    return "";
+  }
+  if (result.exitCode !== 0) return "";
+  const head = result.stdout.trim();
+  return SHORT_HEAD_RE.test(head) ? head.slice(0, 12) : "";
+}
+
+async function gitConfigHas(repoPath, key) {
+  let result;
+  try {
+    result = await runGitStatus(repoPath, ["config", "--get", key], {
+      timeoutMs: GIT_TIMEOUT_MS,
+    });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw gitError("commit-failed", LANDING_MESSAGES["commit-failed"]);
+  }
+  return result.exitCode === 0 && result.stdout.trim().length > 0;
+}
+
+async function currentBranchHasUpstream(repoPath) {
+  let result;
+  try {
+    result = await runGitStatus(repoPath, [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{upstream}",
+    ]);
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    return false;
+  }
+  return result.exitCode === 0 && result.stdout.trim().length > 0;
+}
+
+async function setUpstream(repoPath, remote, branch) {
+  await runGit(
+    repoPath,
+    ["branch", `--set-upstream-to=${remote}/${branch}`, branch],
+    { timeoutMs: SWITCH_TIMEOUT_MS },
+  );
+}
+
+/**
+ * Stage everything (`git add -A`) and commit it on the current branch.
+ * Missing user.name/user.email falls back to a fixed CrewCrows Agent
+ * identity via per-command `-c` flags (existing config is preserved).
+ * Clean tree resolves {clean:true, head, subject:"", files:0}.
+ */
+async function commitAll(repoPath, message) {
+  await validateRepoRootLite(repoPath);
+  if (
+    typeof message !== "string" ||
+    message.includes("\0") ||
+    message.length > MAX_COMMIT_MESSAGE_LENGTH
+  ) {
+    throw gitError(
+      "invalid-commit-message",
+      LANDING_MESSAGES["invalid-commit-message"],
+    );
+  }
+  const trimmed = message.trim();
+  if (!trimmed || trimmed.length > MAX_COMMIT_MESSAGE_LENGTH) {
+    throw gitError(
+      "invalid-commit-message",
+      LANDING_MESSAGES["invalid-commit-message"],
+    );
+  }
+  if (await detectInProgress(repoPath)) {
+    throw gitError("in-progress", LANDING_MESSAGES["in-progress"]);
+  }
+  const fail = () =>
+    gitError("commit-failed", LANDING_MESSAGES["commit-failed"]);
+  try {
+    await runGit(repoPath, ["add", "-A"], { timeoutMs: COMMIT_TIMEOUT_MS });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  let diffResult;
+  try {
+    diffResult = await runGitStatus(
+      repoPath,
+      ["diff", "--cached", "--quiet"],
+      { timeoutMs: COMMIT_TIMEOUT_MS },
+    );
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  if (diffResult.exitCode === 0) {
+    const head = await shortHeadOrEmpty(repoPath);
+    return { clean: true, head, subject: "", files: 0 };
+  }
+  if (diffResult.exitCode !== 1) throw fail();
+  let namesOut;
+  try {
+    namesOut = await runGit(repoPath, ["diff", "--cached", "--name-only"], {
+      timeoutMs: COMMIT_TIMEOUT_MS,
+    });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  const stagedCount = String(namesOut)
+    .split(/\r?\n/)
+    .filter((line) => line.length > 0).length;
+  const files = Math.min(stagedCount, MAX_COMMIT_FILES);
+  const [hasName, hasEmail] = await Promise.all([
+    gitConfigHas(repoPath, "user.name"),
+    gitConfigHas(repoPath, "user.email"),
+  ]);
+  const commitArgs = [];
+  if (!hasName) commitArgs.push("-c", "user.name=CrewCrows Agent");
+  if (!hasEmail) commitArgs.push("-c", "user.email=crewagent@localhost");
+  commitArgs.push("commit", "-m", trimmed);
+  try {
+    await runGit(repoPath, commitArgs, { timeoutMs: COMMIT_TIMEOUT_MS });
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw fail();
+  }
+  const head = await shortHeadOrEmpty(repoPath);
+  if (!head) throw fail();
+  const subject = trimmed.split(/\r?\n/)[0].slice(0, 200);
+  return { clean: false, head, subject, files };
+}
+
+/**
+ * Push the current branch (never protected trunk) to its upstream remote
+ * when one exists, else origin. Uses pushTopic's explicit refspec (no
+ * force) and best-effort sets upstream when the branch has none.
+ */
+async function pushCurrentBranch(repoPath) {
+  await validateRepoRootLite(repoPath);
+  const branch = await currentBranchName(repoPath);
+  if (!branch) {
+    throw gitError("detached", LANDING_MESSAGES.detached);
+  }
+  if (isProtectedTrunkName(branch)) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+  }
+  let remote = "origin";
+  let upstreamOut;
+  try {
+    upstreamOut = await runGitStatus(repoPath, [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{upstream}",
+    ]);
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    upstreamOut = { exitCode: 1, stdout: "" };
+  }
+  if (upstreamOut.exitCode === 0 && upstreamOut.stdout.trim()) {
+    const candidate = upstreamOut.stdout.trim().split("/")[0];
+    if (isValidRemoteArg(candidate)) {
+      let remotes = [];
+      try {
+        const remoteOut = await runGit(repoPath, ["remote"]);
+        remotes = remoteOut
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+      } catch (err) {
+        const env = envError(err);
+        if (env) throw env;
+      }
+      if (remotes.includes(candidate)) remote = candidate;
+    }
+  }
+  const pushed = await pushTopic(repoPath, remote, branch);
+  let hasUpstream = false;
+  try {
+    hasUpstream = await currentBranchHasUpstream(repoPath);
+  } catch {
+    hasUpstream = true;
+  }
+  if (!hasUpstream) {
+    try {
+      await setUpstream(repoPath, remote, branch);
+    } catch {
+      // Best effort: the push already succeeded.
+    }
+  }
+  return { remote, branch, head: pushed.head };
+}
+
+/**
+ * Pull the current branch: when there is no upstream yet, fetch the
+ * same-named branch from the given remote, set upstream, then sync via
+ * the existing fetch+ff/rebase engine.
+ */
+async function pullCurrentBranch(repoPath, remoteRaw = "origin") {
+  await validateRepoRootLite(repoPath);
+  const branch = await currentBranchName(repoPath);
+  if (!branch) {
+    throw gitError("detached", LANDING_MESSAGES.detached);
+  }
+  const remote = remoteRaw === undefined ? "origin" : remoteRaw;
+  let hasUpstream = false;
+  try {
+    hasUpstream = await currentBranchHasUpstream(repoPath);
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+  }
+  if (!hasUpstream) {
+    try {
+      await fetchRef(repoPath, remote, branch);
+    } catch (err) {
+      const env = envError(err);
+      if (env) throw env;
+      const code = typeof err?.code === "string" && err.code ? err.code : "";
+      if (
+        [
+          "invalid-remote",
+          "invalid-branch",
+          "ref-not-found",
+          "fetch-failed",
+          "not-a-repo",
+          "not-root",
+          "git-failed",
+        ].includes(code)
+      ) {
+        throw gitError(
+          code,
+          SYNC_MESSAGES[code] ||
+            LANDING_MESSAGES[code] ||
+            LANDING_MESSAGES["fetch-failed"],
+        );
+      }
+      throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+    }
+    try {
+      await setUpstream(repoPath, remote, branch);
+    } catch (err) {
+      const env = envError(err);
+      if (env) throw env;
+      throw gitError("fetch-failed", LANDING_MESSAGES["fetch-failed"]);
+    }
+  }
+  try {
+    const result = await syncRepo(repoPath);
+    return { outcome: result.outcome, status: result.status };
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    const code = typeof err?.code === "string" && err.code ? err.code : "";
+    if (code) {
+      throw gitError(
+        code,
+        SYNC_MESSAGES[code] ||
+          LANDING_MESSAGES[code] ||
+          LANDING_MESSAGES["merge-failed"],
+      );
+    }
+    throw gitError("merge-failed", LANDING_MESSAGES["merge-failed"]);
+  }
+}
+
+function recentCommitLimit(limitRaw) {
+  if (limitRaw === undefined || limitRaw === null || limitRaw === "") {
+    return DEFAULT_RECENT_COMMITS;
+  }
+  let value = NaN;
+  if (typeof limitRaw === "number") value = limitRaw;
+  else if (typeof limitRaw === "string" && /^\d+$/.test(limitRaw.trim())) {
+    value = Number(limitRaw.trim());
+  }
+  if (!Number.isFinite(value)) return DEFAULT_RECENT_COMMITS;
+  return Math.max(1, Math.min(MAX_RECENT_COMMITS, Math.trunc(value)));
+}
+
+function parseRecentCommits(text) {
+  const commits = [];
+  for (const rawLine of String(text || "").split("\n")) {
+    if (commits.length >= MAX_RECENT_COMMITS) break;
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line) continue;
+    const parts = line.split("\t");
+    if (parts.length < 4) continue;
+    const [sha, author, date, ...subjectParts] = parts;
+    if (!SHORT_HEAD_RE.test(sha)) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    commits.push({
+      sha,
+      author: author.slice(0, 128),
+      date,
+      subject: subjectParts.join("\t").slice(0, 200),
+    });
+  }
+  return commits;
+}
+
+/** Recent commits newest-first as [{sha, author, date, subject}] (max 20). */
+async function recentCommits(repoPath, limitRaw = DEFAULT_RECENT_COMMITS) {
+  await validateRepoRootLite(repoPath);
+  const limit = recentCommitLimit(limitRaw);
+  let result;
+  try {
+    result = await runGitStatus(
+      repoPath,
+      [
+        "log",
+        "-n",
+        String(limit),
+        "--date=short",
+        "--pretty=format:%h%x09%an%x09%ad%x09%s",
+      ],
+      { timeoutMs: COMMIT_TIMEOUT_MS },
+    );
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  if (result.exitCode === 128) return [];
+  if (result.exitCode !== 0) {
+    throw gitError("git-failed", LANDING_MESSAGES["git-failed"]);
+  }
+  return parseRecentCommits(result.stdout);
+}
+
+/**
+ * Create and switch to a new branch, or switch to an existing local one.
+ * Existing protected trunk branches may be switched to; creating a new
+ * main/master is refused. Best-effort sets origin/<branch> upstream when
+ * that remote-tracking ref exists and no upstream is configured.
+ */
+async function createOrSwitchBranch(repoPath, branchRaw) {
+  await validateRepoRootLite(repoPath);
+  if (!isValidTopicArg(branchRaw)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"]);
+  }
+  const branch = branchRaw;
+  let branches;
+  try {
+    branches = await listBranches(repoPath);
+  } catch (err) {
+    const env = envError(err);
+    if (env) throw env;
+    const code = typeof err?.code === "string" && err.code ? err.code : "";
+    throw gitError(
+      code || "git-failed",
+      SYNC_MESSAGES[code] ||
+        LANDING_MESSAGES[code] ||
+        LANDING_MESSAGES["git-failed"],
+    );
+  }
+  const exists = branches.some((entry) => entry.name === branch);
+  let created = false;
+  let status;
+  if (exists) {
+    const switched = await switchBranch(repoPath, branch);
+    status = switched.status;
+  } else {
+    if (isProtectedTrunkName(branch)) {
+      throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+    }
+    try {
+      await runGit(repoPath, ["switch", "--quiet", "-c", branch], {
+        timeoutMs: SWITCH_TIMEOUT_MS,
+      });
+    } catch (err) {
+      const env = envError(err);
+      if (env) throw env;
+      throw gitError("switch-failed", SYNC_MESSAGES["switch-failed"]);
+    }
+    created = true;
+    try {
+      status = await introspect(repoPath);
+    } catch (err) {
+      const env = envError(err);
+      if (env) throw env;
+      const code =
+        typeof err?.code === "string" && err.code ? err.code : "git-failed";
+      throw gitError(
+        code,
+        SYNC_MESSAGES[code] ||
+          LANDING_MESSAGES[code] ||
+          LANDING_MESSAGES["git-failed"],
+      );
+    }
+  }
+  try {
+    const hasUpstream = await currentBranchHasUpstream(repoPath);
+    if (!hasUpstream) {
+      const remoteRef = `refs/remotes/origin/${branch}`;
+      const check = await runGitStatus(repoPath, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `${remoteRef}^{commit}`,
+      ]);
+      if (check.exitCode === 0) {
+        await setUpstream(repoPath, "origin", branch);
+      }
+    }
+  } catch {
+    // Best effort: missing origin/ref or config failure never fails switch.
+  }
+  return { branch, created, status };
+}
+
 module.exports = {
   introspect,
   parseAheadBehind,
@@ -1617,6 +2090,12 @@ module.exports = {
   deleteRemoteBranch,
   revParseExists,
   isAncestor,
+  commitAll,
+  pushCurrentBranch,
+  pullCurrentBranch,
+  recentCommits,
+  createOrSwitchBranch,
+  parseRecentCommits,
   messageForCode,
   LANDING_MESSAGES,
   BRANCH_RE,

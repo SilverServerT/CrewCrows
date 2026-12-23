@@ -83,7 +83,22 @@ type Props = {
   screenSharePreview?: ScreenSharePreviewInfo | null;
   /** Open the screen share feed in its own bigger window. */
   onPopOutScreen?: (() => void) | null;
+  /** Desktop-only image save via a single native Save dialog. */
+  onDownloadImage?: (
+    dataUrl: string,
+    name: string,
+  ) => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
 };
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error("Couldn't read image."));
+    reader.readAsDataURL(blob);
+  });
+}
 
 const EMOJIS = [
   "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎",
@@ -118,6 +133,7 @@ export function ChatPanel({
   hotBuildState,
   screenSharePreview,
   onPopOutScreen,
+  onDownloadImage,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -143,6 +159,7 @@ export function ChatPanel({
   const panelRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const downloadBusyRef = useRef(false);
 
   const atBottomRef = useRef(true);
   const prevChannelRef = useRef<string | null>(null);
@@ -1176,25 +1193,48 @@ export function ChatPanel({
                 className="btn btn--primary chat__download"
                 onClick={async (e) => {
                   e.stopPropagation();
+                  if (downloadBusyRef.current) return;
+                  downloadBusyRef.current = true;
                   let url: string | null = null;
                   try {
-                    const blob = await (await fetch(lightbox.src)).blob();
-                    url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = lightbox.name;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
+                    if (onDownloadImage) {
+                      let dataUrl = lightbox.src;
+                      if (!dataUrl.startsWith("data:")) {
+                        const blob = await (await fetch(lightbox.src)).blob();
+                        dataUrl = await blobToDataUrl(blob);
+                      }
+                      const result = await onDownloadImage(
+                        dataUrl,
+                        lightbox.name,
+                      );
+                      if (!result.ok && !result.canceled) {
+                        setError(result.error || "Couldn't save the image.");
+                      }
+                      return;
+                    }
+                    // Browser preview fallback (no native Save dialog).
+                    try {
+                      const blob = await (await fetch(lightbox.src)).blob();
+                      url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = lightbox.name;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                    } catch {
+                      // Fall back to the data URL directly.
+                      const a = document.createElement("a");
+                      a.href = lightbox.src;
+                      a.download = lightbox.name;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                    }
                   } catch {
-                    // Fall back to the data URL directly.
-                    const a = document.createElement("a");
-                    a.href = lightbox.src;
-                    a.download = lightbox.name;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
+                    setError("Couldn't save the image.");
                   } finally {
+                    downloadBusyRef.current = false;
                     // Revoke even if the click path threw after creating
                     // the URL (previously scheduled only on success).
                     if (url) {

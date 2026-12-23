@@ -36,12 +36,41 @@ function makeCallbacks(
       exitCode: 0,
       output: "build ok",
     })),
+    log: vi.fn(async () => ({
+      ok: true as const,
+      entries: [
+        { sha: "abc1234", author: "Alice", date: "2026-12-23", subject: "Add base" },
+      ],
+    })),
+    commit: vi.fn(async () => ({
+      ok: true as const,
+      clean: false,
+      head: "def5678",
+      subject: "Add feature",
+      files: 2,
+    })),
+    push: vi.fn(async () => ({
+      ok: true as const,
+      remote: "origin",
+      branch: "collab",
+      head: "def5678",
+    })),
+    pull: vi.fn(async () => ({ ok: true as const, outcome: "ff" })),
+    branch: vi.fn(async (branch: string) => ({
+      ok: true as const,
+      branch,
+      created: true,
+    })),
+    chat: vi.fn(async () => ({
+      ok: true as const,
+      text: "Message posted. Mention relayed to 1 agent.",
+    })),
     ...overrides,
   };
 }
 
 describe("buildCrewRepoToolset", () => {
-  it("defaults to read-only and exposes only status/list/read even with write callbacks", async () => {
+  it("defaults to read-only and exposes only read/chat tools even with write callbacks", async () => {
     const callbacks = makeCallbacks();
     const toolset = buildCrewRepoToolset({ callbacks });
 
@@ -49,6 +78,8 @@ describe("buildCrewRepoToolset", () => {
       "repo_status",
       "repo_list",
       "repo_read",
+      "repo_log",
+      "crew_chat",
     ]);
     expect(toolset.warnings).toEqual([]);
     for (const def of toolset.definitions) {
@@ -73,10 +104,14 @@ describe("buildCrewRepoToolset", () => {
     expect(callbacks.runBuild).not.toHaveBeenCalled();
   });
 
-  it("exposes write/build only when allowWrite and matching callbacks are present", () => {
+  it("exposes write/git tools only when allowWrite and matching callbacks are present", () => {
     const readOnlyCallbacks = makeCallbacks({
       writeFile: undefined,
       runBuild: undefined,
+      commit: undefined,
+      push: undefined,
+      pull: undefined,
+      branch: undefined,
     });
     const withoutOptional = buildCrewRepoToolset({
       callbacks: readOnlyCallbacks,
@@ -86,10 +121,18 @@ describe("buildCrewRepoToolset", () => {
       "repo_status",
       "repo_list",
       "repo_read",
+      "repo_log",
+      "crew_chat",
     ]);
 
     const writeOnly = buildCrewRepoToolset({
-      callbacks: makeCallbacks({ runBuild: undefined }),
+      callbacks: makeCallbacks({
+        runBuild: undefined,
+        commit: undefined,
+        push: undefined,
+        pull: undefined,
+        branch: undefined,
+      }),
       allowWrite: true,
     });
     expect(writeOnly.definitions.map((d) => d.name)).toEqual([
@@ -97,10 +140,18 @@ describe("buildCrewRepoToolset", () => {
       "repo_list",
       "repo_read",
       "repo_write",
+      "repo_log",
+      "crew_chat",
     ]);
 
     const buildOnly = buildCrewRepoToolset({
-      callbacks: makeCallbacks({ writeFile: undefined }),
+      callbacks: makeCallbacks({
+        writeFile: undefined,
+        commit: undefined,
+        push: undefined,
+        pull: undefined,
+        branch: undefined,
+      }),
       allowWrite: true,
     });
     expect(buildOnly.definitions.map((d) => d.name)).toEqual([
@@ -108,11 +159,14 @@ describe("buildCrewRepoToolset", () => {
       "repo_list",
       "repo_read",
       "repo_build",
+      "repo_log",
+      "crew_chat",
     ]);
 
     const full = buildCrewRepoToolset({
       callbacks: makeCallbacks(),
       allowWrite: true,
+      chatPeers: ["@reviewer (Bob)"],
     });
     expect(full.definitions.map((d) => d.name)).toEqual([
       "repo_status",
@@ -120,7 +174,16 @@ describe("buildCrewRepoToolset", () => {
       "repo_read",
       "repo_write",
       "repo_build",
+      "repo_log",
+      "repo_commit",
+      "repo_push",
+      "repo_pull",
+      "repo_branch",
+      "crew_chat",
     ]);
+    expect(
+      full.definitions.find((d) => d.name === "crew_chat")?.description,
+    ).toContain("@reviewer (Bob)");
     for (const def of full.definitions) {
       expect(def.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
       expect(def.server).toBe("crew");
@@ -137,7 +200,11 @@ describe("buildCrewRepoToolset", () => {
 
   it("runs each tool successfully and formats results", async () => {
     const callbacks = makeCallbacks();
-    const toolset = buildCrewRepoToolset({ callbacks, allowWrite: true });
+    const toolset = buildCrewRepoToolset({
+      callbacks,
+      allowWrite: true,
+      maxToolCalls: 50,
+    });
 
     expect(await toolset.callTool("repo_status", {})).toBe(
       "branch: main\nhead: abc123\ndirty: false",
@@ -164,6 +231,85 @@ describe("buildCrewRepoToolset", () => {
     expect(build).toContain("passed");
     expect(build).toContain("0");
     expect(build).toContain("build ok");
+    expect(await toolset.callTool("repo_log", {})).toBe(
+      "abc1234 2026-12-23 Alice: Add base",
+    );
+    expect(callbacks.log).toHaveBeenCalledWith(undefined);
+    expect(await toolset.callTool("repo_log", { limit: 5 })).toContain("abc1234");
+    expect(callbacks.log).toHaveBeenLastCalledWith(5);
+    expect(
+      await toolset.callTool("repo_commit", { message: "  Add feature  " }),
+    ).toBe("Committed def5678: Add feature (2 files).");
+    expect(callbacks.commit).toHaveBeenCalledWith("Add feature");
+    expect(await toolset.callTool("repo_push", {})).toBe(
+      "Pushed collab to origin (def5678).",
+    );
+    expect(await toolset.callTool("repo_pull", {})).toBe("Pulled (ff).");
+    expect(await toolset.callTool("repo_branch", { branch: "collab" })).toBe(
+      "Created and switched to branch collab.",
+    );
+    expect(callbacks.branch).toHaveBeenCalledWith("collab");
+    expect(
+      await toolset.callTool("crew_chat", { message: "@reviewer please pull" }),
+    ).toBe("Message posted. Mention relayed to 1 agent.");
+    expect(callbacks.chat).toHaveBeenCalledWith("@reviewer please pull");
+  });
+
+  it("handles clean commits, empty logs, and validates git/chat args", async () => {
+    const callbacks = makeCallbacks({
+      log: vi.fn(async () => ({ ok: true as const, entries: [] })),
+      commit: vi.fn(async () => ({
+        ok: true as const,
+        clean: true,
+        head: "abc1234",
+        subject: "",
+        files: 0,
+      })),
+      branch: vi.fn(async (branch: string) => ({
+        ok: true as const,
+        branch,
+        created: false,
+      })),
+    });
+    const toolset = buildCrewRepoToolset({
+      callbacks,
+      allowWrite: true,
+      maxToolCalls: 50,
+    });
+    expect(await toolset.callTool("repo_log", {})).toBe("(no commits)");
+    expect(await toolset.callTool("repo_commit", { message: "x" })).toBe(
+      "Nothing to commit — working tree is clean (abc1234).",
+    );
+    expect(await toolset.callTool("repo_branch", { branch: "main" })).toBe(
+      "Switched to branch main.",
+    );
+    expect(await toolset.callTool("repo_log", { limit: 0 })).toContain(
+      "invalid arguments",
+    );
+    expect(await toolset.callTool("repo_log", { limit: 21 })).toContain(
+      "invalid arguments",
+    );
+    expect(await toolset.callTool("repo_commit", { message: " " })).toContain(
+      "invalid arguments",
+    );
+    expect(
+      await toolset.callTool("repo_commit", { message: "x".repeat(2001) }),
+    ).toContain("invalid arguments");
+    expect(await toolset.callTool("repo_branch", { branch: "" })).toContain(
+      "invalid arguments",
+    );
+    expect(await toolset.callTool("crew_chat", { message: "  " })).toContain(
+      "invalid arguments",
+    );
+    expect(
+      await toolset.callTool("crew_chat", { message: "x".repeat(2001) }),
+    ).toContain("invalid arguments");
+    const noChat = buildCrewRepoToolset({
+      callbacks: makeCallbacks({ chat: undefined }),
+    });
+    expect(await noChat.callTool("crew_chat", { message: "hi" })).toContain(
+      "unknown tool",
+    );
   });
 
   it("notes truncated listings and files", async () => {

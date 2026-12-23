@@ -7,6 +7,7 @@ const {
   SCHEME,
   IMAGE_DIR,
   parseChatImageDataUrl,
+  prepareImageDownload,
   saveChatImage,
   readChatImage,
   protocolHandler,
@@ -97,4 +98,36 @@ test("rejects magic-byte mismatches and symlinks planted in the image dir", asyn
   const resp = protocolHandler(dir)({ url: `crew-image://local/${filename}` });
   assert.equal(resp.status, 404);
   assert.equal(resp.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("prepareImageDownload validates bytes and sanitizes the default filename", () => {
+  const png = prepareImageDownload(PNG_1X1, "../holiday/card.jpg");
+  assert.equal(png.ok, true);
+  assert.equal(png.ext, "png");
+  assert.equal(png.filename, "card.png");
+  assert.ok(png.buf.length > 0);
+
+  assert.equal(prepareImageDownload(PNG_1X1, "").filename, "image.png");
+  assert.equal(prepareImageDownload(PNG_1X1, "  ").filename, "image.png");
+  assert.equal(prepareImageDownload(PNG_1X1, "pic.png").filename, "pic.png");
+  assert.equal(
+    prepareImageDownload(PNG_1X1, "bad\u0000name\n.webp").filename,
+    "badname.png",
+  );
+
+  const gif =
+    "data:image/gif;base64," +
+    Buffer.from("GIF89a" + "\0".repeat(10)).toString("base64");
+  assert.equal(prepareImageDownload(gif, "anim").filename, "anim.gif");
+
+  assert.equal(prepareImageDownload("data:image/png;base64,AAAA", "x").ok, false);
+  assert.equal(prepareImageDownload("not-a-data-url", "x").ok, false);
+  assert.equal(prepareImageDownload(PNG_1X1, "x").ok, true);
+
+  const fakePng =
+    "data:image/png;base64," +
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]).toString(
+      "base64",
+    );
+  assert.equal(prepareImageDownload(fakePng, "x").ok, false);
 });

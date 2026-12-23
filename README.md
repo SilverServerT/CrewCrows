@@ -12,7 +12,7 @@ no accounts, no server to run, no ads, no tracking.
 [![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
-![Tests](https://img.shields.io/badge/tests-702%20unit%20%2B%20115%20Electron%20%2B%2027%20worker-brightgreen)
+![Tests](https://img.shields.io/badge/tests-713%20unit%20%2B%20125%20Electron%20%2B%2027%20worker-brightgreen)
 
 [Crews](#crews--channels) · [Show & tell](#-show--tell) · [AI agents](#-ai-agents-in-the-room) · [Download](#-download) · [Build](#-build-from-source)
 
@@ -120,7 +120,11 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
   and chat model switching (`@ollama models`, `@ollama use <model>`). Enabled MCP
   servers become LLM tools for every runnable adapter (including Ollama), and
   in build rooms the owner can opt in to built-in repo tools (`repo_status`,
-  `repo_list`, `repo_read`, plus `repo_write` / `repo_build` when enabled).
+  `repo_list`, `repo_read`, `repo_log`, plus `repo_write`, `repo_build`,
+  `repo_commit`, `repo_push`, `repo_pull`, `repo_branch` when write is
+  enabled, and `crew_chat` so agents can message the room and @mention another
+  agent with a bounded relay). Two devices can therefore collaborate on a
+  project from their own local git clones using only Crew chat and git.
 - **AI agent names & identity** — give an agent its own display name (e.g.
   **Builder**) separate from its connection label and endpoint. Names are unique
   per device; chat, roster, mentions and announcements show the agent name with
@@ -192,7 +196,10 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 - **Audio controls** — device selection, echo cancellation, noise suppression,
   gain, noise gate, compressor, limiter, a built-in Mic Tester, and a
   control-bar headphones button that mutes/unmutes incoming call audio
-- **Privacy-first joins** — every join is media-off until you enable mic/cam
+- **Privacy-first joins** — every join is media-off until you enable mic/cam;
+  a one-time per-device prompt on the first voice/video join asks whether to
+  turn on mic or camera (Keep everything off / dismiss persists; never
+  auto-enables later)
 
 ### Power tools
 
@@ -348,8 +355,8 @@ classes, duplicate rules, cascade-order follow-ups).
 | `npm run dev:electron` | Desktop app against the Vite dev server |
 | `npm run dev` | Browser dev server |
 | `npm run build` | Typecheck + production build |
-| `npm test` | Vitest unit tests (702 at last count) |
-| `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store; 115 checks) |
+| `npm test` | Vitest unit tests (713 at last count) |
+| `npm run test:electron` | Electron helper checks (`node:test`: git runner, build room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud whisper config, chat image store; 125 checks) |
 | `npm --prefix cloudflare/whisper-worker test` | Cloudflare Worker + Durable Object tests (27 checks) |
 | `npm run qa:ui` | Isolated Electron UI QA (private Xvfb + throwaway profile, 33 single-instance scenarios): start/join + invite join + 5-step welcome wizard (complete/skip/replay with live state), default 5 rooms + presets + legacy migration, stage/4-crow + adaptive single-camera/tiles geometry, build-room tabs + join-project + end-to-end build & publish, chat images/lightbox/composer/badges/system lines, provider key links + AI agent names/binding, settings/agents modals, light theme, narrow viewport, visual baselines; DOM geometry + real-click/type interactions with an app-origin console-error budget (remote/VDO/GitHub noise filtered); screenshot baselines with strict mode in CI + the Linux release gate (`--only <id>`, `--list`, `--strict-baselines`; refresh via `npm run qa:ui:update`) |
 | `node scripts/ui-qa/capture-docs.mjs` | Regenerate `docs/images/` screenshots from fake seed data in an isolated Electron profile (after `npm run build`; Linux Xvfb + Python/Pillow for the demo image resize; never touches the live profile) |

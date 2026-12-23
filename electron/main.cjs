@@ -680,6 +680,40 @@ function registerIpc() {
   ipcHandle("chat-image:prune", (_event, refs) =>
     chatImageStore.pruneChatImages(app.getPath("userData"), refs),
   );
+  // Image "Download": one native Save dialog from main, then write the
+  // validated bytes directly. Avoids anchor-download paths (which opened
+  // duplicate save dialogs through will-download) and keeps the dialog
+  // bound to our window.
+  ipcHandle("image:save-as", async (_event, args) => {
+    const prepared = chatImageStore.prepareImageDownload(
+      args && typeof args.dataUrl === "string" ? args.dataUrl : "",
+      args && typeof args.name === "string" ? args.name : "",
+    );
+    if (!prepared.ok) return { ok: false, error: prepared.error };
+    let result;
+    try {
+      const owner =
+        mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      result = await dialog.showSaveDialog(owner, {
+        defaultPath: prepared.filename,
+        filters: [
+          { name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] },
+          { name: "All Files", extensions: ["*"] },
+        ],
+      });
+    } catch {
+      return { ok: false, error: "Couldn't open the save dialog." };
+    }
+    if (!result || result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+    try {
+      await fs.promises.writeFile(result.filePath, prepared.buf);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Couldn't save the image." };
+    }
+  });
 
   ipcHandle("clipboard:write", (_event, text) => {
     if (typeof text !== "string" || text.length > 65536) return false;
@@ -1295,6 +1329,123 @@ function registerIpc() {
           "project:delete-remote-branch",
           err,
           "Couldn't delete that remote branch.",
+        );
+      }
+    },
+  );
+  // In-app build-room agent git collaboration: commit, push/pull the
+  // current branch, recent log, and create/switch branches. All resolve
+  // the bound clone main-side; renderer never supplies a path or argv.
+  ipcHandle(
+    "project:agent-commit",
+    async (_event, crewIdRaw, channelIdRaw, messageRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      if (typeof messageRaw !== "string") {
+        return landingFailure(
+          "project:agent-commit",
+          { code: "invalid-commit-message" },
+          "Couldn't commit those changes.",
+        );
+      }
+      try {
+        const { clean, head, subject, files } = await gitRunner.commitAll(
+          bound.repoPath,
+          messageRaw,
+        );
+        return { ok: true, clean, head, subject, files };
+      } catch (err) {
+        return landingFailure(
+          "project:agent-commit",
+          err,
+          "Couldn't commit those changes.",
+        );
+      }
+    },
+  );
+  ipcHandle(
+    "project:agent-push",
+    async (_event, crewIdRaw, channelIdRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const { remote, branch, head } = await gitRunner.pushCurrentBranch(
+          bound.repoPath,
+        );
+        return { ok: true, remote, branch, head };
+      } catch (err) {
+        return landingFailure(
+          "project:agent-push",
+          err,
+          "Couldn't push this branch.",
+        );
+      }
+    },
+  );
+  ipcHandle(
+    "project:agent-pull",
+    async (_event, crewIdRaw, channelIdRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const { outcome, status } = await gitRunner.pullCurrentBranch(
+          bound.repoPath,
+        );
+        return { ok: true, outcome, status };
+      } catch (err) {
+        return landingFailure(
+          "project:agent-pull",
+          err,
+          "Couldn't pull this branch.",
+        );
+      }
+    },
+  );
+  ipcHandle(
+    "project:agent-log",
+    async (_event, crewIdRaw, channelIdRaw, limitRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      try {
+        const commits = await gitRunner.recentCommits(
+          bound.repoPath,
+          limitRaw,
+        );
+        return { ok: true, commits };
+      } catch (err) {
+        return landingFailure(
+          "project:agent-log",
+          err,
+          "Couldn't read recent commits.",
+        );
+      }
+    },
+  );
+  ipcHandle(
+    "project:agent-branch",
+    async (_event, crewIdRaw, channelIdRaw, branchRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      if (
+        typeof branchRaw !== "string" ||
+        !branchRaw ||
+        branchRaw.length > 128
+      ) {
+        return landingFailure(
+          "project:agent-branch",
+          { code: "invalid-branch" },
+          "Couldn't switch branches.",
+        );
+      }
+      try {
+        const { branch, created, status } =
+          await gitRunner.createOrSwitchBranch(bound.repoPath, branchRaw);
+        return { ok: true, branch, created, status };
+      } catch (err) {
+        return landingFailure(
+          "project:agent-branch",
+          err,
+          "Couldn't switch branches.",
         );
       }
     },

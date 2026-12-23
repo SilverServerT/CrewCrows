@@ -27,7 +27,7 @@ import {
  */
 
 export const MAX_AGENT_TOOLS = 32;
-export const MAX_AGENT_TOOL_CALLS = 8;
+export const MAX_AGENT_TOOL_CALLS = 12;
 export const MAX_AGENT_TOOL_RESULT_CHARS = 8000;
 export const AGENT_TOOL_NAME_MAX_LENGTH = 64;
 const FALLBACK_SCHEMA: Record<string, unknown> = {

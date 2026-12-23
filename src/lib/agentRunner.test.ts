@@ -865,7 +865,7 @@ describe("runAgentJobForConnection: MCP tool-use loop (OpenAI-compatible)", () =
     expect(String(toolMessage?.content)).toContain("tool exploded");
   });
 
-  it("caps the loop at 5 iterations and 8 total tool calls", async () => {
+  it("caps the loop at 10 iterations and 12 total tool calls", async () => {
     let requestCount = 0;
     const { fetchFn, calls } = makeFetch(() => {
       const n = requestCount++;
@@ -912,8 +912,8 @@ describe("runAgentJobForConnection: MCP tool-use loop (OpenAI-compatible)", () =
         },
       ),
     ).rejects.toMatchObject({ code: "empty" });
-    expect(calls).toHaveLength(5);
-    expect(mcp.calls).toHaveLength(8);
+    expect(calls).toHaveLength(10);
+    expect(mcp.calls).toHaveLength(12);
   });
 
   it("keeps the no-tools request unchanged when collection yields zero tools", async () => {
@@ -1058,8 +1058,8 @@ describe("runAgentJobForConnection: MCP tool-use loop (Anthropic)", () => {
         },
       ),
     ).rejects.toMatchObject({ code: "empty" });
-    expect(calls).toHaveLength(5);
-    expect(mcp.calls).toHaveLength(8);
+    expect(calls).toHaveLength(10);
+    expect(mcp.calls).toHaveLength(12);
     for (const call of mcp.calls) {
       expect(call.args).toEqual({});
     }
@@ -1350,7 +1350,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
         message: {
           role: "assistant",
           content: "",
-          tool_calls: Array.from({ length: 9 }, () => ({
+          tool_calls: Array.from({ length: 13 }, () => ({
             function: { name: "ping", arguments: "{}" },
           })),
         },
@@ -1377,18 +1377,18 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
 
     expect(text).toBe("done after limit");
     expect(calls).toHaveLength(2);
-    expect(builtin.calls).toHaveLength(8);
+    expect(builtin.calls).toHaveLength(12);
     const secondBody = JSON.parse(String(calls[1]?.body)) as {
       messages: Array<Record<string, unknown>>;
     };
     const toolMessages = secondBody.messages.filter((m) => m.role === "tool");
-    expect(toolMessages).toHaveLength(9);
-    expect(toolMessages[8]?.content).toBe(
-      "Error: tool call limit reached (8).",
+    expect(toolMessages).toHaveLength(13);
+    expect(toolMessages[12]?.content).toBe(
+      "Error: tool call limit reached (12).",
     );
   });
 
-  it("caps the loop at 5 iterations and 8 total calls across builtin and MCP", async () => {
+  it("caps the loop at 10 iterations and 12 total calls across builtin and MCP", async () => {
     const { fetchFn, calls } = makeFetch(() => {
       return jsonResponse(200, {
         message: {
@@ -1435,9 +1435,9 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
       code: "empty",
       message: "The agent didn't finish an answer within the tool-call limit.",
     });
-    expect(calls).toHaveLength(5);
-    expect(builtin.calls).toHaveLength(4);
-    expect(mcp.calls).toHaveLength(4);
+    expect(calls).toHaveLength(10);
+    expect(builtin.calls).toHaveLength(6);
+    expect(mcp.calls).toHaveLength(6);
   });
 });
 

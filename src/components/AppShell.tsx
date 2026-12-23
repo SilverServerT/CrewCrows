@@ -62,6 +62,7 @@ import {
 } from "../lib/buildRoomAccess";
 import { isVirtualCamera } from "../lib/obsCamera";
 import {
+  AGENT_JOB_MAX_HOPS,
   agentDisplayName,
   agentHandleFor,
   agentMatchesLabel,
@@ -214,6 +215,13 @@ import {
 import { isChatImageRef, persistChatImage } from "../lib/chatImageStore";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
+import { MediaEnablePrompt } from "./MediaEnablePrompt";
+import {
+  loadMediaPromptState,
+  markMediaPromptAnswered,
+  shouldShowMediaPrompt,
+  type MediaPromptState,
+} from "../lib/mediaPrompt";
 import {
   isCrewOnboardingDone,
   markCrewOnboardingDone,
@@ -420,6 +428,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [micMuted, setMicMuted] = useState(true);
   // Incoming call audio (speaker/headphones) mute preference, persisted.
   const [speakerMuted, setSpeakerMuted] = useState(loadSpeakerMuted);
+  // One-time per-device join prompt asking whether to turn on mic/camera.
+  const [mediaPromptState, setMediaPromptState] = useState<MediaPromptState>(
+    () => loadMediaPromptState(),
+  );
   // Chat-first joins: no mic/camera is published until the user enables it.
   const [micEnabled, setMicEnabled] = useState(false);
   const [camEnabled, setCamEnabled] = useState(false);
@@ -1751,6 +1763,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
     null,
   );
+  const routeAgentChatRef = useRef<
+    (
+      text: string,
+      opts?: {
+        hops?: number;
+        origin?: string;
+        channelId?: string;
+        fromAgent?: { name: string; owner: string; handle?: string };
+      },
+    ) => { relayed: string[]; note: string }
+  >(null);
   const whisperSeenRef = useRef<Set<string>>(new Set());
   const whisperQueueRef = useRef<Promise<void>>(Promise.resolve());
   // Burst protection for external/agent whisper sounds: at most one chime
@@ -1907,8 +1930,38 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             );
             if (room?.mode === "code" && access.read) {
               const project = room.project;
+              const agentNameNow = agentDisplayName(conn);
+              const agentHandleNow = agentHandleFor(conn);
+              const agentModelNow = conn.model?.trim() || undefined;
+              const chatPeers: string[] = [];
+              for (const s of sharedAgentsRef.current) {
+                if (
+                  s.owner === sessionRef.current.displayName &&
+                  s.agent === agentNameNow
+                ) {
+                  continue;
+                }
+                chatPeers.push(`@${s.handle} (${s.owner})`);
+              }
+              for (const c of loadConnections()) {
+                if (c.id === conn.id) continue;
+                if (
+                  (c.kind !== "llm" && c.kind !== "agent") ||
+                  !isConnectionEnabled(c) ||
+                  !isConnectionRunnable(c)
+                ) {
+                  continue;
+                }
+                const peerName = agentDisplayName(c);
+                if (peerName === agentNameNow) continue;
+                chatPeers.push(
+                  `@${agentHandleFor(c)} (${sessionRef.current.displayName})`,
+                );
+              }
+              const uniqueChatPeers = [...new Set(chatPeers)].slice(0, 12);
               builtinTools = buildCrewRepoToolset({
                 allowWrite: access.write,
+                chatPeers: uniqueChatPeers,
                 callbacks: {
                   status: async () => {
                     const r = await desktop.getProjectStatus(
@@ -1949,6 +2002,72 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                       ok: true,
                       text: r.text,
                       truncated: r.truncated,
+                    };
+                  },
+                  log: async (limit?: number) => {
+                    const r = await desktop.logProject(
+                      crewIdNow,
+                      jobChannelId,
+                      limit,
+                    );
+                    return r.ok
+                      ? { ok: true as const, entries: r.commits }
+                      : { ok: false as const, error: r.error };
+                  },
+                  chat: async (message: string) => {
+                    const from = sessionRef.current.displayName;
+                    const uid = newChatUid();
+                    const meta = {
+                      name: agentNameNow,
+                      ...(agentHandleNow ? { handle: agentHandleNow } : {}),
+                      ...(agentModelNow ? { model: agentModelNow } : {}),
+                    };
+                    appendChat(
+                      {
+                        text: message,
+                        from,
+                        agent: meta,
+                        self: false,
+                        time: Date.now(),
+                        uid,
+                      },
+                      jobChannelId,
+                    );
+                    if (channelIdRef.current === jobChannelId) {
+                      try {
+                        bridgeRef.current?.send({
+                          sendData: {
+                            crewChat: { text: message, from, uid, agent: meta },
+                          },
+                        });
+                      } catch {
+                        // Saved locally; live broadcast is best-effort.
+                      }
+                    }
+                    if (job.hops >= AGENT_JOB_MAX_HOPS) {
+                      return {
+                        ok: true as const,
+                        text: "Message posted. Mention relay skipped: hop limit reached.",
+                      };
+                    }
+                    const routed = routeAgentChatRef.current?.(message, {
+                      hops: job.hops + 1,
+                      origin: job.origin,
+                      channelId: jobChannelId,
+                      fromAgent: {
+                        name: agentNameNow,
+                        owner: from,
+                        handle: agentHandleNow,
+                      },
+                    });
+                    if (!routed) {
+                      return { ok: true as const, text: "Message posted." };
+                    }
+                    return {
+                      ok: true as const,
+                      text: routed.note
+                        ? `Message posted. ${routed.note}`
+                        : "Message posted.",
                     };
                   },
                   ...(access.write
@@ -1993,6 +2112,59 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                             timedOut: r.timedOut,
                             output: r.output,
                           };
+                        },
+                        commit: async (message: string) => {
+                          const r = await desktop.commitProject(
+                            crewIdNow,
+                            jobChannelId,
+                            message,
+                          );
+                          return r.ok
+                            ? {
+                                ok: true as const,
+                                clean: r.clean,
+                                head: r.head,
+                                subject: r.subject,
+                                files: r.files,
+                              }
+                            : { ok: false as const, error: r.error };
+                        },
+                        push: async () => {
+                          const r = await desktop.pushProjectBranch(
+                            crewIdNow,
+                            jobChannelId,
+                          );
+                          return r.ok
+                            ? {
+                                ok: true as const,
+                                remote: r.remote,
+                                branch: r.branch,
+                                head: r.head,
+                              }
+                            : { ok: false as const, error: r.error };
+                        },
+                        pull: async () => {
+                          const r = await desktop.pullProjectBranch(
+                            crewIdNow,
+                            jobChannelId,
+                          );
+                          return r.ok
+                            ? { ok: true as const, outcome: r.outcome }
+                            : { ok: false as const, error: r.error };
+                        },
+                        branch: async (branch: string) => {
+                          const r = await desktop.branchProject(
+                            crewIdNow,
+                            jobChannelId,
+                            branch,
+                          );
+                          return r.ok
+                            ? {
+                                ok: true as const,
+                                branch: r.branch,
+                                created: r.created,
+                              }
+                            : { ok: false as const, error: r.error };
                         },
                       }
                     : {}),
@@ -2063,7 +2235,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
       }
     },
-    [appendAgentResult, desktop, sendAgentStatus],
+    [appendAgentResult, appendChat, desktop, sendAgentStatus],
   );
 
   // Re-announce our shared agent periodically while in a channel:
@@ -2956,16 +3128,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       chainStep?: { agent: string; prompt: string; targetOwner?: string },
       echo = true,
       targetOwner?: string,
+      context?: { hops?: number; origin?: string; from?: string },
     ) => {
       const channelId = channelIdRef.current;
       const job = buildCrewAgentJob({
         jobId: newAgentJobId(),
-        from: sessionRef.current.displayName,
+        from: context?.from ?? sessionRef.current.displayName,
+        origin: context?.origin,
         agent,
         targetOwner,
         channelId: channelId ?? undefined,
         prompt,
-        hops: 0,
+        hops: context?.hops ?? 0,
         chain: chainStep ? [chainStep] : undefined,
       });
       if (!job) return;
@@ -2993,7 +3167,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [appendChat, receiveAgentJob],
   );
 
-  const { handleLocalModelChat, routeChat } = useAgentChat({
+  const { handleLocalModelChat, routeChat, routeAgentChat } = useAgentChat({
     appendChat,
     refreshConnections,
     dispatchAgentJob,
@@ -3004,6 +3178,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sharedAgentsRef,
     lastAgentAnswerRef,
   });
+
+  useEffect(() => {
+    routeAgentChatRef.current = routeAgentChat;
+  }, [routeAgentChat]);
 
   const sendAgentJob = useCallback(
     (
@@ -4109,6 +4287,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           self: from === selfName,
           time: msg.time,
           ...(msg.uid ? { uid: msg.uid } : {}),
+          ...(msg.agent
+            ? {
+                agent: {
+                  name: msg.agent.name,
+                  ...(msg.agent.handle ? { handle: msg.agent.handle } : {}),
+                  ...(msg.agent.model ? { model: msg.agent.model } : {}),
+                },
+              }
+            : {}),
           ...(msg.image !== undefined ? { image: msg.image } : {}),
           ...(msg.imageName !== undefined
             ? { imageName: msg.imageName }
@@ -4495,6 +4682,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       // First enable publishes the mic (iframe reloads via derived src,
       // or the popped stage is rebuilt with the new URL).
+      answerMediaPrompt();
       setMicEnabled(true);
       setMicMuted(false);
       prefsRef.current.micMuted = false;
@@ -4506,6 +4694,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     prefsRef.current.micMuted = next;
     bridgeRef.current?.setMicMuted(next);
   };
+
+  const answerMediaPrompt = useCallback(() => {
+    if (mediaPromptState.answered) return;
+    setMediaPromptState({ answered: true, answeredAt: Date.now() });
+    markMediaPromptAnswered();
+  }, [mediaPromptState.answered]);
 
   const toggleSpeaker = () => {
     if (!channel || channel.mode === "idle") return;
@@ -4559,6 +4753,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         return;
       }
     }
+    if (next) answerMediaPrompt();
     setCamEnabled(next);
     prefsRef.current.camEnabled = next;
     // Inline reload via derived iframeSrc applies videodevice on/off;
@@ -5097,6 +5292,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onShareScreen={desktop ? openScreenShare : undefined}
             screenSharePreview={screenSharePreview}
             onPopOutScreen={desktop && activeScreenShare ? openScreenPopout : null}
+            onDownloadImage={
+              desktop
+                ? (dataUrl, name) => desktop.saveImageAs({ dataUrl, name })
+                : undefined
+            }
             onOpenHotBuild={
               desktop
                 ? (entry) => {
@@ -5251,6 +5451,30 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           </div>
         ) : null}
         </div>
+        {channel &&
+        (channel.mode === "voice" || channel.mode === "video") &&
+        shouldShowMediaPrompt({
+          state: mediaPromptState,
+          channelMode: channel.mode,
+          micEnabled,
+          camEnabled,
+        }) ? (
+          <MediaEnablePrompt
+            channelName={channel.name}
+            mode={channel.mode}
+            micEnabled={micEnabled}
+            camEnabled={camEnabled}
+            onEnableMic={() => {
+              answerMediaPrompt();
+              toggleMic();
+            }}
+            onEnableCam={() => {
+              answerMediaPrompt();
+              toggleCam();
+            }}
+            onDismiss={answerMediaPrompt}
+          />
+        ) : null}
         <ControlBar
           channel={channel}
           micMuted={micMuted}

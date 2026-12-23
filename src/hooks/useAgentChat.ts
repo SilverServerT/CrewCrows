@@ -41,6 +41,15 @@ import type { Session } from "../lib/invite";
 import { prepareLocalGpuFor } from "../lib/localGpu";
 import { loadModelFavorites } from "../lib/modelPrefs";
 
+type AgentDispatchContext = {
+  /** Relay hop count for agent-to-agent chat (bounded by AGENT_JOB_MAX_HOPS). */
+  hops?: number;
+  /** Root requester display name preserved across relay hops. */
+  origin?: string;
+  /** Display name of the agent that relayed the job (for agent-to-agent). */
+  from?: string;
+};
+
 type Args = {
   appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
   refreshConnections: () => void;
@@ -50,6 +59,7 @@ type Args = {
     chainStep?: { agent: string; prompt: string },
     echo?: boolean,
     targetOwner?: string,
+    context?: AgentDispatchContext,
   ) => void;
   setMediaNotice: (notice: string | null) => void;
   channelIdRef: { current: string | null };
@@ -510,70 +520,78 @@ export function useAgentChat({
     [handleModelPickerReply, runModelChatCommand],
   );
 
+  const localAgentConnections = useCallback(
+    () => loadConnections().filter((c) => c.kind === "llm" || c.kind === "agent"),
+    [],
+  );
+
+  const buildAgentDirectory = useCallback(() => {
+    const directory: Array<{
+      agent: string;
+      handle: string;
+      owner: string;
+      online: boolean;
+      local?: boolean;
+    }> = [];
+    const seenAgents = new Set<string>();
+    const addDirectoryAgent = (entry: {
+      agent: string;
+      handle: string;
+      owner: string;
+      online: boolean;
+      local?: boolean;
+    }) => {
+      const key = `${entry.owner.toLowerCase()}\u0000${entry.agent.toLowerCase()}`;
+      if (seenAgents.has(key)) return;
+      seenAgents.add(key);
+      directory.push(entry);
+    };
+    for (const c of localAgentConnections()) {
+      const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
+      const displayName = agentDisplayName(c);
+      const handle = agentHandleFor(c);
+      addDirectoryAgent({
+        agent: displayName,
+        handle,
+        owner: sessionRef.current.displayName,
+        online: av.online,
+        local: true,
+      });
+      // Back-compat alias for the legacy connection label/handle when a
+      // custom AI agent name is set (jobs match both via agentMatchesLabel).
+      const legacyHandle = defaultAgentHandle(c.name);
+      if (
+        displayName.trim().toLowerCase() !== c.name.trim().toLowerCase() &&
+        legacyHandle !== handle
+      ) {
+        addDirectoryAgent({
+          agent: c.name,
+          handle: legacyHandle,
+          owner: sessionRef.current.displayName,
+          online: av.online,
+          local: true,
+        });
+      }
+    }
+    for (const s of sharedAgentsRef.current) {
+      addDirectoryAgent({
+        agent: s.agent,
+        handle: s.handle,
+        owner: s.owner,
+        online: true,
+      });
+    }
+    return directory;
+  }, [localAgentConnections, sessionRef, sharedAgentsRef]);
+
   // Crew-native conversation router: explicit @mentions are exclusive;
   // a plain follow-up within the window goes to the agent that just
   // answered in this channel; otherwise nothing answers (no broadcast).
   const routeChat = useCallback(
     (trimmed: string) => {
       const channelId = channelIdRef.current;
-      const directory: Array<{
-        agent: string;
-        handle: string;
-        owner: string;
-        online: boolean;
-        local?: boolean;
-      }> = [];
-      const seenAgents = new Set<string>();
-      const localAgentConnections = loadConnections().filter(
-        (c) => c.kind === "llm" || c.kind === "agent",
-      );
-      const addDirectoryAgent = (entry: {
-        agent: string;
-        handle: string;
-        owner: string;
-        online: boolean;
-        local?: boolean;
-      }) => {
-        const key = `${entry.owner.toLowerCase()}\u0000${entry.agent.toLowerCase()}`;
-        if (seenAgents.has(key)) return;
-        seenAgents.add(key);
-        directory.push(entry);
-      };
-      for (const c of localAgentConnections) {
-        const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
-        const displayName = agentDisplayName(c);
-        const handle = agentHandleFor(c);
-        addDirectoryAgent({
-          agent: displayName,
-          handle,
-          owner: sessionRef.current.displayName,
-          online: av.online,
-          local: true,
-        });
-        // Back-compat alias for the legacy connection label/handle when a
-        // custom AI agent name is set (jobs match both via agentMatchesLabel).
-        const legacyHandle = defaultAgentHandle(c.name);
-        if (
-          displayName.trim().toLowerCase() !== c.name.trim().toLowerCase() &&
-          legacyHandle !== handle
-        ) {
-          addDirectoryAgent({
-            agent: c.name,
-            handle: legacyHandle,
-            owner: sessionRef.current.displayName,
-            online: av.online,
-            local: true,
-          });
-        }
-      }
-      for (const s of sharedAgentsRef.current) {
-        addDirectoryAgent({
-          agent: s.agent,
-          handle: s.handle,
-          owner: s.owner,
-          online: true,
-        });
-      }
+      const directory = buildAgentDirectory();
+      const localConnections = localAgentConnections();
       let followUpAgent: { agent: string; owner?: string } | undefined;
       if (channelId) {
         const last = lastAgentAnswerRef.current[channelId];
@@ -603,7 +621,7 @@ export function useAgentChat({
         // connection-name mentions still route through the alias above.
         let agent = target.agent;
         if (!target.owner || target.owner === sessionRef.current.displayName) {
-          const local = localAgentConnections.find((c) =>
+          const local = localConnections.find((c) =>
             agentMatchesLabel(c, agent),
           );
           if (local) agent = agentDisplayName(local);
@@ -612,14 +630,112 @@ export function useAgentChat({
       }
     },
     [
+      buildAgentDirectory,
       channelIdRef,
       dispatchAgentJob,
       lastAgentAnswerRef,
+      localAgentConnections,
       sessionRef,
       setMediaNotice,
-      sharedAgentsRef,
     ],
   );
 
-  return { handleLocalModelChat, routeChat };
+  /**
+   * Agent-authored chat relay: only explicit @mentions of known agents
+   * dispatch a job (never follow-ups or defaults), never relays to self,
+   * and the caller enforces the hop limit before calling this. Returns a
+   * short plain-text note for the tool result.
+   */
+  const routeAgentChat = useCallback(
+    (
+      text: string,
+      opts: {
+        hops?: number;
+        origin?: string;
+        channelId?: string;
+        fromAgent?: { name: string; owner: string; handle?: string };
+      } = {},
+    ): { relayed: string[]; note: string } => {
+      const trimmed = (text ?? "").trim();
+      if (!trimmed) return { relayed: [], note: "" };
+      const currentChannelId = channelIdRef.current;
+      if (opts.channelId && opts.channelId !== currentChannelId) {
+        return {
+          relayed: [],
+          note: "Message saved to the origin channel; mention relay skipped because the active room changed.",
+        };
+      }
+      const directory = buildAgentDirectory();
+      const localConnections = localAgentConnections();
+      const route = routeChatMessage({
+        text: trimmed,
+        agents: directory,
+        senderName: sessionRef.current.displayName,
+      });
+      if (route.targets.length === 0) {
+        if (route.reason === "ambiguous-mention") {
+          return {
+            relayed: [],
+            note: "Mention not relayed: several agents match — qualify it as @handle@Owner.",
+          };
+        }
+        if (route.reason === "unknown-mention") {
+          return { relayed: [], note: "Mention not relayed: no agent matches that @handle." };
+        }
+        if (route.reason === "offline") {
+          return { relayed: [], note: "Mention not relayed: that agent is offline." };
+        }
+        return { relayed: [], note: "" };
+      }
+      const relayed: string[] = [];
+      const skipped: string[] = [];
+      for (const target of route.targets) {
+        const isSelf =
+          Boolean(opts.fromAgent) &&
+          typeof target.owner === "string" &&
+          target.owner.toLowerCase() === opts.fromAgent!.owner.toLowerCase() &&
+          target.agent.toLowerCase() === opts.fromAgent!.name.toLowerCase();
+        if (isSelf) {
+          skipped.push(target.agent);
+          continue;
+        }
+        let agent = target.agent;
+        if (!target.owner || target.owner === sessionRef.current.displayName) {
+          const local = localConnections.find((c) => agentMatchesLabel(c, agent));
+          if (local) agent = agentDisplayName(local);
+        }
+        relayed.push(target.owner ? `${agent}@${target.owner}` : agent);
+        const fromLabel = opts.fromAgent?.name
+          ? `Message from agent ${opts.fromAgent.name}${
+              opts.fromAgent.handle ? ` (@${opts.fromAgent.handle})` : ""
+            } (owner ${opts.fromAgent.owner}):`
+          : "";
+        const relayPrompt = fromLabel
+          ? `${fromLabel} ${route.prompt}`
+          : route.prompt;
+        dispatchAgentJob(agent, relayPrompt, undefined, false, target.owner, {
+          ...(typeof opts.hops === "number" ? { hops: opts.hops } : {}),
+          ...(opts.origin ? { origin: opts.origin } : {}),
+          ...(opts.fromAgent?.name ? { from: opts.fromAgent.name } : {}),
+        });
+      }
+      let note = "";
+      if (relayed.length > 0) {
+        note = `Mention relayed to ${relayed.join(", ")}.`;
+      }
+      if (skipped.length > 0) {
+        note += `${note ? " " : ""}Skipped self-mention (${skipped.join(", ")}).`;
+      }
+      return { relayed, note };
+    },
+    [
+      buildAgentDirectory,
+      channelIdRef,
+      dispatchAgentJob,
+      localAgentConnections,
+      sessionRef,
+    ],
+  );
+
+  return { handleLocalModelChat, routeChat, routeAgentChat };
 }
