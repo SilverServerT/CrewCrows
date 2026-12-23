@@ -1,9 +1,19 @@
 export type ChannelMode = "video" | "voice" | "idle" | "code";
 
+export type RoomProject = {
+  repoUrl?: string;
+  defaultBranch?: string;
+  buildCommand?: string;
+  outputDir?: string;
+  verifyCommand?: string;
+  updatedAt?: number;
+};
+
 export type Channel = {
   id: string;
   name: string;
   mode: ChannelMode;
+  project?: RoomProject;
 };
 
 export function parseChannels(raw: string | undefined): Channel[] {

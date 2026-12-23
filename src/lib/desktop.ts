@@ -42,59 +42,76 @@ export type CrewDesktop = {
   openReleases: () => Promise<void>;
   /** Subscribe to validated crew://join/<code> deep-link deliveries. */
   onJoinLink: (handler: (code: string) => void) => () => void;
-  /** Pick+bind this device's local repo clone for a crew (native dialog). */
-  pickProjectRepo: (crewId: string) => Promise<ProjectResult>;
-  /** Read-only status of the bound repo clone, or null when unbound. */
-  getProjectStatus: (crewId: string) => Promise<ProjectResult>;
-  /** Forget the bound repo clone for a crew (touches no files). */
-  unbindProject: (crewId: string) => Promise<ProjectResult>;
-  /** Fetch + ff/rebase the bound clone (explicit user click only). */
-  syncProject: (crewId: string) => Promise<ProjectSyncResult>;
-  /** List local branches of the bound repo clone (read-only). */
-  listProjectBranches: (crewId: string) => Promise<ProjectBranchesResult>;
-  /** Switch the bound clone to an existing local branch. */
+  /** Pick+bind this device's local repo clone for a crew room (native dialog). */
+  pickProjectRepo: (
+    crewId: string,
+    channelId: string,
+  ) => Promise<ProjectResult>;
+  /** Read-only status of the room's bound repo clone, or null when unbound. */
+  getProjectStatus: (
+    crewId: string,
+    channelId: string,
+  ) => Promise<ProjectResult>;
+  /** Forget the room's bound repo clone (touches no files). */
+  unbindProject: (crewId: string, channelId: string) => Promise<ProjectResult>;
+  /** Fetch + ff/rebase the room's bound clone (explicit user click only). */
+  syncProject: (crewId: string, channelId: string) => Promise<ProjectSyncResult>;
+  /** List local branches of the room's bound repo clone (read-only). */
+  listProjectBranches: (
+    crewId: string,
+    channelId: string,
+  ) => Promise<ProjectBranchesResult>;
+  /** Switch the room's bound clone to an existing local branch. */
   switchProjectBranch: (
     crewId: string,
+    channelId: string,
     branch: string,
   ) => Promise<ProjectResult>;
-  /** List remote branches of the bound clone (read-only). */
+  /** List remote branches of the room's bound clone (read-only). */
   listRemoteBranches: (
     crewId: string,
+    channelId: string,
     remote?: string,
   ) => Promise<ProjectRemoteBranchesResult>;
   /** Fetch one branch into refs/remotes/<remote>/<branch> (explicit refspec). */
   fetchRef: (
     crewId: string,
+    channelId: string,
     remote: string,
     branch: string,
   ) => Promise<ProjectFetchRefResult>;
   /** Push one topic branch (never trunk; no force flags). */
   pushTopic: (
     crewId: string,
+    channelId: string,
     remote: string,
     topic: string,
   ) => Promise<ProjectPushTopicResult>;
   /** Diff stat + capped file list between base...head. */
   diffStat: (
     crewId: string,
+    channelId: string,
     base: string,
     head: string,
   ) => Promise<ProjectDiffStatResult>;
   /** Commit list for base..head (capped 50). */
   commitRange: (
     crewId: string,
+    channelId: string,
     base: string,
     head: string,
   ) => Promise<ProjectCommitRangeResult>;
   /** Dry-run merge conflict check without touching the worktree. */
   mergeTreeCheck: (
     crewId: string,
+    channelId: string,
     topic: string,
     trunk: string,
   ) => Promise<ProjectMergeTreeResult>;
   /** Run a local verify argv (no shell); optional ref runs in a scratch worktree. */
   runVerify: (
     crewId: string,
+    channelId: string,
     argv: string[],
     timeoutMs?: number,
     ref?: string,
@@ -102,6 +119,7 @@ export type CrewDesktop = {
   /** Fast-forward-only land of a topic onto remote trunk (no force). */
   landTopic: (
     crewId: string,
+    channelId: string,
     remote: string,
     topic: string,
     trunk: string,
@@ -110,10 +128,44 @@ export type CrewDesktop = {
   /** Delete a merged remote topic branch (ancestor-guarded, never trunk). */
   deleteRemoteBranch: (
     crewId: string,
+    channelId: string,
     remote: string,
     topic: string,
     trunk?: string,
   ) => Promise<ProjectDeleteBranchResult>;
+  /** List files/folders in the room's bound repo (relative safe path). */
+  listProjectFiles: (
+    crewId: string,
+    channelId: string,
+    relPath?: string,
+  ) => Promise<ProjectListFilesResult>;
+  /** Read a text file from the room's bound repo (capped, binary rejected). */
+  readProjectFile: (
+    crewId: string,
+    channelId: string,
+    relPath: string,
+  ) => Promise<ProjectReadFileResult>;
+  /** Atomically write a text file inside the room's bound repo. */
+  writeProjectFile: (
+    crewId: string,
+    channelId: string,
+    relPath: string,
+    content: string,
+  ) => Promise<ProjectWriteFileResult>;
+  /** Run a build argv in the room's bound repo (no shell). */
+  runProjectBuild: (
+    crewId: string,
+    channelId: string,
+    argv: string[],
+    timeoutMs?: number,
+  ) => Promise<ProjectBuildResult>;
+  /** Serve a relative build output folder inside the room's bound repo. */
+  publishProjectBuild: (
+    crewId: string,
+    channelId: string,
+    slug: string,
+    outputDir: string,
+  ) => Promise<HotStartResult>;
   /** Pick this device's build folder for a topic slug (native dialog), serve it. */
   pickHotBuild: (crewId: string, slug: string) => Promise<HotStartResult>;
   /** Serve this device's local replica for a slug (designated/convention dir). */
@@ -121,6 +173,8 @@ export type CrewDesktop = {
     crewId: string,
     slug: string,
     dir?: string,
+    channelId?: string,
+    outputDir?: string,
   ) => Promise<HotStartResult>;
   /** Stop serving a slug's local replica (closes server + watcher). */
   stopHotBuild: (crewId: string, slug: string) => Promise<HotResult>;
@@ -129,6 +183,8 @@ export type CrewDesktop = {
     crewId: string,
     slug: string,
     dir?: string,
+    channelId?: string,
+    outputDir?: string,
   ) => Promise<HotHashResult>;
   /** Designated/active status for a slug (no path, no URL). */
   getHotBuildStatus: (crewId: string, slug: string) => Promise<HotStatus>;
@@ -316,6 +372,48 @@ export type ProjectDeleteBranchResult =
       trunk: string;
       deletedSha: string;
       trunkSha: string;
+    }
+  | ProjectOpFailure;
+
+export type ProjectFileEntry = {
+  /** Repo-relative path using `/` separators. */
+  path: string;
+  type: "file" | "dir";
+};
+
+export type ProjectListFilesResult =
+  | {
+      ok: true;
+      path: string;
+      entries: ProjectFileEntry[];
+      truncated: boolean;
+    }
+  | ProjectOpFailure;
+
+export type ProjectReadFileResult =
+  | {
+      ok: true;
+      path: string;
+      text: string;
+      /** Full file size in bytes (text may be a capped prefix). */
+      bytes: number;
+      truncated: boolean;
+    }
+  | ProjectOpFailure;
+
+export type ProjectWriteFileResult =
+  | { ok: true; path: string; bytes: number }
+  | ProjectOpFailure;
+
+export type ProjectBuildResult =
+  | {
+      ok: true;
+      passed: boolean;
+      exitCode: number | null;
+      timedOut: boolean;
+      durationMs: number;
+      output: string;
+      truncated: boolean;
     }
   | ProjectOpFailure;
 

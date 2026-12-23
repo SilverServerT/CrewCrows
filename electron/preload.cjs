@@ -31,123 +31,201 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   quitAndInstallUpdate: () => ipcRenderer.invoke("update:quitAndInstall"),
   openReleases: () => ipcRenderer.invoke("update:openReleases"),
   onJoinLink: (handler) => on("crew:join-link", handler),
-  /** Pick+bind this device's local repo clone for a crew (native dialog). */
-  pickProjectRepo: (crewId) => ipcRenderer.invoke("project:pick", String(crewId || "")),
-  /** Read-only status of the bound repo clone, or null when unbound. */
-  getProjectStatus: (crewId) =>
-    ipcRenderer.invoke("project:status", String(crewId || "")),
-  /** Forget the bound repo clone for a crew (touches no files). */
-  unbindProject: (crewId) =>
-    ipcRenderer.invoke("project:unbind", String(crewId || "")),
-  /** Fetch + ff/rebase the bound clone (explicit user click only). */
-  syncProject: (crewId) =>
-    ipcRenderer.invoke("project:sync", String(crewId || "")),
-  /** List local branches of the bound repo clone (read-only). */
-  listProjectBranches: (crewId) =>
-    ipcRenderer.invoke("project:branches", String(crewId || "")),
-  /** Switch the bound clone to an existing local branch. */
-  switchProjectBranch: (crewId, branch) =>
+  /** Pick+bind this device's local repo clone for a crew room (native dialog). */
+  pickProjectRepo: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "project:pick",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
+  /** Read-only status of the room's bound repo clone, or null when unbound. */
+  getProjectStatus: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "project:status",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
+  /** Forget the room's bound repo clone (touches no files). */
+  unbindProject: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "project:unbind",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
+  /** Fetch + ff/rebase the room's bound clone (explicit user click only). */
+  syncProject: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "project:sync",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
+  /** List local branches of the room's bound repo clone (read-only). */
+  listProjectBranches: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "project:branches",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
+  /** Switch the room's bound clone to an existing local branch. */
+  switchProjectBranch: (crewId, channelId, branch) =>
     ipcRenderer.invoke(
       "project:switch",
       String(crewId || ""),
+      String(channelId || ""),
       String(branch || ""),
     ),
-  /** List remote branches of the bound clone (read-only). */
-  listRemoteBranches: (crewId, remote) =>
+  /** List remote branches of the room's bound clone (read-only). */
+  listRemoteBranches: (crewId, channelId, remote) =>
     ipcRenderer.invoke(
       "project:remote-branches",
       String(crewId || ""),
+      String(channelId || ""),
       typeof remote === "string" && remote ? remote : "origin",
     ),
   /** Fetch one branch into refs/remotes/<remote>/<branch> (explicit refspec). */
-  fetchRef: (crewId, remote, branch) =>
+  fetchRef: (crewId, channelId, remote, branch) =>
     ipcRenderer.invoke(
       "project:fetch-ref",
       String(crewId || ""),
+      String(channelId || ""),
       String(remote || ""),
       String(branch || ""),
     ),
   /** Push one topic branch (never trunk; no force). */
-  pushTopic: (crewId, remote, topic) =>
+  pushTopic: (crewId, channelId, remote, topic) =>
     ipcRenderer.invoke(
       "project:push-topic",
       String(crewId || ""),
+      String(channelId || ""),
       String(remote || ""),
       String(topic || ""),
     ),
   /** Diff stat + capped file list between base...head. */
-  diffStat: (crewId, base, head) =>
+  diffStat: (crewId, channelId, base, head) =>
     ipcRenderer.invoke(
       "project:diff-stat",
       String(crewId || ""),
+      String(channelId || ""),
       String(base || ""),
       String(head || ""),
     ),
   /** Commit list for base..head (capped 50). */
-  commitRange: (crewId, base, head) =>
+  commitRange: (crewId, channelId, base, head) =>
     ipcRenderer.invoke(
       "project:commit-range",
       String(crewId || ""),
+      String(channelId || ""),
       String(base || ""),
       String(head || ""),
     ),
   /** Dry-run merge conflict check without touching the worktree. */
-  mergeTreeCheck: (crewId, topic, trunk) =>
+  mergeTreeCheck: (crewId, channelId, topic, trunk) =>
     ipcRenderer.invoke(
       "project:merge-tree-check",
       String(crewId || ""),
+      String(channelId || ""),
       String(topic || ""),
       String(trunk || ""),
     ),
   /** Run a local verify argv (no shell); optional ref runs in a scratch worktree. */
-  runVerify: (crewId, argv, timeoutMs, ref) =>
+  runVerify: (crewId, channelId, argv, timeoutMs, ref) =>
     ipcRenderer.invoke(
       "project:run-verify",
       String(crewId || ""),
+      String(channelId || ""),
       Array.isArray(argv) ? argv : null,
       typeof timeoutMs === "number" ? timeoutMs : null,
       typeof ref === "string" ? ref : "",
     ),
   /** Fast-forward-only land of a topic onto remote trunk (no force). */
-  landTopic: (crewId, remote, topic, trunk, expectedHead) =>
+  landTopic: (crewId, channelId, remote, topic, trunk, expectedHead) =>
     ipcRenderer.invoke(
       "project:land",
       String(crewId || ""),
+      String(channelId || ""),
       String(remote || ""),
       String(topic || ""),
       String(trunk || ""),
       typeof expectedHead === "string" ? expectedHead : "",
     ),
   /** Delete a merged remote topic branch (ancestor-guarded, never trunk). */
-  deleteRemoteBranch: (crewId, remote, topic, trunk) =>
+  deleteRemoteBranch: (crewId, channelId, remote, topic, trunk) =>
     ipcRenderer.invoke(
       "project:delete-remote-branch",
       String(crewId || ""),
+      String(channelId || ""),
       String(remote || ""),
       String(topic || ""),
       typeof trunk === "string" ? trunk : "",
+    ),
+  /** List files/folders in the room's bound repo (relative safe path). */
+  listProjectFiles: (crewId, channelId, relPath) =>
+    ipcRenderer.invoke(
+      "project:list-files",
+      String(crewId || ""),
+      String(channelId || ""),
+      typeof relPath === "string" ? relPath : "",
+    ),
+  /** Read a text file from the room's bound repo (capped, binary rejected). */
+  readProjectFile: (crewId, channelId, relPath) =>
+    ipcRenderer.invoke(
+      "project:read-file",
+      String(crewId || ""),
+      String(channelId || ""),
+      String(relPath || ""),
+    ),
+  /** Atomically write a text file inside the room's bound repo. */
+  writeProjectFile: (crewId, channelId, relPath, content) =>
+    ipcRenderer.invoke(
+      "project:write-file",
+      String(crewId || ""),
+      String(channelId || ""),
+      String(relPath || ""),
+      typeof content === "string" ? content : "",
+    ),
+  /** Run a build argv in the room's bound repo (no shell). */
+  runProjectBuild: (crewId, channelId, argv, timeoutMs) =>
+    ipcRenderer.invoke(
+      "project:run-build",
+      String(crewId || ""),
+      String(channelId || ""),
+      Array.isArray(argv) ? argv : null,
+      typeof timeoutMs === "number" ? timeoutMs : null,
+    ),
+  /** Serve a relative build output folder inside the room's bound repo. */
+  publishProjectBuild: (crewId, channelId, slug, outputDir) =>
+    ipcRenderer.invoke(
+      "project:publish-build",
+      String(crewId || ""),
+      String(channelId || ""),
+      String(slug || ""),
+      typeof outputDir === "string" ? outputDir : "",
     ),
   /** Pick+serve this device's build folder for a topic slug (native dialog). */
   pickHotBuild: (crewId, slug) =>
     ipcRenderer.invoke("hotload:pick", String(crewId || ""), String(slug || "")),
   /** Serve this device's local replica for a slug (designated/convention dir). */
-  startHotBuild: (crewId, slug, dir) =>
+  startHotBuild: (crewId, slug, dir, channelId, outputDir) =>
     ipcRenderer.invoke(
       "hotload:start",
       String(crewId || ""),
       String(slug || ""),
       typeof dir === "string" && dir ? dir : "",
+      String(channelId || ""),
+      String(outputDir || ""),
     ),
   /** Stop serving a slug's local replica (closes server + watcher). */
   stopHotBuild: (crewId, slug) =>
     ipcRenderer.invoke("hotload:stop", String(crewId || ""), String(slug || "")),
   /** Content-hash buildId of this device's local replica for a slug. */
-  hashHotBuild: (crewId, slug, dir) =>
+  hashHotBuild: (crewId, slug, dir, channelId, outputDir) =>
     ipcRenderer.invoke(
       "hotload:hash",
       String(crewId || ""),
       String(slug || ""),
       typeof dir === "string" && dir ? dir : "",
+      String(channelId || ""),
+      String(outputDir || ""),
     ),
   /** Designated/active status for a slug (no path, no URL). */
   getHotBuildStatus: (crewId, slug) =>

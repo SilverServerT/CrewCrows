@@ -5,6 +5,7 @@ import {
   isConnectionRunnable,
   openAiCompatChatUrl,
   runAgentJobForConnection,
+  type AgentToolset,
 } from "./agentRunner";
 import { templateById, type ConnectionTemplate } from "./connectionTemplates";
 import type { ConnectionEntry } from "./connections";
@@ -601,6 +602,39 @@ function stdioMcpConnection(): ConnectionEntry {
   };
 }
 
+function builtinToolset(
+  tools: Array<{
+    name: string;
+    description?: string;
+    inputSchema?: Record<string, unknown>;
+  }>,
+  onCall: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => Promise<string> | string,
+) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const toolset: AgentToolset = {
+    definitions: tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description ?? `${tool.name} builtin tool`,
+      inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
+      server: "builtin",
+      originalName: tool.name,
+    })),
+    warnings: [],
+    callTool: async (name, args) => {
+      const safeArgs =
+        args && typeof args === "object" && !Array.isArray(args)
+          ? (args as Record<string, unknown>)
+          : {};
+      calls.push({ name, args: safeArgs });
+      return await onCall(name, safeArgs);
+    },
+  };
+  return { toolset, calls };
+}
+
 function toolMcpDeps(tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>, onCall: (name: string, args: Record<string, unknown>) => Promise<{ ok: true; text: string } | { ok: false; error: string }>) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   return {
@@ -1028,5 +1062,380 @@ describe("runAgentJobForConnection: MCP tool-use loop (Anthropic)", () => {
     for (const call of mcp.calls) {
       expect(call.args).toEqual({});
     }
+  });
+});
+
+describe("runAgentJobForConnection: Ollama tool use", () => {
+  it("sends one tool-less request and returns content", async () => {
+    const { fetchFn, calls } = makeFetch(() =>
+      jsonResponse(200, { message: { content: "plain answer" } }),
+    );
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "http://localhost:11434/",
+          model: "qwen3:8b",
+          templateId: "ollama",
+        }),
+        prompt: "hi",
+      },
+      { fetchFn },
+    );
+    expect(text).toBe("plain answer");
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("tools");
+    expect(body).toEqual({
+      model: "qwen3:8b",
+      stream: false,
+      think: false,
+      messages: [{ role: "user", content: "hi" }],
+    });
+  });
+
+  it("runs a builtin tool loop and returns the final answer", async () => {
+    const responses = [
+      jsonResponse(200, {
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              function: {
+                name: "repo_status",
+                arguments: { verbose: true },
+              },
+            },
+          ],
+        },
+      }),
+      jsonResponse(200, {
+        message: { role: "assistant", content: "All clean" },
+      }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const builtin = builtinToolset(
+      [
+        {
+          name: "repo_status",
+          description: "Show repo status",
+          inputSchema: {
+            type: "object",
+            properties: { verbose: { type: "boolean" } },
+          },
+        },
+      ],
+      async (_name, args) => `status verbose=${String(args.verbose)}`,
+    );
+
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "http://localhost:11434",
+          model: "qwen3:8b",
+          templateId: "ollama",
+        }),
+        prompt: "check repo",
+      },
+      { fetchFn, builtinTools: builtin.toolset },
+    );
+
+    expect(text).toBe("All clean");
+    expect(calls).toHaveLength(2);
+    expect(builtin.calls).toEqual([
+      { name: "repo_status", args: { verbose: true } },
+    ]);
+    const firstBody = JSON.parse(String(calls[0]?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(firstBody.tools).toEqual([
+      {
+        type: "function",
+        function: {
+          name: "repo_status",
+          description: "Show repo status",
+          parameters: {
+            type: "object",
+            properties: { verbose: { type: "boolean" } },
+          },
+        },
+      },
+    ]);
+    expect(firstBody).not.toHaveProperty("tool_choice");
+
+    const secondBody = JSON.parse(String(calls[1]?.body)) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    const assistant = secondBody.messages.find((m) => m.role === "assistant");
+    expect(assistant?.tool_calls).toEqual([
+      {
+        type: "function",
+        function: { name: "repo_status", arguments: { verbose: true } },
+      },
+    ]);
+    const toolMessage = secondBody.messages.find((m) => m.role === "tool");
+    expect(toolMessage).toEqual({
+      role: "tool",
+      content: "status verbose=true",
+    });
+  });
+
+  it("merges builtin and MCP tools with unique names and routes each call", async () => {
+    const responses = [
+      jsonResponse(200, {
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            { function: { name: "repo_status", arguments: "{}" } },
+            { function: { name: "search", arguments: '{"q":"cats"}' } },
+            { function: { name: "Mock_MCP_repo_status", arguments: {} } },
+          ],
+        },
+      }),
+      jsonResponse(200, {
+        message: { role: "assistant", content: "merged done" },
+      }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const builtin = builtinToolset(
+      [
+        {
+          name: "repo_status",
+          description: "Builtin repo status",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      async () => "builtin clean",
+    );
+    const mcp = toolMcpDeps(
+      [
+        {
+          name: "search",
+          description: "Search docs",
+          inputSchema: { type: "object", properties: { q: { type: "string" } } },
+        },
+        {
+          name: "repo_status",
+          description: "MCP repo status",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      async (name, args) => ({
+        ok: true,
+        text: `mcp ${name} ${JSON.stringify(args)}`,
+      }),
+    );
+
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "http://localhost:11434",
+          model: "qwen3:8b",
+          templateId: "ollama",
+        }),
+        prompt: "check everything",
+      },
+      {
+        fetchFn,
+        builtinTools: builtin.toolset,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
+    );
+
+    expect(text).toBe("merged done");
+    expect(calls).toHaveLength(2);
+    expect(builtin.calls).toEqual([
+      { name: "repo_status", args: {} },
+    ]);
+    expect(mcp.calls).toEqual([
+      { name: "search", args: { q: "cats" } },
+      { name: "repo_status", args: {} },
+    ]);
+
+    const firstBody = JSON.parse(String(calls[0]?.body)) as {
+      tools: Array<{ function: { name: string; description: string } }>;
+    };
+    const names = firstBody.tools.map((tool) => tool.function.name);
+    expect(names).toEqual(["repo_status", "search", "Mock_MCP_repo_status"]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(firstBody.tools[0]?.function.description).toBe("Builtin repo status");
+    expect(firstBody.tools[2]?.function.description).toBe("MCP repo status");
+
+    const secondBody = JSON.parse(String(calls[1]?.body)) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    const toolMessages = secondBody.messages.filter((m) => m.role === "tool");
+    expect(toolMessages.map((m) => m.content)).toEqual([
+      "builtin clean",
+      'mcp search {"q":"cats"}',
+      "mcp repo_status {}",
+    ]);
+  });
+
+  it("tolerates malformed and unknown tool calls and still answers", async () => {
+    const responses = [
+      jsonResponse(200, {
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            { function: { name: "does_not_exist", arguments: "" } },
+            { function: { name: "repo_status", arguments: "{not json" } },
+            { not_a_function: true },
+          ],
+        },
+      }),
+      jsonResponse(200, { message: { content: "recovered" } }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const builtin = builtinToolset(
+      [{ name: "repo_status" }],
+      async () => {
+        throw new Error("repo boom");
+      },
+    );
+    const mcp = toolMcpDeps([{ name: "search" }], async () => ({
+      ok: true,
+      text: "unused",
+    }));
+
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "http://localhost:11434",
+          model: "qwen3:8b",
+          templateId: "ollama",
+        }),
+        prompt: "try broken calls",
+      },
+      {
+        fetchFn,
+        builtinTools: builtin.toolset,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
+    );
+
+    expect(text).toBe("recovered");
+    expect(builtin.calls).toEqual([{ name: "repo_status", args: {} }]);
+    const secondBody = JSON.parse(String(calls[1]?.body)) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    const toolMessages = secondBody.messages.filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(3);
+    for (const message of toolMessages) {
+      expect(String(message.content)).toMatch(/^Error:/);
+    }
+    expect(String(toolMessages[0]?.content)).toContain("unknown tool");
+    expect(toolMessages[1]?.content).toBe("Error: repo boom");
+    expect(String(toolMessages[2]?.content)).toContain("unknown tool");
+  });
+
+  it("returns the tool call limit text to the model once the cap is reached", async () => {
+    const responses = [
+      jsonResponse(200, {
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: Array.from({ length: 9 }, () => ({
+            function: { name: "ping", arguments: "{}" },
+          })),
+        },
+      }),
+      jsonResponse(200, { message: { content: "done after limit" } }),
+    ];
+    let index = 0;
+    const { fetchFn, calls } = makeFetch(
+      () => responses[Math.min(index++, responses.length - 1)]!,
+    );
+    const builtin = builtinToolset([{ name: "ping" }], async () => "pong");
+
+    const text = await runAgentJobForConnection(
+      {
+        connection: conn({
+          url: "http://localhost:11434",
+          model: "qwen3:8b",
+          templateId: "ollama",
+        }),
+        prompt: "many calls",
+      },
+      { fetchFn, builtinTools: builtin.toolset },
+    );
+
+    expect(text).toBe("done after limit");
+    expect(calls).toHaveLength(2);
+    expect(builtin.calls).toHaveLength(8);
+    const secondBody = JSON.parse(String(calls[1]?.body)) as {
+      messages: Array<Record<string, unknown>>;
+    };
+    const toolMessages = secondBody.messages.filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(9);
+    expect(toolMessages[8]?.content).toBe(
+      "Error: tool call limit reached (8).",
+    );
+  });
+
+  it("caps the loop at 5 iterations and 8 total calls across builtin and MCP", async () => {
+    const { fetchFn, calls } = makeFetch(() => {
+      return jsonResponse(200, {
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              function: { name: "builtin_ping", arguments: "{}" },
+            },
+            {
+              function: { name: "mcp_ping", arguments: "{}" },
+            },
+          ],
+        },
+      });
+    });
+    const builtin = builtinToolset(
+      [{ name: "builtin_ping" }],
+      async () => "builtin pong",
+    );
+    const mcp = toolMcpDeps([{ name: "mcp_ping" }], async () => ({
+      ok: true,
+      text: "mcp pong",
+    }));
+
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: conn({
+            url: "http://localhost:11434",
+            model: "qwen3:8b",
+            templateId: "ollama",
+          }),
+          prompt: "loop forever",
+        },
+        {
+          fetchFn,
+          builtinTools: builtin.toolset,
+          mcpConnections: [{ connection: stdioMcpConnection() }],
+          mcpToolDeps: mcp.deps,
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "empty",
+      message: "The agent didn't finish an answer within the tool-call limit.",
+    });
+    expect(calls).toHaveLength(5);
+    expect(builtin.calls).toHaveLength(4);
+    expect(mcp.calls).toHaveLength(4);
   });
 });

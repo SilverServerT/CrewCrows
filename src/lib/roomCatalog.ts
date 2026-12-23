@@ -1,0 +1,193 @@
+import type { Channel, ChannelMode, RoomProject } from "../config";
+import { parseRoomProject } from "./roomProject";
+
+export type RoomCatalogEntry = {
+  id: string;
+  name: string;
+  mode: ChannelMode;
+  project?: RoomProject;
+};
+
+export type CrewRoomCatalog = {
+  from: string;
+  ts: number;
+  rooms: RoomCatalogEntry[];
+};
+
+const FROM_MAX_LENGTH = 80;
+const MAX_ROOMS = 64;
+const ROOM_ID_MAX_LENGTH = 64;
+const ROOM_NAME_MAX_LENGTH = 80;
+
+function cleanFrom(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isChannelMode(value: unknown): value is ChannelMode {
+  return (
+    value === "video" ||
+    value === "voice" ||
+    value === "idle" ||
+    value === "code"
+  );
+}
+
+function parseRoomEntry(value: unknown): RoomCatalogEntry | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const e = value as Record<string, unknown>;
+  if (typeof e.id !== "string" || typeof e.name !== "string") return null;
+  const id = e.id.trim();
+  const name = e.name.trim();
+  if (!id || id.length > ROOM_ID_MAX_LENGTH) return null;
+  if (!name || name.length > ROOM_NAME_MAX_LENGTH) return null;
+  if (!isChannelMode(e.mode)) return null;
+  const project = parseRoomProject(e.project);
+  return {
+    id,
+    name,
+    mode: e.mode,
+    ...(project ? { project } : {}),
+  };
+}
+
+function parseTs(value: unknown): number | undefined {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value <= 0
+  ) {
+    return undefined;
+  }
+  return Math.floor(value);
+}
+
+function unwrap(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  const obj = value as Record<string, unknown>;
+  for (const wrapper of ["dataReceived", "sendData"] as const) {
+    const nested = obj[wrapper];
+    if (nested && typeof nested === "object") {
+      const inner = (nested as Record<string, unknown>).crewRooms;
+      if (inner !== undefined) return inner;
+    }
+  }
+  if (obj.crewRooms !== undefined) return obj.crewRooms;
+  return value;
+}
+
+export function buildCrewRoomCatalog(input: {
+  from: string;
+  ts?: number;
+  rooms: RoomCatalogEntry[];
+}): CrewRoomCatalog | null {
+  if (!input || typeof input !== "object") return null;
+  const from = cleanFrom(input.from);
+  if (!from || from.length > FROM_MAX_LENGTH) return null;
+  const ts =
+    input.ts === undefined ? Date.now() : parseTs(input.ts);
+  if (ts === undefined) return null;
+  if (!Array.isArray(input.rooms)) return null;
+  if (input.rooms.length === 0 || input.rooms.length > MAX_ROOMS) return null;
+  const seen = new Set<string>();
+  const rooms: RoomCatalogEntry[] = [];
+  for (const raw of input.rooms) {
+    const entry = parseRoomEntry(raw);
+    if (!entry || seen.has(entry.id)) return null;
+    seen.add(entry.id);
+    rooms.push(entry);
+  }
+  return { from, ts, rooms };
+}
+
+export function parseCrewRoomCatalog(value: unknown): CrewRoomCatalog | null {
+  const entry = unwrap(value);
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const e = entry as Record<string, unknown>;
+  const from = cleanFrom(e.from);
+  if (!from || from.length > FROM_MAX_LENGTH) return null;
+  const ts = parseTs(e.ts);
+  if (ts === undefined) return null;
+  if (!Array.isArray(e.rooms)) return null;
+  const seen = new Set<string>();
+  const rooms: RoomCatalogEntry[] = [];
+  for (const raw of e.rooms) {
+    if (rooms.length >= MAX_ROOMS) break;
+    const room = parseRoomEntry(raw);
+    if (!room || seen.has(room.id)) continue;
+    seen.add(room.id);
+    rooms.push(room);
+  }
+  if (rooms.length === 0) return null;
+  return { from, ts, rooms };
+}
+
+function newerProject(
+  local: RoomProject | undefined,
+  incoming: RoomProject,
+): boolean {
+  const incomingTs = incoming.updatedAt;
+  if (typeof incomingTs !== "number") return false;
+  const localTs = local?.updatedAt;
+  if (typeof localTs !== "number") return true;
+  return incomingTs > localTs;
+}
+
+export function mergeRoomCatalog(
+  local: { channels: Channel[]; customChannels: Channel[] },
+  catalog: CrewRoomCatalog,
+): { channels: Channel[]; customChannels: Channel[]; changed: boolean } {
+  let channels = local.channels;
+  let customChannels = local.customChannels;
+  let channelsCopied = false;
+  let customCopied = false;
+  let changed = false;
+
+  const findRoom = (
+    id: string,
+  ): { list: "channels" | "custom"; index: number } | null => {
+    const ci = channels.findIndex((c) => c.id === id);
+    if (ci >= 0) return { list: "channels", index: ci };
+    const ui = customChannels.findIndex((c) => c.id === id);
+    if (ui >= 0) return { list: "custom", index: ui };
+    return null;
+  };
+
+  for (const room of catalog.rooms) {
+    const found = findRoom(room.id);
+    if (found) {
+      if (!room.project) continue;
+      const list = found.list === "channels" ? channels : customChannels;
+      const existing = list[found.index];
+      if (!existing || !newerProject(existing.project, room.project)) continue;
+      const updated: Channel = { ...existing, project: room.project };
+      if (found.list === "channels") {
+        if (!channelsCopied) {
+          channels = [...channels];
+          channelsCopied = true;
+        }
+        channels[found.index] = updated;
+      } else {
+        if (!customCopied) {
+          customChannels = [...customChannels];
+          customCopied = true;
+        }
+        customChannels[found.index] = updated;
+      }
+      changed = true;
+      continue;
+    }
+    if (!customCopied) {
+      customChannels = [...customChannels];
+      customCopied = true;
+    }
+    customChannels.push({
+      id: room.id,
+      name: room.name,
+      mode: room.mode,
+      ...(room.project ? { project: room.project } : {}),
+    });
+    changed = true;
+  }
+
+  return { channels, customChannels, changed };
+}

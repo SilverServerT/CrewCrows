@@ -73,8 +73,13 @@ send its own generation to the crew with the `send_image` whisper/MCP tool.
 
 - **Friends & game night** — General for text, Voice for hanging out, AFK for
   lurkers, and a custom Game Night room that can be rotated when the invite leaks.
-- **A tiny dev team** — a `code` room with LivePanel preview, hotload build
-  cards, and git bind/sync/landing safety rails on each device.
+- **A tiny dev team** — every `code` room can be its own **build room** bound
+  to any GitHub/Git repo (one repo per room, its own branch/build/verify
+  settings). Shared AI agents can read the owner's clone — and, if the owner
+  opts in, write files and run the room's build command — then **Build &
+  publish** runs the build and drops a live, hot-swapping build card into
+  chat. Participants work on their own clones and land through the
+  verify/conflict-check gate.
 - **AI-assisted brainstorming** — shared agents answer in chat, speak replies
   aloud (owner-only or into the voice room), and generate images.
 - **An AI hub** — external agents (Home Assistant, OpenCode, scripts) can send
@@ -87,7 +92,10 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 - **Chat agents** — Ollama / LM Studio / vLLM, OpenAI-compatible, Anthropic,
   OpenCode, and MCP servers. Agents are room members with `@handle` + AI badge,
   owner-aware routing (`@handle@Owner`), shared execution on the owner's device,
-  and chat model switching (`@ollama models`, `@ollama use <model>`).
+  and chat model switching (`@ollama models`, `@ollama use <model>`). Enabled MCP
+  servers become LLM tools for every runnable adapter (including Ollama), and
+  in build rooms the owner can opt in to built-in repo tools (`repo_status`,
+  `repo_list`, `repo_read`, plus `repo_write` / `repo_build` when enabled).
 - **AI speech** — owner-only ElevenLabs text-to-speech; click 🔊 on any message,
   or enable “Speak replies publicly in the voice room” for shared agents.
 - **Whisper intake** — a token-gated LAN endpoint or cloud Cloudflare Worker
@@ -139,8 +147,9 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
 
 ### Power tools
 
-- **Code channels & git** — LivePanel preview, hotload build cards, project bind
-  + git sync/landing safety rails
+- **Build rooms & git** — per-room project config (repo URL, branch, build /
+  verify command, static output dir), per-room local clone bind, build &
+  publish to hotload cards, LivePanel preview, and git sync/landing safety rails
 - **Connections panel** — device-local endpoints for LLM/agent/MCP/image/TTS
   providers with sealed local secrets, manual Test / Fetch models / probe, and
   JSON export for your own tooling
@@ -161,6 +170,11 @@ Bring your own connections — nothing is contacted until you click Test/Ask:
   local key, sealed with Electron `safeStorage` when an OS keyring is available
   (plaintext fallback where OS encryption is unavailable or sealing fails); they
   never appear in Connections exports, invites, or logs.
+- **Repos and commands stay under your control.** Room project configs (repo URL,
+  build/verify commands) sync as room metadata, but the clone path lives only in
+  the main process and commands only ever run on the device whose owner
+  explicitly enabled agent access / approved the build. Peer announcements can
+  never execute anything on your machine.
 - **WebRTC mesh:** calls are peer-to-peer via VDO.Ninja's signalling —
   participants in a small trusted group can see each other's IP addresses, as
   with any WebRTC call. Keep groups small and trusted.

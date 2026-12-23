@@ -14,10 +14,14 @@ import {
 import type { ConnectionSecret } from "./connectionSecrets";
 import { agentRequest, type AgentTransportDeps } from "./agentTransport";
 import {
+  AGENT_TOOL_NAME_MAX_LENGTH,
   MAX_AGENT_TOOL_CALLS,
+  MAX_AGENT_TOOLS,
   collectAgentTools,
+  sanitizeAgentToolName,
   type AgentMcpServer,
   type AgentToolDeps,
+  type AgentToolDefinition,
   type AgentToolset,
 } from "./agentTools";
 import {
@@ -65,6 +69,8 @@ export type RunAgentJobForConnectionDeps = AgentTransportDeps & {
   mcpConnections?: AgentMcpServer[];
   /** Transport/stdio/limits overrides for MCP tool listing and calls. */
   mcpToolDeps?: AgentToolDeps;
+  /** Built-in tools exposed alongside MCP tools. */
+  builtinTools?: AgentToolset;
 };
 
 export const OPENAI_COMPAT_TIMEOUT_MS = 120_000;
@@ -201,6 +207,7 @@ async function runOllamaAdapter(
   secret: ConnectionSecret | undefined,
   prompt: string,
   deps: RunAgentJobForConnectionDeps,
+  toolset?: AgentToolset,
 ): Promise<string> {
   const model = requireModel(connection);
   const base = connection.url.replace(/\/+$/, "");
@@ -208,28 +215,97 @@ async function runOllamaAdapter(
     "content-type": "application/json",
     ...templateAuthHeaders(template, secret),
   };
-  const res = await agentRequest(
-    {
-      url: `${base}/api/chat`,
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model,
-        stream: false,
-        think: false,
-        messages: [{ role: "user", content: prompt }],
-      }),
-      timeoutMs: deps.timeoutMs ?? AGENT_EXEC_TIMEOUT_MS,
-    },
-    deps,
+  const hasTools = Boolean(toolset && toolset.definitions.length > 0);
+  const tools = toolset?.definitions ?? [];
+  const messages: Array<Record<string, unknown>> = hasTools
+    ? [
+        { role: "system", content: TOOL_SYSTEM_PROMPT },
+        { role: "user", content: prompt },
+      ]
+    : [{ role: "user", content: prompt }];
+  let totalToolCalls = 0;
+
+  for (let iteration = 0; iteration < MAX_AGENT_TOOL_ITERATIONS; iteration += 1) {
+    const body: Record<string, unknown> = {
+      model,
+      stream: false,
+      think: false,
+      messages,
+    };
+    if (hasTools) {
+      body.tools = tools.map((tool) => ({
+        type: "function",
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.inputSchema,
+        },
+      }));
+    }
+    const res = await agentRequest(
+      {
+        url: `${base}/api/chat`,
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        timeoutMs: deps.timeoutMs ?? AGENT_EXEC_TIMEOUT_MS,
+      },
+      deps,
+    );
+    if (res.status < 200 || res.status >= 300) throwHttpError(res.status);
+    const data = tryParseJson(res.bodyText);
+    if (!isRecord(data)) throw badResponse();
+    const message = isRecord(data.message) ? data.message : null;
+
+    const rawToolCalls = Array.isArray(message?.tool_calls)
+      ? message.tool_calls
+      : [];
+    const toolCalls = rawToolCalls.map((rawCall) => {
+      const call = isRecord(rawCall) ? rawCall : {};
+      const fn = isRecord(call.function) ? call.function : {};
+      const name =
+        typeof fn.name === "string" && fn.name.trim()
+          ? fn.name.trim()
+          : "unknown_tool";
+      return {
+        name,
+        args: parseToolArguments(fn.arguments),
+      };
+    });
+
+    if (hasTools && toolset && toolCalls.length > 0) {
+      messages.push({
+        role: "assistant",
+        content: typeof message?.content === "string" ? message.content : "",
+        tool_calls: toolCalls.map((call) => ({
+          type: "function",
+          function: {
+            name: call.name,
+            arguments: call.args,
+          },
+        })),
+      });
+      for (const call of toolCalls) {
+        let resultText: string;
+        if (totalToolCalls >= MAX_AGENT_TOOL_CALLS) {
+          resultText = toolLimitText();
+        } else {
+          totalToolCalls += 1;
+          resultText = await executeToolSafely(toolset, call.name, call.args);
+        }
+        messages.push({ role: "tool", content: resultText });
+      }
+      continue;
+    }
+
+    const content = message?.content;
+    if (typeof content !== "string" || !content.trim()) throw emptyAnswer();
+    return content;
+  }
+  throw new AgentExecError(
+    "empty",
+    "The agent didn't finish an answer within the tool-call limit.",
   );
-  if (res.status < 200 || res.status >= 300) throwHttpError(res.status);
-  const data = tryParseJson(res.bodyText);
-  if (!isRecord(data)) throw badResponse();
-  const message = isRecord(data.message) ? data.message : null;
-  const content = message?.content;
-  if (typeof content !== "string" || !content.trim()) throw emptyAnswer();
-  return content;
 }
 
 const TOOL_SYSTEM_PROMPT =
@@ -283,27 +359,129 @@ function toolLimitText(): string {
   return `Error: tool call limit reached (${MAX_AGENT_TOOL_CALLS}).`;
 }
 
+function fitToolNameWithSuffix(base: string, suffix: string): string {
+  const maxBase = Math.max(1, AGENT_TOOL_NAME_MAX_LENGTH - suffix.length);
+  return `${base.slice(0, maxBase)}${suffix}`;
+}
+
+function uniqueMergedToolName(
+  originalName: string,
+  serverName: string,
+  taken: Set<string>,
+): string {
+  const base = sanitizeAgentToolName(originalName);
+  if (!taken.has(base)) return base;
+  const serverSlug = sanitizeAgentToolName(serverName).slice(0, 24);
+  const prefixedBase = fitToolNameWithSuffix(`${serverSlug}_${base}`, "");
+  if (prefixedBase && !taken.has(prefixedBase)) return prefixedBase;
+  for (let n = 2; n < 10_000; n += 1) {
+    const candidate = fitToolNameWithSuffix(prefixedBase || base, `_${n}`);
+    if (!taken.has(candidate)) return candidate;
+  }
+  return fitToolNameWithSuffix("tool", `_${taken.size}`);
+}
+
 async function collectJobToolset(
   deps: RunAgentJobForConnectionDeps,
 ): Promise<AgentToolset | undefined> {
+  const builtin = deps.builtinTools;
   const servers = deps.mcpConnections;
-  if (!Array.isArray(servers) || servers.length === 0) return undefined;
-  const explicit = deps.mcpToolDeps ?? {};
-  const toolDeps: AgentToolDeps = {
-    ...explicit,
-    ...(explicit.netFetchFn ?? deps.netFetchFn
-      ? { netFetchFn: explicit.netFetchFn ?? deps.netFetchFn }
-      : {}),
-    ...(explicit.fetchFn ?? deps.fetchFn
-      ? { fetchFn: explicit.fetchFn ?? deps.fetchFn }
-      : {}),
-  };
-  try {
-    const toolset = await collectAgentTools(servers, toolDeps);
-    return toolset.definitions.length > 0 ? toolset : undefined;
-  } catch {
-    return undefined;
+  const hasServers = Array.isArray(servers) && servers.length > 0;
+  const builtinDefinitions = builtin?.definitions ?? [];
+  const hasBuiltin = builtinDefinitions.length > 0;
+
+  if (!hasServers) {
+    if (!builtin || !hasBuiltin) return undefined;
+    if (builtinDefinitions.length <= MAX_AGENT_TOOLS) return builtin;
   }
+
+  let mcpToolset: AgentToolset | undefined;
+  if (hasServers) {
+    const explicit = deps.mcpToolDeps ?? {};
+    const toolDeps: AgentToolDeps = {
+      ...explicit,
+      ...(explicit.netFetchFn ?? deps.netFetchFn
+        ? { netFetchFn: explicit.netFetchFn ?? deps.netFetchFn }
+        : {}),
+      ...(explicit.fetchFn ?? deps.fetchFn
+        ? { fetchFn: explicit.fetchFn ?? deps.fetchFn }
+        : {}),
+    };
+    try {
+      mcpToolset = await collectAgentTools(servers, toolDeps);
+    } catch {
+      mcpToolset = undefined;
+    }
+    if (!mcpToolset || mcpToolset.definitions.length === 0) {
+      mcpToolset = undefined;
+    }
+  }
+
+  const definitions: AgentToolDefinition[] = [];
+  const taken = new Set<string>();
+  const builtinNames = new Set<string>();
+  for (const def of builtinDefinitions) {
+    if (definitions.length >= MAX_AGENT_TOOLS) break;
+    if (!def || typeof def.name !== "string" || !def.name || taken.has(def.name)) {
+      continue;
+    }
+    taken.add(def.name);
+    builtinNames.add(def.name);
+    definitions.push(def);
+  }
+
+  const mcpRoute = new Map<string, string>();
+  for (const def of mcpToolset?.definitions ?? []) {
+    if (definitions.length >= MAX_AGENT_TOOLS) break;
+    const originalName = def.name;
+    const name = uniqueMergedToolName(originalName, def.server, taken);
+    taken.add(name);
+    mcpRoute.set(name, originalName);
+    definitions.push(name === originalName ? def : { ...def, name });
+  }
+
+  if (definitions.length === 0) return undefined;
+
+  let callCount = 0;
+  async function callTool(name: string, args: unknown): Promise<string> {
+    const toolName = typeof name === "string" ? name.trim() : "";
+    if (callCount >= MAX_AGENT_TOOL_CALLS) {
+      return toolLimitText();
+    }
+    callCount += 1;
+    if (builtin && builtinNames.has(toolName)) {
+      try {
+        const result = await builtin.callTool(toolName, args);
+        return typeof result === "string" ? result : String(result ?? "");
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : "the tool call failed.";
+        return message.startsWith("Error:") ? message : `Error: ${message}`;
+      }
+    }
+    if (!mcpToolset) {
+      return `Error: unknown tool "${toolName || "(none)"}".`;
+    }
+    try {
+      return await mcpToolset.callTool(
+        mcpRoute.get(toolName) ?? toolName,
+        args,
+      );
+    } catch {
+      return "Error: the tool call failed.";
+    }
+  }
+
+  return {
+    definitions,
+    callTool,
+    warnings: [
+      ...(builtin?.warnings ?? []),
+      ...(mcpToolset?.warnings ?? []),
+    ],
+  };
 }
 
 async function runOpenAiCompatAdapter(
@@ -563,8 +741,17 @@ export async function runAgentJobForConnection(
   const template = resolveTemplate(connection, deps);
   const adapter = connectionExecAdapter(connection, template);
   switch (adapter) {
-    case "ollama":
-      return runOllamaAdapter(connection, template, secret, prompt, deps);
+    case "ollama": {
+      const toolset = await collectJobToolset(deps);
+      return runOllamaAdapter(
+        connection,
+        template,
+        secret,
+        prompt,
+        deps,
+        toolset,
+      );
+    }
     case "openai-compat": {
       const toolset = await collectJobToolset(deps);
       return runOpenAiCompatAdapter(

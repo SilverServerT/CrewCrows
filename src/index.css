@@ -3749,6 +3749,32 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.codepanel__project {
+  padding: 0.35rem 0.2rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.codepanel__project > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0.2rem 0;
+}
+.codepanel__project .codepanel__form {
+  padding: 0.4rem 0;
+}
+.codepanel__access {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+.codepanel__access label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
 .codepanel__branches {
   display: flex;
   flex-direction: column;

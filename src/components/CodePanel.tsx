@@ -15,7 +15,11 @@ import {
   projectStatusSummary,
   suggestBranchForTopic,
 } from "../lib/projectBind";
+import type { RoomProject } from "../config";
 import { shortBuildId } from "../lib/hotload";
+import {
+  validateRoomProjectDraft,
+} from "../lib/roomProject";
 import { LandingPanel } from "./LandingPanel";
 
 /** One preview tab: the dev-server tab, our published build, or a peer's. */
@@ -45,6 +49,18 @@ type Props = {
   selfName: string;
   /** Bound local repo status (desktop only); omit handlers to hide row. */
   crewId?: string;
+  /** Active channel id (per-room repo bindings / landing gate). */
+  channelId?: string;
+  /** Shared per-room build project config (repo/build/verify). */
+  roomProject?: RoomProject;
+  onSaveProject?: (project: RoomProject) => void;
+  /** Owner-device AI repo tool access for this room. */
+  agentRepoAccess?: { read: boolean; write: boolean };
+  onSetAgentRepoAccess?: (next: { read: boolean; write: boolean }) => void;
+  /** Run the room's build command and publish the output dir via hotload. */
+  onBuildPublish?: () => void;
+  buildingPublish?: boolean;
+  buildPublishError?: string | null;
   desktop?: CrewDesktop | null;
   projectStatus?: ProjectStatus | null;
   onPickRepo?: () => void;
@@ -121,6 +137,14 @@ export function CodePanel({
   watchShared,
   onToggleWatchShared,
   crewId,
+  channelId,
+  roomProject,
+  onSaveProject,
+  agentRepoAccess,
+  onSetAgentRepoAccess,
+  onBuildPublish,
+  buildingPublish,
+  buildPublishError,
   desktop,
   projectStatus,
   onPickRepo,
@@ -171,6 +195,47 @@ export function CodePanel({
   const [topicDraft, setTopicDraft] = useState(topic);
   const [headDraft, setHeadDraft] = useState(head);
   const [error, setError] = useState<string | null>(null);
+  const [projectDraft, setProjectDraft] = useState({
+    repoUrl: roomProject?.repoUrl ?? "",
+    defaultBranch: roomProject?.defaultBranch ?? "",
+    buildCommand: roomProject?.buildCommand ?? "",
+    outputDir: roomProject?.outputDir ?? "",
+    verifyCommand: roomProject?.verifyCommand ?? "",
+  });
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const [projectSaved, setProjectSaved] = useState(false);
+  const projectSig = JSON.stringify([
+    roomProject?.repoUrl ?? "",
+    roomProject?.defaultBranch ?? "",
+    roomProject?.buildCommand ?? "",
+    roomProject?.outputDir ?? "",
+    roomProject?.verifyCommand ?? "",
+  ]);
+  const [lastProjectSig, setLastProjectSig] = useState(projectSig);
+  if (projectSig !== lastProjectSig) {
+    setLastProjectSig(projectSig);
+    setProjectDraft({
+      repoUrl: roomProject?.repoUrl ?? "",
+      defaultBranch: roomProject?.defaultBranch ?? "",
+      buildCommand: roomProject?.buildCommand ?? "",
+      outputDir: roomProject?.outputDir ?? "",
+      verifyCommand: roomProject?.verifyCommand ?? "",
+    });
+    setProjectSaved(false);
+  }
+
+  const handleSaveProject = (event: React.FormEvent) => {
+    event.preventDefault();
+    const checked = validateRoomProjectDraft(projectDraft);
+    if (!checked.ok) {
+      setProjectError(checked.error);
+      setProjectSaved(false);
+      return;
+    }
+    setProjectError(null);
+    setProjectSaved(true);
+    onSaveProject?.(checked.value);
+  };
 
   // Keep drafts in sync when saved settings change elsewhere (adjusting
   // state during render, per the React docs pattern for derived state).
@@ -373,14 +438,184 @@ export function CodePanel({
         </div>
       ) : null}
 
-      {crewId && desktop ? (
+      {crewId && channelId && desktop ? (
         <LandingPanel
-          key={`${crewId}:${projectStatus?.name ?? "unbound"}`}
+          key={`${crewId}:${channelId}:${projectStatus?.name ?? "unbound"}:${roomProject?.updatedAt ?? 0}`}
           crewId={crewId}
+          channelId={channelId}
+          defaultVerifyCommand={roomProject?.verifyCommand}
           desktop={desktop}
           projectStatus={projectStatus ?? null}
           onRefreshStatus={onRefreshRepo}
         />
+      ) : null}
+
+      {onSaveProject ? (
+        <details className="codepanel__project">
+          <summary>Build room project</summary>
+          <form className="codepanel__form" onSubmit={handleSaveProject}>
+            <label className="field">
+              <span>Repo URL (this room only — any GitHub/Git repo)</span>
+              <input
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://github.com/owner/project"
+                value={projectDraft.repoUrl}
+                onChange={(event) =>
+                  setProjectDraft((d) => ({ ...d, repoUrl: event.target.value }))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>Default branch</span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="main"
+                value={projectDraft.defaultBranch}
+                onChange={(event) =>
+                  setProjectDraft((d) => ({
+                    ...d,
+                    defaultBranch: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>Build command (no shell)</span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="npm run build"
+                value={projectDraft.buildCommand}
+                onChange={(event) =>
+                  setProjectDraft((d) => ({
+                    ...d,
+                    buildCommand: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>Static output dir (relative)</span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="dist"
+                value={projectDraft.outputDir}
+                onChange={(event) =>
+                  setProjectDraft((d) => ({
+                    ...d,
+                    outputDir: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>Verify command (optional)</span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="npm test"
+                value={projectDraft.verifyCommand}
+                onChange={(event) =>
+                  setProjectDraft((d) => ({
+                    ...d,
+                    verifyCommand: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <button type="submit" className="btn btn--primary codepanel__save">
+              Save project
+            </button>
+            {projectError ? (
+              <p className="codepanel__error" role="alert">
+                {projectError}
+              </p>
+            ) : projectSaved ? (
+              <p className="codepanel__repo-status" role="status">
+                Saved for this room.
+              </p>
+            ) : null}
+            <p className="codepanel__repo-status">
+              Shared with the crew as room metadata. Commands only run on this
+              device after you approve them here.
+            </p>
+          </form>
+          {onSetAgentRepoAccess ? (
+            <div className="codepanel__access">
+              <span className="codepanel__repo-status">
+                AI agents in this room (this device only):
+              </span>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={agentRepoAccess?.read ?? false}
+                  onChange={(event) =>
+                    onSetAgentRepoAccess({
+                      read: event.target.checked,
+                      write: event.target.checked
+                        ? agentRepoAccess?.write ?? false
+                        : false,
+                    })
+                  }
+                />{" "}
+                Let shared agents read this repo
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={agentRepoAccess?.write ?? false}
+                  disabled={!(agentRepoAccess?.read ?? false)}
+                  onChange={(event) =>
+                    onSetAgentRepoAccess({
+                      read: agentRepoAccess?.read ?? false,
+                      write: event.target.checked,
+                    })
+                  }
+                />{" "}
+                Let agents write files + run the build command
+              </label>
+            </div>
+          ) : null}
+          {onBuildPublish ? (
+            <div className="codepanel__hotrow">
+              <span className="codepanel__hot-label">Build:</span>
+              <span className="codepanel__repo-status">
+                {roomProject?.buildCommand
+                  ? `Command: ${roomProject.buildCommand}`
+                  : "No build command (serve output dir as-is)"}
+                {roomProject?.outputDir
+                  ? ` · output: ${roomProject.outputDir}`
+                  : " · set an output dir to publish"}
+              </span>
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={
+                  buildingPublish ||
+                  !roomProject?.outputDir ||
+                  !projectStatus
+                }
+                onClick={onBuildPublish}
+              >
+                {buildingPublish ? "Building…" : "Build & publish"}
+              </button>
+              {buildPublishError ? (
+                <span className="codepanel__error" role="alert">
+                  {buildPublishError}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </details>
       ) : null}
 
       {onHotloadPublish ? (

@@ -372,3 +372,85 @@ describe("parseCrewDeepLink", () => {
     expect(parseCrewDeepLink(`crew://join/${code}${"a".repeat(4096)}`)).toBeNull();
   });
 });
+
+describe("per-room project config", () => {
+  it("round-trips per-room projects through invites and storage", () => {
+    const crew: Crew = {
+      id: "crew-code",
+      name: "Code Crew",
+      room: "crew-code-abc123",
+      password: "s3cret-password-value",
+      channels: [
+        { id: "general", name: "General", mode: "video" },
+        {
+          id: "web",
+          name: "Web",
+          mode: "code",
+          project: {
+            repoUrl: "https://github.com/example/web.git",
+            defaultBranch: "main",
+            buildCommand: "npm run build",
+            outputDir: "dist",
+            verifyCommand: "npm test",
+            updatedAt: 100,
+          },
+        },
+      ],
+      customChannels: [
+        {
+          id: "api",
+          name: "API",
+          mode: "code",
+          project: {
+            repoUrl: "git@github.com:example/api.git",
+            updatedAt: 200,
+          },
+        },
+      ],
+    };
+    const payload = decodeCrewInvite(encodeCrewInvite(crew));
+    expect(payload?.channels?.find((c) => c.id === "web")?.project).toEqual(
+      crew.channels[1]?.project,
+    );
+    expect(payload?.channels?.find((c) => c.id === "api")?.project).toEqual(
+      crew.customChannels[0]?.project,
+    );
+    const joined = crewFromInvite(payload!, []);
+    expect(joined.channels.find((c) => c.id === "web")?.project).toEqual(
+      crew.channels[1]?.project,
+    );
+
+    const storage = fakeStorage();
+    saveCrews([crew], storage);
+    expect(loadCrews(storage)[0]?.channels[1]?.project).toEqual(
+      crew.channels[1]?.project,
+    );
+  });
+
+  it("drops malformed per-room project fields but keeps the room", () => {
+    const crew: Crew = {
+      id: "crew-code",
+      name: "Code Crew",
+      room: "crew-code-abc123",
+      password: "s3cret-password-value",
+      channels: [
+        {
+          id: "web",
+          name: "Web",
+          mode: "code",
+          project: {
+            repoUrl: "https://user:pass@github.com/example/web.git",
+            defaultBranch: "bad branch!",
+            buildCommand: "npm run\nbuild",
+            outputDir: "../escape",
+          },
+        },
+      ],
+      customChannels: [],
+    };
+    const payload = decodeCrewInvite(encodeCrewInvite(crew));
+    expect(payload?.channels).toEqual([
+      { id: "web", name: "Web", mode: "code" },
+    ]);
+  });
+});

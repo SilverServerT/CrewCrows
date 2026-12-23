@@ -8,6 +8,7 @@ const mcpStdio = require("./mcpStdio.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
 const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const chatImageStore = require("./chatImageStore.cjs");
+const buildRoom = require("./buildRoom.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -725,7 +726,7 @@ function registerIpc() {
       // Persistence is best-effort (same posture as window.json).
     }
   };
-  const validCrewId = (value) =>
+  const validKeyPart = (value) =>
     typeof value === "string" &&
     value.length > 0 &&
     value.length <= 128 &&
@@ -734,9 +735,52 @@ function registerIpc() {
     value !== "prototype"
       ? value
       : null;
-  ipcHandle("project:pick", async (_event, crewIdRaw) => {
+  const validCrewId = validKeyPart;
+  const validChannelId = validKeyPart;
+  const validChannelPart = (value) => {
+    if (value === undefined || value === null || value === "") {
+      return { ok: true, channelId: "" };
+    }
+    const channelId = validChannelId(value);
+    return channelId
+      ? { ok: true, channelId }
+      : { ok: false, channelId: "" };
+  };
+  const bindKey = (crewId, channelId) => `${crewId}:${channelId}`;
+  // Per-room (per-channel) binding with legacy crew-only fallback.
+  const boundRepo = (crewId, channelId) => {
+    const binds = loadBinds();
+    if (channelId) {
+      const compound = binds[bindKey(crewId, channelId)];
+      if (typeof compound === "string" && compound) return compound;
+    }
+    const legacy = binds[crewId];
+    return typeof legacy === "string" && legacy ? legacy : null;
+  };
+  // Hotload path resolution: legacy crew key first, else first room binding.
+  const boundRepoForCrew = (crewId) => {
+    const binds = loadBinds();
+    const legacy = binds[crewId];
+    if (typeof legacy === "string" && legacy) return legacy;
+    const prefix = `${crewId}:`;
+    for (const [key, value] of Object.entries(binds)) {
+      if (
+        key.startsWith(prefix) &&
+        typeof value === "string" &&
+        value
+      ) {
+        return value;
+      }
+    }
+    return null;
+  };
+  ipcHandle("project:pick", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    const channel = validChannelPart(channelIdRaw);
+    if (!channel.ok) {
+      return { ok: false, error: "Unknown room for repo binding." };
+    }
     const picked = dialog.showOpenDialogSync({
       properties: ["openDirectory"],
       title: "Choose this device's clone of the project repo",
@@ -745,17 +789,24 @@ function registerIpc() {
     try {
       const status = await gitRunner.introspect(picked[0]);
       const binds = loadBinds();
-      binds[crewId] = picked[0];
+      const key = channel.channelId
+        ? bindKey(crewId, channel.channelId)
+        : crewId;
+      binds[key] = picked[0];
       saveBinds(binds);
       return { ok: true, status };
     } catch (err) {
       return { ok: false, error: err?.message || "Couldn't read that repo." };
     }
   });
-  ipcHandle("project:status", async (_event, crewIdRaw) => {
+  ipcHandle("project:status", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
-    const repoPath = loadBinds()[crewId];
+    const channel = validChannelPart(channelIdRaw);
+    if (!channel.ok) {
+      return { ok: false, error: "Unknown room for repo binding." };
+    }
+    const repoPath = boundRepo(crewId, channel.channelId);
     if (!repoPath) return { ok: true, status: null };
     try {
       return { ok: true, status: await gitRunner.introspect(repoPath) };
@@ -786,10 +837,14 @@ function registerIpc() {
     "switch-failed":
       "Switching branches failed — the clone was left unchanged. Untracked files may collide; resolve outside CrewCrows and retry.",
   };
-  ipcHandle("project:sync", async (_event, crewIdRaw) => {
+  ipcHandle("project:sync", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo sync." };
-    const repoPath = loadBinds()[crewId];
+    const channel = validChannelPart(channelIdRaw);
+    if (!channel.ok) {
+      return { ok: false, error: "Unknown room for repo sync." };
+    }
+    const repoPath = boundRepo(crewId, channel.channelId);
     if (!repoPath) {
       return { ok: false, error: "No local repo bound on this device." };
     }
@@ -805,10 +860,14 @@ function registerIpc() {
       };
     }
   });
-  ipcHandle("project:branches", async (_event, crewIdRaw) => {
+  ipcHandle("project:branches", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
-    const repoPath = loadBinds()[crewId];
+    const channel = validChannelPart(channelIdRaw);
+    if (!channel.ok) {
+      return { ok: false, error: "Unknown room for repo binding." };
+    }
+    const repoPath = boundRepo(crewId, channel.channelId);
     if (!repoPath) {
       return { ok: false, error: "No local repo bound on this device." };
     }
@@ -824,9 +883,15 @@ function registerIpc() {
       };
     }
   });
-  ipcHandle("project:switch", async (_event, crewIdRaw, branchRaw) => {
+  ipcHandle(
+    "project:switch",
+    async (_event, crewIdRaw, channelIdRaw, branchRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    const channel = validChannelPart(channelIdRaw);
+    if (!channel.ok) {
+      return { ok: false, error: "Unknown room for repo binding." };
+    }
     if (
       typeof branchRaw !== "string" ||
       !branchRaw ||
@@ -834,7 +899,7 @@ function registerIpc() {
     ) {
       return { ok: false, error: "Invalid branch." };
     }
-    const repoPath = loadBinds()[crewId];
+    const repoPath = boundRepo(crewId, channel.channelId);
     if (!repoPath) {
       return { ok: false, error: "No local repo bound on this device." };
     }
@@ -849,12 +914,18 @@ function registerIpc() {
         error: SYNC_ERROR_MESSAGES[code] || "Switching branches failed.",
       };
     }
-  });
-  ipcHandle("project:unbind", async (_event, crewIdRaw) => {
+  },
+  );
+  ipcHandle("project:unbind", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
+    const channel = validChannelPart(channelIdRaw);
+    if (!channel.ok) {
+      return { ok: false, error: "Unknown room for repo binding." };
+    }
     const binds = loadBinds();
-    delete binds[crewId];
+    if (channel.channelId) delete binds[bindKey(crewId, channel.channelId)];
+    else delete binds[crewId];
     saveBinds(binds);
     return { ok: true, status: null };
   });
@@ -862,7 +933,11 @@ function registerIpc() {
   // the bound clone path main-side; the renderer never supplies a path,
   // URL, or shell command. Failures carry a stable `code` plus fixed
   // user-safe `error` copy (raw git stderr never escapes).
-  const resolveBoundProject = (crewIdRaw, missingCrewMessage) => {
+  const resolveBoundProject = (
+    crewIdRaw,
+    channelIdRaw,
+    missingCrewMessage,
+  ) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) {
       return {
@@ -871,7 +946,15 @@ function registerIpc() {
         error: missingCrewMessage || "Unknown crew for repo action.",
       };
     }
-    const repoPath = loadBinds()[crewId];
+    const channel = validChannelPart(channelIdRaw);
+    if (!channel.ok) {
+      return {
+        ok: false,
+        code: "invalid-channel",
+        error: "Unknown room for repo action.",
+      };
+    }
+    const repoPath = boundRepo(crewId, channel.channelId);
     if (!repoPath) {
       return {
         ok: false,
@@ -893,8 +976,8 @@ function registerIpc() {
   };
   ipcHandle(
     "project:remote-branches",
-    async (_event, crewIdRaw, remoteRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, remoteRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const remote =
@@ -917,8 +1000,8 @@ function registerIpc() {
   );
   ipcHandle(
     "project:fetch-ref",
-    async (_event, crewIdRaw, remoteRaw, branchRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, remoteRaw, branchRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const result = await gitRunner.fetchRef(
@@ -938,8 +1021,8 @@ function registerIpc() {
   );
   ipcHandle(
     "project:push-topic",
-    async (_event, crewIdRaw, remoteRaw, topicRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, remoteRaw, topicRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const result = await gitRunner.pushTopic(
@@ -959,8 +1042,8 @@ function registerIpc() {
   );
   ipcHandle(
     "project:diff-stat",
-    async (_event, crewIdRaw, baseRaw, headRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, baseRaw, headRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const result = await gitRunner.diffStat(
@@ -980,8 +1063,8 @@ function registerIpc() {
   );
   ipcHandle(
     "project:commit-range",
-    async (_event, crewIdRaw, baseRaw, headRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, baseRaw, headRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const commits = await gitRunner.commitRange(
@@ -1001,8 +1084,8 @@ function registerIpc() {
   );
   ipcHandle(
     "project:merge-tree-check",
-    async (_event, crewIdRaw, topicRaw, trunkRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, topicRaw, trunkRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const result = await gitRunner.mergeTreeCheck(
@@ -1022,8 +1105,8 @@ function registerIpc() {
   );
   ipcHandle(
     "project:run-verify",
-    async (_event, crewIdRaw, argvRaw, timeoutMsRaw, refRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, argvRaw, timeoutMsRaw, refRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       const argvKey = JSON.stringify(Array.isArray(argvRaw) ? argvRaw : []);
       if (
@@ -1075,8 +1158,16 @@ function registerIpc() {
   );
   ipcHandle(
     "project:land",
-    async (_event, crewIdRaw, remoteRaw, topicRaw, trunkRaw, expectedHeadRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (
+      _event,
+      crewIdRaw,
+      channelIdRaw,
+      remoteRaw,
+      topicRaw,
+      trunkRaw,
+      expectedHeadRaw,
+    ) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const expectedHead =
@@ -1100,8 +1191,8 @@ function registerIpc() {
   );
   ipcHandle(
     "project:delete-remote-branch",
-    async (_event, crewIdRaw, remoteRaw, topicRaw, trunkRaw) => {
-      const bound = resolveBoundProject(crewIdRaw);
+    async (_event, crewIdRaw, channelIdRaw, remoteRaw, topicRaw, trunkRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
       try {
         const trunk =
@@ -1168,8 +1259,15 @@ function registerIpc() {
   // dir (validated under home / bound repo / userData, or the native
   // dialog result) → designated record → <bound repo>/crew-builds/<slug>
   // → ~/crew-builds/<slug>. Throws fixed user-safe messages only.
-  async function resolveHotDir(crewId, slug, dirRaw, viaDialog) {
-    const boundRepo = loadBinds()[crewId];
+  async function resolveHotDir(
+    crewId,
+    slug,
+    dirRaw,
+    viaDialog,
+    channelIdRaw,
+    outputDirRaw,
+  ) {
+    const crewRepo = boundRepoForCrew(crewId);
     if (typeof dirRaw === "string" && dirRaw) {
       if (!path.isAbsolute(dirRaw)) {
         throw new Error("Pick a build folder first.");
@@ -1182,7 +1280,7 @@ function registerIpc() {
       }
       if (!viaDialog) {
         const roots = [];
-        for (const candidate of [os.homedir(), app.getPath("userData"), boundRepo]) {
+        for (const candidate of [os.homedir(), app.getPath("userData"), crewRepo]) {
           if (typeof candidate !== "string" || !candidate) continue;
           try { roots.push(await fs.promises.realpath(candidate)); } catch { /* skip */ }
         }
@@ -1197,6 +1295,23 @@ function registerIpc() {
       }
       return real;
     }
+    // Build rooms (per-room project): resolve the room's configured
+    // static output dir inside THIS device's clone for that room.
+    if (
+      !viaDialog &&
+      typeof channelIdRaw === "string" &&
+      channelIdRaw &&
+      typeof outputDirRaw === "string" &&
+      outputDirRaw
+    ) {
+      const ch = validChannelPart(channelIdRaw);
+      const repoPath =
+        ch.ok && ch.channelId ? boundRepo(crewId, ch.channelId) : null;
+      if (repoPath) {
+        const resolved = buildRoom.resolveOutputDir(repoPath, outputDirRaw);
+        if (resolved.ok) return resolved.dir;
+      }
+    }
     const designatedDir = loadHotDesignated()[crewId]?.[slug];
     if (typeof designatedDir === "string" && designatedDir) {
       if (!path.isAbsolute(designatedDir)) {
@@ -1209,8 +1324,8 @@ function registerIpc() {
         throw new Error("That designated build folder couldn't be read.");
       }
     }
-    if (typeof boundRepo === "string" && boundRepo) {
-      return path.join(boundRepo, "crew-builds", slug);
+    if (typeof crewRepo === "string" && crewRepo) {
+      return path.join(crewRepo, "crew-builds", slug);
     }
     return path.join(os.homedir(), "crew-builds", slug);
   }
@@ -1303,24 +1418,34 @@ function registerIpc() {
       return hotFailure(err, "Couldn't hotload that folder.");
     }
   });
-  ipcHandle("hotload:start", async (_event, crewIdRaw, slugRaw, dirRaw) => {
-    const crewId = validCrewId(crewIdRaw);
-    const slug = validHotSlug(slugRaw);
-    if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
-    if (!slug) return { ok: false, error: "Pick a valid topic slug first." };
-    if (typeof dirRaw === "string" && dirRaw.length > 4096) {
-      return { ok: false, error: "Invalid build folder." };
-    }
-    try {
-      const explicit = typeof dirRaw === "string" && dirRaw ? dirRaw : "";
-      const dir = await resolveHotDir(crewId, slug, explicit, false);
-      const entry = await startHotSession(crewId, slug, dir);
-      if (explicit) persistHotDesignated(crewId, slug, dir);
-      return { ok: true, session: publicHotSession(entry) };
-    } catch (err) {
-      return hotFailure(err, "Couldn't start the hotload preview.");
-    }
-  });
+  ipcHandle(
+    "hotload:start",
+    async (_event, crewIdRaw, slugRaw, dirRaw, channelIdRaw, outputDirRaw) => {
+      const crewId = validCrewId(crewIdRaw);
+      const slug = validHotSlug(slugRaw);
+      if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
+      if (!slug) return { ok: false, error: "Pick a valid topic slug first." };
+      if (typeof dirRaw === "string" && dirRaw.length > 4096) {
+        return { ok: false, error: "Invalid build folder." };
+      }
+      try {
+        const explicit = typeof dirRaw === "string" && dirRaw ? dirRaw : "";
+        const dir = await resolveHotDir(
+          crewId,
+          slug,
+          explicit,
+          false,
+          channelIdRaw,
+          outputDirRaw,
+        );
+        const entry = await startHotSession(crewId, slug, dir);
+        if (explicit) persistHotDesignated(crewId, slug, dir);
+        return { ok: true, session: publicHotSession(entry) };
+      } catch (err) {
+        return hotFailure(err, "Couldn't start the hotload preview.");
+      }
+    },
+  );
   ipcHandle("hotload:stop", async (_event, crewIdRaw, slugRaw) => {
     const crewId = validCrewId(crewIdRaw);
     const slug = validHotSlug(slugRaw);
@@ -1333,29 +1458,39 @@ function registerIpc() {
     }
     return { ok: true };
   });
-  ipcHandle("hotload:hash", async (_event, crewIdRaw, slugRaw, dirRaw) => {
-    const crewId = validCrewId(crewIdRaw);
-    const slug = validHotSlug(slugRaw);
-    if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
-    if (!slug) return { ok: false, error: "Pick a valid topic slug first." };
-    if (typeof dirRaw === "string" && dirRaw.length > 4096) {
-      return { ok: false, error: "Invalid build folder." };
-    }
-    try {
-      const explicit = typeof dirRaw === "string" && dirRaw ? dirRaw : "";
-      const dir = await resolveHotDir(crewId, slug, explicit, false);
-      const scan = await hotloadServer.scanDir(dir);
-      return {
-        ok: true,
-        buildId: scan.buildId,
-        name: scan.name,
-        fileCount: scan.fileCount,
-        totalBytes: scan.totalBytes,
-      };
-    } catch (err) {
-      return hotFailure(err, "No local build copy found for that topic yet.");
-    }
-  });
+  ipcHandle(
+    "hotload:hash",
+    async (_event, crewIdRaw, slugRaw, dirRaw, channelIdRaw, outputDirRaw) => {
+      const crewId = validCrewId(crewIdRaw);
+      const slug = validHotSlug(slugRaw);
+      if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
+      if (!slug) return { ok: false, error: "Pick a valid topic slug first." };
+      if (typeof dirRaw === "string" && dirRaw.length > 4096) {
+        return { ok: false, error: "Invalid build folder." };
+      }
+      try {
+        const explicit = typeof dirRaw === "string" && dirRaw ? dirRaw : "";
+        const dir = await resolveHotDir(
+          crewId,
+          slug,
+          explicit,
+          false,
+          channelIdRaw,
+          outputDirRaw,
+        );
+        const scan = await hotloadServer.scanDir(dir);
+        return {
+          ok: true,
+          buildId: scan.buildId,
+          name: scan.name,
+          fileCount: scan.fileCount,
+          totalBytes: scan.totalBytes,
+        };
+      } catch (err) {
+        return hotFailure(err, "No local build copy found for that topic yet.");
+      }
+    },
+  );
   ipcHandle("hotload:status", async (_event, crewIdRaw, slugRaw) => {
     const crewId = validCrewId(crewIdRaw);
     const slug = validHotSlug(slugRaw);
@@ -1371,6 +1506,84 @@ function registerIpc() {
       buildId: entry ? entry.buildId : null,
     };
   });
+  // Safe build-room repo operations (per-room bound clone): main still
+  // validates every path/argv/text; the renderer gates owner opt-in.
+  ipcHandle(
+    "project:list-files",
+    async (_event, crewIdRaw, channelIdRaw, relPathRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      return buildRoom.listFiles(
+        bound.repoPath,
+        typeof relPathRaw === "string" ? relPathRaw : "",
+      );
+    },
+  );
+  ipcHandle(
+    "project:read-file",
+    async (_event, crewIdRaw, channelIdRaw, relPathRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      return buildRoom.readFile(
+        bound.repoPath,
+        typeof relPathRaw === "string" ? relPathRaw : "",
+      );
+    },
+  );
+  ipcHandle(
+    "project:write-file",
+    async (_event, crewIdRaw, channelIdRaw, relPathRaw, textRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      return buildRoom.writeFile(
+        bound.repoPath,
+        typeof relPathRaw === "string" ? relPathRaw : "",
+        typeof textRaw === "string" ? textRaw : null,
+      );
+    },
+  );
+  ipcHandle(
+    "project:run-build",
+    async (_event, crewIdRaw, channelIdRaw, argvRaw, timeoutMsRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return bound;
+      let timeoutMs = 180000;
+      if (
+        typeof timeoutMsRaw === "number" &&
+        Number.isFinite(timeoutMsRaw) &&
+        timeoutMsRaw > 0
+      ) {
+        timeoutMs = Math.max(
+          5000,
+          Math.min(600000, Math.floor(timeoutMsRaw)),
+        );
+      }
+      return buildRoom.runBuild(bound.repoPath, argvRaw, { timeoutMs });
+    },
+  );
+  ipcHandle(
+    "project:publish-build",
+    async (_event, crewIdRaw, channelIdRaw, slugRaw, outputDirRaw) => {
+      const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
+      if (!bound.ok) return { ok: false, error: bound.error };
+      const crewId = validCrewId(crewIdRaw);
+      if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
+      const slug = validHotSlug(slugRaw);
+      if (!slug) return { ok: false, error: "Pick a valid topic slug first." };
+      const resolved = buildRoom.resolveOutputDir(
+        bound.repoPath,
+        typeof outputDirRaw === "string" ? outputDirRaw : "",
+      );
+      if (!resolved.ok) return { ok: false, error: resolved.error };
+      try {
+        const entry = await startHotSession(crewId, slug, resolved.dir);
+        persistHotDesignated(crewId, slug, resolved.dir);
+        return { ok: true, session: publicHotSession(entry) };
+      } catch (err) {
+        return hotFailure(err, "Couldn't publish that build folder.");
+      }
+    },
+  );
   ipcHandle("update:download", async () => {
     try {
       await autoUpdater.downloadUpdate();

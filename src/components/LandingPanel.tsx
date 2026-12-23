@@ -8,6 +8,7 @@ import type {
 } from "../lib/desktop";
 import { refusalCodeToMessage } from "../lib/gitLanding";
 import {
+  DEFAULT_VERIFY_COMMAND,
   landingFailureMessage,
   loadVerifyCommandDraft,
   parseVerifyCommand,
@@ -17,6 +18,9 @@ import {
 
 type Props = {
   crewId: string;
+  channelId: string;
+  /** Room project verify command (used when no local draft was saved). */
+  defaultVerifyCommand?: string;
   desktop: CrewDesktop;
   projectStatus: ProjectStatus | null;
   /** Refresh the repo status row after a write (push/land/delete). */
@@ -104,6 +108,8 @@ function formatDuration(ms: number): string {
  */
 export function LandingPanel({
   crewId,
+  channelId,
+  defaultVerifyCommand,
   desktop,
   projectStatus,
   onRefreshStatus,
@@ -111,9 +117,16 @@ export function LandingPanel({
   const statusBranch = projectStatus?.branch ?? "";
   const [trunk, setTrunk] = useState("master");
   const [topic, setTopic] = useState(statusBranch);
-  const [verifyDraft, setVerifyDraft] = useState(() =>
-    loadVerifyCommandDraft(),
-  );
+  const [verifyDraft, setVerifyDraft] = useState(() => {
+    const saved = loadVerifyCommandDraft();
+    if (
+      defaultVerifyCommand &&
+      saved === DEFAULT_VERIFY_COMMAND
+    ) {
+      return defaultVerifyCommand;
+    }
+    return saved;
+  });
   const [remoteBranches, setRemoteBranches] = useState<
     RemoteBranch[] | null
   >(null);
@@ -218,7 +231,7 @@ export function LandingPanel({
       }
     | { ok: false; message: string }
   > {
-    const listed = await desktop.listRemoteBranches(crewId, "origin");
+    const listed = await desktop.listRemoteBranches(crewId, channelId, "origin");
     if (!listed.ok) {
       return { ok: false, message: landingFailureMessage(listed) };
     }
@@ -232,6 +245,7 @@ export function LandingPanel({
       if (topicEntry) {
         const fetched = await desktop.fetchRef(
           crewId,
+          channelId,
           "origin",
           topicName,
         );
@@ -243,6 +257,7 @@ export function LandingPanel({
       if (trunkEntry) {
         const fetched = await desktop.fetchRef(
           crewId,
+          channelId,
           "origin",
           trunkName,
         );
@@ -260,7 +275,7 @@ export function LandingPanel({
     setBusy("remote");
     setError(null);
     try {
-      const listed = await desktop.listRemoteBranches(crewId, "origin");
+      const listed = await desktop.listRemoteBranches(crewId, channelId, "origin");
       if (!listed.ok) {
         setError(landingFailureMessage(listed));
         return;
@@ -319,7 +334,7 @@ export function LandingPanel({
     setError(null);
     setInfo(null);
     try {
-      const result = await desktop.pushTopic(crewId, "origin", t);
+      const result = await desktop.pushTopic(crewId, channelId, "origin", t);
       if (!result.ok) {
         setError(landingFailureMessage(result));
         return;
@@ -371,12 +386,12 @@ export function LandingPanel({
       applyRemoteShas(remote.topicSha, remote.trunkSha);
       const baseRef = remote.trunkSha ? `origin/${tr}` : tr;
       const headRef = remote.topicSha ? `origin/${t}` : t;
-      const diff = await desktop.diffStat(crewId, baseRef, headRef);
+      const diff = await desktop.diffStat(crewId, channelId, baseRef, headRef);
       if (!diff.ok) {
         setError(landingFailureMessage(diff));
         return;
       }
-      const commits = await desktop.commitRange(crewId, baseRef, headRef);
+      const commits = await desktop.commitRange(crewId, channelId, baseRef, headRef);
       if (!commits.ok) {
         setError(landingFailureMessage(commits));
         return;
@@ -426,6 +441,7 @@ export function LandingPanel({
       setGate((prev) => ({ ...prev, conflict: null }));
       const result = await desktop.mergeTreeCheck(
         crewId,
+        channelId,
         remote.topicSha,
         remote.trunkSha,
       );
@@ -465,7 +481,7 @@ export function LandingPanel({
     setError(null);
     setInfo(null);
     try {
-      const listed = await desktop.listRemoteBranches(crewId, "origin");
+      const listed = await desktop.listRemoteBranches(crewId, channelId, "origin");
       if (!listed.ok) {
         setError(landingFailureMessage(listed));
         return;
@@ -479,7 +495,7 @@ export function LandingPanel({
         );
         return;
       }
-      const fetched = await desktop.fetchRef(crewId, "origin", t);
+      const fetched = await desktop.fetchRef(crewId, channelId, "origin", t);
       if (!fetched.ok) {
         setError(landingFailureMessage(fetched));
         return;
@@ -489,6 +505,7 @@ export function LandingPanel({
       setGate((prev) => ({ ...prev, verifiedSha: null }));
       const result = await desktop.runVerify(
         crewId,
+        channelId,
         parsed.argv,
         parsed.timeoutMs,
         sha,
@@ -573,6 +590,7 @@ export function LandingPanel({
     try {
       const result = await desktop.landTopic(
         crewId,
+        channelId,
         "origin",
         t,
         tr,
@@ -631,6 +649,7 @@ export function LandingPanel({
     try {
       const result = await desktop.deleteRemoteBranch(
         crewId,
+        channelId,
         "origin",
         t,
         tr,

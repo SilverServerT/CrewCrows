@@ -25,6 +25,10 @@ import {
   type CrewHotBuild,
   type CrewHotViewing,
 } from "./hotload";
+import {
+  parseCrewRoomCatalog,
+  type CrewRoomCatalog,
+} from "./roomCatalog";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -1002,6 +1006,8 @@ export type VdoBridgeHandlers = {
   onHotBuild?: (build: CrewHotBuild) => void;
   /** A peer is viewing a builder's build (crewHotViewing pipe, display only). */
   onHotViewing?: (viewing: CrewHotViewing) => void;
+  /** A peer published the crew's room catalog (crewRooms pipe). */
+  onCrewRooms?: (catalog: CrewRoomCatalog) => void;
   /** VDO screen-share-state event (active + streamID). */
   onScreenShareState?: (active: boolean, streamID?: string) => void;
 };
@@ -1077,6 +1083,7 @@ export class VdoPeerTracker {
           crewAgentResult?: unknown;
           crewHotBuild?: unknown;
           crewHotViewing?: unknown;
+          crewRooms?: unknown;
         }
       | undefined;
     if (received?.crewAgentJob !== undefined) {
@@ -1097,6 +1104,11 @@ export class VdoPeerTracker {
     if (received?.crewHotBuild !== undefined) {
       const build = parseCrewHotBuild(received.crewHotBuild);
       if (build) this.handlers.onHotBuild?.(build);
+      return;
+    }
+    if (received?.crewRooms !== undefined) {
+      const catalog = parseCrewRoomCatalog(received.crewRooms);
+      if (catalog) this.handlers.onCrewRooms?.(catalog);
       return;
     }
     if (received?.crewHotViewing !== undefined) {

@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import type { Channel } from "../config";
+import {
+  buildCrewRoomCatalog,
+  mergeRoomCatalog,
+  parseCrewRoomCatalog,
+} from "./roomCatalog";
+
+const rooms = [
+  {
+    id: "website",
+    name: "Website",
+    mode: "code" as const,
+    project: {
+      repoUrl: "https://github.com/example/site.git",
+      defaultBranch: "main",
+      updatedAt: 100,
+    },
+  },
+];
+
+describe("crew room catalog envelopes", () => {
+  it("builds and parses round-trip", () => {
+    const built = buildCrewRoomCatalog({ from: "Peer2", ts: 99, rooms });
+    expect(built).toEqual({ from: "Peer2", ts: 99, rooms });
+    expect(parseCrewRoomCatalog(built)).toEqual(built);
+  });
+
+  it("build rejects invalid input", () => {
+    expect(
+      buildCrewRoomCatalog({ from: "", ts: 1, rooms }),
+    ).toBeNull();
+    expect(
+      buildCrewRoomCatalog({ from: "Peer2", ts: 0, rooms }),
+    ).toBeNull();
+    expect(
+      buildCrewRoomCatalog({ from: "Peer2", ts: 1, rooms: [] }),
+    ).toBeNull();
+    expect(
+      buildCrewRoomCatalog({
+        from: "Peer2",
+        ts: 1,
+        rooms: [{ id: "", name: "x", mode: "code" }],
+      }),
+    ).toBeNull();
+    expect(
+      buildCrewRoomCatalog({
+        from: "Peer2",
+        ts: 1,
+        rooms: [{ id: "x", name: "X", mode: "evil" as never }],
+      }),
+    ).toBeNull();
+  });
+
+  it("parse drops invalid rooms and keeps valid ones", () => {
+    const parsed = parseCrewRoomCatalog({
+      from: "Peer2",
+      ts: 99,
+      rooms: [
+        ...rooms,
+        { id: "bad", name: "Bad", mode: "evil" },
+        { id: "x", name: "X", mode: "video", project: "junk" },
+      ],
+    });
+    expect(parsed).toEqual({
+      from: "Peer2",
+      ts: 99,
+      rooms: [
+        ...rooms,
+        { id: "x", name: "X", mode: "video" },
+      ],
+    });
+    expect(parseCrewRoomCatalog({ from: "Peer2", ts: 99, rooms: [] })).toBeNull();
+    expect(parseCrewRoomCatalog("junk")).toBeNull();
+  });
+});
+
+describe("mergeRoomCatalog", () => {
+  const baseLocal = (): { channels: Channel[]; customChannels: Channel[] } => ({
+    channels: [{ id: "general", name: "General", mode: "video" }],
+    customChannels: [
+      {
+        id: "website",
+        name: "Website",
+        mode: "code",
+        project: { repoUrl: "https://github.com/old/site.git", updatedAt: 50 },
+      },
+    ],
+  });
+
+  it("adds unknown rooms to customChannels", () => {
+    const local = baseLocal();
+    const result = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [
+        {
+          id: "api",
+          name: "API",
+          mode: "code",
+          project: { repoUrl: "git@github.com:example/api.git", updatedAt: 10 },
+        },
+      ],
+    });
+    expect(result.changed).toBe(true);
+    expect(result.channels).toEqual(local.channels);
+    expect(result.customChannels).toEqual([
+      ...local.customChannels,
+      {
+        id: "api",
+        name: "API",
+        mode: "code",
+        project: { repoUrl: "git@github.com:example/api.git", updatedAt: 10 },
+      },
+    ]);
+  });
+
+  it("applies LWW project updates without changing name/mode", () => {
+    const local = baseLocal();
+    const result = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [
+        {
+          id: "website",
+          name: "Renamed",
+          mode: "video",
+          project: {
+            repoUrl: "https://github.com/new/site.git",
+            updatedAt: 100,
+          },
+        },
+      ],
+    });
+    expect(result.changed).toBe(true);
+    expect(result.customChannels[0]).toEqual({
+      id: "website",
+      name: "Website",
+      mode: "code",
+      project: { repoUrl: "https://github.com/new/site.git", updatedAt: 100 },
+    });
+  });
+
+  it("ignores stale projects and reports changed=false on no-op", () => {
+    const local = baseLocal();
+    const stale = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [
+        {
+          id: "website",
+          name: "Website",
+          mode: "code",
+          project: { repoUrl: "https://github.com/older/site.git", updatedAt: 10 },
+        },
+        { id: "website2", name: "ignored duplicate", mode: "code" },
+      ],
+    });
+    // The unknown room is still added, so build a pure no-op case separately.
+    expect(stale.changed).toBe(true);
+    expect(stale.customChannels[0]?.project?.updatedAt).toBe(50);
+
+    const noop = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [
+        {
+          id: "website",
+          name: "Website",
+          mode: "code",
+          project: { repoUrl: "https://github.com/older/site.git", updatedAt: 50 },
+        },
+      ],
+    });
+    expect(noop.changed).toBe(false);
+    expect(noop.channels).toBe(local.channels);
+    expect(noop.customChannels).toBe(local.customChannels);
+  });
+
+  it("adds project to an existing room without one", () => {
+    const local = {
+      channels: [{ id: "general", name: "General", mode: "video" as const }],
+      customChannels: [] as Channel[],
+    };
+    const result = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [
+        {
+          id: "general",
+          name: "General",
+          mode: "video",
+          project: { repoUrl: "https://github.com/example/demo.git", updatedAt: 1 },
+        },
+      ],
+    });
+    expect(result.changed).toBe(true);
+    expect(result.channels[0]?.project).toEqual({
+      repoUrl: "https://github.com/example/demo.git",
+      updatedAt: 1,
+    });
+  });
+});

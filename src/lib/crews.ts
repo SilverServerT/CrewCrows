@@ -1,5 +1,6 @@
 import { config, slugifyRoomId, type Channel } from "../config";
 import { CHAT_HISTORY_KEY } from "./chatHistory";
+import { parseRoomProject } from "./roomProject";
 
 /**
  * A Crew is one private "server": its own VDO.Ninja room + password and
@@ -146,7 +147,14 @@ function validChannels(value: unknown): Channel[] | null {
   for (const entry of value) {
     if (!isValidChannel(entry) || seen.has(entry.id)) continue;
     seen.add(entry.id);
-    out.push({ id: entry.id, name: entry.name, mode: entry.mode });
+    const raw = entry as unknown as Record<string, unknown>;
+    const project = parseRoomProject(raw.project);
+    out.push({
+      id: entry.id,
+      name: entry.name,
+      mode: entry.mode,
+      ...(project ? { project } : {}),
+    });
   }
   return out.length > 0 ? out : null;
 }

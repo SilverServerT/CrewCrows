@@ -783,6 +783,59 @@ describe("VdoPeerTracker", () => {
     ]);
   });
 
+  it("parses crewRooms pipe messages and drops invalid ones", () => {
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({
+      onCrewRooms: (c) => seen.push(c),
+    });
+    tracker.handle({
+      dataReceived: {
+        crewRooms: {
+          from: "Peer2",
+          ts: 99,
+          rooms: [
+            {
+              id: "website",
+              name: "Website",
+              mode: "code",
+              project: {
+                repoUrl: "https://github.com/example/site.git",
+                updatedAt: 55,
+              },
+            },
+          ],
+        },
+      },
+      UUID: "u-9",
+    });
+    tracker.handle({
+      dataReceived: { crewRooms: { from: "Peer2", ts: 99, rooms: [] } },
+    });
+    tracker.handle({
+      dataReceived: { crewRooms: { from: "Peer2", ts: 0, rooms: [] } },
+    });
+    tracker.handle({
+      dataReceived: { crewRooms: "junk" },
+    });
+    expect(seen).toEqual([
+      {
+        from: "Peer2",
+        ts: 99,
+        rooms: [
+          {
+            id: "website",
+            name: "Website",
+            mode: "code",
+            project: {
+              repoUrl: "https://github.com/example/site.git",
+              updatedAt: 55,
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
   it("parses crewAgentStatus pipe messages and drops invalid ones", () => {
     const seen: unknown[] = [];
     const tracker = new VdoPeerTracker({

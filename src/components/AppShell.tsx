@@ -6,7 +6,12 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { uniqueRoomId, type Channel, type ChannelMode } from "../config";
+import {
+  uniqueRoomId,
+  type Channel,
+  type ChannelMode,
+  type RoomProject,
+} from "../config";
 import { useAgentChat } from "../hooks/useAgentChat";
 import {
   isImageConnectionReady,
@@ -33,7 +38,22 @@ import {
   type WhisperIntakeJob,
 } from "../lib/desktop";
 import { loadTime24h, saveTime24h } from "../lib/timeFormat";
-import { presenceHeadFor } from "../lib/projectBind";
+import { presenceHeadFor, projectStatusSummary } from "../lib/projectBind";
+import { parseCommandLine } from "../lib/roomProject";
+import {
+  buildCrewRoomCatalog,
+  mergeRoomCatalog,
+  type CrewRoomCatalog,
+} from "../lib/roomCatalog";
+import { buildCrewRepoToolset } from "../lib/crewTools";
+import {
+  getBuildRoomAccess,
+  loadBuildRoomAccess,
+  saveBuildRoomAccess,
+  setBuildRoomAccess,
+  type BuildRoomAgentAccess,
+  type BuildRoomAccessMap,
+} from "../lib/buildRoomAccess";
 import { isVirtualCamera } from "../lib/obsCamera";
 import {
   agentHandleFor,
@@ -425,6 +445,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [presenceStreamVideo, setPresenceStreamVideo] = useState<Record<string, boolean> | null>(null);
   const [tileSlots, setTileSlots] = useState<TileSlot[]>([]);
   const [customChannels, setCustomChannels] = useState<Channel[]>(crew.customChannels);
+  const customChannelsRef = useRef<Channel[]>(customChannels);
+  useEffect(() => {
+    customChannelsRef.current = customChannels;
+  }, [customChannels]);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
   const [videoDevices, setVideoDevices] = useState<VdoDevice[]>(loadCachedVideoDevices);
@@ -770,9 +794,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Bound local repo (desktop only, read-only P1): main process holds
   // the path; renderer sees display status. Bound HEAD wins over the
   // manual head label in presence announcements.
-  const [projectStatus, setProjectStatus] = useState<ProjectStatus | null>(
-    null,
-  );
+  const [projectStatusState, setProjectStatusState] = useState<{
+    channelId: string;
+    status: ProjectStatus | null;
+  } | null>(null);
+  const activeProjectChannelId = channel?.id ?? "";
+  const projectStatus =
+    projectStatusState && projectStatusState.channelId === activeProjectChannelId
+      ? projectStatusState.status
+      : null;
   const [projectBranches, setProjectBranches] = useState<
     ProjectBranch[] | null
   >(null);
@@ -784,24 +814,29 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const refreshProjectStatus = useCallback(() => {
     if (!desktop) return;
+    const channelId = channel?.id ?? "";
+    if (!channelId) return;
     void desktop
-      .getProjectStatus(crew.id)
+      .getProjectStatus(crew.id, channelId)
       .then((result) => {
-        if (result.ok) setProjectStatus(result.status);
-        else setMediaNotice(result.error);
+        if (result.ok) {
+          setProjectStatusState({ channelId, status: result.status });
+        } else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't read the bound repo."));
-  }, [crew.id, desktop]);
+  }, [crew.id, channel?.id, desktop]);
 
   useEffect(() => {
     if (!desktop || channel?.mode !== "code") return;
     refreshProjectStatus();
-  }, [desktop, channel?.mode, refreshProjectStatus]);
+  }, [desktop, channel?.id, channel?.mode, refreshProjectStatus]);
 
   const loadProjectBranches = useCallback(() => {
     if (!desktop) return;
+    const channelId = channel?.id ?? "";
+    if (!channelId) return;
     void desktop
-      .listProjectBranches(crew.id)
+      .listProjectBranches(crew.id, channelId)
       .then((result) => {
         if (result.ok) setProjectBranches(result.branches);
         else {
@@ -813,34 +848,40 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setMediaNotice("Couldn't list branches.");
         setProjectBranches([]);
       });
-  }, [crew.id, desktop]);
+  }, [crew.id, channel?.id, desktop]);
 
   const pickProjectRepo = useCallback(() => {
     if (!desktop) return;
+    const channelId = channel?.id ?? "";
+    if (!channelId) return;
     void desktop
-      .pickProjectRepo(crew.id)
+      .pickProjectRepo(crew.id, channelId)
       .then((result) => {
         if (result.ok) {
-          setProjectStatus(result.status);
+          setProjectStatusState({ channelId, status: result.status });
           setProjectBranches(null);
           loadProjectBranches();
         } else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't open the repo picker."));
-  }, [crew.id, desktop, loadProjectBranches]);
+  }, [crew.id, channel?.id, desktop, loadProjectBranches]);
 
   const [syncingRepo, setSyncingRepo] = useState(false);
   const syncProjectRepo = useCallback(() => {
     if (!desktop || syncingRepo) return;
+    const channelId = channel?.id ?? "";
+    if (!channelId) return;
     setSyncingRepo(true);
     void desktop
-      .syncProject(crew.id)
+      .syncProject(crew.id, channelId)
       .then((result) => {
         if (!result.ok) {
           setMediaNotice(result.error);
           return;
         }
-        if (result.status) setProjectStatus(result.status);
+        if (result.status) {
+          setProjectStatusState({ channelId, status: result.status });
+        }
         if (result.outcome === "conflict") {
           setMediaNotice(
             "Sync stopped on a conflict and was rolled back — resolve it in your clone, then sync again.",
@@ -849,17 +890,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       })
       .catch(() => setMediaNotice("Sync failed — nothing was overwritten."))
       .finally(() => setSyncingRepo(false));
-  }, [crew.id, desktop, syncingRepo]);
+  }, [crew.id, channel?.id, desktop, syncingRepo]);
 
   const switchProjectBranch = useCallback(
     (branch: string) => {
       if (!desktop || switchingBranch !== null) return;
+      const channelId = channel?.id ?? "";
+      if (!channelId) return;
       setSwitchingBranch(branch);
       void desktop
-        .switchProjectBranch(crew.id, branch)
+        .switchProjectBranch(crew.id, channelId, branch)
         .then((result) => {
           if (result.ok) {
-            setProjectStatus(result.status);
+            setProjectStatusState({ channelId, status: result.status });
             loadProjectBranches();
           } else {
             setMediaNotice(result.error);
@@ -868,22 +911,51 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         .catch(() => setMediaNotice("Switching branches failed."))
         .finally(() => setSwitchingBranch(null));
     },
-    [crew.id, desktop, switchingBranch, loadProjectBranches],
+    [crew.id, channel?.id, desktop, switchingBranch, loadProjectBranches],
   );
 
   const unbindProjectRepo = useCallback(() => {
     if (!desktop) return;
+    const channelId = channel?.id ?? "";
+    if (!channelId) return;
     void desktop
-      .unbindProject(crew.id)
+      .unbindProject(crew.id, channelId)
       .then((result) => {
         if (result.ok) {
-          setProjectStatus(null);
+          setProjectStatusState({ channelId, status: null });
           setProjectBranches(null);
         }
         else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't unbind the repo."));
-  }, [crew.id, desktop]);
+  }, [crew.id, channel?.id, desktop]);
+
+  // Per-room project config (shared with the crew as room metadata) and
+  // owner-device AI repo access toggles (never synced).
+  const updateRoomProject = useCallback(
+    (channelId: string, project: RoomProject) => {
+      const current = crewRef.current;
+      const custom = customChannelsRef.current;
+      const isBuiltin = current.channels.some((c) => c.id === channelId);
+      const nextChannels = isBuiltin
+        ? current.channels.map((c) =>
+            c.id === channelId ? { ...c, project } : c,
+          )
+        : current.channels;
+      const nextCustom = isBuiltin
+        ? custom
+        : custom.map((c) => (c.id === channelId ? { ...c, project } : c));
+      customChannelsRef.current = nextCustom;
+      setCustomChannels(nextCustom);
+      onUpdateCrew({
+        ...current,
+        channels: nextChannels,
+        customChannels: nextCustom,
+      });
+    },
+    [onUpdateCrew],
+  );
+
 
   const savePreview = useCallback(
     (url: string, topic: string, head: string): string | null => {
@@ -932,6 +1004,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ],
     [crew, customChannels],
   );
+  const channelsRef = useRef<Channel[]>(channels);
+  useEffect(() => {
+    channelsRef.current = channels;
+  }, [channels]);
   const sessionRef = useRef(session);
   useEffect(() => {
     sessionRef.current = session;
@@ -943,6 +1019,109 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     channelIdRef.current = channel?.id ?? null;
   }, [channel]);
+
+  const [buildRoomAccessMap, setBuildRoomAccessMap] =
+    useState<BuildRoomAccessMap>(() => loadBuildRoomAccess());
+  const buildRoomAccessRef = useRef(buildRoomAccessMap);
+  useEffect(() => {
+    buildRoomAccessRef.current = buildRoomAccessMap;
+  }, [buildRoomAccessMap]);
+  const activeRoomAccess: BuildRoomAgentAccess =
+    channel?.mode === "code"
+      ? getBuildRoomAccess(buildRoomAccessMap, crew.id, channel.id)
+      : { read: false, write: false };
+  const setActiveRoomAccess = useCallback((next: BuildRoomAgentAccess) => {
+    const channelId = channelIdRef.current;
+    if (!channelId) return;
+    setBuildRoomAccessMap((prev) => {
+      const map = setBuildRoomAccess(
+        prev,
+        crewRef.current.id,
+        channelId,
+        next,
+      );
+      saveBuildRoomAccess(map);
+      return map;
+    });
+  }, []);
+
+  // Live room catalog sync: announce rooms + per-room project configs on
+  // join/change; merge incoming additions/config updates (LWW by
+  // project.updatedAt). Commands still need local approval before running.
+  const sendRoomCatalog = useCallback(() => {
+    const catalog = buildCrewRoomCatalog({
+      from: sessionRef.current.displayName,
+      rooms: channelsRef.current.map((c) => ({
+        id: c.id,
+        name: c.name,
+        mode: c.mode,
+        ...(c.project ? { project: c.project } : {}),
+      })),
+    });
+    if (!catalog) return;
+    try {
+      bridgeRef.current?.send({ sendData: { crewRooms: catalog } });
+    } catch {
+      // Transport not ready yet; re-announced on join/change.
+    }
+  }, []);
+
+  const roomsCatalogSig = useMemo(
+    () =>
+      JSON.stringify(
+        [
+          ...crew.channels,
+          ...customChannels.filter(
+            (c) => !crew.channels.some((cfg) => cfg.id === c.id),
+          ),
+        ].map((c) => [
+          c.id,
+          c.name,
+          c.mode,
+          c.project?.repoUrl ?? "",
+          c.project?.defaultBranch ?? "",
+          c.project?.buildCommand ?? "",
+          c.project?.outputDir ?? "",
+          c.project?.verifyCommand ?? "",
+          c.project?.updatedAt ?? 0,
+        ]),
+      ),
+    [crew.channels, customChannels],
+  );
+  const lastRoomCatalogSigRef = useRef("");
+  useEffect(() => {
+    if (!connected) {
+      lastRoomCatalogSigRef.current = "";
+      return;
+    }
+    if (lastRoomCatalogSigRef.current === roomsCatalogSig) return;
+    lastRoomCatalogSigRef.current = roomsCatalogSig;
+    sendRoomCatalog();
+  }, [connected, roomsCatalogSig, sendRoomCatalog]);
+
+  const receiveRoomCatalog = useCallback(
+    (catalog: CrewRoomCatalog) => {
+      if (catalog.from === sessionRef.current.displayName) return;
+      const current = crewRef.current;
+      const merged = mergeRoomCatalog(
+        {
+          channels: current.channels,
+          customChannels: customChannelsRef.current,
+        },
+        catalog,
+      );
+      if (!merged.changed) return;
+      customChannelsRef.current = merged.customChannels;
+      setCustomChannels(merged.customChannels);
+      onUpdateCrew({
+        ...current,
+        channels: merged.channels,
+        customChannels: merged.customChannels,
+      });
+    },
+    [onUpdateCrew],
+  );
+
   const chatIdRef = useRef(0);
   const lastSentChatRef = useRef<{ text: string; ts: number } | null>(null);
   const lastSentChatImagesRef = useRef<Array<{ dataUrl: string; ts: number }>>(
@@ -1221,6 +1400,117 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           const mcpConnections = loadConnections()
             .filter((c) => c.kind === "mcp" && isConnectionEnabled(c))
             .map((c) => ({ connection: c, secret: getSecret(c.id) }));
+          // Build-room repo tools (opt-in per room on THIS device): the
+          // agent job carries its origin channel; only code rooms with
+          // owner-granted access expose the bound clone's tools.
+          let builtinTools: ReturnType<typeof buildCrewRepoToolset> | undefined;
+          const jobChannelId = job.channelId ?? channelIdRef.current ?? "";
+          if (desktop && jobChannelId) {
+            const crewIdNow = crewRef.current.id;
+            const room = [
+              ...crewRef.current.channels,
+              ...customChannelsRef.current,
+            ].find((c) => c.id === jobChannelId);
+            const access = getBuildRoomAccess(
+              buildRoomAccessRef.current,
+              crewIdNow,
+              jobChannelId,
+            );
+            if (room?.mode === "code" && access.read) {
+              const project = room.project;
+              builtinTools = buildCrewRepoToolset({
+                allowWrite: access.write,
+                callbacks: {
+                  status: async () => {
+                    const r = await desktop.getProjectStatus(
+                      crewIdNow,
+                      jobChannelId,
+                    );
+                    if (!r.ok) return { ok: false, error: r.error };
+                    if (!r.status) {
+                      return {
+                        ok: false,
+                        error:
+                          "No local repo is bound for this room on this device.",
+                      };
+                    }
+                    return { ok: true, text: projectStatusSummary(r.status) };
+                  },
+                  listFiles: async (relPath) => {
+                    const r = await desktop.listProjectFiles(
+                      crewIdNow,
+                      jobChannelId,
+                      relPath,
+                    );
+                    if (!r.ok) return { ok: false, error: r.error };
+                    return {
+                      ok: true,
+                      entries: r.entries,
+                      truncated: r.truncated,
+                    };
+                  },
+                  readFile: async (relPath) => {
+                    const r = await desktop.readProjectFile(
+                      crewIdNow,
+                      jobChannelId,
+                      relPath,
+                    );
+                    if (!r.ok) return { ok: false, error: r.error };
+                    return {
+                      ok: true,
+                      text: r.text,
+                      truncated: r.truncated,
+                    };
+                  },
+                  ...(access.write
+                    ? {
+                        writeFile: async (relPath: string, content: string) => {
+                          const r = await desktop.writeProjectFile(
+                            crewIdNow,
+                            jobChannelId,
+                            relPath,
+                            content,
+                          );
+                          return r.ok
+                            ? { ok: true as const, path: r.path }
+                            : { ok: false as const, error: r.error };
+                        },
+                        runBuild: async () => {
+                          if (!project?.buildCommand) {
+                            return {
+                              ok: false as const,
+                              error:
+                                "No build command is configured for this room.",
+                            };
+                          }
+                          const parsed = parseCommandLine(
+                            project.buildCommand,
+                          );
+                          if (!parsed.ok) {
+                            return { ok: false as const, error: parsed.error };
+                          }
+                          const r = await desktop.runProjectBuild(
+                            crewIdNow,
+                            jobChannelId,
+                            parsed.argv,
+                          );
+                          if (!r.ok) {
+                            return { ok: false as const, error: r.error };
+                          }
+                          return {
+                            ok: true as const,
+                            passed: r.passed,
+                            exitCode: r.exitCode,
+                            timedOut: r.timedOut,
+                            output: r.output,
+                          };
+                        },
+                      }
+                    : {}),
+                },
+              });
+            }
+          }
           if (localGpuBackend(conn) === "ollama") {
             // Share one GPU: evict locally loaded ComfyUI models first.
             await prepareLocalGpuFor(conn, allConns);
@@ -1231,7 +1521,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               secret: getSecret(conn.id),
               prompt: job.prompt,
             },
-            { mcpConnections },
+            { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
           );
         } catch (err) {
           errorText =
@@ -1282,7 +1572,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
       }
     },
-    [appendAgentResult, sendAgentStatus],
+    [appendAgentResult, desktop, sendAgentStatus],
   );
 
   // Re-announce our shared agent periodically while in a channel:
@@ -1405,13 +1695,32 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
   }, []);
 
+  const roomOutputDirFor = useCallback(
+    (channelId: string | null | undefined): string => {
+      if (!channelId) return "";
+      const room = [
+        ...crewRef.current.channels,
+        ...customChannelsRef.current,
+      ].find((c) => c.id === channelId);
+      return room?.project?.outputDir ?? "";
+    },
+    [],
+  );
+
   const refreshHotLocal = useCallback(
     async (from: string, topic: string): Promise<string | null> => {
       if (!desktop) return null;
       const key = hotBuildKey(from, topic);
       let localId: string | null = null;
       try {
-        const h = await desktop.hashHotBuild(crewRef.current.id, topic);
+        const cid = channelIdRef.current;
+        const h = await desktop.hashHotBuild(
+          crewRef.current.id,
+          topic,
+          undefined,
+          cid ?? "",
+          roomOutputDirFor(cid),
+        );
         if (h.ok) localId = h.buildId;
       } catch {
         localId = null;
@@ -1422,7 +1731,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }));
       return localId;
     },
-    [desktop],
+    [desktop, roomOutputDirFor],
   );
 
   const publishOwnHot = useCallback(
@@ -1436,9 +1745,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setHotloadBusy(true);
       setHotloadError(null);
       try {
+        const cid = channelIdRef.current;
         const result = viaPick
           ? await desktop.pickHotBuild(crew.id, slug)
-          : await desktop.startHotBuild(crew.id, slug);
+          : await desktop.startHotBuild(
+              crew.id,
+              slug,
+              undefined,
+              cid ?? "",
+              roomOutputDirFor(cid),
+            );
         if (!result.ok || !result.session) {
           setHotloadError(
             result.ok ? "No build folder selected." : result.error,
@@ -1492,8 +1808,124 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setHotloadBusy(false);
       }
     },
-    [desktop, hotloadBusy, crew.id, announceOwnHot, appendChat],
+    [
+      desktop,
+      hotloadBusy,
+      crew.id,
+      announceOwnHot,
+      appendChat,
+      roomOutputDirFor,
+    ],
   );
+
+  const [buildingPublish, setBuildingPublish] = useState(false);
+  const [buildPublishError, setBuildPublishError] = useState<string | null>(
+    null,
+  );
+  const buildAndPublishOwnHot = useCallback(async () => {
+    if (!desktop || buildingPublish) return;
+    const channelId = channelIdRef.current;
+    if (!channelId) return;
+    const slug = previewSettingsRef.current.topic;
+    if (!LIVE_PREVIEW_TOPIC_RE.test(slug)) {
+      setBuildPublishError("Set a valid topic slug below first, then build.");
+      return;
+    }
+    const room = [
+      ...crewRef.current.channels,
+      ...customChannelsRef.current,
+    ].find((c) => c.id === channelId);
+    const project = room?.project;
+    if (!project?.outputDir) {
+      setBuildPublishError("Set the room's project output dir first.");
+      return;
+    }
+    setBuildingPublish(true);
+    setBuildPublishError(null);
+    try {
+      if (project.buildCommand) {
+        const parsed = parseCommandLine(project.buildCommand);
+        if (!parsed.ok) {
+          setBuildPublishError(parsed.error);
+          return;
+        }
+        const built = await desktop.runProjectBuild(
+          crewRef.current.id,
+          channelId,
+          parsed.argv,
+        );
+        if (!built.ok) {
+          setBuildPublishError(built.error);
+          return;
+        }
+        if (!built.passed) {
+          const tail = built.output
+            ? ` ${built.output.trim().split("\n").slice(-3).join(" | ").slice(0, 300)}`
+            : "";
+          setBuildPublishError(
+            `Build failed${built.timedOut ? " (timed out)" : ""}${
+              built.exitCode !== null ? ` (exit ${built.exitCode})` : ""
+            }.${tail}`,
+          );
+          return;
+        }
+      }
+      const result = await desktop.publishProjectBuild(
+        crewRef.current.id,
+        channelId,
+        slug,
+        project.outputDir,
+      );
+      if (!result.ok || !result.session) {
+        setBuildPublishError(
+          result.ok ? "No build output was published." : result.error,
+        );
+        return;
+      }
+      const s = result.session;
+      setOwnHot({
+        slug,
+        url: s.url,
+        port: s.port,
+        buildId: s.buildId,
+        name: s.name,
+        fileCount: s.fileCount,
+        totalBytes: s.totalBytes,
+      });
+      setHotSessions((prev) => ({
+        ...prev,
+        [slug]: {
+          url: s.url,
+          port: s.port,
+          buildId: s.buildId,
+          displayedBuildId: s.buildId,
+          slug,
+        },
+      }));
+      setHotDetectedBuildId(null);
+      setActiveHotTab(ownHotTabId(slug));
+      announceOwnHot(slug, s.buildId);
+      appendChat(
+        {
+          text: `${sessionRef.current.displayName} built and hotloaded a build — ${slug}`,
+          from: sessionRef.current.displayName,
+          self: true,
+          time: Date.now(),
+          hotBuild: {
+            from: sessionRef.current.displayName,
+            topic: slug,
+            buildId: s.buildId,
+            title: slug,
+          },
+        },
+        channelId,
+      );
+    } catch {
+      setBuildPublishError("Build & publish failed.");
+    } finally {
+      setBuildingPublish(false);
+    }
+  }, [desktop, buildingPublish, announceOwnHot, appendChat]);
 
   const stopOwnHot = useCallback(async () => {
     const own = ownHotRef.current;
@@ -1543,9 +1975,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             [hb.topic]: { ...existing, displayedBuildId: hb.buildId },
           }));
         } else {
+          const cid = channelIdRef.current;
           const result = await desktop.startHotBuild(
             crewRef.current.id,
             hb.topic,
+            undefined,
+            cid ?? "",
+            roomOutputDirFor(cid),
           );
           if (
             !result.ok ||
@@ -1592,7 +2028,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         return false;
       }
     },
-    [desktop, refreshHotLocal, setHotFollow, sendHotViewing],
+    [desktop, refreshHotLocal, roomOutputDirFor, setHotFollow, sendHotViewing],
   );
 
   const receiveHotBuild = useCallback(
@@ -1675,9 +2111,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             }
           } else if (following && desktop) {
             try {
+              const cid = channelIdRef.current;
               const result = await desktop.startHotBuild(
                 crewRef.current.id,
                 build.topic,
+                undefined,
+                cid ?? "",
+                roomOutputDirFor(cid),
               );
               if (
                 result.ok &&
@@ -1715,7 +2155,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
       })();
     },
-    [appendChat, desktop, refreshHotLocal],
+    [appendChat, desktop, refreshHotLocal, roomOutputDirFor],
   );
 
   const receiveHotViewing = useCallback((viewing: CrewHotViewing) => {
@@ -1760,9 +2200,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         );
       } else {
         try {
+          const cid = channelIdRef.current;
           const result = await desktop.startHotBuild(
             crewRef.current.id,
             entry.topic,
+            undefined,
+            cid ?? "",
+            roomOutputDirFor(cid),
           );
           if (
             result.ok &&
@@ -1795,7 +2239,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setActiveHotTab(tabId);
       sendHotViewing(entry.from, entry.topic);
     },
-    [desktop, refreshHotLocal, setHotFollow, sendHotViewing],
+    [desktop, refreshHotLocal, roomOutputDirFor, setHotFollow, sendHotViewing],
   );
 
   const toggleHotFollowTab = useCallback(
@@ -1944,9 +2388,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     if (!LIVE_PREVIEW_TOPIC_RE.test(slug)) return;
     let cancelled = false;
     let lastSeen: string | null | undefined;
+    const roomOutputDir = roomOutputDirFor(channel.id);
     const tick = async () => {
       try {
-        const h = await desktop.hashHotBuild(crew.id, slug);
+        const h = await desktop.hashHotBuild(
+          crew.id,
+          slug,
+          undefined,
+          channel.id,
+          roomOutputDir,
+        );
         if (cancelled || !h.ok) return;
         if (lastSeen === undefined) {
           lastSeen = h.buildId;
@@ -1969,7 +2420,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [desktop, crew.id, channel?.mode, previewSettings.topic]);
+  }, [
+    desktop,
+    crew.id,
+    channel?.id,
+    channel?.mode,
+    previewSettings.topic,
+    roomOutputDirFor,
+  ]);
 
   // Stop every hotload session + clear ephemeral hotload state (leave).
   const stopAllHotSessions = useCallback(() => {
@@ -3253,6 +3711,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onHotBuild: (build: CrewHotBuild) => {
         receiveHotBuild(build);
       },
+      onCrewRooms: (catalog: CrewRoomCatalog) => {
+        receiveRoomCatalog(catalog);
+      },
       onHotViewing: (viewing: CrewHotViewing) => {
         receiveHotViewing(viewing);
       },
@@ -3282,6 +3743,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       },
       onJoinedRoom: () => {
         setConnected(true);
+        // Announce the room catalog (rooms + per-room project configs) so
+        // a room added/changed on one device appears for everyone.
+        sendRoomCatalog();
         // Announce our shared agent (if enabled) so peers can ask it jobs.
         if (ownSharedLabelRef.current) {
           const label = ownSharedLabelRef.current;
@@ -3383,6 +3847,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     receiveAgentResult,
     receiveHotBuild,
     receiveHotViewing,
+    receiveRoomCatalog,
+    sendRoomCatalog,
     announceOwnHot,
     sendAgentStatus,
     screenSharingRef,
@@ -4021,6 +4487,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   presence={codePresence}
                   selfName={session.displayName}
                   crewId={crew.id}
+                  channelId={channel.id}
+                  roomProject={
+                    channels.find((c) => c.id === channel.id)?.project
+                  }
+                  onSaveProject={(project) =>
+                    updateRoomProject(channel.id, project)
+                  }
+                  agentRepoAccess={activeRoomAccess}
+                  onSetAgentRepoAccess={setActiveRoomAccess}
+                  onBuildPublish={
+                    desktop ? () => void buildAndPublishOwnHot() : undefined
+                  }
+                  buildingPublish={buildingPublish}
+                  buildPublishError={buildPublishError}
                   desktop={desktop}
                   projectStatus={desktop ? projectStatus : undefined}
                   onPickRepo={desktop ? pickProjectRepo : undefined}
