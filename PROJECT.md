@@ -101,8 +101,10 @@ Done and committed (verify via `git log` in each repo; recent first):
   tools/list (+ callMcpTool helper); GitHub MCP + GitHub Models templates.
   **AI image generation** (owner-only, local key; `useChatImageGen` hook):
   `image` connection kind + templates (Gemini, Cloudflare flux-1-schnell, local
-  ComfyUI with GPU preload), chat composer “AI image” → bounded JPEG shared in
-  chat; MCP tools driven by the shared-agent loop (OpenAI-compatible/Anthropic).
+  ComfyUI with GPU preload), chat composer “AI image” panel (multi-line prompt,
+  provider selector, busy/error states) → bounded JPEG card with visible
+  prompt/provider attribution + full-size viewer/download; MCP tools driven by
+  the shared-agent loop (OpenAI-compatible/Anthropic).
   **AI speech** (owner-only, local key; `useChatTts` hook): `tts` connection
   kind + ElevenLabs template (key sealed locally, explicit-click probe/fetch
   voices), speaker button on chat messages → ElevenLabs

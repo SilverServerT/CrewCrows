@@ -123,7 +123,12 @@ export function ChatPanel({
   const [genConns, setGenConns] = useState<Array<{ id: string; name: string }>>([]);
   const [genConnId, setGenConnId] = useState("");
   const [dragOver, setDragOver] = useState(false);
-  const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    src: string;
+    name: string;
+    prompt?: string;
+    meta?: string;
+  } | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const [cursor, setCursor] = useState<number | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -193,6 +198,9 @@ export function ChatPanel({
       setLightbox(null);
       setShowEmoji(false);
       setDragOver(false);
+      setGenOpen(false);
+      setGenPrompt("");
+      setGenError(null);
       el.scrollTop = el.scrollHeight;
       pinBottomSoon(true);
       return;
@@ -216,7 +224,9 @@ export function ChatPanel({
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     atBottomRef.current = atBottom;
-    if (atBottom) setShowJump(false);
+    // Keep a jump-to-latest control available whenever the user is scrolled
+    // away from the bottom, even if no new message has arrived yet.
+    setShowJump(!atBottom);
   }
 
   function jumpToLatest() {
@@ -481,7 +491,7 @@ export function ChatPanel({
             className="chat__jump"
             onClick={jumpToLatest}
           >
-            ↓ New messages
+            ↓ Jump to latest
           </button>
         ) : null}
         {messages.length === 0 ? (
@@ -529,40 +539,91 @@ export function ChatPanel({
                   {message.agent.model ? ` · ${message.agent.model}` : ""}
                 </span>
               ) : null}
-              {message.aiImage ? (
-                <span
-                  className="chat__agent-meta"
-                  title={
-                    message.aiImage.prompt
-                      ? `Prompt: ${message.aiImage.prompt}`
-                      : "AI-generated image"
-                  }
-                >
-                  {message.aiImage.connection || "AI image"}
-                  {message.aiImage.model ? ` · ${message.aiImage.model}` : ""}
-                </span>
-              ) : null}
               {message.image ? (
-                <button
-                  type="button"
-                  className="chat__imgbtn"
-                  onClick={() =>
-                    message.image &&
-                    setLightbox({
-                      src: message.image,
-                      name: message.imageName || "crew-image.jpg",
-                    })
-                  }
-                  title="View full size / download"
-                >
-                  <img
-                    className="chat__img"
-                    src={message.image}
-                    alt={message.imageName || "Shared image"}
-                    loading="lazy"
-                    onLoad={() => pinBottomSoon()}
-                  />
-                </button>
+                message.aiImage ? (
+                  <div className="chat__aigen">
+                    <button
+                      type="button"
+                      className="chat__imgbtn chat__aigen-media"
+                      onClick={() =>
+                        message.image &&
+                        setLightbox({
+                          src: message.image,
+                          name: message.imageName || "crew-image.jpg",
+                          ...(message.aiImage?.prompt
+                            ? { prompt: message.aiImage.prompt }
+                            : {}),
+                          ...(message.aiImage
+                            ? {
+                                meta: `${message.aiImage.connection || "AI image"}${message.aiImage.model ? ` · ${message.aiImage.model}` : ""}`,
+                              }
+                            : {}),
+                        })
+                      }
+                      title="View full size / download"
+                    >
+                      <img
+                        className="chat__img chat__aigen-img"
+                        src={message.image}
+                        alt={
+                          message.aiImage.prompt ||
+                          message.imageName ||
+                          "AI-generated image"
+                        }
+                        loading="lazy"
+                        onLoad={() => pinBottomSoon()}
+                      />
+                      <span className="chat__aigen-open" aria-hidden="true">
+                        ⤢
+                      </span>
+                    </button>
+                    <div className="chat__aigen-foot">
+                      <span
+                        className="chat__aigen-provider"
+                        title={
+                          message.aiImage.prompt
+                            ? `Prompt: ${message.aiImage.prompt}`
+                            : "AI-generated image"
+                        }
+                      >
+                        <span aria-hidden="true">✦</span>{" "}
+                        {message.aiImage.connection || "AI image"}
+                        {message.aiImage.model
+                          ? ` · ${message.aiImage.model}`
+                          : ""}
+                      </span>
+                      {message.aiImage.prompt ? (
+                        <span
+                          className="chat__aigen-prompt"
+                          title={message.aiImage.prompt}
+                        >
+                          {message.aiImage.prompt}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="chat__imgbtn"
+                    onClick={() =>
+                      message.image &&
+                      setLightbox({
+                        src: message.image,
+                        name: message.imageName || "crew-image.jpg",
+                      })
+                    }
+                    title="View full size / download"
+                  >
+                    <img
+                      className="chat__img"
+                      src={message.image}
+                      alt={message.imageName || "Shared image"}
+                      loading="lazy"
+                      onLoad={() => pinBottomSoon()}
+                    />
+                  </button>
+                )
               ) : null}
               {message.hotBuild ? (
                 <span
@@ -672,63 +733,137 @@ export function ChatPanel({
       ) : null}
       {onGenerateImage && genOpen ? (
         <form
-          className="chat__genbar"
+          id="chat-image-gen"
+          className={`chat__genpanel${genBusy ? " chat__genpanel--busy" : ""}`}
+          aria-busy={genBusy}
           onSubmit={(e) => {
             e.preventDefault();
             void submitGenerate();
           }}
         >
-          <input
-            value={genPrompt}
-            onChange={(e) => setGenPrompt(e.target.value)}
-            placeholder="Describe the image…"
-            aria-label="Image prompt"
-            disabled={genBusy || !canChat}
-            maxLength={600}
-            autoComplete="off"
-          />
-          {genConns.length > 1 ? (
-            <select
-              className="mic-select chat__genconn"
-              aria-label="Image connection"
-              value={genConnId}
-              onChange={(e) => {
-                setGenConnId(e.target.value);
-                onWarmImageConnections?.(e.target.value);
-              }}
+          <div className="chat__genhead">
+            <div className="chat__genheading">
+              <span className="chat__genspark" aria-hidden="true">
+                ✦
+              </span>
+              <div>
+                <strong className="chat__gentitle">Generate an image</strong>
+                <span className="chat__gensub">
+                  Private · runs on this device with your saved key
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="chat__genclose"
+              aria-label="Close image generation"
+              title="Close"
               disabled={genBusy}
+              onClick={() => {
+                setGenOpen(false);
+                setGenError(null);
+              }}
             >
-              {genConns.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              ×
+            </button>
+          </div>
+          <div className="chat__genprompt-wrap">
+            <textarea
+              className="chat__genprompt"
+              value={genPrompt}
+              onChange={(e) => setGenPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void submitGenerate();
+                }
+              }}
+              placeholder="Describe the image you want… e.g. a cozy crow in headphones, warm studio light"
+              aria-label="Image prompt"
+              rows={2}
+              disabled={genBusy || !canChat}
+              maxLength={600}
+              autoComplete="off"
+              autoFocus
+            />
+            <span className="chat__gencount">
+              {genPrompt.length}/600
+            </span>
+          </div>
+          <div className="chat__genrow">
+            <div className="chat__genprovider">
+              {genConns.length > 0 ? (
+                <>
+                  <label htmlFor="chat-image-conn">Provider</label>
+                  <select
+                    id="chat-image-conn"
+                    className="mic-select chat__genconn"
+                    aria-label="Image provider"
+                    value={genConnId}
+                    onChange={(e) => {
+                      setGenConnId(e.target.value);
+                      onWarmImageConnections?.(e.target.value);
+                    }}
+                    disabled={genBusy}
+                  >
+                    {genConns.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : (
+                <span className="chat__gennoconn">
+                  No image connection ready — add one in Settings →
+                  Connections.
+                </span>
+              )}
+            </div>
+            <div className="chat__genactions">
+              <button
+                type="submit"
+                className="btn btn--primary chat__genbtn"
+                disabled={
+                  genBusy ||
+                  !canChat ||
+                  !genPrompt.trim() ||
+                  genConns.length === 0
+                }
+              >
+                {genBusy ? "Generating…" : "✦ Generate"}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost chat__genbtn"
+                disabled={genBusy}
+                onClick={() => {
+                  setGenOpen(false);
+                  setGenError(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          {genBusy ? (
+            <div className="chat__genstatus" role="status">
+              <span className="chat__genspinner" aria-hidden="true" />
+              Generating with{" "}
+              {genConns.find((c) => c.id === genConnId)?.name ||
+                "your image connection"}{" "}
+              — this can take a few seconds…
+            </div>
           ) : null}
-          <button
-            type="submit"
-            className="btn btn--primary chat__genbtn"
-            disabled={genBusy || !canChat || !genPrompt.trim()}
-          >
-            {genBusy ? "Generating…" : "Generate"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost chat__genbtn"
-            disabled={genBusy}
-            onClick={() => {
-              setGenOpen(false);
-              setGenError(null);
-            }}
-          >
-            Cancel
-          </button>
+          {genError ? (
+            <p className="chat__generror" role="alert">
+              {genError}
+            </p>
+          ) : null}
+          <div className="chat__genhint">
+            Tip: Ctrl/⌘ + Enter generates · owner-only
+          </div>
         </form>
-      ) : null}
-      {genError ? (
-        <p className="chat__error" role="alert">
-          {genError}
-        </p>
       ) : null}
       <form className="chat__form" onSubmit={onSubmit} onPaste={onPaste}>
         {showEmoji ? (
@@ -833,8 +968,10 @@ export function ChatPanel({
         {onGenerateImage ? (
           <button
             type="button"
-            className="btn btn--ghost chat__imgpick"
+            className={`btn btn--ghost chat__imgpick${genOpen ? " chat__imgpick--active" : ""}`}
             disabled={!canChat || busy || genBusy}
+            aria-expanded={genOpen}
+            aria-controls="chat-image-gen"
             onClick={() => {
               const next = !genOpen;
               setGenOpen(next);
@@ -849,9 +986,9 @@ export function ChatPanel({
               }
               setGenError(null);
             }}
-            title="Generate an image with your Gemini connection (owner only — runs on this device with your key)"
+            title="Generate an image with your image connection (owner only — runs on this device with your key)"
           >
-            AI image
+            ✦ AI image
           </button>
         ) : null}
         <button
@@ -908,9 +1045,21 @@ export function ChatPanel({
           aria-label="Full-size image"
           onClick={() => setLightbox(null)}
         >
-          <figure className="chat__lightbox-inner">
-            <img src={lightbox.src} alt="Shared image (full size)" />
-            <figcaption>
+          <figure className="chat__lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <img src={lightbox.src} alt={lightbox.prompt || "Shared image (full size)"} />
+            <figcaption className="chat__lightbox-meta">
+              {lightbox.prompt || lightbox.meta ? (
+                <div className="chat__lightbox-info">
+                  {lightbox.meta ? (
+                    <span className="chat__aigen-provider">
+                      <span aria-hidden="true">✦</span> {lightbox.meta}
+                    </span>
+                  ) : null}
+                  {lightbox.prompt ? (
+                    <p className="chat__lightbox-prompt">{lightbox.prompt}</p>
+                  ) : null}
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="btn btn--primary chat__download"
