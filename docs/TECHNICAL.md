@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-23 · HEAD: see `git log --oneline -5` · Installers in `release/` are **paused** (see §9)
 
-**Start with [`PROJECT.md`](../PROJECT.md) for current status, roadmap and handoff.** This file remains the canonical architecture / contracts / lessons reference. Companion design docs: `docs/passkey-lobby-plan.md`, `docs/view-tiles-design.md`, `docs/design/` (connections, hotload, merge-master, git-landing audit, camera crash report, view-links spike).
+**Start with [`PROJECT.md`](../PROJECT.md) for current status, roadmap and handoff.** This file remains the canonical architecture / contracts / lessons reference. Companion design docs: `docs/passkey-lobby-plan.md`, `docs/view-tiles-design.md`, `docs/security-audit-2026-12.md` (security audit learnings and residual risks), `docs/design/` (connections, hotload, merge-master, git-landing audit, camera crash report, view-links spike).
 
 ## Where we are now (2026-12-23)
 

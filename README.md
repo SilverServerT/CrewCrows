@@ -368,7 +368,9 @@ admission design) ·
 [`docs/design/`](docs/design/) (connections, hotload, git landing/merge-master,
 camera report, view-links spike, CSS cleanup audit) ·
 [`docs/design/css-cleanup-audit.md`](docs/design/css-cleanup-audit.md) (dead
-classes, duplicate rules, cascade-order follow-ups).
+classes, duplicate rules, cascade-order follow-ups) ·
+[`docs/security-audit-2026-12.md`](docs/security-audit-2026-12.md)
+(security audit findings, fixes, lessons, residual risks).
 
 ## 📜 Scripts
 
