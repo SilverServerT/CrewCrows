@@ -355,6 +355,16 @@ async function repoKeyFor(repoPath) {
     return path.resolve(repoPath);
   }
 }
+/**
+ * A repo-changing operation (agent file write, pull, branch switch) can
+ * change the scripts a previously approved build/verify command will run.
+ * Drop this repo's cached approvals so the next command asks again.
+ */
+async function invalidateRepoCommandApprovals(repoPath) {
+  const repoKey = await repoKeyFor(repoPath);
+  commandApprover.clearByPrefix(`build:${repoKey}:`);
+  commandApprover.clearByPrefix(`verify:${repoKey}:`);
+}
 
 /**
  * Links that try to open a new window (chat links use target=_blank)
@@ -1266,11 +1276,22 @@ function registerIpc() {
     async (_event, crewIdRaw, channelIdRaw, argvRaw, timeoutMsRaw, refRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
-      const argvKey = JSON.stringify(Array.isArray(argvRaw) ? argvRaw : []);
+      const repoKey = await repoKeyFor(bound.repoPath);
+      const verifyArgv = Array.isArray(argvRaw) ? argvRaw : null;
+      const argvKey = JSON.stringify(verifyArgv ?? []);
+      const argvText = verifyArgv
+        ? commandApproval.formatCommandArgv(verifyArgv)
+        : String(argvRaw ?? "");
       if (
         !confirmLocalCommandOnce(
-          `verify:${argvKey}`,
-          Array.isArray(argvRaw) ? argvRaw.join(" ") : String(argvRaw),
+          `verify:${repoKey}:${argvKey}`,
+          argvText,
+          {
+            full: true,
+            title: "Approve verify command",
+            message:
+              "Allow CrewCrows to run this verify command in the bound repo?",
+          },
         )
       ) {
         return { ok: false, code: "denied", error: "Command was not approved." };
@@ -1485,6 +1506,7 @@ function registerIpc() {
         const { outcome, status } = await gitRunner.pullCurrentBranch(
           bound.repoPath,
         );
+        await invalidateRepoCommandApprovals(bound.repoPath);
         return { ok: true, outcome, status };
       } catch (err) {
         return landingFailure(
@@ -1534,6 +1556,7 @@ function registerIpc() {
       try {
         const { branch, created, status } =
           await gitRunner.createOrSwitchBranch(bound.repoPath, branchRaw);
+        await invalidateRepoCommandApprovals(bound.repoPath);
         return { ok: true, branch, created, status };
       } catch (err) {
         return landingFailure(
@@ -2001,11 +2024,15 @@ function registerIpc() {
     async (_event, crewIdRaw, channelIdRaw, relPathRaw, textRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
-      return buildRoom.writeFile(
+      const result = buildRoom.writeFile(
         bound.repoPath,
         typeof relPathRaw === "string" ? relPathRaw : "",
         typeof textRaw === "string" ? textRaw : null,
       );
+      if (result && result.ok) {
+        await invalidateRepoCommandApprovals(bound.repoPath);
+      }
+      return result;
     },
   );
   ipcHandle(
@@ -2036,15 +2063,20 @@ function registerIpc() {
             !/[\0\r\n]/.test(arg),
         );
       if (argvLooksValid) {
+        const repoKey = await repoKeyFor(bound.repoPath);
         const argvKey = JSON.stringify(argvRaw);
         const argvText = commandApproval.formatCommandArgv(argvRaw);
         if (
-          !confirmLocalCommandOnce(`build:${argvKey}`, argvText, {
-            full: true,
-            title: "Approve build command",
-            message:
-              "Allow CrewCrows to run this build command in the bound repo?",
-          })
+          !confirmLocalCommandOnce(
+            `build:${repoKey}:${argvKey}`,
+            argvText,
+            {
+              full: true,
+              title: "Approve build command",
+              message:
+                "Allow CrewCrows to run this build command in the bound repo?",
+            },
+          )
         ) {
           return {
             ok: false,
@@ -2409,7 +2441,15 @@ function registerIpc() {
         args && typeof args === "object" && typeof args.command === "string"
           ? args.command
           : "";
-      if (command && !confirmLocalCommandOnce(`mcp:${command}`, command)) {
+      if (
+        command &&
+        !confirmLocalCommandOnce(`mcp:${command}`, command, {
+          full: true,
+          title: "Approve local MCP command",
+          message:
+            "Allow CrewCrows to run this local MCP server command?",
+        })
+      ) {
         return { ok: false, error: "Command was not approved." };
       }
       const timeoutMs =
@@ -2426,7 +2466,15 @@ function registerIpc() {
     try {
       const obj = args && typeof args === "object" ? args : {};
       const command = typeof obj.command === "string" ? obj.command : "";
-      if (command && !confirmLocalCommandOnce(`mcp:${command}`, command)) {
+      if (
+        command &&
+        !confirmLocalCommandOnce(`mcp:${command}`, command, {
+          full: true,
+          title: "Approve local MCP command",
+          message:
+            "Allow CrewCrows to run this local MCP server command?",
+        })
+      ) {
         return { ok: false, error: "Command was not approved." };
       }
       const name = typeof obj.name === "string" ? obj.name : "";

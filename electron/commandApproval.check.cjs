@@ -51,6 +51,18 @@ describe("build command approval", () => {
     assert.equal(asked.length, 2);
   });
 
+  it("can invalidate cached approvals for one repo without touching others", () => {
+    const approver = createCommandApprover({ ask: () => true });
+    approver.approve("build:/repo-a:[\"npm\",\"run\",\"build\"]", "a");
+    approver.approve("verify:/repo-a:[\"npm\",\"test\"]", "b");
+    approver.approve("build:/repo-b:[\"npm\",\"run\",\"build\"]", "c");
+    assert.equal(approver.clearByPrefix("build:/repo-a:"), 1);
+    assert.equal(approver.clearByPrefix("verify:/repo-a:"), 1);
+    assert.equal(approver.isApproved("build:/repo-a:[\"npm\",\"run\",\"build\"]"), false);
+    assert.equal(approver.isApproved("verify:/repo-a:[\"npm\",\"test\"]"), false);
+    assert.equal(approver.isApproved("build:/repo-b:[\"npm\",\"run\",\"build\"]"), true);
+  });
+
   it("supports the isolated QA auto-approve hook only when wired", () => {
     const approver = createCommandApprover({
       ask: () => false,

@@ -398,7 +398,7 @@ function makeSeed({ displayName, crew, connection, accessKey }) {
     answeredAt: fixedTime,
   });
   seed["crew.buildroom.access.v1"] = JSON.stringify({
-    [accessKey]: { read: true, write: true },
+    [accessKey]: { read: true, write: true, allowRemoteWrite: true },
   });
   seed["crew.connections.v1"] = JSON.stringify([connection]);
   seed["crew.chatHistory.v1"] = JSON.stringify({});

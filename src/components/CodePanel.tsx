@@ -68,8 +68,16 @@ type Props = {
     command: string,
   ) => void;
   /** Owner-device AI repo tool access for this room. */
-  agentRepoAccess?: { read: boolean; write: boolean };
-  onSetAgentRepoAccess?: (next: { read: boolean; write: boolean }) => void;
+  agentRepoAccess?: {
+    read: boolean;
+    write: boolean;
+    allowRemoteWrite: boolean;
+  };
+  onSetAgentRepoAccess?: (next: {
+    read: boolean;
+    write: boolean;
+    allowRemoteWrite: boolean;
+  }) => void;
   /** Run the room's build command and publish the output dir via hotload. */
   onBuildPublish?: () => void;
   buildingPublish?: boolean;
@@ -1406,14 +1414,16 @@ export function CodePanel({
                 <input
                   type="checkbox"
                   checked={agentRepoAccess?.read ?? false}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const read = event.target.checked;
                     onSetAgentRepoAccess({
-                      read: event.target.checked,
-                      write: event.target.checked
-                        ? agentRepoAccess?.write ?? false
+                      read,
+                      write: read ? agentRepoAccess?.write ?? false : false,
+                      allowRemoteWrite: read
+                        ? agentRepoAccess?.allowRemoteWrite ?? false
                         : false,
-                    })
-                  }
+                    });
+                  }}
                 />{" "}
                 Let shared agents read this repo
               </label>
@@ -1422,14 +1432,39 @@ export function CodePanel({
                   type="checkbox"
                   checked={agentRepoAccess?.write ?? false}
                   disabled={!(agentRepoAccess?.read ?? false)}
+                  onChange={(event) => {
+                    const write = event.target.checked;
+                    onSetAgentRepoAccess({
+                      read: agentRepoAccess?.read ?? false,
+                      write,
+                      allowRemoteWrite: write
+                        ? agentRepoAccess?.allowRemoteWrite ?? false
+                        : false,
+                    });
+                  }}
+                />{" "}
+                Let agents write files + run the build command (your own
+                jobs)
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={agentRepoAccess?.allowRemoteWrite ?? false}
+                  disabled={
+                    !(agentRepoAccess?.read ?? false) ||
+                    !(agentRepoAccess?.write ?? false)
+                  }
                   onChange={(event) =>
                     onSetAgentRepoAccess({
                       read: agentRepoAccess?.read ?? false,
-                      write: event.target.checked,
+                      write: agentRepoAccess?.write ?? false,
+                      allowRemoteWrite: event.target.checked,
                     })
                   }
                 />{" "}
-                Let agents write files + run the build command
+                Also let remote room members use write/build tools
+                (unsandboxed — only in rooms where you trust everyone as much
+                as yourself)
               </label>
             </div>
           ) : null}

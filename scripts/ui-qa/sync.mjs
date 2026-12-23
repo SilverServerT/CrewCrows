@@ -1215,8 +1215,8 @@ const SCENARIOS = [
               ch.mode === "code" &&
               p &&
               p.repoUrl === "https://github.com/example/team-project" &&
-              p.buildCommand === "npm run build" &&
-              p.outputDir === "dist"
+              p.outputDir === "dist" &&
+              !p.buildCommand
           );
         } catch { return false; }
       })()`;
@@ -1247,9 +1247,9 @@ const SCENARIOS = [
             bCustom &&
             bCustom.mode === "code" &&
             bCustom.project?.repoUrl === "https://github.com/example/team-project" &&
-            bCustom.project?.buildCommand === "npm run build" &&
-            bCustom.project?.outputDir === "dist",
-          "Peer B crew.crews.v1 receives QA Build room + project config (crewRooms sync)",
+            bCustom.project?.outputDir === "dist" &&
+            !bCustom.project?.buildCommand,
+          "Peer B receives QA Build room + project metadata; peer buildCommand stays a suggestion (not applied)",
           {
             synced,
             elapsedMs: syncElapsedMs,

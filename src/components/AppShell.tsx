@@ -54,6 +54,7 @@ import {
 } from "../lib/roomCatalog";
 import { buildCrewRepoToolset } from "../lib/crewTools";
 import {
+  allowsAgentWriteTools,
   getBuildRoomAccess,
   loadBuildRoomAccess,
   saveBuildRoomAccess,
@@ -1296,7 +1297,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const activeRoomAccess: BuildRoomAgentAccess =
     channel?.mode === "code"
       ? getBuildRoomAccess(buildRoomAccessMap, crew.id, channel.id)
-      : { read: false, write: false };
+      : { read: false, write: false, allowRemoteWrite: false };
   const setActiveRoomAccess = useCallback((next: BuildRoomAgentAccess) => {
     const channelId = channelIdRef.current;
     if (!channelId) return;
@@ -2188,8 +2189,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 );
               }
               const uniqueChatPeers = [...new Set(chatPeers)].slice(0, 12);
+              const canWriteTools = allowsAgentWriteTools(access, local);
               builtinTools = buildCrewRepoToolset({
-                allowWrite: access.write,
+                allowWrite: canWriteTools,
                 chatPeers: uniqueChatPeers,
                 callbacks: {
                   status: async () => {
@@ -2335,7 +2337,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                         },
                       }
                     : {}),
-                  ...(access.write
+                  ...(canWriteTools
                     ? {
                         writeFile: async (relPath: string, content: string) => {
                           const r = await desktop.writeProjectFile(

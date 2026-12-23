@@ -12,6 +12,12 @@ export type BuildRoomAgentAccess = {
   read: boolean;
   /** Write files + run the locally-approved build command. Implies read. */
   write: boolean;
+  /**
+   * SECURITY: remote room jobs are read-only even when write is on unless
+   * the owner explicitly opts in here. Local owner-started jobs may write
+   * whenever `write` is enabled.
+   */
+  allowRemoteWrite: boolean;
 };
 
 export type BuildRoomAccessMap = Record<string, BuildRoomAgentAccess>;
@@ -23,7 +29,7 @@ export function buildRoomAccessKey(crewId: string, channelId: string): string {
 }
 
 export function defaultBuildRoomAccess(): BuildRoomAgentAccess {
-  return { read: false, write: false };
+  return { read: false, write: false, allowRemoteWrite: false };
 }
 
 function normalizeAccess(value: unknown): BuildRoomAgentAccess {
@@ -33,7 +39,8 @@ function normalizeAccess(value: unknown): BuildRoomAgentAccess {
   const v = value as Record<string, unknown>;
   const read = v.read === true;
   const write = v.write === true && read;
-  return { read, write };
+  const allowRemoteWrite = write && v.allowRemoteWrite === true;
+  return { read, write, allowRemoteWrite };
 }
 
 /** Parse a persisted map fail-soft; invalid entries are dropped. */
@@ -53,6 +60,20 @@ export function getBuildRoomAccess(
   channelId: string,
 ): BuildRoomAgentAccess {
   return normalizeAccess(map[buildRoomAccessKey(crewId, channelId)]);
+}
+
+/**
+ * Whether an agent job may receive write/build/git tools. Remote provenance
+ * (isLocalJob=false) additionally requires the explicit allowRemoteWrite
+ * opt-in, so a room member cannot use a shared agent to change package.json
+ * or run scripts just because local writes were enabled.
+ */
+export function allowsAgentWriteTools(
+  access: BuildRoomAgentAccess | undefined,
+  isLocalJob: boolean,
+): boolean {
+  const a = access ?? defaultBuildRoomAccess();
+  return a.read && a.write && (isLocalJob || a.allowRemoteWrite);
 }
 
 /** Apply a permission change, forcing write -> read and dropping defaults. */

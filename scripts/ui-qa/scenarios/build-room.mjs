@@ -281,9 +281,31 @@ export default [
           accessWrite &&
             accessWrite["qa-crew:dev"] &&
             accessWrite["qa-crew:dev"].read === true &&
-            accessWrite["qa-crew:dev"].write === true,
-          "checking write access stores {read:true, write:true}",
+            accessWrite["qa-crew:dev"].write === true &&
+            accessWrite["qa-crew:dev"].allowRemoteWrite === false,
+          "checking write access stores {read:true, write:true, allowRemoteWrite:false}",
           accessWrite,
+        ),
+      );
+
+      await ctx.click(".codepanel__access input[type=checkbox]", 2);
+      await ctx.waitFor(
+        `(() => {
+          try {
+            const m = JSON.parse(localStorage.getItem("crew.buildroom.access.v1") || "{}");
+            return m["qa-crew:dev"] && m["qa-crew:dev"].allowRemoteWrite === true;
+          } catch { return false; }
+        })()`,
+        3000,
+      );
+      const accessRemote = await ctx.readStorage("crew.buildroom.access.v1");
+      checks.push(
+        assert(
+          accessRemote &&
+            accessRemote["qa-crew:dev"] &&
+            accessRemote["qa-crew:dev"].allowRemoteWrite === true,
+          "separate remote-write opt-in is stored only when explicitly checked",
+          accessRemote,
         ),
       );
 

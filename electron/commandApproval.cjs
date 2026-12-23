@@ -39,6 +39,17 @@ function createCommandApprover({ ask, autoApprove } = {}) {
     isApproved(key) {
       return approved.has(key);
     },
+    clearByPrefix(prefix) {
+      if (typeof prefix !== "string" || !prefix) return 0;
+      let removed = 0;
+      for (const key of [...approved]) {
+        if (key.startsWith(prefix)) {
+          approved.delete(key);
+          removed += 1;
+        }
+      }
+      return removed;
+    },
     clear() {
       approved.clear();
     },
