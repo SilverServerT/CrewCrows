@@ -87,3 +87,30 @@ the background crow shows through at that slot).
    follow-up decision (layout API may cover it too).
 4. For standalone links (no parent `postMessage`), keep `base64css` or a
    hosted CSS URL; in-app uses the iframe API.
+
+## Implemented in PR #1
+
+VDO.Ninja dev Steve Seguin turned this spike into PR #1 (`35a020a`, merged
+`7aa5f30`, 2026-12-23), merged to preserve the contribution history. As
+built, embedded video Stack (`layoutPreset === "stack" && channel.mode ===
+"video"`):
+
+- sends `&rows=4&style=1&cover&margin=5&rounded=14` + a compact
+  `CAMERA_STACK_CSS` (no embedded images/grid rules in `base64css`);
+- sends the bundled `cam-slots.webp` (`?inline` data URL) as a
+  `postMessage({ style: 'body#main{background:url("…") center/100% 100% no-repeat!important}' })`
+  on join/reload — so the app keeps `data:` artwork out of the URL and
+  doesn't need a hosted background file (the `&background=URL` option from
+  the spike remains an alternative);
+- positions cameras by real VDO stream ID via `postMessage({ layout })`
+  (`stackLayout` in `src/lib/viewTiles.ts`, x 2 / w 96 / h 23.8,
+  y 1.2 + index*24.7, numbered color overlays matching the four 505px bands
+  in the 1020×2040 artwork);
+- reuses the Tiles slot registry + 6s guest-reload grace period and adds
+  `VdoPeerTracker` camera track/mute events (`push-video-track`,
+  `new-video-track-added`, `remote-video-mute-state`) so turning a camera off
+  leaves its row showing the crow underlay while other cameras stay put.
+
+Verified locally on the PR branch before merge: 737/737 unit tests, 144
+Electron checks, lint 4 baseline warnings, build green, UI QA 40/40, sync
+5/5, `--peer-tiles` 7/7.
