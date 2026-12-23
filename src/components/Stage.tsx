@@ -11,7 +11,7 @@ import {
 import { isScreenShareLabel } from "../lib/vdo";
 
 const CROWS_BG_REMOTE =
-  "https://raw.githubusercontent.com/SilverServerT/crew-crows/assets/src/assets/brand/cam-slots.webp";
+  "https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp";
 
 type Props = {
   channel: Channel | null;

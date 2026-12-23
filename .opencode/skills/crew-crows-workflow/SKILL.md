@@ -358,5 +358,5 @@ Git / agents / code channels (§18):
   rig check for visible changes.
 - When an upstream feature lands here, update `docs/TECHNICAL.md` (§3, §4/§17, §18) in the
   same change; full git design lives in `docs/git-sync-design.md`.
-- This fork has **no remote**; local git backup bundles for both repos are created under
+- Final product remote is **`SilverServerT/CrewCrows`**; local git backup bundles for both repos are created under
   `~/Projects/crew-backups/`.

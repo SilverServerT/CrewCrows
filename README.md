@@ -9,7 +9,7 @@
 Private Discord-like voice, camera and chat rooms for a small group of friends —
 no accounts, no server to run, no data leaving your devices except the calls themselves.
 
-[![Latest release](https://img.shields.io/github/v/release/SilverServerT/crew-crows?label=latest%20release)](https://github.com/SilverServerT/crew-crows/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
 
@@ -30,7 +30,7 @@ Under the hood, media runs through [VDO.Ninja](https://vdo.ninja) (WebRTC) insid
 
 ## ⬇️ Download
 
-Grab the latest build from [**GitHub Releases**](https://github.com/SilverServerT/crew-crows/releases/latest):
+Grab the latest build from [**GitHub Releases**](https://github.com/SilverServerT/CrewCrows/releases/latest):
 
 - **Windows:** NSIS installer (`Crew-Crows-Setup-<version>-x64.exe`) — unsigned, so SmartScreen may warn (*More info → Run anyway*)
 - **Linux:** AppImage (`Crew-Crows-<version>.AppImage`) or `.deb`

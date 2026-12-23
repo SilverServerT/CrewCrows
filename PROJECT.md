@@ -33,7 +33,7 @@ git/jj-style stacked topics instead of depending on Ship itself.
 
 | Repo | Path | Remote | Branch | Role |
 |---|---|---|---|---|
-| **Crew** (product) | `~/Projects/crew` | `SilverServerT/crew-crows` | `crew-whisper-playback` | The shipping app. Canonical tech doc: `docs/TECHNICAL.md`. |
+| **Crew** (product) | `~/Projects/crew` | `SilverServerT/CrewCrows` | `crew-whisper-playback` | The shipping app. Canonical tech doc: `docs/TECHNICAL.md`. |
 | **CrewCrows** (fork) | `~/Projects/CrewCrows` | *none* (removed) | `crew-crows` | Prototype lab. Features land here first, get rig-proven, then mirrored to Crew. Identity deliberately diverged (`app.crewcrows.desktop`, userData `crewcrows`, no updater feed) so both apps coexist — **never merge identity hunks back**. |
 
 Flow: prototype in fork → rig-verify → mirror to Crew (same behavior,
@@ -41,7 +41,7 @@ adapted to file shapes) → commits in both repos, **push only on owner's
 explicit word** (see §8). Published so far: **v1.16.0** (pushed + tagged,
 predates many local commits below) and the **`assets` branch** (see §5).
 Local git backup bundles for both repos are created under
-`~/Projects/crew-backups/`; the fork has no remote.
+`~/Projects/crew-backups/`; the final product remote is `SilverServerT/CrewCrows` (main).
 
 Design docs worth reading: `docs/TECHNICAL.md` (Crew §8 URL budget, §9
 cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
@@ -171,7 +171,7 @@ same gate before publishing a tag.
   connections…). Owner pushes only on explicit word — ask, don't assume.
 - **`assets` branch on origin** (orphan, one commit `9a55018`): contains
   ONLY `src/assets/brand/cam-slots.webp`, served via
-  `https://raw.githubusercontent.com/SilverServerT/crew-crows/assets/src/assets/brand/cam-slots.webp`.
+  `https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp`.
   App falls back to bundled copy offline/on error. To update artwork:
   push a new commit on `assets` only (raw branch URL revalidates ~5 min).
 - Everything else (both branches) is **local-only** until owner says go.
