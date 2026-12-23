@@ -137,7 +137,12 @@ test("greet falls back for blank names", () => {
 `;
 
 function startStubOllama() {
-  const log = { requests: [], toolLists: {}, errors: [] };
+  const log = {
+    requests: [],
+    toolLists: {},
+    errors: [],
+    knowledgeSeen: { coder: false, reviewer: false },
+  };
   const server = http.createServer((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, {
@@ -187,6 +192,13 @@ function startStubOllama() {
       const isReviewer = /named Reviewer\b/.test(system) || body.model === "stub-reviewer";
       const isCoder = /named Coder\b/.test(system) || body.model === "stub-coder";
       const agent = isReviewer ? "Reviewer" : isCoder ? "Coder" : "Unknown";
+      if (
+        system.includes("Shared workspace knowledge") &&
+        system.includes("Coder owns greeting.js")
+      ) {
+        if (isCoder) log.knowledgeSeen.coder = true;
+        if (isReviewer) log.knowledgeSeen.reviewer = true;
+      }
       const userTexts = messages
         .filter((m) => m && m.role === "user")
         .map((m) => String(m.content || ""));
@@ -324,6 +336,11 @@ function setupRepos(base) {
   fs.writeFileSync(
     path.join(seed, "README.md"),
     "# Crow collaboration fixture\n\nTeam project worked on only through Crew chat and git.\n",
+  );
+  fs.mkdirSync(path.join(seed, ".crewcrows"), { recursive: true });
+  fs.writeFileSync(
+    path.join(seed, ".crewcrows", "KNOWLEDGE.md"),
+    "# Shared knowledge\n\n- Work on branch collab.\n- Coder owns greeting.js.\n- Reviewer owns greeting.test.mjs.\n- Coordinate with Crew chat mentions and git commits.\n",
   );
   git(seed, ["add", "-A"]);
   git(seed, ["commit", "-m", "Initial fixture"]);
@@ -779,13 +796,24 @@ async function main() {
           coderTools.includes("crew_chat") &&
             coderTools.includes("repo_commit") &&
             coderTools.includes("repo_push") &&
+            coderTools.includes("knowledge_read") &&
+            coderTools.includes("knowledge_write") &&
             reviewerTools.includes("crew_chat") &&
             reviewerTools.includes("repo_pull") &&
             reviewerTools.includes("repo_write") &&
             reviewerTools.includes("repo_commit") &&
-            reviewerTools.includes("repo_push"),
-          "Stub run observed git + crew_chat tools exposed to both agents",
+            reviewerTools.includes("repo_push") &&
+            reviewerTools.includes("knowledge_read") &&
+            reviewerTools.includes("knowledge_write"),
+          "Stub run observed git + crew_chat + shared-knowledge tools exposed to both agents",
           { coderTools, reviewerTools, errors: stub.log.errors },
+        ),
+      );
+      check(
+        assert(
+          stub.log.knowledgeSeen.coder && stub.log.knowledgeSeen.reviewer,
+          "Both agents received the repo's shared knowledge injected in their system prompt",
+          stub.log.knowledgeSeen,
         ),
       );
       const toolCalls = stub.log.requests.map((r) => `${r.jobKey}#${r.toolCount}@${r.agent}`);

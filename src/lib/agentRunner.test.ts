@@ -1594,6 +1594,59 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
     expect(toolBody.messages).toEqual([{ role: "user", content: "use tool" }]);
   });
 
+  it("injects shared workspace knowledge context into adapter system prompts", async () => {
+    const context =
+      "Shared workspace knowledge (from the bound repo on this device):\n\n### .crewcrows/KNOWLEDGE.md\nBranch collab.";
+    const openAi = makeFetch(() =>
+      jsonResponse(200, {
+        choices: [{ message: { role: "assistant", content: "ok" } }],
+      }),
+    );
+    await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "openai-context",
+          url: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          templateId: "openai",
+        }),
+        prompt: "use context",
+        agentName: "Crowly",
+        crewName: "Night Watch",
+        systemContext: context,
+      },
+      { fetchFn: openAi.fetchFn },
+    );
+    const openAiBody = JSON.parse(String(openAi.calls[0]?.body)) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(openAiBody.messages[0]?.content).toContain(identity);
+    expect(openAiBody.messages[0]?.content).toContain(context);
+
+    const anthropic = makeFetch(() =>
+      jsonResponse(200, { content: [{ type: "text", text: "ok" }] }),
+    );
+    await runAgentJobForConnection(
+      {
+        connection: conn({
+          id: "anthropic-context",
+          url: "https://api.anthropic.com/v1",
+          model: "claude-3-5-sonnet",
+          templateId: "anthropic",
+        }),
+        prompt: "use context",
+        agentName: "Crowly",
+        crewName: "Night Watch",
+        systemContext: context,
+      },
+      { fetchFn: anthropic.fetchFn },
+    );
+    const anthropicBody = JSON.parse(String(anthropic.calls[0]?.body)) as {
+      system?: string;
+    };
+    expect(anthropicBody.system).toContain(context);
+  });
+
   it("prepends identity to the OpenCode job prompt", async () => {
     clearOpenCodeSessionCache();
     let promptCount = 0;

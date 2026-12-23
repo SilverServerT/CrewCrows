@@ -77,6 +77,11 @@ import {
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
+import {
+  KNOWLEDGE_AGENTS_FILE,
+  KNOWLEDGE_FILE,
+  buildSharedKnowledgePrompt,
+} from "../lib/sharedKnowledge";
 import { AgentExecError } from "../lib/agentExec";
 import {
   connectionAllowsEmptyModel,
@@ -1916,6 +1921,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           // agent job carries its origin channel; only code rooms with
           // owner-granted access expose the bound clone's tools.
           let builtinTools: ReturnType<typeof buildCrewRepoToolset> | undefined;
+          let systemContext: string | undefined;
           const jobChannelId = job.channelId ?? channelIdRef.current ?? "";
           if (desktop && jobChannelId) {
             const crewIdNow = crewRef.current.id;
@@ -1930,6 +1936,28 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             );
             if (room?.mode === "code" && access.read) {
               const project = room.project;
+              const readKnowledgeFile = async (
+                relPath: string,
+              ): Promise<string> => {
+                try {
+                  const r = await desktop.readProjectFile(
+                    crewIdNow,
+                    jobChannelId,
+                    relPath,
+                  );
+                  return r.ok ? r.text : "";
+                } catch {
+                  return "";
+                }
+              };
+              const [knowledgePrimary, knowledgeAgents] = await Promise.all([
+                readKnowledgeFile(KNOWLEDGE_FILE),
+                readKnowledgeFile(KNOWLEDGE_AGENTS_FILE),
+              ]);
+              systemContext = buildSharedKnowledgePrompt({
+                primary: knowledgePrimary,
+                agents: knowledgeAgents,
+              });
               const agentNameNow = agentDisplayName(conn);
               const agentHandleNow = agentHandleFor(conn);
               const agentModelNow = conn.model?.trim() || undefined;
@@ -2183,6 +2211,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               prompt: job.prompt,
               agentName: agentDisplayName(conn),
               crewName: crewRef.current.name,
+              ...(systemContext ? { systemContext } : {}),
             },
             { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
           );

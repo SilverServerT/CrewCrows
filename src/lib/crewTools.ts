@@ -4,6 +4,12 @@ import {
   type AgentToolDefinition,
   type AgentToolset,
 } from "./agentTools";
+import {
+  KNOWLEDGE_AGENTS_FILE,
+  KNOWLEDGE_FILE,
+  MAX_KNOWLEDGE_WRITE_CHARS,
+  nextKnowledgeText,
+} from "./sharedKnowledge";
 
 /**
  * Renderer-side built-in tools for shared AI agents in a build room.
@@ -166,6 +172,22 @@ const BRANCH_ARGS_SCHEMA: Record<string, unknown> = {
   },
   required: ["branch"],
 };
+const KNOWLEDGE_WRITE_ARGS_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    content: {
+      type: "string",
+      description: `Knowledge text to save (non-empty, max ${MAX_KNOWLEDGE_WRITE_CHARS} chars).`,
+    },
+    mode: {
+      type: "string",
+      enum: ["append", "replace"],
+      description:
+        "append (default) adds to existing shared knowledge; replace overwrites the file with content.",
+    },
+  },
+  required: ["content"],
+};
 const CHAT_ARGS_SCHEMA: Record<string, unknown> = {
   type: "object",
   properties: {
@@ -291,6 +313,24 @@ export function buildCrewRepoToolset(
         "repo_log",
         "List recent commits on the build room's repo on the owner's local clone (newest first, capped).",
         { ...LOG_ARGS_SCHEMA },
+      ),
+    );
+  }
+
+  definitions.push(
+    defineTool(
+      "knowledge_read",
+      `Read the shared workspace knowledge files from the bound repo (${KNOWLEDGE_FILE} and ${KNOWLEDGE_AGENTS_FILE}), if present. Shared knowledge is also injected into your prompt automatically.`,
+      { ...NO_ARGS_SCHEMA },
+    ),
+  );
+
+  if (allowWrite && typeof callbacks.writeFile === "function") {
+    definitions.push(
+      defineTool(
+        "knowledge_write",
+        `Update shared workspace knowledge in ${KNOWLEDGE_FILE} on the owner's local clone (append by default, or replace). Commit and push with repo_commit/repo_push so teammates get it. Available only with owner opt-in (allowWrite).`,
+        { ...KNOWLEDGE_WRITE_ARGS_SCHEMA },
       ),
     );
   }
@@ -524,6 +564,66 @@ export function buildCrewRepoToolset(
           return `${entry.sha} ${date}${author}${entry.subject}`;
         });
         return truncateText(lines.join("\n"), maxResultChars);
+      } catch (err) {
+        return wrap(err);
+      }
+    }
+
+    if (name === "knowledge_read") {
+      const files: Array<{ path: string; text: string; truncated?: boolean }> = [];
+      for (const rel of [KNOWLEDGE_FILE, KNOWLEDGE_AGENTS_FILE]) {
+        try {
+          const result = await callbacks.readFile(rel);
+          if (result.ok && result.text.trim()) {
+            files.push({
+              path: rel,
+              text: result.text,
+              ...(result.truncated ? { truncated: true } : {}),
+            });
+          }
+        } catch {
+          // Missing/unreadable knowledge files are expected; skip.
+        }
+      }
+      if (files.length === 0) {
+        return "(no shared knowledge files yet — create one with knowledge_write)";
+      }
+      const parts = files.map(
+        (file) =>
+          `--- ${file.path} ---\n${file.text}${file.truncated ? "\n(truncated)" : ""}`,
+      );
+      return truncateText(parts.join("\n\n"), maxResultChars);
+    }
+
+    if (name === "knowledge_write") {
+      if (!allowWrite || typeof callbacks.writeFile !== "function") {
+        return errorText(`unknown tool "${name}".`, maxResultChars);
+      }
+      const contentArg = readStringArg(args, "content");
+      if (!contentArg.ok) {
+        return invalidArgs(contentArg.error, maxResultChars);
+      }
+      const modeArg = args.mode;
+      let current = "";
+      try {
+        const existing = await callbacks.readFile(KNOWLEDGE_FILE);
+        if (existing.ok) current = existing.text;
+      } catch {
+        current = "";
+      }
+      const next = nextKnowledgeText(current, contentArg.value, modeArg);
+      if (!next.ok) {
+        return invalidArgs(next.error, maxResultChars);
+      }
+      try {
+        const result = await callbacks.writeFile(KNOWLEDGE_FILE, next.text);
+        if (!result.ok) {
+          return errorText(result.error, maxResultChars);
+        }
+        return truncateText(
+          `Updated ${result.path} (${next.mode}, ${next.text.length} chars). Commit and push it with repo_commit/repo_push so teammates get it.`,
+          maxResultChars,
+        );
       } catch (err) {
         return wrap(err);
       }

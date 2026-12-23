@@ -79,6 +79,7 @@ describe("buildCrewRepoToolset", () => {
       "repo_list",
       "repo_read",
       "repo_log",
+      "knowledge_read",
       "crew_chat",
     ]);
     expect(toolset.warnings).toEqual([]);
@@ -122,6 +123,7 @@ describe("buildCrewRepoToolset", () => {
       "repo_list",
       "repo_read",
       "repo_log",
+      "knowledge_read",
       "crew_chat",
     ]);
 
@@ -141,6 +143,8 @@ describe("buildCrewRepoToolset", () => {
       "repo_read",
       "repo_write",
       "repo_log",
+      "knowledge_read",
+      "knowledge_write",
       "crew_chat",
     ]);
 
@@ -160,6 +164,7 @@ describe("buildCrewRepoToolset", () => {
       "repo_read",
       "repo_build",
       "repo_log",
+      "knowledge_read",
       "crew_chat",
     ]);
 
@@ -175,6 +180,8 @@ describe("buildCrewRepoToolset", () => {
       "repo_write",
       "repo_build",
       "repo_log",
+      "knowledge_read",
+      "knowledge_write",
       "repo_commit",
       "repo_push",
       "repo_pull",
@@ -253,6 +260,57 @@ describe("buildCrewRepoToolset", () => {
       await toolset.callTool("crew_chat", { message: "@reviewer please pull" }),
     ).toBe("Message posted. Mention relayed to 1 agent.");
     expect(callbacks.chat).toHaveBeenCalledWith("@reviewer please pull");
+  });
+
+  it("reads and writes git-backed shared knowledge bounded", async () => {
+    const files: Record<string, string> = {};
+    const callbacks = makeCallbacks({
+      readFile: vi.fn(async (relPath: string) =>
+        files[relPath] !== undefined
+          ? { ok: true as const, text: files[relPath] }
+          : { ok: false as const, error: "not-found" },
+      ),
+      writeFile: vi.fn(async (relPath: string, content: string) => {
+        files[relPath] = content;
+        return { ok: true as const, path: relPath };
+      }),
+    });
+    const toolset = buildCrewRepoToolset({
+      callbacks,
+      allowWrite: true,
+      maxToolCalls: 50,
+    });
+    expect(await toolset.callTool("knowledge_read", {})).toBe(
+      "(no shared knowledge files yet — create one with knowledge_write)",
+    );
+    const wrote = await toolset.callTool("knowledge_write", {
+      content: "Branch collab. Coder owns greeting.js.",
+    });
+    expect(wrote).toContain("Updated .crewcrows/KNOWLEDGE.md (append,");
+    expect(files[".crewcrows/KNOWLEDGE.md"]).toContain("Coder owns greeting.js.");
+    await toolset.callTool("knowledge_write", { content: "Reviewer adds tests." });
+    expect(files[".crewcrows/KNOWLEDGE.md"]).toContain("Coder owns greeting.js.");
+    expect(files[".crewcrows/KNOWLEDGE.md"]).toContain("Reviewer adds tests.");
+    files["AGENTS.md"] = "Always pull before editing.";
+    const read = await toolset.callTool("knowledge_read", {});
+    expect(read).toContain("--- .crewcrows/KNOWLEDGE.md ---");
+    expect(read).toContain("--- AGENTS.md ---");
+    expect(read).toContain("Always pull before editing.");
+    await toolset.callTool("knowledge_write", {
+      content: "Fresh notes only.",
+      mode: "replace",
+    });
+    expect(files[".crewcrows/KNOWLEDGE.md"]).toBe("Fresh notes only.\n");
+    expect(
+      await toolset.callTool("knowledge_write", { content: " " }),
+    ).toContain("invalid arguments");
+    expect(
+      await toolset.callTool("knowledge_write", { content: "x", mode: "bad" }),
+    ).toContain("invalid arguments");
+    const readOnly = buildCrewRepoToolset({ callbacks });
+    expect(
+      await readOnly.callTool("knowledge_write", { content: "x" }),
+    ).toContain("unknown tool");
   });
 
   it("handles clean commits, empty logs, and validates git/chat args", async () => {

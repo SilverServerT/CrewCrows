@@ -62,12 +62,26 @@ export type RunAgentJobForConnectionInput = {
   agentName?: string;
   /** Crew name injected into the identity system prompt. */
   crewName?: string;
+  /** Optional bounded extra system context (e.g. repo shared knowledge). */
+  systemContext?: string;
 };
 
 type RunAgentIdentity = {
   agentName?: string;
   crewName?: string;
+  context?: string;
 };
+
+function composeAdapterExtra(
+  hasTools: boolean,
+  context?: string,
+): string | undefined {
+  const parts: string[] = [];
+  const ctx = typeof context === "string" ? context.trim() : "";
+  if (ctx) parts.push(ctx);
+  if (hasTools) parts.push(TOOL_SYSTEM_PROMPT);
+  return parts.length > 0 ? parts.join("\n\n") : undefined;
+}
 
 export type RunAgentJobForConnectionDeps = AgentTransportDeps & {
   pollIntervalMs?: number;
@@ -231,7 +245,7 @@ async function runOllamaAdapter(
   const systemPrompt = composeAgentSystemPrompt({
     agentName: identity.agentName,
     crewName: identity.crewName,
-    extra: hasTools ? TOOL_SYSTEM_PROMPT : undefined,
+    extra: composeAdapterExtra(hasTools, identity.context),
   });
   const messages: Array<Record<string, unknown>> = [
     ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
@@ -518,7 +532,7 @@ async function runOpenAiCompatAdapter(
   const systemPrompt = composeAgentSystemPrompt({
     agentName: identity.agentName,
     crewName: identity.crewName,
-    extra: hasTools ? TOOL_SYSTEM_PROMPT : undefined,
+    extra: composeAdapterExtra(hasTools, identity.context),
   });
   const messages: Array<Record<string, unknown>> = [
     ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
@@ -653,17 +667,11 @@ async function runAnthropicAdapter(
   };
   const hasTools = Boolean(toolset && toolset.definitions.length > 0);
   const tools = toolset?.definitions ?? [];
-  const identityPrompt = composeAgentSystemPrompt({
+  const systemPrompt = composeAgentSystemPrompt({
     agentName: identity.agentName,
     crewName: identity.crewName,
+    extra: composeAdapterExtra(hasTools, identity.context),
   });
-  const systemPrompt = identityPrompt
-    ? composeAgentSystemPrompt({
-        agentName: identity.agentName,
-        crewName: identity.crewName,
-        extra: hasTools ? TOOL_SYSTEM_PROMPT : undefined,
-      })
-    : undefined;
   const messages: Array<Record<string, unknown>> = [
     { role: "user", content: prompt },
   ];
@@ -774,6 +782,7 @@ export async function runAgentJobForConnection(
   const identity: RunAgentIdentity = {
     agentName: input.agentName,
     crewName: input.crewName,
+    context: input.systemContext,
   };
   switch (adapter) {
     case "ollama": {
@@ -816,6 +825,7 @@ export async function runAgentJobForConnection(
       const identityPrompt = composeAgentSystemPrompt({
         agentName: input.agentName,
         crewName: input.crewName,
+        extra: input.systemContext,
       });
       const jobPrompt = identityPrompt
         ? `${identityPrompt}\n\n${prompt}`
