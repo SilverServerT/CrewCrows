@@ -1,9 +1,11 @@
 /**
- * Safe read-only AnySkill-compatible GitHub skill library backend.
+ * Safe read-only AnySkill-compatible GitHub/Gitea skill library backend.
  *
- * Pure Node (no Electron imports): all network access goes to the fixed host
- * api.github.com, response sizes and timeouts are bounded, and every failure
- * maps to fixed user-safe copy (never raw bodies, tokens, or local paths).
+ * Pure Node (no Electron imports): GitHub requests go only to the fixed host
+ * api.github.com; Gitea requests go only to the user-configured server origin
+ * on fixed /api/v1/repos/... paths. Response sizes and timeouts are bounded,
+ * and every failure maps to fixed user-safe copy (never raw bodies, tokens, or
+ * local paths).
  */
 
 const MAX_INDEX_BYTES = 262144;
@@ -13,6 +15,7 @@ const MAX_SKILL_FETCH_BYTES = 65536;
 const MAX_TOKEN_LENGTH = 500;
 const MAX_REPO_LENGTH = 201;
 const MAX_BRANCH_LENGTH = 128;
+const MAX_GITEA_BASE_LENGTH = 300;
 
 const GITHUB_API_BASE = "https://api.github.com";
 const GITHUB_HOST = "api.github.com";
@@ -21,25 +24,44 @@ const USER_AGENT = "CrewCrows";
 const FETCH_TIMEOUT_MS = 15000;
 
 const REPO_ERROR = "Enter a GitHub repo like owner/my-skills.";
+const REPO_ERROR_GITEA = "Enter a Gitea repo like owner/my-skills.";
 const BRANCH_ERROR = "Enter a branch name like main.";
 const TOKEN_ERROR =
   "That token doesn't look right — paste a GitHub fine-grained token without spaces.";
+const TOKEN_ERROR_GITEA =
+  "That token doesn't look right — paste a Gitea access token without spaces.";
+const PROVIDER_ERROR = "Choose GitHub or Gitea for the skill library.";
+const GITEA_BASE_ERROR =
+  "Enter a Gitea server URL like http://gitea.local:3000.";
 const FORMAT_ERROR = "The skill index isn't in the expected AnySkill format.";
 const AUTH_ERROR =
   "GitHub refused access — check the token has Contents: Read-only for this repo.";
+const AUTH_ERROR_GITEA =
+  "Gitea refused access — check the token can read this repo.";
 const RATE_LIMIT_ERROR =
   "GitHub rate limit reached — wait a bit and try again.";
+const RATE_LIMIT_ERROR_GITEA =
+  "Gitea rate limit reached — wait a bit and try again.";
 const NETWORK_ERROR =
   "Couldn't reach GitHub — check the connection and try again.";
+const NETWORK_ERROR_GITEA =
+  "Couldn't reach that Gitea server — check the URL and connection and try again.";
 const TIMEOUT_ERROR = "GitHub took too long to answer — try again.";
+const TIMEOUT_ERROR_GITEA =
+  "That Gitea server took too long to answer — try again.";
 const GITHUB_ERROR =
   "GitHub couldn't answer that request — try again.";
+const GITEA_ERROR = "Gitea couldn't answer that request — try again.";
 const COMMIT_NOT_FOUND_ERROR =
   "Couldn't find that repo or branch — check the repo name, branch and token.";
+const COMMIT_NOT_FOUND_ERROR_GITEA =
+  "Couldn't find that repo or branch on Gitea — check the repo name, branch, server URL and token.";
 const NO_COMMITS_ERROR =
   "That repo has no commits on that branch yet — push a skill first.";
 const NO_INDEX_ERROR =
   "No index.json found in that repo yet — push a skill so AnySkill's GitHub Action can build the index, then Refresh.";
+const NO_INDEX_ERROR_GITEA =
+  "No index.json found in that repo yet — push a skill and index.json, then Refresh.";
 const SKILL_FILE_NOT_FOUND_ERROR =
   "That skill file wasn't found in the repo — try refreshing the skill library.";
 
@@ -65,22 +87,95 @@ function stripControlChars(value, keepWhitespace) {
   return out;
 }
 
-function validateSkillRepo(value) {
-  if (typeof value !== "string") return { ok: false, error: REPO_ERROR };
+function validateSkillProvider(value) {
+  if (value == null || value === "") {
+    return { ok: true, provider: "github" };
+  }
+  if (typeof value !== "string") {
+    return { ok: false, error: PROVIDER_ERROR };
+  }
+  const provider = value.trim().toLowerCase();
+  if (!provider) return { ok: true, provider: "github" };
+  if (provider !== "github" && provider !== "gitea") {
+    return { ok: false, error: PROVIDER_ERROR };
+  }
+  return { ok: true, provider };
+}
+
+function validateSkillRepo(value, provider) {
+  const error = provider === "gitea" ? REPO_ERROR_GITEA : REPO_ERROR;
+  if (typeof value !== "string") return { ok: false, error };
   const repo = value.trim();
   if (!repo || repo.length > MAX_REPO_LENGTH) {
-    return { ok: false, error: REPO_ERROR };
+    return { ok: false, error };
   }
   if (!/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(repo)) {
-    return { ok: false, error: REPO_ERROR };
+    return { ok: false, error };
   }
   const parts = repo.split("/");
   for (const part of parts) {
     if (!part || part === "." || part === ".." || part.includes("..")) {
-      return { ok: false, error: REPO_ERROR };
+      return { ok: false, error };
     }
   }
   return { ok: true, repo };
+}
+
+function validateSkillGiteaBase(value) {
+  if (typeof value !== "string") {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  const raw = value.trim();
+  if (
+    !raw ||
+    raw.length > MAX_GITEA_BASE_LENGTH ||
+    hasControlChar(raw) ||
+    /\s/.test(raw) ||
+    raw.includes("@") ||
+    raw.includes("?") ||
+    raw.includes("#")
+  ) {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  if (
+    !parsed.hostname ||
+    !parsed.host ||
+    parsed.host.length > MAX_GITEA_BASE_LENGTH ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  if (parsed.pathname && parsed.pathname !== "/") {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  const hostname = parsed.hostname;
+  if (
+    hostname.length > 253 ||
+    !/^(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+$|^\[[0-9A-Fa-f:.]+\]$/.test(
+      hostname,
+    ) ||
+    hostname.startsWith(".") ||
+    hostname.endsWith(".") ||
+    hostname.includes("..")
+  ) {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  if (parsed.port === "0") {
+    return { ok: false, error: GITEA_BASE_ERROR };
+  }
+  return { ok: true, base: parsed.origin };
 }
 
 function validateSkillBranch(value) {
@@ -103,20 +198,21 @@ function validateSkillBranch(value) {
   return { ok: true, branch };
 }
 
-function validateSkillToken(value) {
-  if (typeof value !== "string") return { ok: false, error: TOKEN_ERROR };
+function validateSkillToken(value, provider) {
+  const error = provider === "gitea" ? TOKEN_ERROR_GITEA : TOKEN_ERROR;
+  if (typeof value !== "string") return { ok: false, error };
   const token = value.trim();
   if (!token) return { ok: true, token: "" };
   if (token.length > MAX_TOKEN_LENGTH) {
-    return { ok: false, error: TOKEN_ERROR };
+    return { ok: false, error };
   }
   for (let i = 0; i < token.length; i += 1) {
     const code = token.charCodeAt(i);
     if (code <= 32 || code === 127 || (code >= 128 && code <= 159)) {
-      return { ok: false, error: TOKEN_ERROR };
+      return { ok: false, error };
     }
   }
-  if (/\s/.test(token)) return { ok: false, error: TOKEN_ERROR };
+  if (/\s/.test(token)) return { ok: false, error };
   return { ok: true, token };
 }
 
@@ -249,6 +345,21 @@ function apiHeaders(token, accept) {
   return headers;
 }
 
+function giteaApiHeaders(token, accept) {
+  const acceptValue =
+    typeof accept === "string" && accept.trim()
+      ? accept.trim()
+      : "application/json";
+  const headers = {
+    Accept: acceptValue,
+    "User-Agent": USER_AGENT,
+  };
+  if (typeof token === "string" && token.length > 0) {
+    headers.Authorization = `token ${token}`;
+  }
+  return headers;
+}
+
 function isApiUrl(url) {
   try {
     const parsed = new URL(url);
@@ -264,6 +375,27 @@ function isApiUrl(url) {
   }
 }
 
+function isGiteaApiUrl(url, giteaBase) {
+  if (typeof giteaBase !== "string" || !giteaBase) return false;
+  try {
+    const parsed = new URL(url);
+    const base = new URL(giteaBase);
+    if (base.protocol !== "http:" && base.protocol !== "https:") return false;
+    if (parsed.protocol !== base.protocol) return false;
+    if (parsed.origin !== base.origin) return false;
+    if (!base.pathname || base.pathname !== "/") return false;
+    if (base.username || base.password || base.search || base.hash) return false;
+    if (parsed.username || parsed.password || parsed.hash) return false;
+    if (!parsed.pathname.startsWith("/api/v1/repos/")) return false;
+    if (parsed.search && !/^\?ref=[0-9a-f]{40}$/.test(parsed.search)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function repoApiPath(repo) {
   const [owner, name] = repo.split("/");
   return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
@@ -271,6 +403,10 @@ function repoApiPath(repo) {
 
 function apiUrl(pathname) {
   return `${GITHUB_API_BASE}${pathname}`;
+}
+
+function giteaApiUrl(base, pathname) {
+  return `${base}/api/v1${pathname}`;
 }
 
 function encodePathSegments(path) {
@@ -300,33 +436,57 @@ function getHeader(source, name) {
   return null;
 }
 
-function mapStatusError(status, headers, notFoundError) {
+function providerRequestConfig(provider, giteaBase) {
+  if (provider === "gitea") {
+    return {
+      code: "gitea",
+      error: GITEA_ERROR,
+      authError: AUTH_ERROR_GITEA,
+      rateLimitError: RATE_LIMIT_ERROR_GITEA,
+      networkError: NETWORK_ERROR_GITEA,
+      timeoutError: TIMEOUT_ERROR_GITEA,
+      isAllowed: (url) => isGiteaApiUrl(url, giteaBase),
+    };
+  }
+  return {
+    code: "github",
+    error: GITHUB_ERROR,
+    authError: AUTH_ERROR,
+    rateLimitError: RATE_LIMIT_ERROR,
+    networkError: NETWORK_ERROR,
+    timeoutError: TIMEOUT_ERROR,
+    isAllowed: isApiUrl,
+  };
+}
+
+function mapStatusError(status, headers, notFoundError, config) {
   const remaining = getHeader(headers, "x-ratelimit-remaining");
   const rateLimited =
     status === 429 ||
     (status === 403 && remaining != null && remaining.trim() === "0");
   if (rateLimited) {
-    return { code: "rate-limit", error: RATE_LIMIT_ERROR };
+    return { code: "rate-limit", error: config.rateLimitError };
   }
   if (status === 401 || status === 403) {
-    return { code: "auth", error: AUTH_ERROR };
+    return { code: "auth", error: config.authError };
   }
   if (status === 404) {
-    return { code: "not-found", error: notFoundError || GITHUB_ERROR };
+    return { code: "not-found", error: notFoundError || config.error };
   }
-  return { code: "github", error: GITHUB_ERROR };
+  return { code: config.code, error: config.error };
 }
 
-async function githubRequest(url, options = {}) {
-  if (!isApiUrl(url)) {
-    return { ok: false, code: "github", error: GITHUB_ERROR };
+async function providerRequest(url, options = {}) {
+  const config = providerRequestConfig(options.provider, options.giteaBase);
+  if (!config.isAllowed(url)) {
+    return { ok: false, code: config.code, error: config.error };
   }
   const fn =
     typeof options.fetchFn === "function"
       ? options.fetchFn
       : globalThis.fetch;
   if (typeof fn !== "function") {
-    return { ok: false, code: "network", error: NETWORK_ERROR };
+    return { ok: false, code: "network", error: config.networkError };
   }
   const controller = new AbortController();
   let timedOut = false;
@@ -346,7 +506,7 @@ async function githubRequest(url, options = {}) {
       redirect: "error",
     });
     if (!response) {
-      return { ok: false, code: "network", error: NETWORK_ERROR };
+      return { ok: false, code: "network", error: config.networkError };
     }
     const status =
       Number(response.status) || (response.ok === true ? 200 : 0);
@@ -355,6 +515,7 @@ async function githubRequest(url, options = {}) {
         status,
         response.headers,
         options.notFoundError,
+        config,
       );
       return {
         ok: false,
@@ -391,32 +552,89 @@ async function githubRequest(url, options = {}) {
     return { ok: true, status, text, capped };
   } catch (err) {
     if (timedOut || (err && err.name === "AbortError")) {
-      return { ok: false, code: "timeout", error: TIMEOUT_ERROR };
+      return { ok: false, code: "timeout", error: config.timeoutError };
     }
-    return { ok: false, code: "network", error: NETWORK_ERROR };
+    return { ok: false, code: "network", error: config.networkError };
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function githubFetchJson(url, options = {}) {
-  const res = await githubRequest(url, options);
+function githubRequest(url, options = {}) {
+  return providerRequest(url, { ...options, provider: "github" });
+}
+
+function giteaRequest(url, options = {}) {
+  return providerRequest(url, { ...options, provider: "gitea" });
+}
+
+async function providerFetchJson(url, options = {}) {
+  const res = await providerRequest(url, options);
   if (!res.ok) return res;
   let data;
   try {
     data = JSON.parse(res.text);
   } catch {
-    return { ok: false, status: res.status, code: "github", error: GITHUB_ERROR };
+    const config = providerRequestConfig(options.provider, options.giteaBase);
+    return { ok: false, status: res.status, code: config.code, error: config.error };
   }
   return { ok: true, status: res.status, data };
+}
+
+async function githubFetchJson(url, options = {}) {
+  return providerFetchJson(url, { ...options, provider: "github" });
 }
 
 async function githubFetchRaw(url, options = {}) {
   return githubRequest(url, options);
 }
 
+async function giteaFetchJson(url, options = {}) {
+  return providerFetchJson(url, { ...options, provider: "gitea" });
+}
+
+async function giteaFetchRaw(url, options = {}) {
+  return giteaRequest(url, options);
+}
+
+function extractGiteaCommitSha(data) {
+  let item = data;
+  if (Array.isArray(item)) item = item[0];
+  if (!item || typeof item !== "object") return null;
+  const candidates = [];
+  const commit = item.commit;
+  if (typeof commit === "string") {
+    candidates.push(commit);
+  } else if (commit && typeof commit === "object") {
+    if (typeof commit.id === "string") candidates.push(commit.id);
+    if (typeof commit.sha === "string") candidates.push(commit.sha);
+  }
+  if (typeof item.sha === "string") candidates.push(item.sha);
+  if (typeof item.id === "string") candidates.push(item.id);
+  for (const candidate of candidates) {
+    const sha = candidate.trim().toLowerCase();
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+  }
+  return null;
+}
+
 async function syncSkillLibrary(input = {}) {
-  const repoRes = validateSkillRepo(input.repo);
+  const providerRes = validateSkillProvider(input.provider);
+  if (!providerRes.ok) {
+    return { ok: false, code: "invalid", error: providerRes.error };
+  }
+  const provider = providerRes.provider;
+  let giteaBase = "";
+  if (provider === "gitea") {
+    const baseRes = validateSkillGiteaBase(
+      input.giteaBase == null ? "" : input.giteaBase,
+    );
+    if (!baseRes.ok) {
+      return { ok: false, code: "invalid", error: baseRes.error };
+    }
+    giteaBase = baseRes.base;
+  }
+  const repoRes = validateSkillRepo(input.repo, provider);
   if (!repoRes.ok) {
     return { ok: false, code: "invalid", error: repoRes.error };
   }
@@ -426,6 +644,7 @@ async function syncSkillLibrary(input = {}) {
   }
   const tokenRes = validateSkillToken(
     input.token == null ? "" : input.token,
+    provider,
   );
   if (!tokenRes.ok) {
     return { ok: false, code: "invalid", error: tokenRes.error };
@@ -435,6 +654,57 @@ async function syncSkillLibrary(input = {}) {
   const token = tokenRes.token;
   const fetchFn = input.fetchFn;
   const base = repoApiPath(repo);
+
+  if (provider === "gitea") {
+    const branchUrl = giteaApiUrl(
+      giteaBase,
+      `${base}/branches/${encodeURIComponent(branch)}`,
+    );
+    const branchRes = await giteaFetchJson(branchUrl, {
+      giteaBase,
+      headers: giteaApiHeaders(token),
+      maxBytes: MAX_INDEX_BYTES,
+      notFoundError: COMMIT_NOT_FOUND_ERROR_GITEA,
+      fetchFn,
+    });
+    if (!branchRes.ok) {
+      if (branchRes.status === 409 || branchRes.status === 422) {
+        return { ok: false, code: "not-found", error: NO_COMMITS_ERROR };
+      }
+      return { ok: false, code: branchRes.code, error: branchRes.error };
+    }
+    const sha = extractGiteaCommitSha(branchRes.data);
+    if (!sha) {
+      return { ok: false, code: "gitea", error: GITEA_ERROR };
+    }
+    const indexUrl = giteaApiUrl(
+      giteaBase,
+      `${base}/raw/index.json?ref=${encodeURIComponent(sha)}`,
+    );
+    const indexRes = await giteaFetchRaw(indexUrl, {
+      giteaBase,
+      headers: giteaApiHeaders(token, "*/*"),
+      maxBytes: MAX_INDEX_BYTES,
+      notFoundError: NO_INDEX_ERROR_GITEA,
+      fetchFn,
+    });
+    if (!indexRes.ok) {
+      if (indexRes.status === 404) {
+        return { ok: false, code: "no-index", error: NO_INDEX_ERROR_GITEA };
+      }
+      return { ok: false, code: indexRes.code, error: indexRes.error };
+    }
+    const parsed = parseSkillIndex(indexRes.text);
+    if (!parsed.ok) {
+      return { ok: false, code: "index", error: parsed.error };
+    }
+    return {
+      ok: true,
+      commitSha: sha,
+      syncedAt: Date.now(),
+      skills: parsed.skills,
+    };
+  }
 
   const commitUrl = apiUrl(
     `${base}/commits/${encodeURIComponent(branch)}`,
@@ -487,12 +757,28 @@ async function syncSkillLibrary(input = {}) {
 }
 
 async function readSkillContent(input = {}) {
-  const repoRes = validateSkillRepo(input.repo);
+  const providerRes = validateSkillProvider(input.provider);
+  if (!providerRes.ok) {
+    return { ok: false, code: "invalid", error: providerRes.error };
+  }
+  const provider = providerRes.provider;
+  let giteaBase = "";
+  if (provider === "gitea") {
+    const baseRes = validateSkillGiteaBase(
+      input.giteaBase == null ? "" : input.giteaBase,
+    );
+    if (!baseRes.ok) {
+      return { ok: false, code: "invalid", error: baseRes.error };
+    }
+    giteaBase = baseRes.base;
+  }
+  const repoRes = validateSkillRepo(input.repo, provider);
   if (!repoRes.ok) {
     return { ok: false, code: "invalid", error: repoRes.error };
   }
   const tokenRes = validateSkillToken(
     input.token == null ? "" : input.token,
+    provider,
   );
   if (!tokenRes.ok) {
     return { ok: false, code: "invalid", error: tokenRes.error };
@@ -513,15 +799,38 @@ async function readSkillContent(input = {}) {
       error: "That skill file path isn't valid.",
     };
   }
-  const url = apiUrl(
-    `${repoApiPath(repoRes.repo)}/contents/${encodePathSegments(safePath)}?ref=${encodeURIComponent(commitSha)}`,
-  );
-  const res = await githubFetchRaw(url, {
-    headers: apiHeaders(tokenRes.token, "application/vnd.github.raw+json"),
-    maxBytes: MAX_SKILL_FETCH_BYTES,
-    notFoundError: SKILL_FILE_NOT_FOUND_ERROR,
-    fetchFn: input.fetchFn,
-  });
+  const fetchOptions =
+    provider === "gitea"
+      ? {
+          giteaBase,
+          headers: giteaApiHeaders(tokenRes.token, "*/*"),
+        }
+      : {
+          headers: apiHeaders(tokenRes.token, "application/vnd.github.raw+json"),
+        };
+  const url =
+    provider === "gitea"
+      ? giteaApiUrl(
+          giteaBase,
+          `${repoApiPath(repoRes.repo)}/raw/${encodePathSegments(safePath)}?ref=${encodeURIComponent(commitSha)}`,
+        )
+      : apiUrl(
+          `${repoApiPath(repoRes.repo)}/contents/${encodePathSegments(safePath)}?ref=${encodeURIComponent(commitSha)}`,
+        );
+  const res =
+    provider === "gitea"
+      ? await giteaFetchRaw(url, {
+          ...fetchOptions,
+          maxBytes: MAX_SKILL_FETCH_BYTES,
+          notFoundError: SKILL_FILE_NOT_FOUND_ERROR,
+          fetchFn: input.fetchFn,
+        })
+      : await githubFetchRaw(url, {
+          ...fetchOptions,
+          maxBytes: MAX_SKILL_FETCH_BYTES,
+          notFoundError: SKILL_FILE_NOT_FOUND_ERROR,
+          fetchFn: input.fetchFn,
+        });
   if (!res.ok) {
     return { ok: false, code: res.code, error: res.error };
   }
@@ -623,14 +932,20 @@ module.exports = {
   MAX_TOKEN_LENGTH,
   MAX_REPO_LENGTH,
   MAX_BRANCH_LENGTH,
+  MAX_GITEA_BASE_LENGTH,
+  validateSkillProvider,
   validateSkillRepo,
   validateSkillBranch,
   validateSkillToken,
+  validateSkillGiteaBase,
   parseSkillIndex,
   parseSkillMarkdown,
   apiHeaders,
+  giteaApiHeaders,
   githubFetchJson,
   githubFetchRaw,
+  giteaFetchJson,
+  giteaFetchRaw,
   syncSkillLibrary,
   readSkillContent,
   DEMO_SKILLS,

@@ -361,12 +361,14 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       return null;
     }
   },
-  /** Read-only AnySkill GitHub skill library status (no token/path). */
+  /** Read-only AnySkill GitHub/Gitea skill library status (no token/path). */
   getSkillLibrary: () => ipcRenderer.invoke("skills:get"),
   /** Save skill library settings; token is sealed in the main process. */
   saveSkillLibrary: (input) =>
     ipcRenderer.invoke("skills:save", {
       enabled: input?.enabled === true,
+      provider: String(input?.provider || "github"),
+      giteaBase: String(input?.giteaBase || ""),
       repo: String(input?.repo || ""),
       branch: String(input?.branch || ""),
       token: typeof input?.token === "string" ? input.token : "",

@@ -679,6 +679,534 @@ test("readSkillContent caps oversized bodies and marks truncation", async () => 
   assert.equal(declared.truncated, true);
 });
 
+test("validateSkillProvider defaults to GitHub and accepts Gitea only", () => {
+  for (const value of [undefined, null, "", "   "]) {
+    assert.deepEqual(skillLibrary.validateSkillProvider(value), {
+      ok: true,
+      provider: "github",
+    });
+  }
+  assert.deepEqual(skillLibrary.validateSkillProvider("github"), {
+    ok: true,
+    provider: "github",
+  });
+  assert.deepEqual(skillLibrary.validateSkillProvider(" Gitea "), {
+    ok: true,
+    provider: "gitea",
+  });
+  const error = "Choose GitHub or Gitea for the skill library.";
+  for (const value of [42, true, {}, "gitlab", "github.com"]) {
+    const res = skillLibrary.validateSkillProvider(value);
+    assert.equal(res.ok, false, `expected reject for ${String(value)}`);
+    assert.equal(res.error, error);
+  }
+});
+
+test("validateSkillGiteaBase accepts strict http(s) origins only", () => {
+  assert.equal(skillLibrary.MAX_GITEA_BASE_LENGTH, 300);
+  for (const [value, base] of [
+    ["http://gitea.local:3000", "http://gitea.local:3000"],
+    ["  http://gitea.local:3000/  ", "http://gitea.local:3000"],
+    ["https://git.example.com", "https://git.example.com"],
+    ["http://localhost:3000/", "http://localhost:3000"],
+  ]) {
+    assert.deepEqual(
+      skillLibrary.validateSkillGiteaBase(value),
+      { ok: true, base },
+      `expected accept for ${value}`,
+    );
+  }
+  const error = "Enter a Gitea server URL like http://gitea.local:3000.";
+  const bad = [
+    null,
+    42,
+    "",
+    "   ",
+    "gitea.local:3000",
+    "ftp://gitea.local:3000",
+    "javascript:alert(1)",
+    "http://",
+    "http://user@gitea.local:3000",
+    "http://user:pass@gitea.local:3000",
+    "http://gitea.local:3000/owner/repo",
+    "http://gitea.local:3000/?x=1",
+    "http://gitea.local:3000?x=1",
+    "http://gitea.local:3000/#frag",
+    "http://gitea.local:3000#frag",
+    "http://gitea.local:3000 bad",
+    "http://gitea.local:3000/bad\npath",
+    `http://${"a".repeat(280)}.local:3000`,
+  ];
+  for (const value of bad) {
+    const res = skillLibrary.validateSkillGiteaBase(value);
+    assert.equal(res.ok, false, `expected reject for ${String(value)}`);
+    assert.equal(res.error, error);
+  }
+});
+
+test("giteaApiHeaders uses Gitea token auth only when present", () => {
+  const anon = skillLibrary.giteaApiHeaders("");
+  assert.deepEqual(anon, {
+    Accept: "application/json",
+    "User-Agent": "CrewCrows",
+  });
+  assert.equal("Authorization" in anon, false);
+  assert.equal("X-GitHub-Api-Version" in anon, false);
+  const auth = skillLibrary.giteaApiHeaders("tok", "*/*");
+  assert.equal(auth.Authorization, "token tok");
+  assert.equal(auth.Accept, "*/*");
+  assert.equal(auth["User-Agent"], "CrewCrows");
+});
+
+test("syncSkillLibrary resolves a Gitea branch and reads raw index.json at that sha", async () => {
+  const calls = [];
+  const fetchFn = async (url, options) => {
+    calls.push({ url, options });
+    if (
+      url ===
+      "http://gitea.local:3000/api/v1/repos/owner/repo/branches/feature%2Fx"
+    ) {
+      return jsonResponse(200, { name: "feature/x", commit: { id: SHA } });
+    }
+    if (
+      url ===
+      `http://gitea.local:3000/api/v1/repos/owner/repo/raw/index.json?ref=${SHA}`
+    ) {
+      return jsonResponse(
+        200,
+        JSON.stringify([
+          { name: "Alpha", file: "skills/alpha/SKILL.md", category: "cat" },
+        ]),
+      );
+    }
+    throw new Error(`unexpected url ${url}`);
+  };
+  const res = await skillLibrary.syncSkillLibrary({
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000/",
+    repo: "owner/repo",
+    branch: "feature/x",
+    token: "secret-token",
+    fetchFn,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.commitSha, SHA);
+  assert.equal(typeof res.syncedAt, "number");
+  assert.equal(res.skills.length, 1);
+  assert.equal(res.skills[0].path, "skills/alpha");
+  assert.equal(JSON.stringify(res).includes("secret-token"), false);
+  assert.equal(calls.length, 2);
+  assert.equal(
+    calls[0].url,
+    "http://gitea.local:3000/api/v1/repos/owner/repo/branches/feature%2Fx",
+  );
+  assert.equal(
+    calls[1].url,
+    `http://gitea.local:3000/api/v1/repos/owner/repo/raw/index.json?ref=${SHA}`,
+  );
+  for (const call of calls) {
+    const parsed = new URL(call.url);
+    assert.equal(parsed.origin, "http://gitea.local:3000");
+    assert.equal(call.options.headers.Authorization, "token secret-token");
+    assert.equal(call.options.headers["User-Agent"], "CrewCrows");
+    assert.equal("X-GitHub-Api-Version" in call.options.headers, false);
+  }
+  assert.equal(calls[0].options.headers.Accept, "application/json");
+  assert.equal(calls[1].options.headers.Accept, "*/*");
+});
+
+test("syncSkillLibrary tolerates Gitea commit response shapes and omits auth without token", async () => {
+  const calls = [];
+  const fetchFn = async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes("/branches/main")) {
+      return jsonResponse(200, { commit: { sha: SHA.toUpperCase() } });
+    }
+    return jsonResponse(200, "[]");
+  };
+  const res = await skillLibrary.syncSkillLibrary({
+    provider: "Gitea",
+    giteaBase: "https://git.example.com",
+    repo: "owner/repo",
+    branch: "main",
+    token: "",
+    fetchFn,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.commitSha, SHA);
+  assert.deepEqual(res.skills, []);
+  assert.equal("Authorization" in calls[0].options.headers, false);
+  assert.equal(
+    calls[0].url,
+    "https://git.example.com/api/v1/repos/owner/repo/branches/main",
+  );
+});
+
+test("syncSkillLibrary validates Gitea provider/base/repo/token before network access", async () => {
+  let called = false;
+  const fetchFn = async () => {
+    called = true;
+    return jsonResponse(200, {});
+  };
+  const badProvider = await skillLibrary.syncSkillLibrary({
+    provider: "gitlab",
+    repo: "owner/repo",
+    branch: "main",
+    fetchFn,
+  });
+  assert.deepEqual(badProvider, {
+    ok: false,
+    code: "invalid",
+    error: "Choose GitHub or Gitea for the skill library.",
+  });
+
+  const badBase = await skillLibrary.syncSkillLibrary({
+    provider: "gitea",
+    giteaBase: "ftp://gitea.local:3000",
+    repo: "owner/repo",
+    branch: "main",
+    fetchFn,
+  });
+  assert.deepEqual(badBase, {
+    ok: false,
+    code: "invalid",
+    error: "Enter a Gitea server URL like http://gitea.local:3000.",
+  });
+
+  const missingBase = await skillLibrary.syncSkillLibrary({
+    provider: "gitea",
+    repo: "owner/repo",
+    branch: "main",
+    fetchFn,
+  });
+  assert.equal(missingBase.ok, false);
+  assert.equal(missingBase.code, "invalid");
+  assert.equal(
+    missingBase.error,
+    "Enter a Gitea server URL like http://gitea.local:3000.",
+  );
+
+  const badRepo = await skillLibrary.syncSkillLibrary({
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000",
+    repo: "bad repo",
+    branch: "main",
+    fetchFn,
+  });
+  assert.deepEqual(badRepo, {
+    ok: false,
+    code: "invalid",
+    error: "Enter a Gitea repo like owner/my-skills.",
+  });
+
+  const badToken = await skillLibrary.syncSkillLibrary({
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000",
+    repo: "owner/repo",
+    branch: "main",
+    token: "bad token",
+    fetchFn,
+  });
+  assert.deepEqual(badToken, {
+    ok: false,
+    code: "invalid",
+    error: "That token doesn't look right — paste a Gitea access token without spaces.",
+  });
+  assert.equal(called, false);
+});
+
+test("syncSkillLibrary maps Gitea failures to fixed copy and codes", async () => {
+  const baseInput = {
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000",
+    repo: "owner/repo",
+    branch: "main",
+    token: "secret-token",
+  };
+  const branchFail = (status, headers = {}) => async () =>
+    jsonResponse(status, { message: "raw gitea body token=secret-token" }, headers);
+
+  const notFound = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: branchFail(404),
+  });
+  assert.deepEqual(notFound, {
+    ok: false,
+    code: "not-found",
+    error:
+      "Couldn't find that repo or branch on Gitea — check the repo name, branch, server URL and token.",
+  });
+
+  for (const status of [409, 422]) {
+    const noCommits = await skillLibrary.syncSkillLibrary({
+      ...baseInput,
+      fetchFn: branchFail(status),
+    });
+    assert.deepEqual(noCommits, {
+      ok: false,
+      code: "not-found",
+      error: "That repo has no commits on that branch yet — push a skill first.",
+    });
+  }
+
+  for (const status of [401, 403]) {
+    const auth = await skillLibrary.syncSkillLibrary({
+      ...baseInput,
+      fetchFn: branchFail(status),
+    });
+    assert.deepEqual(auth, {
+      ok: false,
+      code: "auth",
+      error: "Gitea refused access — check the token can read this repo.",
+    });
+  }
+
+  const rate = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: branchFail(429),
+  });
+  assert.deepEqual(rate, {
+    ok: false,
+    code: "rate-limit",
+    error: "Gitea rate limit reached — wait a bit and try again.",
+  });
+
+  const other = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: branchFail(500),
+  });
+  assert.deepEqual(other, {
+    ok: false,
+    code: "gitea",
+    error: "Gitea couldn't answer that request — try again.",
+  });
+
+  const network = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: async () => {
+      throw new Error("ECONNREFUSED /tmp/secret");
+    },
+  });
+  assert.deepEqual(network, {
+    ok: false,
+    code: "network",
+    error:
+      "Couldn't reach that Gitea server — check the URL and connection and try again.",
+  });
+
+  const timeout = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: async () => {
+      const error = new Error("aborted");
+      error.name = "AbortError";
+      throw error;
+    },
+  });
+  assert.deepEqual(timeout, {
+    ok: false,
+    code: "timeout",
+    error: "That Gitea server took too long to answer — try again.",
+  });
+
+  for (const result of [notFound, other, network, timeout]) {
+    assert.equal(
+      JSON.stringify(result).includes("secret-token"),
+      false,
+      "token must never be returned in errors",
+    );
+  }
+});
+
+test("syncSkillLibrary maps Gitea bad branch sha, missing index and malformed index", async () => {
+  const baseInput = {
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000",
+    repo: "owner/repo",
+    branch: "main",
+    token: "",
+  };
+  const fetchBranch = (branchResponse, indexResponse) => async (url) => {
+    if (url.includes("/branches/")) return branchResponse();
+    return indexResponse();
+  };
+
+  const badSha = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: fetchBranch(
+      () => jsonResponse(200, { commit: { id: "not-a-sha" } }),
+      () => jsonResponse(200, "[]"),
+    ),
+  });
+  assert.deepEqual(badSha, {
+    ok: false,
+    code: "gitea",
+    error: "Gitea couldn't answer that request — try again.",
+  });
+
+  const noIndex = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: fetchBranch(
+      () => jsonResponse(200, { commit: { id: SHA } }),
+      () => jsonResponse(404, { message: "nope" }),
+    ),
+  });
+  assert.deepEqual(noIndex, {
+    ok: false,
+    code: "no-index",
+    error:
+      "No index.json found in that repo yet — push a skill and index.json, then Refresh.",
+  });
+
+  const malformed = await skillLibrary.syncSkillLibrary({
+    ...baseInput,
+    fetchFn: fetchBranch(
+      () => jsonResponse(200, { commit: { id: SHA } }),
+      () => jsonResponse(200, "{not json"),
+    ),
+  });
+  assert.deepEqual(malformed, {
+    ok: false,
+    code: "index",
+    error: "The skill index isn't in the expected AnySkill format.",
+  });
+});
+
+test("gitea helpers refuse other hosts, non-API paths and bad ref queries", async () => {
+  let called = false;
+  const fetchFn = async () => {
+    called = true;
+    return jsonResponse(200, {});
+  };
+  const base = "http://gitea.local:3000";
+  const urls = [
+    "http://evil.example/api/v1/repos/owner/repo/branches/main",
+    "https://gitea.local:3000/api/v1/repos/owner/repo/branches/main",
+    "http://gitea.local:3001/api/v1/repos/owner/repo/branches/main",
+    "http://gitea.local:3000/api/v2/repos/owner/repo/branches/main",
+    "http://gitea.local:3000/api/v1/repos/owner/repo/branches/main?url=http://evil.example",
+    `http://gitea.local:3000/api/v1/repos/owner/repo/raw/index.json?ref=${"a".repeat(40)}#x`,
+    "http://user@gitea.local:3000/api/v1/repos/owner/repo/branches/main",
+  ];
+  for (const url of urls) {
+    const res = await skillLibrary.giteaFetchJson(url, {
+      giteaBase: base,
+      headers: skillLibrary.giteaApiHeaders(""),
+      fetchFn,
+    });
+    assert.equal(res.ok, false, `expected reject for ${url}`);
+    assert.equal(res.code, "gitea");
+    assert.equal(res.error, "Gitea couldn't answer that request — try again.");
+  }
+  assert.equal(called, false);
+  const ok = await skillLibrary.giteaFetchJson(
+    `${base}/api/v1/repos/owner/repo/branches/main`,
+    {
+      giteaBase: base,
+      headers: skillLibrary.giteaApiHeaders(""),
+      fetchFn: async () => jsonResponse(200, { commit: { id: SHA } }),
+    },
+  );
+  assert.equal(ok.ok, true);
+});
+
+test("readSkillContent reads Gitea raw skill files and maps validation/errors", async () => {
+  const calls = [];
+  const res = await skillLibrary.readSkillContent({
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000/",
+    repo: "owner/repo",
+    token: "tok",
+    commitSha: SHA,
+    path: "skills/my skill/SKILL.md",
+    fetchFn: async (url, options) => {
+      calls.push({ url, options });
+      return jsonResponse(200, "\u0007# My Skill\r\n\r\nBody  ");
+    },
+  });
+  assert.deepEqual(res, {
+    ok: true,
+    text: "# My Skill\n\nBody",
+    truncated: false,
+  });
+  assert.equal(
+    calls[0].url,
+    `http://gitea.local:3000/api/v1/repos/owner/repo/raw/skills/my%20skill/SKILL.md?ref=${SHA}`,
+  );
+  assert.equal(calls[0].options.headers.Authorization, "token tok");
+  assert.equal(calls[0].options.headers.Accept, "*/*");
+  assert.equal(calls[0].options.headers["User-Agent"], "CrewCrows");
+
+  let called = false;
+  const failFetch = async () => {
+    called = true;
+    return jsonResponse(200, "ok");
+  };
+  for (const input of [
+    { provider: "gitlab" },
+    { provider: "gitea", giteaBase: "ftp://gitea.local:3000" },
+    { provider: "gitea", giteaBase: "http://gitea.local:3000", repo: "bad repo" },
+    { provider: "gitea", giteaBase: "http://gitea.local:3000", token: "bad token" },
+    { provider: "gitea", giteaBase: "http://gitea.local:3000", path: "other/foo/SKILL.md" },
+    { provider: "gitea", giteaBase: "http://gitea.local:3000", path: "skills/../x/SKILL.md" },
+    { provider: "gitea", giteaBase: "http://gitea.local:3000", commitSha: "bad" },
+  ]) {
+    const bad = await skillLibrary.readSkillContent({
+      repo: "owner/repo",
+      token: "",
+      commitSha: SHA,
+      path: "skills/x/SKILL.md",
+      ...input,
+      fetchFn: failFetch,
+    });
+    assert.equal(bad.ok, false, `expected reject for ${JSON.stringify(input)}`);
+    assert.equal(bad.code, "invalid");
+  }
+  assert.equal(called, false);
+
+  const notFound = await skillLibrary.readSkillContent({
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000",
+    repo: "owner/repo",
+    token: "",
+    commitSha: SHA,
+    path: "skills/x/SKILL.md",
+    fetchFn: async () => jsonResponse(404, { message: "no" }),
+  });
+  assert.deepEqual(notFound, {
+    ok: false,
+    code: "not-found",
+    error:
+      "That skill file wasn't found in the repo — try refreshing the skill library.",
+  });
+
+  const auth = await skillLibrary.readSkillContent({
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000",
+    repo: "owner/repo",
+    token: "",
+    commitSha: SHA,
+    path: "skills/x/SKILL.md",
+    fetchFn: async () => jsonResponse(401, { message: "bad" }),
+  });
+  assert.equal(auth.ok, false);
+  assert.equal(auth.code, "auth");
+  assert.equal(auth.error, "Gitea refused access — check the token can read this repo.");
+
+  const huge = "a".repeat(skillLibrary.MAX_SKILL_FETCH_BYTES + 5000);
+  const hugeRes = await skillLibrary.readSkillContent({
+    provider: "gitea",
+    giteaBase: "http://gitea.local:3000",
+    repo: "owner/repo",
+    token: "",
+    commitSha: SHA,
+    path: "skills/x/SKILL.md",
+    fetchFn: async () => jsonResponse(200, huge),
+  });
+  assert.equal(hugeRes.ok, true);
+  assert.equal(hugeRes.truncated, true);
+  assert.equal(hugeRes.text.length, skillLibrary.MAX_SKILL_FILE_CHARS);
+});
+
 test("demo skill library exposes three AnySkill-compatible sample skills", () => {
   const { demoSkillSummaries, demoSkillContent, DEMO_SKILLS } = require("./skillLibrary.cjs");
   const summaries = demoSkillSummaries();

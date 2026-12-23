@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   getDesktop,
+  type SkillLibraryProvider,
   type SkillLibraryStatus,
 } from "../lib/desktop";
 
@@ -17,6 +18,8 @@ export function SkillLibrarySettings() {
   const desktop = getDesktop();
   const [status, setStatus] = useState<SkillLibraryStatus | null>(null);
   const [enabled, setEnabled] = useState(false);
+  const [provider, setProvider] = useState<SkillLibraryProvider>("github");
+  const [giteaBase, setGiteaBase] = useState("");
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("main");
   const [token, setToken] = useState("");
@@ -27,6 +30,8 @@ export function SkillLibrarySettings() {
   const applyStatus = (next: SkillLibraryStatus) => {
     setStatus(next);
     setEnabled(next.enabled);
+    setProvider(next.provider === "gitea" ? "gitea" : "github");
+    setGiteaBase(next.giteaBase || "");
     setRepo(next.repo);
     setBranch(next.branch || "main");
     setToken("");
@@ -62,15 +67,24 @@ export function SkillLibrarySettings() {
 
   const skills = status?.skills ?? [];
   const connected = Boolean(status?.enabled && (status?.commitSha || status?.demo));
+  const isGitea = provider === "gitea";
+  const providerName = isGitea ? "Gitea" : "GitHub";
 
   const saveAndSync = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     const cleanRepo = repo.trim();
+    const cleanBase = giteaBase.trim();
     if (enabled && !cleanRepo) {
       setError(
-        "Add a GitHub repo like owner/my-skills before enabling the skill library.",
+        isGitea
+          ? "Add a Gitea repo like owner/my-skills before enabling the skill library."
+          : "Add a GitHub repo like owner/my-skills before enabling the skill library.",
       );
+      return;
+    }
+    if (isGitea && (enabled || cleanRepo) && !cleanBase) {
+      setError("Enter a Gitea server URL like http://gitea.local:3000.");
       return;
     }
     setBusy(true);
@@ -79,6 +93,8 @@ export function SkillLibrarySettings() {
     try {
       const input = {
         enabled,
+        provider,
+        giteaBase: isGitea ? cleanBase : "",
         repo: cleanRepo,
         branch: branch.trim() || "main",
         ...(token.trim() ? { token: token.trim() } : {}),
@@ -157,6 +173,13 @@ export function SkillLibrarySettings() {
     try {
       const saved = await desktop.saveSkillLibrary({
         enabled: true,
+        provider:
+          status?.provider === "gitea"
+            ? "gitea"
+            : status?.provider === "github"
+              ? "github"
+              : provider,
+        giteaBase: status?.provider === "gitea" ? status.giteaBase || "" : "",
         repo: status?.repo || "",
         branch: status?.branch || "main",
         demo: true,
@@ -184,6 +207,8 @@ export function SkillLibrarySettings() {
     try {
       const saved = await desktop.saveSkillLibrary({
         enabled: status.enabled,
+        provider: status.provider === "gitea" ? "gitea" : "github",
+        giteaBase: status.provider === "gitea" ? status.giteaBase || "" : "",
         repo: status.repo,
         branch: status.branch || "main",
         clearToken: true,
@@ -230,10 +255,11 @@ export function SkillLibrarySettings() {
   return (
     <div className="connections skill-library">
       <p className="connections__hint">
-        Optional reusable AI playbooks from a GitHub repo in{" "}
-        <strong>AnySkill</strong> format. When enabled, shared agents in Build
-        Rooms on this device can list and read skills on demand. Read-only:
-        CrewCrows never uploads, edits, or runs scripts from your skill repo.
+        Optional reusable AI playbooks from a GitHub or self-hosted Gitea repo
+        in <strong>AnySkill</strong> format. When enabled, shared agents in
+        Build Rooms on this device can list and read skills on demand.
+        Read-only: CrewCrows never uploads, edits, or runs scripts from your
+        skill repo.
       </p>
 
       {!status && !error ? (
@@ -271,21 +297,31 @@ export function SkillLibrarySettings() {
             </a>
             ). Add skills under <code>skills/&lt;name&gt;/SKILL.md</code>.
           </li>
+          {isGitea ? (
+            <li>
+              For a private repo, create an access token in Gitea (Settings →
+              Applications → Generate New Token) scoped to{" "}
+              <strong>only that repo</strong> with repository read access.
+              Public repos need no token.
+            </li>
+          ) : (
+            <li>
+              For a private repo, create a fine-grained token scoped to{" "}
+              <strong>only that repo</strong> with{" "}
+              <strong>Contents: Read-only</strong> (
+              <a
+                href={GITHUB_TOKEN_CREATE_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Create token ↗
+              </a>
+              ). Public repos need no token.
+            </li>
+          )}
           <li>
-            For a private repo, create a fine-grained token scoped to{" "}
-            <strong>only that repo</strong> with{" "}
-            <strong>Contents: Read-only</strong> (
-            <a
-              href={GITHUB_TOKEN_CREATE_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Create token ↗
-            </a>
-            ). Public repos need no token.
-          </li>
-          <li>
-            Tick <strong>Enable</strong>, paste the repo below, and click{" "}
+            Tick <strong>Enable</strong>, paste the repo
+            {isGitea ? " and Gitea server URL" : ""} below, and click{" "}
             <strong>Save &amp; sync</strong>. Agents get a compact catalog and
             load full skill instructions only when they ask for one.
           </li>
@@ -308,14 +344,50 @@ export function SkillLibrarySettings() {
           </span>
         </label>
 
+        <label className="field">
+          <span>Provider</span>
+          <select
+            className="mic-select"
+            aria-label="Skill provider"
+            value={provider}
+            onChange={(e) =>
+              setProvider(e.target.value === "gitea" ? "gitea" : "github")
+            }
+          >
+            <option value="github">GitHub</option>
+            <option value="gitea">Gitea (self-hosted)</option>
+          </select>
+        </label>
+
+        {isGitea ? (
+          <label className="field">
+            <span>Gitea server URL</span>
+            <input
+              aria-label="Gitea server URL"
+              value={giteaBase}
+              onChange={(e) => setGiteaBase(e.target.value)}
+              placeholder="http://gitea.local:3000"
+              maxLength={300}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <span className="connections__meta">
+              Server origin only — no path, query, or credentials. CrewCrows
+              talks only to this Gitea server.
+            </span>
+          </label>
+        ) : null}
+
         <div className="skill-library__row">
           <label className="field">
-            <span>GitHub repo (owner/repo)</span>
+            <span>
+              {isGitea ? "Gitea repo (owner/repo)" : "GitHub repo (owner/repo)"}
+            </span>
             <input
               aria-label="Skill repo"
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
-              placeholder="yourname/my-skills"
+              placeholder={isGitea ? "owner/my-skills" : "yourname/my-skills"}
               maxLength={201}
               autoComplete="off"
               spellCheck={false}
@@ -337,7 +409,7 @@ export function SkillLibrarySettings() {
 
         <label className="field">
           <span>
-            GitHub token (optional — private repos only)
+            {providerName} token (optional — private repos only)
           </span>
           <input
             type="password"
@@ -347,16 +419,28 @@ export function SkillLibrarySettings() {
             placeholder={
               status?.hasToken
                 ? "Token saved — leave blank to keep"
-                : "github_pat_… (not needed for public repos)"
+                : isGitea
+                  ? "gitea_token_… (not needed for public repos)"
+                  : "github_pat_… (not needed for public repos)"
             }
             maxLength={500}
             autoComplete="off"
             spellCheck={false}
           />
           <span className="connections__meta">
-            Fine-grained token with <strong>Contents: Read-only</strong> for
-            this repo only. Stored encrypted on this device; never shown again,
-            shared with peers, or sent anywhere except github.com.
+            {isGitea ? (
+              <>
+                Access token with read access to this repo only. Stored
+                encrypted on this device; never shown again, shared with peers,
+                or sent anywhere except your Gitea server.
+              </>
+            ) : (
+              <>
+                Fine-grained token with <strong>Contents: Read-only</strong> for
+                this repo only. Stored encrypted on this device; never shown
+                again, shared with peers, or sent anywhere except github.com.
+              </>
+            )}
           </span>
         </label>
 
@@ -407,7 +491,7 @@ export function SkillLibrarySettings() {
               className="btn btn--ghost room-create__btn"
               onClick={() => void refresh()}
               disabled={busy}
-              title="Fetch the latest index.json and skill list from GitHub"
+              title={`Fetch the latest index.json and skill list from ${providerName}`}
             >
               {busy ? "Syncing…" : "Refresh skills"}
             </button>
@@ -425,12 +509,12 @@ export function SkillLibrarySettings() {
               <strong>
                 {skills.length} sample skill{skills.length === 1 ? "" : "s"}
               </strong>{" "}
-              · built-in demo library · no GitHub needed
+              · built-in demo library · no GitHub or Gitea needed
             </p>
             <p className="connections__hint">
               Try asking a shared agent in a Build Room to use one of these
               skills (e.g. “read the code-review skill and review my last
-              commit”). Connect a GitHub repo below and click{" "}
+              commit”). Connect a GitHub or Gitea repo below and click{" "}
               <strong>Save &amp; sync</strong> to replace the demo with your own
               skills.
             </p>
@@ -442,7 +526,8 @@ export function SkillLibrarySettings() {
           </p>
         ) : !status.enabled ? (
           <p className="connections__hint">
-            <strong>Off</strong> · {status.repo}
+            <strong>Off</strong> · {status.provider === "gitea" ? "Gitea" : "GitHub"}{" "}
+            · {status.repo}
             {status.skills.length > 0
               ? ` · ${status.skills.length} skill${status.skills.length === 1 ? "" : "s"} cached`
               : ""}
@@ -457,7 +542,11 @@ export function SkillLibrarySettings() {
               <strong>
                 {skills.length} skill{skills.length === 1 ? "" : "s"}
               </strong>{" "}
-              · {status.repo}
+              · {status.provider === "gitea" ? "Gitea" : "GitHub"} ·{" "}
+              {status.repo}
+              {status.provider === "gitea" && status.giteaBase
+                ? ` (${status.giteaBase})`
+                : ""}
               {status.branch ? ` @ ${status.branch}` : ""}
               {commitShort ? ` · commit ${commitShort}` : ""}
               {syncedLabel ? ` · synced ${syncedLabel}` : ""}
@@ -467,8 +556,10 @@ export function SkillLibrarySettings() {
             ) : (
               <p className="connections__hint">
                 Connected, but the repo has no skills in <code>index.json</code>{" "}
-                yet. Push a skill folder so AnySkill's GitHub Action rebuilds
-                the index, then click <strong>Refresh skills</strong>.
+                yet.{" "}
+                {status.provider === "gitea"
+                  ? "Push a skill folder with index.json, then click Refresh skills."
+                  : "Push a skill folder so AnySkill's GitHub Action rebuilds the index, then click Refresh skills."}
               </p>
             )}
           </>

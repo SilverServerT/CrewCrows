@@ -278,7 +278,7 @@ export type CrewDesktop = {
   sealSecret: (plain: string) => string | null;
   /** Unseal a stored connection secret; null on failure/unavailable. */
   unsealSecret: (sealed: string) => string | null;
-  /** Read-only AnySkill GitHub skill library status (no token/path). */
+  /** Read-only AnySkill GitHub/Gitea skill library status (no token/path). */
   getSkillLibrary: () => Promise<SkillLibraryStatus>;
   /** Save skill library settings; token is sealed in the main process. */
   saveSkillLibrary: (input: SkillLibrarySaveInput) => Promise<SkillLibraryResult>;
@@ -287,6 +287,8 @@ export type CrewDesktop = {
   /** Read one synced skill's markdown (cached; bounded). */
   readSkill: (name: string) => Promise<SkillReadResult>;
 };
+
+export type SkillLibraryProvider = "github" | "gitea";
 
 export type SkillSummary = {
   name: string;
@@ -300,6 +302,9 @@ export type SkillLibraryStatus = {
   enabled: boolean;
   /** True when the built-in 3-skill demo library is active. */
   demo: boolean;
+  provider: SkillLibraryProvider;
+  /** Gitea server origin (empty for GitHub). */
+  giteaBase: string;
   repo: string;
   branch: string;
   hasToken: boolean;
@@ -311,6 +316,9 @@ export type SkillLibraryStatus = {
 
 export type SkillLibrarySaveInput = {
   enabled: boolean;
+  provider?: SkillLibraryProvider;
+  /** Gitea server origin, e.g. http://gitea.local:3000. */
+  giteaBase?: string;
   repo: string;
   branch: string;
   token?: string;

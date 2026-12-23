@@ -223,6 +223,7 @@ import {
 } from "../lib/chatRead";
 import { isChatImageRef, persistChatImage } from "../lib/chatImageStore";
 import { buildPushedImagesPrompt } from "../lib/pushedImages";
+import { resolveAgentJobConnection } from "../lib/agentJobAuth";
 import { summarizeForSpeech } from "../lib/tts";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
@@ -1879,6 +1880,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const agentJobDedupeRef = useRef(new IdDedupe());
   const agentResultDedupeRef = useRef(new IdDedupe());
+  // Job ids started by THIS device's local dispatch/chain path. Remote
+  // echoes of these must not be re-evaluated as remote jobs; forged remote
+  // jobs with the owner's display name are NOT in this set.
+  const localJobIdsRef = useRef(new IdDedupe());
   const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
     null,
   );
@@ -1963,54 +1968,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const executeAgentJob = useCallback(
-    async function executeAgentJobSelf(job: CrewAgentJob) {
-      const settings = agentShareRef.current;
-      const selfName = sessionRef.current.displayName;
-      // Owner-aware routing: a job addressed to another member's agent
-      // (targetOwner) must only run on that owner's device.
-      if (job.targetOwner && job.targetOwner !== selfName) return;
-      const isSelfJob = job.from === selfName || job.origin === selfName;
+    async function executeAgentJobSelf(job: CrewAgentJob, local = false) {
       const allConns = loadConnections();
-      const runnable = (c: ConnectionEntry) =>
-        (c.kind === "llm" || c.kind === "agent") && isConnectionRunnable(c);
-      let conn: ConnectionEntry | undefined;
-      // Peer jobs: only when group share is enabled for that exact agent
-      // (opt-in allowlist). Local owner-initiated jobs (chat @mention /
-      // Ask form): any enabled runnable connection on this device.
-      if (settings.enabled) {
-        const sharedConn = allConns.find(
-          (c) => c.id === settings.connectionId,
-        );
-        if (
-          sharedConn &&
-          runnable(sharedConn) &&
-          isConnectionEnabled(sharedConn) &&
-          agentMatchesLabel(sharedConn, job.agent) &&
-          (!settings.crewId || settings.crewId === crewRef.current.id)
-        ) {
-          conn = sharedConn;
-        }
-      }
-      if (!conn) {
-        // Per-connection share flag (Agents room): any explicitly shared
-        // runnable connection can be asked by the room (owner executes).
-        conn = allConns.find(
-          (c) =>
-            runnable(c) &&
-            isConnectionEnabled(c) &&
-            c.shared === true &&
-            agentMatchesLabel(c, job.agent) &&
-            (!c.crewId || c.crewId === crewRef.current.id),
-        );
-      }
-      if (!conn && isSelfJob) {
-        conn = allConns.find(
-          (c) =>
-            runnable(c) &&
-            isConnectionEnabled(c) &&
-            agentMatchesLabel(c, job.agent),
-        );
-      }
+      // Provenance comes ONLY from the call site (local send path/chain) —
+      // never from job.from/job.origin, which remote peers control.
+      const conn = resolveAgentJobConnection(job, {
+        local,
+        selfName: sessionRef.current.displayName,
+        crewId: crewRef.current.id,
+        agentShare: agentShareRef.current,
+        connections: allConns,
+      });
       if (!conn) return;
       const sharedDetail = buildSharedAgentDetail({
         name: agentDisplayName(conn),
@@ -2425,18 +2393,27 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (!errorText) {
         const next = nextJobAfterResult(job, text);
         if (next) {
+          // Keep local provenance on chain steps; remember local job ids
+          // so remote echoes/forgeries cannot use the local path.
+          const nextConn = resolveAgentJobConnection(next, {
+            local,
+            selfName: sessionRef.current.displayName,
+            crewId: crewRef.current.id,
+            agentShare: agentShareRef.current,
+            connections: loadConnections(),
+          });
+          if (local) localJobIdsRef.current.add(next.jobId);
+          if (nextConn) agentJobDedupeRef.current.add(next.jobId);
           try {
             bridgeRef.current?.send({ sendData: { crewAgentJob: next } });
           } catch {
             // Chain follow-up is best-effort.
           }
-          if (agentMatchesLabel(conn, next.agent)) {
-            // Same-owner chain: execute inline instead of relying on
-            // VDO loopback delivery of our own job envelope back to
-            // this client (rig-verified lossy). Dedupe first so the
-            // loopback copy, if it arrives, is ignored.
-            agentJobDedupeRef.current.add(next.jobId);
-            await executeAgentJobSelf(next);
+          if (nextConn) {
+            // Local/eligible shared chain: execute inline instead of relying
+            // on VDO loopback delivery of our own job envelope back to this
+            // client (rig-verified lossy). Dedupe first so loopback is ignored.
+            await executeAgentJobSelf(next, local);
           }
         }
       }
@@ -2507,10 +2484,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, [sharedConnectionsSig, channel, sendAgentStatus]);
 
   const receiveAgentJob = useCallback(
-    (job: CrewAgentJob) => {
+    (job: CrewAgentJob, local = false) => {
       if (!agentJobDedupeRef.current.add(job.jobId)) return;
       agentChainRef.current = agentChainRef.current
-        .then(() => executeAgentJob(job))
+        .then(() => executeAgentJob(job, local))
         .catch(() => undefined);
     },
     [executeAgentJob],
@@ -3360,6 +3337,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           channelId,
         );
       }
+      localJobIdsRef.current.add(job.jobId);
       try {
         bridgeRef.current?.send({ sendData: { crewAgentJob: job } });
       } catch {
@@ -3367,8 +3345,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       // Run locally too when this device owns the shared agent: dedupe
       // by jobId makes a room-echoed copy harmless, and own agents work
-      // even if VDO doesn't loop sendData back to self.
-      receiveAgentJob(job);
+      // even if VDO doesn't loop sendData back to self. This is the ONLY
+      // local provenance path (never derived from from/origin fields).
+      receiveAgentJob(job, true);
     },
     [appendChat, receiveAgentJob],
   );
@@ -4720,7 +4699,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         ]);
       },
       onAgentJob: (job: CrewAgentJob) => {
-        receiveAgentJob(job);
+        // Everything arriving through the bridge is remote provenance.
+        // Drop echoes of jobs this device started itself; never trust the
+        // payload's from/origin label.
+        if (localJobIdsRef.current.has(job.jobId)) return;
+        receiveAgentJob(job, false);
       },
       onAgentResult: (result: CrewAgentResult) => {
         receiveAgentResult(result);

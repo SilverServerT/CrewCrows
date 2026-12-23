@@ -12,6 +12,7 @@ const chatImageStore = require("./chatImageStore.cjs");
 const buildRoom = require("./buildRoom.cjs");
 const projectSetup = require("./projectSetup.cjs");
 const skillLibrary = require("./skillLibrary.cjs");
+const netHeaders = require("./netHeaders.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -2164,11 +2165,12 @@ function registerIpc() {
       let currentUrl = parsed;
       let currentMethod = method;
       let currentBody = method === "POST" && typeof body === "string" ? body : undefined;
+      let currentHeaders = { ...cleanHeaders };
       let res = null;
       for (let hop = 0; hop <= 3; hop += 1) {
         res = await net.fetch(currentUrl.href, {
           method: currentMethod,
-          headers: cleanHeaders,
+          headers: currentHeaders,
           credentials: "omit",
           redirect: "manual",
           ...(currentBody !== undefined ? { body: currentBody } : {}),
@@ -2194,6 +2196,13 @@ function registerIpc() {
           currentMethod = "GET";
           currentBody = undefined;
         }
+        // Never forward credentials to a different origin (and once
+        // stripped, do not re-add them if a later hop returns to origin A).
+        currentHeaders = netHeaders.headersForRedirect(
+          currentHeaders,
+          currentUrl,
+          nextUrl,
+        );
         currentUrl = nextUrl;
       }
       if (!res) throw codedError("net:network");
@@ -2389,8 +2398,8 @@ function registerIpc() {
     }
   });
 
-  // Read-only AnySkill-compatible GitHub skill library (v1).
-  // Config/cache live in userData with mode 0600; the GitHub token is only
+  // Read-only AnySkill-compatible GitHub/Gitea skill library (v1).
+  // Config/cache live in userData with mode 0600; the repo token is only
   // ever sealed via safeStorage and never returned to the renderer or logged.
   const skillConfigPath = () =>
     path.join(app.getPath("userData"), "skilllibrary.json");
@@ -2429,12 +2438,27 @@ function registerIpc() {
     } catch {
       raw = null;
     }
-    const cfg = { v: 1, enabled: false, repo: "", branch: "main", demo: false };
+    const cfg = {
+      v: 1,
+      enabled: false,
+      repo: "",
+      branch: "main",
+      provider: "github",
+      giteaBase: "",
+      demo: false,
+    };
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return cfg;
     cfg.enabled = raw.enabled === true;
     cfg.demo = raw.demo === true;
+    const provider = skillLibrary.validateSkillProvider(raw.provider);
+    if (provider.ok) cfg.provider = provider.provider;
+    if (typeof raw.giteaBase === "string" && raw.giteaBase.trim()) {
+      const base = skillLibrary.validateSkillGiteaBase(raw.giteaBase);
+      if (base.ok) cfg.giteaBase = base.base;
+    }
+    if (cfg.provider !== "gitea") cfg.giteaBase = "";
     if (typeof raw.repo === "string" && raw.repo.trim()) {
-      const repo = skillLibrary.validateSkillRepo(raw.repo);
+      const repo = skillLibrary.validateSkillRepo(raw.repo, cfg.provider);
       if (repo.ok) cfg.repo = repo.repo;
     }
     if (typeof raw.branch === "string" && raw.branch.trim()) {
@@ -2453,11 +2477,14 @@ function registerIpc() {
   };
 
   const saveSkillConfig = (cfg) => {
+    const provider = cfg.provider === "gitea" ? "gitea" : "github";
     const payload = {
       v: 1,
       enabled: cfg.enabled === true,
       repo: cfg.repo || "",
       branch: cfg.branch || "main",
+      provider,
+      giteaBase: provider === "gitea" ? cfg.giteaBase || "" : "",
       ...(cfg.demo === true ? { demo: true } : {}),
     };
     if (typeof cfg.tokenSealed === "string" && cfg.tokenSealed) {
@@ -2475,7 +2502,15 @@ function registerIpc() {
     }
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     if (raw.v !== 1) return null;
-    const repo = skillLibrary.validateSkillRepo(raw.repo);
+    const provider = skillLibrary.validateSkillProvider(raw.provider);
+    if (!provider.ok) return null;
+    let giteaBase = "";
+    if (provider.provider === "gitea") {
+      const base = skillLibrary.validateSkillGiteaBase(raw.giteaBase);
+      if (!base.ok) return null;
+      giteaBase = base.base;
+    }
+    const repo = skillLibrary.validateSkillRepo(raw.repo, provider.provider);
     const branch = skillLibrary.validateSkillBranch(raw.branch);
     if (!repo.ok || !branch.ok) return null;
     if (
@@ -2493,6 +2528,8 @@ function registerIpc() {
     if (!parsed.ok) return null;
     return {
       v: 1,
+      provider: provider.provider,
+      giteaBase,
       repo: repo.repo,
       branch: branch.branch,
       commitSha: raw.commitSha,
@@ -2504,6 +2541,8 @@ function registerIpc() {
   const saveSkillCache = (cache) => {
     return writePrivateJson(skillCachePath(), {
       v: 1,
+      provider: cache.provider === "gitea" ? "gitea" : "github",
+      giteaBase: cache.provider === "gitea" ? cache.giteaBase || "" : "",
       repo: cache.repo,
       branch: cache.branch,
       commitSha: cache.commitSha,
@@ -2556,9 +2595,13 @@ function registerIpc() {
 
   const currentSkillCache = (config) => {
     const cache = loadSkillCache();
+    const provider = config.provider === "gitea" ? "gitea" : "github";
+    const giteaBase = provider === "gitea" ? config.giteaBase || "" : "";
     if (
       !config.repo ||
       !cache ||
+      cache.provider !== provider ||
+      cache.giteaBase !== giteaBase ||
       cache.repo !== config.repo ||
       cache.branch !== config.branch
     ) {
@@ -2569,11 +2612,15 @@ function registerIpc() {
 
   const skillStatus = () => {
     const config = loadSkillConfig();
+    const provider = config.provider === "gitea" ? "gitea" : "github";
+    const giteaBase = provider === "gitea" ? config.giteaBase || "" : "";
     if (config.demo) {
       const demoSkills = skillLibrary.demoSkillSummaries();
       return {
         enabled: config.enabled === true,
         demo: true,
+        provider,
+        giteaBase,
         repo: config.repo || "",
         branch: config.branch || "main",
         hasToken: Boolean(config.tokenSealed),
@@ -2588,6 +2635,8 @@ function registerIpc() {
     return {
       enabled: config.enabled === true,
       demo: false,
+      provider,
+      giteaBase,
       repo: config.repo || "",
       branch: config.branch || "main",
       hasToken: Boolean(config.tokenSealed),
@@ -2606,17 +2655,51 @@ function registerIpc() {
     const enabled = input.enabled === true;
     const demo = input.demo === true;
     const rawRepo = typeof input.repo === "string" ? input.repo.trim() : "";
+    const checkedProvider = skillLibrary.validateSkillProvider(input.provider);
+    if (!checkedProvider.ok) {
+      return {
+        ok: false,
+        error: checkedProvider.error,
+        status: skillStatus(),
+      };
+    }
+    const provider = checkedProvider.provider;
+    const rawGiteaBase =
+      typeof input.giteaBase === "string" ? input.giteaBase.trim() : "";
+    let giteaBase = "";
+    if (provider === "gitea") {
+      if (rawGiteaBase) {
+        const checkedBase = skillLibrary.validateSkillGiteaBase(rawGiteaBase);
+        if (!checkedBase.ok) {
+          return {
+            ok: false,
+            error: checkedBase.error,
+            status: skillStatus(),
+          };
+        }
+        giteaBase = checkedBase.base;
+      } else if (!demo && (rawRepo || enabled)) {
+        const emptyBase = skillLibrary.validateSkillGiteaBase("");
+        return {
+          ok: false,
+          error: emptyBase.error,
+          status: skillStatus(),
+        };
+      }
+    }
     if (!rawRepo && enabled && !demo) {
       return {
         ok: false,
         error:
-          "Add a GitHub repo like owner/my-skills before enabling the skill library.",
+          provider === "gitea"
+            ? "Add a Gitea repo like owner/my-skills before enabling the skill library."
+            : "Add a GitHub repo like owner/my-skills before enabling the skill library.",
         status: skillStatus(),
       };
     }
     let repo = "";
     if (rawRepo) {
-      const checkedRepo = skillLibrary.validateSkillRepo(rawRepo);
+      const checkedRepo = skillLibrary.validateSkillRepo(rawRepo, provider);
       if (!checkedRepo.ok) {
         return {
           ok: false,
@@ -2640,15 +2723,20 @@ function registerIpc() {
     }
     const branch = checkedBranch.branch;
     const existing = loadSkillConfig();
+    const existingProvider = existing.provider === "gitea" ? "gitea" : "github";
+    const existingBase =
+      existingProvider === "gitea" ? existing.giteaBase || "" : "";
+    const targetChanged =
+      existingProvider !== provider || existingBase !== giteaBase;
     const clearToken = input.clearToken === true;
     let tokenSealed = existing.tokenSealed;
     const rawToken =
       typeof input.token === "string" && input.token.length > 0
         ? input.token
         : "";
-    if (clearToken) tokenSealed = undefined;
+    if (clearToken || targetChanged) tokenSealed = undefined;
     if (rawToken) {
-      const checkedToken = skillLibrary.validateSkillToken(rawToken);
+      const checkedToken = skillLibrary.validateSkillToken(rawToken, provider);
       if (!checkedToken.ok) {
         return {
           ok: false,
@@ -2677,7 +2765,15 @@ function registerIpc() {
         tokenSealed = sealed;
       }
     }
-    const nextConfig = { v: 1, enabled, repo, branch, demo };
+    const nextConfig = {
+      v: 1,
+      enabled,
+      repo,
+      branch,
+      demo,
+      provider,
+      giteaBase,
+    };
     if (tokenSealed) nextConfig.tokenSealed = tokenSealed;
     if (!saveSkillConfig(nextConfig)) {
       return {
@@ -2689,7 +2785,10 @@ function registerIpc() {
     }
     if (
       !demo &&
-      (existing.repo !== repo || existing.branch !== branch || existing.demo)
+      (existing.repo !== repo ||
+        existing.branch !== branch ||
+        existing.demo ||
+        targetChanged)
     ) {
       clearSkillCache();
     }
@@ -2698,13 +2797,23 @@ function registerIpc() {
 
   ipcHandle("skills:sync", async () => {
     const config = loadSkillConfig();
+    const provider = config.provider === "gitea" ? "gitea" : "github";
+    const giteaBase = provider === "gitea" ? config.giteaBase || "" : "";
+    const fallbackCode = provider === "gitea" ? "gitea" : "github";
+    const fallbackError =
+      provider === "gitea"
+        ? "Gitea couldn't answer that request — try again."
+        : "GitHub couldn't answer that request — try again.";
     if (config.demo) {
       return { ok: true, status: skillStatus() };
     }
     if (!config.repo) {
       return {
         ok: false,
-        error: "Save a GitHub repo first.",
+        error:
+          provider === "gitea"
+            ? "Save a Gitea repo first."
+            : "Save a GitHub repo first.",
         status: skillStatus(),
       };
     }
@@ -2723,6 +2832,8 @@ function registerIpc() {
     let result;
     try {
       result = await skillLibrary.syncSkillLibrary({
+        provider,
+        giteaBase,
         repo: config.repo,
         branch: config.branch || "main",
         token,
@@ -2730,26 +2841,30 @@ function registerIpc() {
     } catch {
       result = {
         ok: false,
-        code: "github",
-        error: "GitHub couldn't answer that request — try again.",
+        code: fallbackCode,
+        error: fallbackError,
       };
     }
     if (!result || result.ok !== true) {
       const code =
-        result && typeof result.code === "string" ? result.code : "github";
+        result && typeof result.code === "string"
+          ? result.code
+          : fallbackCode;
       console.warn(`[skills:sync] ${code}`);
       return {
         ok: false,
         error:
           result && typeof result.error === "string"
             ? result.error
-            : "GitHub couldn't answer that request — try again.",
+            : fallbackError,
         code,
         status: skillStatus(),
       };
     }
     const cache = {
       v: 1,
+      provider,
+      giteaBase,
       repo: config.repo,
       branch: config.branch || "main",
       commitSha: result.commitSha,
@@ -2812,7 +2927,9 @@ function registerIpc() {
         error: "Unknown skill — refresh the skill library and check the name.",
       };
     }
-    const cacheKey = `${cache.commitSha}:${skill.name}`;
+    const provider = config.provider === "gitea" ? "gitea" : "github";
+    const giteaBase = provider === "gitea" ? config.giteaBase || "" : "";
+    const cacheKey = `${provider}:${giteaBase}:${cache.commitSha}:${skill.name}`;
     const cached = skillContentCache.get(cacheKey);
     if (cached) return { ok: true, ...cached };
     let token = "";
@@ -2826,9 +2943,15 @@ function registerIpc() {
       }
       token = plain;
     }
+    const fallbackError =
+      provider === "gitea"
+        ? "Gitea couldn't answer that request — try again."
+        : "GitHub couldn't answer that request — try again.";
     let result;
     try {
       result = await skillLibrary.readSkillContent({
+        provider,
+        giteaBase,
         repo: config.repo,
         token,
         commitSha: cache.commitSha,
@@ -2837,7 +2960,7 @@ function registerIpc() {
     } catch {
       result = {
         ok: false,
-        error: "GitHub couldn't answer that request — try again.",
+        error: fallbackError,
       };
     }
     if (!result || result.ok !== true) {
@@ -2846,7 +2969,7 @@ function registerIpc() {
         error:
           result && typeof result.error === "string"
             ? result.error
-            : "GitHub couldn't answer that request — try again.",
+            : fallbackError,
       };
     }
     const entry = {

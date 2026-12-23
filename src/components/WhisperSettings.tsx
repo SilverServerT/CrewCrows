@@ -573,7 +573,8 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
       <form className="connections__form" onSubmit={save}>
         <p className="connections__hint">
           <strong>LAN fallback (optional):</strong> local token-gated HTTP
-          endpoint for agents on this network. Off by default; uses your
+          endpoint for agents on this network — plain HTTP, so only enable it
+          on a trusted local network. Off by default; uses your
           ElevenLabs connection locally.
         </p>
         <label className="audio-filter">
