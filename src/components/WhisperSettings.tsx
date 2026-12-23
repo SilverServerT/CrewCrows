@@ -41,7 +41,15 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
   const [cloudSaved, setCloudSaved] = useState(false);
   const [cloudShowToken, setCloudShowToken] = useState(false);
   const [cloudCopied, setCloudCopied] = useState<
-    "token" | "endpoint" | "prompt" | "keys" | null
+    | "token"
+    | "endpoint"
+    | "prompt"
+    | "keys"
+    | "keyname"
+    | "keyalt"
+    | "bearer"
+    | "contenttype"
+    | null
   >(null);
   const [cloudLink, setCloudLink] = useState<{
     status: string;
@@ -131,7 +139,15 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
 
   async function copyCloud(
     text: string,
-    key: "token" | "endpoint" | "prompt" | "keys",
+    key:
+      | "token"
+      | "endpoint"
+      | "prompt"
+      | "keys"
+      | "keyname"
+      | "keyalt"
+      | "bearer"
+      | "contenttype",
   ) {
     if (!text.trim()) return;
     const ok = await writeClipboard(text);
@@ -333,6 +349,100 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
             </button>
           </div>
         </div>
+        <div className="field">
+          <label htmlFor="cloud-whisper-keyname">Key name</label>
+          <div className="connections__secret">
+            <input
+              id="cloud-whisper-keyname"
+              value="Authorization"
+              readOnly
+              aria-label="Cloud whisper key name"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost connections__btn"
+              onClick={() => void copyCloud("Authorization", "keyname")}
+            >
+              {cloudCopied === "keyname" ? "Copied!" : "Copy key name"}
+            </button>
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="cloud-whisper-keyvalue">Key value</label>
+          <div className="connections__secret">
+            <input
+              id="cloud-whisper-keyvalue"
+              type="password"
+              value={`Bearer ${cloudTokenValue}`}
+              readOnly
+              aria-label="Cloud whisper key value"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost connections__btn"
+              onClick={() =>
+                void copyCloud(`Bearer ${cloudTokenValue}`, "bearer")
+              }
+              disabled={!cloudTokenValue}
+            >
+              {cloudCopied === "bearer" ? "Copied!" : "Copy key value"}
+            </button>
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="cloud-whisper-keyalt">
+            Alternative key name (raw token header)
+          </label>
+          <div className="connections__secret">
+            <input
+              id="cloud-whisper-keyalt"
+              value="X-Whisper-Token"
+              readOnly
+              aria-label="Cloud whisper alternative key name"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost connections__btn"
+              onClick={() => void copyCloud("X-Whisper-Token", "keyalt")}
+            >
+              {cloudCopied === "keyalt" ? "Copied!" : "Copy"}
+            </button>
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="cloud-whisper-contenttype">Content-Type</label>
+          <div className="connections__secret">
+            <input
+              id="cloud-whisper-contenttype"
+              value="application/json"
+              readOnly
+              aria-label="Cloud whisper content type"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost connections__btn"
+              onClick={() =>
+                void copyCloud("application/json", "contenttype")
+              }
+            >
+              {cloudCopied === "contenttype" ? "Copied!" : "Copy"}
+            </button>
+          </div>
+        </div>
+        <p className="connections__meta">
+          Form pair: key name <code>Authorization</code> + key value{" "}
+          <code>Bearer &lt;token&gt;</code>. Alternative: key name{" "}
+          <code>X-Whisper-Token</code> + raw token (Copy token). Method:{" "}
+          <code>POST</code>.
+        </p>
         <p className="connections__meta">
           Connection: <strong>{cloudLinkLabel}</strong>
           {crewRoom ? (
