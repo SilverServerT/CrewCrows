@@ -289,9 +289,14 @@ export default [
             count: m.chatMessages,
           }),
           assert(
-            m.chat && m.chat.width > 250 && m.chat.width <= 1440 * 0.42 + 1,
-            "chat column respects max 42vw bound",
+            m.chat && m.chat.width >= 300 && m.chat.width > 500,
+            "chat column flexes to fill space beside the locked stage",
             m.chat,
+          ),
+          assert(
+            m.stage && Math.abs(m.stage.width - 380) <= 2,
+            "camera stage column stays locked at 380px",
+            m.stage,
           ),
           assert(
             m.composer && m.composer.bottom <= m.viewport.height + 1,

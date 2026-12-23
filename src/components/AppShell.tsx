@@ -5307,7 +5307,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       />
       <div className="shell__main">
         <div
-          className="stage-row"
+          className={`stage-row${
+            channel?.mode === "code" ? "" : " stage-row--fixed-stage"
+          }`}
           style={{ "--chat-w": `${chatWidth}px` } as CSSProperties}
         >
           <ChatPanel

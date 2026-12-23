@@ -377,3 +377,21 @@
   font-size: 0.9rem;
 }
 
+
+
+/* Locked camera/stage width for call rooms: the stage stays a fixed 380px
+   column while the chat column absorbs horizontal window resizing, with a
+   300px logical minimum (window minWidth is raised in main.cjs to keep this
+   minimum reachable with the sidebar open). Code rooms keep the flexible
+   chat/stage layout for the wider build-room panel. */
+.stage-row.stage-row--fixed-stage {
+  grid-template-columns: minmax(300px, 1fr) 380px;
+}
+
+.shell--collapsed .stage-row.stage-row--fixed-stage {
+  grid-template-columns: minmax(300px, 1fr) 380px;
+}
+
+.stage-row--fixed-stage .chat__resizer {
+  display: none;
+}

@@ -408,7 +408,7 @@ function createMainWindow(pinned) {
     height: cli.height || 760,
     ...(cli.x !== null ? { x: cli.x } : {}),
     ...(cli.y !== null ? { y: cli.y } : {}),
-    minWidth: 760,
+    minWidth: 1020,
     minHeight: 520,
     icon: resolveIcon(),
     backgroundColor: "#14211c",

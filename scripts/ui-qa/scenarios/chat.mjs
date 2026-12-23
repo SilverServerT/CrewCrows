@@ -2,7 +2,7 @@
  * Chat panel scenarios: sending messages, image cards, AI image cards,
  * lightbox open/close, and long-message wrapping. All data is fake/local.
  */
-import { assert, seedState } from "../lib.mjs";
+import { assert, near, seedState } from "../lib.mjs";
 
 // 96x52 WebP (src/assets/brand/slot-1.webp, 438 bytes) as a tiny data URL.
 // Accepted by isValidStoredImage (data:image/…, under 60k chars).
@@ -680,6 +680,58 @@ export default [
               docScrollWidth: m.docScrollWidth,
               innerWidth: m.innerWidth,
             },
+          ),
+        ],
+      };
+    },
+  },
+  {
+    id: "chat-stage-locked-layout",
+    title:
+      "Call rooms lock the camera stage width at 380px; widening/narrowing resizes the chat column with a 300px minimum",
+    async run(ctx) {
+      await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), {
+        width: 1440,
+        height: 900,
+      });
+      const wide = await ctx.stageMetrics();
+      await ctx.cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 1024,
+        height: 768,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await ctx.waitFor(`window.innerWidth === 1024`, 2500);
+      const narrow = await ctx.stageMetrics();
+      const resizer = await ctx.evaluate(
+        `getComputedStyle(document.querySelector(".chat__resizer")).display`,
+      );
+      return {
+        checks: [
+          assert(
+            wide.stage && narrow.stage && near(wide.stage.width, 380, 2) && near(narrow.stage.width, 380, 2),
+            "camera stage width stays locked at 380px across window widths",
+            { wideStage: wide.stage?.width, narrowStage: narrow.stage?.width },
+          ),
+          assert(
+            wide.chat && narrow.chat && wide.chat.width > narrow.chat.width + 50,
+            "chat column absorbs the window resize (shrinks with window)",
+            { wideChat: wide.chat?.width, narrowChat: narrow.chat?.width },
+          ),
+          assert(
+            narrow.chat && narrow.chat.width >= 300 && near(narrow.chat.width, narrow.stageRow.width - narrow.stage.width, 2),
+            "chat column keeps its 300px logical minimum and fills remaining row width",
+            { chat: narrow.chat?.width, row: narrow.stageRow?.width, stage: narrow.stage?.width },
+          ),
+          assert(
+            narrow.doc.scrollWidth <= narrow.viewport.width + 1 && narrow.controls && narrow.controls.bottom <= narrow.viewport.height + 1,
+            "no horizontal overflow or control clipping at 1024x768",
+            { doc: narrow.doc, viewport: narrow.viewport, controls: narrow.controls },
+          ),
+          assert(
+            resizer === "none",
+            "manual chat resizer is hidden while the stage width is locked",
+            { resizer },
           ),
         ],
       };
