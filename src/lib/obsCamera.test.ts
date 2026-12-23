@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isObsVirtualCamera } from "./obsCamera";
+import { isObsVirtualCamera, isVirtualCamera } from "./obsCamera";
 
 describe("isObsVirtualCamera", () => {
   it("matches OBS Virtual Camera labels", () => {
@@ -13,5 +13,16 @@ describe("isObsVirtualCamera", () => {
     expect(isObsVirtualCamera("")).toBe(false);
     expect(isObsVirtualCamera(undefined)).toBe(false);
     expect(isObsVirtualCamera(null)).toBe(false);
+  });
+});
+
+describe("isVirtualCamera", () => {
+  it("covers OBS and generic virtual cameras but not physical C920", () => {
+    expect(isVirtualCamera("OBS Virtual Camera")).toBe(true);
+    expect(isVirtualCamera("Virtual Camera")).toBe(true);
+    expect(isVirtualCamera("v4l2loopback")).toBe(true);
+    expect(isVirtualCamera("DroidCam Source")).toBe(true);
+    expect(isVirtualCamera("HD Pro Webcam C920")).toBe(false);
+    expect(isVirtualCamera("")).toBe(false);
   });
 });

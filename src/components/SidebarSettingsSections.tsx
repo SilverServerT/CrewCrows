@@ -9,7 +9,7 @@ import { LAYOUT_PRESETS, VIDEO_QUALITIES } from "../lib/vdo";
 import type { VideoQualityId } from "../lib/vdo";
 import { MicTester } from "./MicTester";
 import type { AudioFilters, VdoDevice } from "../lib/vdo";
-import { isObsVirtualCamera } from "../lib/obsCamera";
+import { isVirtualCamera } from "../lib/obsCamera";
 
 // Radiogroup keyboard pattern: only the checked option is a tab stop;
 // arrow/Home/End keys move focus and selection together (wraps).
@@ -157,6 +157,9 @@ export function VideoSection({
   layoutPreset,
   onSelectLayoutPreset,
 }: VideoProps) {
+  const physicalCameras = videoDevices.filter(
+    (d) => d.deviceId !== "default" && !isVirtualCamera(d.label),
+  );
   return (
     <div className="settings-group" id="settings-section-video">
       <h2 className="sidebar__label">Video crop</h2>
@@ -172,15 +175,14 @@ export function VideoSection({
               e.target.value === "default" ? null : (opt?.text ?? null),
             );
           }}
-          disabled={videoDevices.length === 0}
+          disabled={physicalCameras.length === 0}
         >
-          <option value="default">System default</option>
-          {videoDevices
-            .filter(
-              (d) =>
-                d.deviceId !== "default" && !isObsVirtualCamera(d.label),
-            )
-            .map((device, index) => (
+          <option value="default">
+            {physicalCameras.length === 0
+              ? "No physical camera (OBS is screen-share only)"
+              : "System default"}
+          </option>
+          {physicalCameras.map((device, index) => (
               <option key={`${device.deviceId}-${index}`} value={device.deviceId}>
                 {device.label || `Camera ${index + 1}`}
               </option>

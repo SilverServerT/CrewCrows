@@ -30,6 +30,7 @@ import {
 } from "../lib/desktop";
 import { loadTime24h, saveTime24h } from "../lib/timeFormat";
 import { presenceHeadFor } from "../lib/projectBind";
+import { isVirtualCamera } from "../lib/obsCamera";
 import {
   agentHandleFor,
   buildCrewAgentJob,
@@ -426,6 +427,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
   const [videoDevices, setVideoDevices] = useState<VdoDevice[]>(loadCachedVideoDevices);
   const [camSelection, setCamSelection] = useState<MicSelection | null>(loadCamSelection);
+  // Main webcam always uses a physical camera; virtual cameras (OBS etc.)
+  // are reserved for the dedicated screen-share guest.
+  const physicalVideoDevices = useMemo(
+    () => videoDevices.filter((d) => !isVirtualCamera(d.label)),
+    [videoDevices],
+  );
+  const selectedMainCam =
+    camSelection && !isVirtualCamera(camSelection.label) ? camSelection : null;
+  const mainCamDeviceId =
+    selectedMainCam?.deviceId ?? physicalVideoDevices[0]?.deviceId;
   const [typingUsers, setTypingUsers] = useState<Record<string, number>>({});
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
   const [videoAspect, setVideoAspect] = useState<string | null>(() => {
@@ -2178,6 +2189,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, []);
 
   const selectCam = useCallback((deviceId: string | null, label: string | null) => {
+    // Virtual cameras are screen-share only; never select one as main cam.
+    if (deviceId && isVirtualCamera(label)) return;
     const sel: MicSelection | null = deviceId
       ? { deviceId, label: label ?? "" }
       : null;
@@ -2483,7 +2496,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       light: resolvedTheme === "light",
       layout: layoutPreset,
       audioDevice: micSelection?.deviceId ?? undefined,
-      videoDevice: camSelection?.deviceId ?? undefined,
+      videoDevice: mainCamDeviceId,
       micEnabled,
       camEnabled,
       audioFilters,
@@ -2508,7 +2521,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setInlineReloadNonce((n) => n + 1);
       }
     });
-  }, [accent, audioFilters, camEnabled, camSelection, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, stagePopped, videoAspect, videoQuality]);
+  }, [accent, audioFilters, camEnabled, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, mainCamDeviceId, stagePopped, videoAspect, videoQuality]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -2531,7 +2544,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         audioDevice: micSelection?.deviceId ?? undefined,
         videoDevice:
           overrides.videoDevice === undefined
-            ? (camSelection?.deviceId ?? undefined)
+            ? mainCamDeviceId
             : (overrides.videoDevice ?? undefined),
         micEnabled: overrides.micEnabled ?? micEnabled,
         camEnabled: overrides.camEnabled ?? camEnabled,
@@ -2558,7 +2571,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       resolvedTheme,
       audioFilters,
       camEnabled,
-      camSelection,
       channel,
       crew.password,
       crew.room,
@@ -2566,6 +2578,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       faceCrop,
       micEnabled,
       micSelection,
+      mainCamDeviceId,
       session.displayName,
       stagePopped,
       videoAspect,
@@ -2891,22 +2904,64 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           } catch {
             // Cache is best-effort.
           }
-          applySelection(
-            selectedCamRef.current,
-            cams,
-            appliedCamRef,
-            "changeVideoDevice",
-            (adopted) => {
+          const physical = cams.filter((d) => !isVirtualCamera(d.label));
+          const stored = selectedCamRef.current;
+          if (stored && isVirtualCamera(stored.label)) {
+            selectedCamRef.current = null;
+            setCamSelection(null);
+            persistCamSelection(null);
+          }
+          const desired = selectedCamRef.current;
+          const exact = desired
+            ? physical.find((d) => d.deviceId === desired.deviceId)
+            : undefined;
+          const byLabel = desired?.label
+            ? physical.find((d) => d.label === desired.label)
+            : undefined;
+          const effective = exact ?? byLabel;
+          if (effective) {
+            if (!exact) {
+              const adopted = {
+                deviceId: effective.deviceId,
+                label: effective.label,
+              };
               selectedCamRef.current = adopted;
               setCamSelection(adopted);
               persistCamSelection(adopted);
-            },
-            () => {
+            }
+            if (appliedCamRef.current !== effective.deviceId) {
+              bridgeRef.current?.send({
+                changeVideoDevice: effective.deviceId,
+              });
+              appliedCamRef.current = effective.deviceId;
+            }
+          } else {
+            // No valid physical selection: adopt the preferred physical camera
+            // (C920/Logitech) or none — never fall back to a virtual camera.
+            const preferred =
+              physical.find((d) => /c920|hd pro webcam|logitech/i.test(d.label)) ??
+              physical[0];
+            if (preferred) {
+              const adopted = {
+                deviceId: preferred.deviceId,
+                label: preferred.label,
+              };
+              selectedCamRef.current = adopted;
+              setCamSelection(adopted);
+              persistCamSelection(adopted);
+              if (appliedCamRef.current !== preferred.deviceId) {
+                bridgeRef.current?.send({
+                  changeVideoDevice: preferred.deviceId,
+                });
+                appliedCamRef.current = preferred.deviceId;
+              }
+            } else if (desired) {
               selectedCamRef.current = null;
               setCamSelection(null);
               persistCamSelection(null);
-            },
-          );
+              appliedCamRef.current = null;
+            }
+          }
         }
       },
       onTyping: (from: string) => {
@@ -3098,6 +3153,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     if (!channel || channel.mode === "idle") return;
     const next = !camEnabled;
     if (next) {
+      if (!mainCamDeviceId) {
+        setMediaNotice(
+          "No physical camera found — virtual cameras are reserved for screen sharing.",
+        );
+        return;
+      }
       // Per-channel camera cap: at the cap, stay audio-only (the
       // existing videodevice=0 path) with a clear notice.
       const decision = decideMediaPublish({
@@ -3155,7 +3216,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           light: resolvedTheme === "light",
           layout: layoutPreset,
           audioDevice: micSelection?.deviceId ?? undefined,
-          videoDevice: camSelection?.deviceId ?? undefined,
+          videoDevice: mainCamDeviceId,
           micEnabled,
           camEnabled,
           audioFilters,
