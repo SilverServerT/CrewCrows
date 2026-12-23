@@ -5,6 +5,7 @@ const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
+const { createWhisperIntake } = require("./whisperIntake.cjs");
 const os = require("node:os");
 
 // Pin the profile directory explicitly: launching via
@@ -206,6 +207,7 @@ function installPermissionHandlers() {
 // ---------------------------------------------------------------------------
 let mainWindow = null;
 let stageWindow = null;
+let whisperIntake = null;
 let screenWindow = null;
 let tray = null;
 let mainPinned = false;
@@ -484,6 +486,37 @@ function registerIpc() {
   ipcMain.handle("window:focus", () => {
     focusMainWindow();
   });
+  // Owner-only LAN whisper intake (external agents -> ElevenLabs speech).
+  ipcMain.handle("whisper:intake:get", () => {
+    if (!whisperIntake) {
+      return { ok: false, error: "Whisper intake isn't ready yet." };
+    }
+    return whisperIntake.getConfig();
+  });
+  ipcMain.handle("whisper:intake:set", async (_event, args) => {
+    if (!whisperIntake) {
+      return { ok: false, error: "Whisper intake isn't ready yet." };
+    }
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+      return { ok: false, error: "Invalid whisper settings." };
+    }
+    return whisperIntake.setConfig({
+      enabled: args.enabled === true,
+      port: args.port,
+    });
+  });
+  ipcMain.handle("whisper:intake:regenerate", () => {
+    if (!whisperIntake) {
+      return { ok: false, error: "Whisper intake isn't ready yet." };
+    }
+    return whisperIntake.regenerateToken();
+  });
+  ipcMain.handle("whisper:pending", () =>
+    whisperIntake ? whisperIntake.getPending() : [],
+  );
+  ipcMain.handle("whisper:ack", (_event, id) =>
+    whisperIntake ? whisperIntake.ack(typeof id === "string" ? id : "") : false,
+  );
   ipcMain.handle("notify", (_event, opts) => {
     try {
       const n = new Notification({
@@ -1712,6 +1745,15 @@ if (!hasLock) {
     installPermissionHandlers();
     installDownloadHandler();
     registerIpc();
+    try {
+      whisperIntake = createWhisperIntake({
+        userDataDir: app.getPath("userData"),
+        sendToRenderer: (job) => sendToWindow(mainWindow, "whisper:job", job),
+      });
+      void whisperIntake.start().catch(() => {});
+    } catch {
+      whisperIntake = null;
+    }
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);
     createTray();
@@ -1739,6 +1781,7 @@ if (!hasLock) {
 
   app.on("will-quit", () => {
     stopAutoUpdates();
+    if (whisperIntake) void whisperIntake.stop().catch(() => {});
     if (tray && !tray.isDestroyed()) tray.destroy();
     tray = null;
   });

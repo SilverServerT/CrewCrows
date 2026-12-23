@@ -12,6 +12,7 @@ import {
 import type { ThemeMode } from "../lib/theme";
 import type { VideoQualityId } from "../lib/vdo";
 import { ConnectionsSettings } from "./ConnectionsSettings";
+import { WhisperSettings } from "./WhisperSettings";
 import { AgentShareSettings } from "./AgentShareSettings";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type {
@@ -110,6 +111,7 @@ export function SidebarSettings({
     { id: "video", label: "Video" },
     { id: "audio", label: "Audio" },
     { id: "connections", label: "Connections" },
+    { id: "whisper", label: "Whisper" },
     { id: "agents", label: "Agent share" },
     ...(canRotate && activeCrew
       ? [{ id: "crew", label: "Crew" }]
@@ -268,6 +270,11 @@ export function SidebarSettings({
           <div className="settings-group" id="settings-section-connections">
             <h2 className="sidebar__label">Connections</h2>
             <ConnectionsSettings crews={crews} />
+          </div>
+
+          <div className="settings-group" id="settings-section-whisper">
+            <h2 className="sidebar__label">Whisper</h2>
+            <WhisperSettings />
           </div>
 
           <div className="settings-group" id="settings-section-agents">

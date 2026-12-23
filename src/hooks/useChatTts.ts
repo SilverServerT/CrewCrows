@@ -107,10 +107,10 @@ export function useChatTts() {
     [speakingMessageId, startSpeech, stop],
   );
 
-  /** Auto-whisper a Crew-native agent result to its owner (silent if no TTS). */
+  /** Auto-whisper an agent result/external whisper to its owner (silent by default when no TTS). */
   const speakAuto = useCallback(
-    (rawText: string): Promise<SpeakMessageResult> =>
-      startSpeech(rawText, null, { silent: true }),
+    (rawText: string, silent = true): Promise<SpeakMessageResult> =>
+      startSpeech(rawText, null, { silent }),
     [startSpeech],
   );
 

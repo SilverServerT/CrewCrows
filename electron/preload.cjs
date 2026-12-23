@@ -160,6 +160,18 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   mcpStdioTools: (args) => ipcRenderer.invoke("mcp:stdio-tools", args),
   /** Local stdio MCP server: call one tool (explicit click only; no shell). */
   mcpStdioCall: (args) => ipcRenderer.invoke("mcp:stdio-call", args),
+  /** Owner-only LAN whisper intake (external agents -> ElevenLabs speech). */
+  getWhisperIntake: () => ipcRenderer.invoke("whisper:intake:get"),
+  setWhisperIntake: (opts) =>
+    ipcRenderer.invoke("whisper:intake:set", {
+      enabled: Boolean(opts && opts.enabled),
+      port: opts && opts.port,
+    }),
+  regenerateWhisperToken: () =>
+    ipcRenderer.invoke("whisper:intake:regenerate"),
+  onWhisperJob: (handler) => on("whisper:job", handler),
+  getPendingWhispers: () => ipcRenderer.invoke("whisper:pending"),
+  ackWhisper: (id) => ipcRenderer.invoke("whisper:ack", String(id || "")),
   /** Seal a connection secret via OS-backed safeStorage (null if unavailable). */
   sealSecret: (plain) => {
     if (typeof plain !== "string") return null;

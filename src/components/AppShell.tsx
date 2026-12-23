@@ -29,6 +29,7 @@ import {
   type CrewUpdateInfo,
   type ProjectBranch,
   type ProjectStatus,
+  type WhisperIntakeJob,
 } from "../lib/desktop";
 import { loadTime24h, saveTime24h } from "../lib/timeFormat";
 import { presenceHeadFor } from "../lib/projectBind";
@@ -983,6 +984,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
     null,
   );
+  const whisperSeenRef = useRef<Set<string>>(new Set());
   // Serial execution chain: each job appends to the tail promise, so a
   // job arriving mid-execution (e.g. a chained follow-up from the job
   // currently running) can never be dropped by a busy-flag race.
@@ -2049,6 +2051,65 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       agentSpeechRef.current = null;
     };
   }, [handleAgentSpeech]);
+
+  const handleIntakeWhisper = useCallback(
+    (job: WhisperIntakeJob) => {
+      if (
+        !job ||
+        typeof job.id !== "string" ||
+        typeof job.text !== "string"
+      ) {
+        return;
+      }
+      if (whisperSeenRef.current.has(job.id)) return;
+      whisperSeenRef.current.add(job.id);
+      const text = job.text.trim();
+      if (!text) return;
+      void (async () => {
+        if (job.public) {
+          const channelId = job.channelId ?? channelIdRef.current;
+          const currentCrew = crewRef.current;
+          if (channelId) {
+            const res = await speakPublic(
+              {
+                room: currentCrew.room,
+                password: currentCrew.password,
+                channelId,
+                agentName: job.sender || "Agent",
+              },
+              text,
+            );
+            if (!res.ok) await speakAuto(text, false);
+          } else {
+            await speakAuto(text, false);
+          }
+        } else {
+          await speakAuto(text, false);
+        }
+        try {
+          await desktop?.ackWhisper(job.id);
+        } catch {
+          // Ack is best-effort.
+        }
+      })();
+    },
+    [desktop, speakAuto, speakPublic],
+  );
+
+  useEffect(() => {
+    if (!desktop || typeof desktop.onWhisperJob !== "function") return;
+    const off = desktop.onWhisperJob(handleIntakeWhisper);
+    void desktop
+      .getPendingWhispers()
+      .then((jobs) => {
+        if (!Array.isArray(jobs)) return;
+        for (const job of jobs) handleIntakeWhisper(job);
+      })
+      .catch(() => {});
+    return () => {
+      if (typeof off === "function") off();
+    };
+  }, [desktop, handleIntakeWhisper]);
   // Consented screenshot sharing (desktop only): explicit composer
   // click → Chromium getDisplayMedia picker (the reliable path on
   // Linux; desktopCapturer enumeration proved flaky-to-hanging here,

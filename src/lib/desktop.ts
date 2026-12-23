@@ -146,6 +146,16 @@ export type CrewDesktop = {
     arguments?: Record<string, unknown>;
     timeoutMs?: number;
   }) => Promise<McpStdioCallResult>;
+  /** Owner-only LAN whisper intake (external agents -> ElevenLabs speech). */
+  getWhisperIntake: () => Promise<WhisperIntakeStatus>;
+  setWhisperIntake: (opts: {
+    enabled: boolean;
+    port: number;
+  }) => Promise<WhisperIntakeStatus>;
+  regenerateWhisperToken: () => Promise<WhisperIntakeStatus>;
+  onWhisperJob: (handler: (job: WhisperIntakeJob) => void) => () => void;
+  getPendingWhispers: () => Promise<WhisperIntakeJob[]>;
+  ackWhisper: (id: string) => Promise<boolean>;
   /** Seal a connection secret with OS-backed safeStorage; null if unavailable. */
   sealSecret: (plain: string) => string | null;
   /** Unseal a stored connection secret; null on failure/unavailable. */
@@ -337,6 +347,28 @@ export type HotStatus = {
   active: boolean;
   name: string | null;
   buildId: string | null;
+};
+
+export type WhisperIntakeConfig = {
+  enabled: boolean;
+  port: number;
+  token: string;
+  listening: boolean;
+  lanUrls: string[];
+  error?: string;
+};
+
+export type WhisperIntakeStatus =
+  | ({ ok: true } & WhisperIntakeConfig)
+  | { ok: false; error: string };
+
+export type WhisperIntakeJob = {
+  id: string;
+  text: string;
+  public: boolean;
+  sender?: string;
+  channelId?: string;
+  ts: number;
 };
 
 export type CrewUpdateInfo = {

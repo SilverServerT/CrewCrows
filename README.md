@@ -56,6 +56,7 @@ No account is ever created. Leaving a crew (the × on its row) removes it from y
 - **AI images** — owner-only image generation in chat with Gemini, Cloudflare Workers AI (flux-1-schnell), or local ComfyUI; selector in the AI image bar, AI image badge + prompt/model attribution in chat
 - **AI speech** — owner-only ElevenLabs text-to-speech: add a TTS connection in Settings → Connections (API key sealed locally), then click the speaker on any chat message to hear it
 - **Agent whispers** — Crew-native agent replies are spoken to their owner automatically via the owner's ElevenLabs connection; enable “Speak replies publicly in the voice room” on an agent connection to publish its voice into the channel's VDO room so everyone hears it live
+- **Whisper intake** — optional token-gated LAN endpoint (Settings → Whisper) lets external agents like Home Assistant's OpenCode CLI POST short text whispers; Crew speaks them with ElevenLabs on your device, or into the voice room when `public: true`
 - **Code channels & git** — LivePanel preview, hotload build cards, project bind + git sync/landing safety rails
 - **Privacy-first joins** — every join is media-off until you enable mic/cam; device selection and audio filters (echo cancellation, noise suppression, gain, gate/compressor/limiter) live in Settings
 - **Your look** — 15 accent colors (light→deep in five hues) that retint backgrounds; Auto follows your OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow profile pictures per display name
