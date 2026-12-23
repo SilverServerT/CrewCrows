@@ -54,8 +54,8 @@ guests, so it answered `@openrouter` / `@gemini-free` / `@cloudflare-workers-ai`
 
 - `crowai-push.service` (websocket → OpenCode session → PC2 inbox/TTS) is
   stopped and disabled; the CrowAi/Ollama chat bots no longer answer.
-- Bridge repo stays only as an optional legacy TTS/whisper renderer; not
-  required for chat, agents, tools, models, or routing.
+- The bridge repo is legacy/retired for Crew; not required for chat,
+  agents, tools, models, speech, or routing.
 - Optional later: clean up the old bot guests from the PC2 relay/config.
 
 ## Roadmap
@@ -63,8 +63,9 @@ guests, so it answered `@openrouter` / `@gemini-free` / `@cloudflare-workers-ai`
 - **P2:** room default-agent setting (Agents & models room) + UI indicator for
   the active follow-up agent + optional chain mode for multiple mentions
   (pass previous output to next agent, capped hops).
-- **P3:** native voice/whisper via a TTS connection (OpenAI-compatible
-  `/audio/speech`) or local Piper; drop PC2 bridge dependency.
+- **P3 (partial):** chat message speech via an ElevenLabs TTS connection
+  (`useChatTts`) is implemented; the bridge/PC2 whisper pipeline has been
+  removed from Crew.
 - **P4:** project coding agent via Crew's OpenCode connection + MCP tools
   (replaces the external OpenCode session/brain).
 

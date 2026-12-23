@@ -540,9 +540,6 @@ export function ChatPanel({
                   {message.aiImage.model ? ` · ${message.aiImage.model}` : ""}
                 </span>
               ) : null}
-              {message.whisper ? (
-                <span className="chat__whisper-chip">whisper</span>
-              ) : null}
               {message.image ? (
                 <button
                   type="button"

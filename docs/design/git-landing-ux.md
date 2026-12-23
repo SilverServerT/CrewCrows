@@ -215,7 +215,7 @@ disabled only on local refusal with the reason inline).
 
 **B. Landing chat card** (`crewLanding` envelope family, `sendData` siblings like
 `crewAgentJob`, rendered as a persistent chat row in the code channel, not history-synced
-chat text — session rows like whisper/agent rows). Card fields: `id, from, topic, branch,
+chat text — session rows like agent rows). Card fields: `id, from, topic, branch,
 head, baseHead, summary? (≤140, sender-composed), state: proposed|verified|landed|
 withdrawn|rejected, verify?: {result: pass|fail|skipped, head, note ≤140}`. Buttons on the
 card are *local intents only*: "Verify on my clone" (runs verify locally, §3.3),

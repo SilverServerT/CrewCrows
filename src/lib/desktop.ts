@@ -298,7 +298,7 @@ export type ProjectDeleteBranchResult =
 /**
  * An active local hotload session. `url` carries the per-session token
  * path and is returned ONLY to this device's renderer — never logged,
- * announced, or persisted (same rule as whisper tokens).
+ * announced, or persisted.
  */
 export type HotSessionInfo = {
   url: string;

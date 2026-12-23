@@ -4,8 +4,7 @@ import { getDesktop } from "./desktop";
 /**
  * Per-connection secrets (API keys / Basic passwords), stored under
  * their OWN localStorage key — never inside a ConnectionEntry, never
- * in connectionToBridgeExport, never logged. Precedent: the whisper
- * token's dedicated key (src/lib/whisper.ts).
+ * in connectionToBridgeExport, never logged.
  *
  * At rest in Electron, values are sealed with OS-backed `safeStorage`
  * via the narrow preload bridge (`sealSecret`/`unsealSecret`, synchronous

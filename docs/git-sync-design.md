@@ -211,7 +211,7 @@ Renderer mirror, load-validated like `crew.livepreview.v1` (invalid ⇒ unbound,
 { "v": 1, "byCrewId": { "<crew-id>": { "repoPath": "/home/<user>/…/project", "remoteName": "origin", "hooksAck": true } } }
 ```
 
-Caps: `repoPath` ≤4096; `remoteName` `/^[A-Za-z0-9._-]{1,64}$/` (default `origin`; fetch names only this, §4). Authoritative copy is main-process `userData/projectbinds.json` (precedent `window.json`, `electron/main.cjs:76`), written **only** by pick/clear handlers; on disagreement main wins, renderer re-reads status from main. Absent key ⇒ unbound ⇒ inert, presence as today. No token key exists for git (vs `crew.whisper.token.v1`) — auth stays with ssh-agent/OS tooling.
+Caps: `repoPath` ≤4096; `remoteName` `/^[A-Za-z0-9._-]{1,64}$/` (default `origin`; fetch names only this, §4). Authoritative copy is main-process `userData/projectbinds.json` (precedent `window.json`, `electron/main.cjs:76`), written **only** by pick/clear handlers; on disagreement main wins, renderer re-reads status from main. Absent key ⇒ unbound ⇒ inert, presence as today. No token key exists for git (vs connection secrets) — auth stays with ssh-agent/OS tooling.
 
 ### 3.3 Presence envelope v2 + back-compat
 

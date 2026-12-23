@@ -25,7 +25,7 @@ execution adapters, and secret storage. Mirrors verified in `~/Projects/CrewAiCr
 | Execution today = Ollama native only: `POST {base}/api/chat`, `stream:false, think:false`, `message.content` out; fixed safe error codes; 120 s cap | `src/lib/agentExec.ts:37-66,103-112`; called from the shared-agent job executor in `src/components/AppShell.tsx` (`runAgentJobForConnection`, formerly `AppShell.tsx:952`) after kind+name+crew allowlist checks |
 | Renderer sandbox: `contextIsolation:true, nodeIntegration:false, sandbox:true`; preload exposes a curated `crewDesktop` bridge | `electron/main.cjs:295-299`; `electron/preload.cjs:12-57` |
 | Electron `safeStorage` now seals connection secrets at rest via narrow preload `sealSecret`/`unsealSecret` (sync IPC `secret:seal`/`secret:unseal`); `contextIsolation`/`sandbox` unchanged. Legacy plaintext records stay readable and migrate on read when available | `electron/main.cjs` secret handlers; `electron/preload.cjs`; `src/lib/connectionSecrets.ts`; `src/lib/desktop.ts` |
-| Whisper secret precedent: token in its **own** key `crew.whisper.token.v1`, separate from settings; sent as `X-Whisper-Token` header; never in connections/exports | `src/lib/whisper.ts:17-19,114-136,216,232` |
+| Connection secret precedent: secrets in their **own** key `crew.connections.secrets.v1`, separate from entries; never in connections/exports | `src/lib/connectionSecrets.ts` |
 | Contract principle 3: "Tokens live only in dedicated keys… never in Connections exports" | `docs/agent-contract.md` §1.3 |
 | Job/result caps that adapters must respect: prompt ≤8192, result ≤16384 (result auto-sliced), hops ≤3 | `src/lib/agentJobs.ts:124-126,245-249` |
 
@@ -188,7 +188,7 @@ Segmented radio group (matches existing `.mic-select`/field styling patterns): *
 - Bearer → one `type="password"` field, label "API key / token".
 - API key → secret field + **header name** field (prefilled `x-api-key`; Anthropic) — free text validated as an HTTP token (`^[A-Za-z0-9-]+$`, ≤32).
 - Basic → username field (prefilled `opencode` only for the OpenCode template) + password field.
-- **Edit semantics (important):** if a secret is already saved, show `•••••••• saved on this device` with *Leave blank to keep* / type-to-replace, plus an explicit **Remove saved key** checkbox. Never render the stored secret into the DOM value (whisper precedent: `whisper.ts` UI never round-trips the token either).
+- **Edit semantics (important):** if a secret is already saved, show `•••••••• saved on this device` with *Leave blank to keep* / type-to-replace, plus an explicit **Remove saved key** checkbox. Never render the stored secret into the DOM value (the UI never round-trips a saved secret into the value either).
 - Caption under secret: *"Stored only on this device. Never included in exports or invites."* (true by §D construction).
 
 ### B.3 Model field: fetch-list where the API allows
@@ -380,9 +380,9 @@ loadSecrets(storage?, bridge?) / saveSecrets(secrets, storage?, bridge?)
 getSecret(id, storage?, bridge?) / hasSecret(id, storage?, bridge?)
 setSecret(id, value, storage?, bridge?) / deleteSecret(id, storage?)
 ```
-Exact precedent: `crew.whisper.token.v1` (`whisper.ts:18,114-136`) and contract §1.3.
+Existing dedicated key: `crew.connections.secrets.v1` (`connectionSecrets.ts`) and contract §1.3.
 Deleting a connection also deletes its secret (hook in `removeConnection` call sites /
-`ConnectionsSettings` delete handler). Secret trimmed, ≤512 chars (whisper cap precedent),
+`ConnectionsSettings` delete handler). Secret trimmed, ≤512 chars (connection-secret cap),
 empty = remove; Basic username ≤64 chars (validated: no `:`/whitespace/control chars).
 
 **At rest in Electron (as built 2026-12-23): OS-backed `safeStorage` sealing.**
@@ -513,7 +513,7 @@ tests against fixture JSON-RPC/SSE frames. OAuth + legacy SSE + stdio explicitly
 
 **Local (verified by reading/running):** `src/lib/connections.ts`, `src/components/ConnectionsSettings.tsx`,
 `src/components/AgentShareSettings.tsx`, `src/lib/agentExec.ts`, `src/lib/agentJobs.ts`,
-`src/lib/whisper.ts`, `electron/main.cjs`, `electron/preload.cjs`, `docs/agent-contract.md`;
+`src/lib/connectionSecrets.ts`, `electron/main.cjs`, `electron/preload.cjs`, `docs/agent-contract.md`;
 `~/.opencode/bin/opencode serve --help` / `--version` (v2.4.2, "Start the v2 API and web server").
 
 **OpenCode:** https://opencode.ai/docs/build/api + https://opencode.ai/docs/openapi.json

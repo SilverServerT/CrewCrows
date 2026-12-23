@@ -14,7 +14,6 @@ import { SidebarCrews } from "./SidebarCrews";
 import { SidebarHeader } from "./SidebarHeader";
 import { SidebarMembers } from "./SidebarMembers";
 import { SidebarSettings } from "./SidebarSettings";
-import type { WhisperSettings as WhisperSettingsType } from "../lib/whisper";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type {
   AudioFilters,
@@ -73,9 +72,6 @@ type Props = {
   selfName: string;
   onSelectChannel: (channel: Channel) => void;
   onSignOut: () => void;
-  whisperSettings: WhisperSettingsType;
-  whisperToken: string;
-  onSaveWhisper: (settings: WhisperSettingsType, token: string) => string | null;
   agentShare: AgentShareSettingsType;
   onSaveAgentShare: (settings: AgentShareSettingsType) => string | null;
   /** Open the Agents & models room panel. */
@@ -134,9 +130,6 @@ export function Sidebar({
   selfName,
   onSelectChannel,
   onSignOut,
-  whisperSettings,
-  whisperToken,
-  onSaveWhisper,
   agentShare,
   onSaveAgentShare,
   onOpenAgentsRoom,
@@ -454,9 +447,6 @@ export function Sidebar({
           onToggleFaceCrop={onToggleFaceCrop}
           layoutPreset={layoutPreset}
           onSelectLayoutPreset={onSelectLayoutPreset}
-          whisperSettings={whisperSettings}
-          whisperToken={whisperToken}
-          onSaveWhisper={onSaveWhisper}
           agentShare={agentShare}
           onSaveAgentShare={onSaveAgentShare}
           onRotateCrew={onRotateCrew}

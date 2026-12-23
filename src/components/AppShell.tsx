@@ -115,17 +115,6 @@ import {
   type TileSlot,
 } from "../lib/viewTiles";
 import {
-  createWhisperPlayer,
-  createWhisperPoller,
-  loadWhisperSettings,
-  loadWhisperToken,
-  saveWhisperSettings,
-  saveWhisperToken,
-  type WhisperAudioLike,
-  type WhisperJob,
-  type WhisperSettings,
-} from "../lib/whisper";
-import {
   buildCrewLivePresence,
   loadLivePreviewSettings,
   saveLivePreviewSettings,
@@ -543,14 +532,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return () => clearTimeout(timer);
   }, [mediaNotice]);
 
-  // Whisper playback (opt-in, device-global): poller state machine in
-  // src/lib/whisper.ts; transcripts here are session-only and never
-  // enter persisted channel history.
-  const [whisperSettings, setWhisperSettings] = useState<WhisperSettings>(() =>
-    loadWhisperSettings(),
-  );
-  const [whisperToken, setWhisperToken] = useState(() => loadWhisperToken());
-
   // Live preview (`code` channels): preview URL + topic persist locally
   // (crew.livepreview.v1); the settings form lives inside CodePanel.
   // Sending is wired below; receiving goes through the tracker's
@@ -905,86 +886,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     screenSharing,
     session.displayName,
   ]);
-  const [whisperLines, setWhisperLines] = useState<ChatEntry[]>([]);
-  // Pill lifecycle: idle → playing (animated bars) → done (persists
-  // until dismissed, so a short whisper isn't missed).
-  const [whisperUi, setWhisperUi] = useState<"idle" | "playing" | "done">(
-    "idle",
-  );
-  const whisperSeqRef = useRef(0);
-  // Serializing player: play() resolves only on ended/error/stop, so
-  // the poller cannot fetch or ack the next whisper mid-playback.
-  const [whisperPlayer] = useState(() =>
-    createWhisperPlayer({
-      createAudio: (url) => new Audio(url) as unknown as WhisperAudioLike,
-      createObjectURL: (blob) => URL.createObjectURL(blob),
-      revokeObjectURL: (url) => URL.revokeObjectURL(url),
-      onEnded: () => setWhisperUi("done"),
-    }),
-  );
-
-  const saveWhisper = useCallback(
-    (settings: WhisperSettings, token: string): string | null => {
-      const saved = saveWhisperSettings(settings);
-      if (!saved.ok) return saved.error;
-      saveWhisperToken(token);
-      setWhisperSettings(saved.value);
-      setWhisperToken(token.trim());
-      return null;
-    },
-    [],
-  );
-
-  const stopWhisperPlayback = useCallback(() => {
-    whisperPlayer.stop();
-    setWhisperUi("idle");
-  }, [whisperPlayer]);
-
-  const playWhisper = useCallback(
-    async (job: WhisperJob) => {
-      whisperSeqRef.current += 1;
-      const lineId = -whisperSeqRef.current;
-      setWhisperLines((prev) => [
-        ...prev.slice(-49),
-        {
-          id: lineId,
-          text: job.text,
-          from: "Whisper",
-          self: false,
-          time: Date.now(),
-          whisper: true,
-        },
-      ]);
-      setWhisperUi("playing");
-      // Resolves on ended/error/stop — poller acks only after this,
-      // and cannot fetch the next whisper while this one plays.
-      await whisperPlayer.play(job);
-    },
-    [whisperPlayer],
-  );
-
-  useEffect(() => {
-    if (!whisperSettings.enabled || !whisperToken) return;
-    const poller = createWhisperPoller({
-      fetchFn: (url, init) => window.fetch(url, init),
-      getConfig: () => ({
-        endpoint: whisperSettings.endpoint,
-        token: whisperToken,
-      }),
-      onJob: playWhisper,
-      onError: () => {},
-    });
-    void poller.start();
-    return () => {
-      poller.stop();
-      stopWhisperPlayback();
-    };
-  }, [whisperSettings.enabled, whisperSettings.endpoint, whisperToken, playWhisper, stopWhisperPlayback]);
-
-  const stopWhisper = useCallback(() => {
-    stopWhisperPlayback();
-    saveWhisper({ ...whisperSettings, enabled: false }, whisperToken);
-  }, [saveWhisper, stopWhisperPlayback, whisperSettings, whisperToken]);
   const channels = useMemo<Channel[]>(
     () => [
       ...crew.channels,
@@ -3630,13 +3531,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         selfName={session.displayName}
         onSelectChannel={joinChannel}
         onSignOut={handleSignOut}
-        whisperSettings={whisperSettings}
         videoQuality={videoQuality}
         onSelectVideoQuality={setVideoQuality}
         agentShare={agentShare}
         onSaveAgentShare={saveAgentShare}
-        whisperToken={whisperToken}
-        onSaveWhisper={saveWhisper}
       />
       <div className="shell__main">
         <div
@@ -3646,13 +3544,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           <ChatPanel
             channelName={channel?.name ?? null}
             channelKey={channel ? `${crew.id}:${channel.id}` : null}
-            messages={
-              whisperLines.length > 0
-                ? [...chatMessages, ...whisperLines].sort(
-                    (a, b) => a.time - b.time,
-                  )
-                : chatMessages
-            }
+            messages={chatMessages}
             mentionNames={(() => {
               const names: Array<{ name: string; owner?: string }> = [
                 ...visibleHumanPeers
@@ -3837,43 +3729,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           </div>
         </div>
         <div className="shell__notices">
-        {whisperUi !== "idle" ? (
-          <div
-            className={`whisper-pill${
-              whisperUi === "playing" ? " whisper-pill--playing" : ""
-            }`}
-            role="status"
-          >
-            <span className="whisper-pill__bars" aria-hidden>
-              <span />
-              <span />
-              <span />
-            </span>
-            <span>
-              {whisperUi === "playing"
-                ? "Whisper playing"
-                : "Whisper finished"}
-            </span>
-            {whisperUi === "playing" ? (
-              <button
-                type="button"
-                className="btn btn--ghost media-notice__close"
-                onClick={stopWhisper}
-              >
-                Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn--ghost media-notice__close"
-                aria-label="Dismiss whisper notice"
-                onClick={() => setWhisperUi("idle")}
-              >
-                Dismiss
-              </button>
-            )}
-          </div>
-        ) : null}
         {mediaNotice ? (
           <div className="media-notice" role="status">
             <span>{mediaNotice}</span>

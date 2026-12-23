@@ -53,13 +53,11 @@ invite-link generation, parser mirrors in `src/lib/crews.ts` and
 ## 1. Principles
 
 1. **Standalone and inert by default.** Every agent feature is
-   opt-in and off until the user enables it on that device (the
-   whisper precedent: default OFF, no endpoint is contacted while
-   disabled, `src/lib/whisper.ts`). With no endpoint configured, no
-   agent running, and no descriptor/envelope support exercised, the
-   app behaves exactly like upstream Crew. Connections entries are
-   likewise never fetched or probed automatically
-   (`src/lib/connections.ts`).
+   opt-in and off until the user enables it on that device. With no
+   endpoint configured, no agent running, and no descriptor/envelope
+   support exercised, the app behaves exactly like upstream Crew.
+   Connections entries are likewise never fetched or probed
+   automatically (`src/lib/connections.ts`).
 2. **A device executes only its own agents.** Anything arriving
    over VDO (envelopes, chat, an invite descriptor) or from an
    endpoint is, at most, a request to run an agent *locally
@@ -69,9 +67,9 @@ invite-link generation, parser mirrors in `src/lib/crews.ts` and
    (§4, §5). A provisioned bot guest is an ordinary VDO peer; there
    is no sender-trust concept (TECHNICAL §17).
 3. **Tokens live only in dedicated keys.** Each feature that needs
-   a credential gets its own storage key, following
-   `crew.whisper.token.v1` (separate from
-   `crew.whisper.settings.v1`). A token never appears in
+   a credential gets its own storage key (e.g.
+   `crew.connections.secrets.v1`, separate from the entries list). A
+   token never appears in
    Connections exports (the export shape in
    `connectionToBridgeExport` is fixed and token-free), in invites
    or the project descriptor (§2), in VDO URLs, in envelopes (§3),
@@ -82,7 +80,7 @@ invite-link generation, parser mirrors in `src/lib/crews.ts` and
    address, port, or token is baked into source, build config,
    invites, or envelopes, and nothing is taken from an invite or a
    peer message as an endpoint (§4). Validation mirrors
-   `validateWhisperSettings` / `validateConnection`: parseable URL,
+   `validateConnection`: parseable URL,
    allowed scheme, host present, no embedded credentials, length
    caps, fail closed.
 5. **Additive compatibility.** Invite and wire changes are additive
@@ -213,8 +211,8 @@ Receiver/transport rules for both envelopes:
   sender, never passed to `saveChatHistory`, never persisted;
   cleared on channel leave/switch, sign-out, and unmount.
   `done`/`error` are terminal for the active spinner;
-  session-only "whisper" transcript rows (never written to
-  history) are the existing precedent for non-history rows.
+  agent-status UI rows (never written to history) are the existing
+  precedent for non-history rows.
 - Display only: `topic`/`head`/`detail` are never followed,
   fetched, or executed (Principle 2), and per Principle 7 they
   are public to the channel — no tokens, passwords, or private
@@ -239,18 +237,17 @@ bridge-shaped endpoint below remains the proposed alternative when a
 bridge-hosted variant is wanted; the client-relay variant needs no
 server and works wherever VDO signalling works.
 
-Precedent is the whisper poller (`src/lib/whisper.ts`): opt-in,
-user-entered endpoint, dedicated token key, long-poll with an
-`after` cursor, ack only after the job has been handled locally,
-exponential backoff (1s → 30s), abort on stop/unmount. The agent
-endpoint mirrors it — proposed keys (names v0):
+Proposed design: opt-in, user-entered endpoint, dedicated token key,
+long-poll with an `after` cursor, ack only after the job has been
+handled locally, exponential backoff (1s → 30s), abort on
+stop/unmount — proposed keys (names v0):
 
 - Settings: `crew.agent.settings.v1` — `{ enabled: false, endpoint: "<user-entered>" }` (default OFF).
 - Token: `crew.agent.token.v1` — dedicated key, never shared with
-  the whisper token, never exported (Principle 3). Clearing the
-  token removes the key and disables polling.
+  other features, never exported (Principle 3). Clearing the token
+  removes the key and disables polling.
 
-Validation mirrors `validateWhisperSettings`: endpoint required
+Validation (same rules as `validateConnection`): endpoint required
 when enabled, ≤ 256 chars, `http:`/`https:` only (a future `ws:`
 transport needs its own review), host required, embedded
 credentials rejected ("use the token field instead"). The
@@ -258,13 +255,13 @@ endpoint value comes **only** from this device's settings UI —
 never from an invite, descriptor, envelope, Connections export,
 or VDO URL.
 
-Poll/ack shape (proposed, whisper-shaped):
+Poll/ack shape (proposed):
 
 - `GET {endpoint}/agent/next?wait=20&after=<seq>` with header
   `X-Agent-Token: <token>`; response tolerated as
   `{ after: <number>, job?: { id: <number>, job_id: "<string>", agent: "<local agent id>", … } }`,
-  parsed defensively (`parseWhisperNext` precedent): invalid
-  shapes are dropped and polling continues with backoff on error.
+  parsed defensively: invalid shapes are dropped and polling
+  continues with backoff on error.
 - `POST {endpoint}/agent/<job_id>/ack` with the same token header,
   sent **only after** the job has been handled locally (started
   or terminally rejected — e.g. unknown agent, §below), mirroring
@@ -279,7 +276,7 @@ Poll/ack shape (proposed, whisper-shaped):
 - Inert while disabled/misconfigured: no fetch, no probe, no
   startup contact. Errors back off silently (1s → 30s cap) and
   polling aborts on disable, sign-out, or unmount. Settings are
-  device-global like whisper's, so polling survives crew switches
+  device-global, so polling survives crew switches
   — but execution is still only ever this device's own agents.
 
 ## 5. Screenshot consent rules (implemented, desktop only)
@@ -322,7 +319,7 @@ no-silent-capture and own-device-only invariants hold as built.
 
 Common gates for every feature below: default-off/inert behavior
 unit-tested (e.g. fake-fetch assertions that no request is made
-while disabled, whisper-test style); parser tests for every
+while disabled, fake-fetch style); parser tests for every
 accepted/rejected shape (invalid drops silently, unknown enum/key
 ignored, caps enforced, never throws); ephemeral signals proven
 never to reach `saveChatHistory`; a token-isolation audit (token

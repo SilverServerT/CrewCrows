@@ -4,7 +4,7 @@ import type { CrewStorage } from "./crews";
  * Generic "live panel" helpers for `code` channels: a user-supplied
  * dev-server preview URL (their own Ship/Vite/etc. server, never
  * fetched or spawned by Crew) plus a topic slug, persisted locally
- * like whisper settings (see ./whisper.ts). Presence rides the VDO
+ * device-local settings. Presence rides the VDO
  * sendData pipe as `{ crewLivePresence: { from, topic, head, state } }`.
  * Everything here is pure validation/parsing — no fetch, no process
  * spawning, no file access.

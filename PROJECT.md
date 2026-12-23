@@ -70,14 +70,6 @@ docs are copied into `docs/design/` in the repo:
 - **Presence/director** (`PresenceObserver`) polls VDO `getDetails`:
   per-group stream counts, per-stream `videoVisible`, stream→group map.
   Director/presence events are room-wide — always filter by group map.
-- **Whisper system (owner voice notes):** bridge repo
-  `~/Projects/crew-ai-bridge` renders TTS on PC2 (`/render`), queues per
-  device; Crew polls + plays WAVs (`src/lib/whisper.ts`), transcripts land
-  as chat entries. Standing rule for agents: on task finish/block/input,
-  run the bridge whisper CLI (1–2 spoken sentences, no code/secrets),
-  `--device owner`, voice `kristin` only for Ollama-persona agents else
-  default `amy`. Owner said whispers OK but **no beep sounds** (beeps traced
-  to PipeWire churn / fake-mic tones, not whispers).
 - **Agents:** group-shared Ask jobs (`agentJobs.ts` envelopes over the room
   data pipe) execute **only on the owner's device** (`agentExec.ts`,
   Ollama `POST /api/chat` today). Friends bring their own LLM/agent/MCP on
@@ -136,14 +128,13 @@ Done and committed (verify via `git log` in each repo; recent first):
 - **Chat/presence:** code channels + LivePanel, presence chips, agent-status
   envelopes, join watchdog (creator “Connecting…” cured by remount); chat
   agent/model routing in `useAgentChat`.
-- **Whisper playback** in Crew (opt-in per device token), transcripts in chat.
 - **Git bind/sync P1–P3** (fork-first, mirrored): bind, stacked topics,
   ff/rebase sync, refusal matrix, verified-gate landing.
 - **Invite/crew:** invite codes w/ project descriptor, connections kinds
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: **513 Vitest** (fork) / **510** (Crew) + 73 `node:test` checks
+Tests: **502 Vitest** (fork) / **499** (Crew) + 73 `node:test` checks
 (`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
 `mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
 only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
@@ -239,9 +230,6 @@ same gate before publishing a tag.
 - Owner communication is **terse fragments** (“go”, “full send”, specific
   asks). Interpret in context, act fast, minimal questions (batch decisions
   when needed). “Subagent?”/“go full ham” = delegate parallel work.
-- **Whisper rule:** on finish/block/input, send a 1–2 sentence spoken
-  whisper via the bridge CLI (see §3), then keep working. Whispers OK;
-  beep sounds are not (they were infrastructure noise, now understood).
 - Nothing pushed/published without explicit go-ahead (assets branch was
   the one requested exception). Local commits are free and expected.
 - Verify by execution: tests, builds, rigs, screenshots — evidence over
@@ -256,7 +244,7 @@ same gate before publishing a tag.
 - `src/lib/connections.ts` (+`connectionTemplates.ts`, `connectionSecrets.ts`)
   — registry, validation, probe, fetch-models, export.
 - `src/lib/agentJobs.ts` / `agentExec.ts` — shared-agent envelopes + Ollama exec.
-- `src/lib/whisper.ts`, `src/lib/micLevel.ts`, `src/components/MicTester.tsx`.
+- `src/lib/micLevel.ts`, `src/components/MicTester.tsx`.
 - `src/components/Stage.tsx` (backdrop swap logic), `AppShell.tsx` (wiring:
   join watchdog, caps, delegated domains), `PresenceObserver.tsx`.
 - `src/hooks/useScreenShare.ts`, `useAgentChat.ts`, `useChatImageGen.ts` —
@@ -305,7 +293,7 @@ Running at handoff (check these first on pickup):
   sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
   in fork (publish/open, local hot-swap, sync-needed divergence, follow
   pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 513 Vitest (fork) / 510 (Crew) +
+  verified in Crew. Every commit green: 502 Vitest (fork) / 499 (Crew) +
   73 node:test checks, build OK, 4 lint warnings baseline. Evidence:
   `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
   **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
@@ -365,5 +353,5 @@ Known loose ends:
   available, plaintext fallback otherwise.
 - **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
   local backup bundles in `~/Projects/crew-backups/`.
-- Tests: 513 Vitest (fork) / 510 (Crew) + 73 node:test checks, lint 4 baseline
+- Tests: 502 Vitest (fork) / 499 (Crew) + 73 node:test checks, lint 4 baseline
   warnings, generic build green. Still local-only (publish on owner word).

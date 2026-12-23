@@ -71,10 +71,10 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   URL+template+key-presence). Hydrate on panel open; Fetch models refreshes.
   Never block the UI on a provider round-trip when a cached list exists.
 
-### Whispers / status
-- Voice Whisper updates are great for async status; keep them 1–2 spoken
-  sentences, no code/links. The beeps we chased were PipeWire link churn +
-  Chromium fake-mic test tones, not whisper audio.
+### Async status
+- The old bridge/PC2 whisper pipeline is retired; in-app ElevenLabs chat
+  speech replaces it for explicit message playback. The old "beep" was
+  PipeWire link churn + Chromium fake-mic test tones, not speech audio.
 
 ### Screenshare & stage (2026-12-23)
 - **Screen guests need a sibling group, not the channel group.** A hidden
@@ -83,7 +83,7 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   `<channel>:screen` (`screenGroupFor`) instead; direct `&view=` URLs (chat
   preview, pop-out feed, tiles layout) still resolve the screen stream, and
   `screenGroupFor` peers are treated as in-channel for screen labels only.
-- **Notices must overlay the stage, never resize it.** Putting media/whisper
+- **Notices must overlay the stage, never resize it.** Putting media/status
   notices in normal flow changed the stage box height on show/hide, which
   made VDO redraw and the webcam preview jump; float them absolutely above
   the controls (`.shell__notices`) and keep the backdrop visible during

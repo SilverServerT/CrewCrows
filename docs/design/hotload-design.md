@@ -168,7 +168,7 @@ fallback); CodePanel's status line can hint "assets 404? rebuild with
   `http://127.0.0.1:<port>/hot/<token>/…`. Token = 128-bit
   `crypto.randomBytes` in main; port from `listen(0)`. The URL is
   returned only to the owning renderer (for its iframe) and is **never
-  logged, announced, or persisted** — same rule as whisper tokens
+  logged, announced, or persisted** — same rule as connection secrets
   (TECHNICAL §17).
 - **One `node:http` server per active session** (not one shared server):
   a fresh port per session gives a fresh origin per session, so

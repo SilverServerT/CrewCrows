@@ -12,8 +12,6 @@ import {
 import type { ThemeMode } from "../lib/theme";
 import type { VideoQualityId } from "../lib/vdo";
 import { ConnectionsSettings } from "./ConnectionsSettings";
-import { WhisperSettings } from "./WhisperSettings";
-import type { WhisperSettings as WhisperSettingsType } from "../lib/whisper";
 import { AgentShareSettings } from "./AgentShareSettings";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type {
@@ -60,9 +58,6 @@ type Props = {
   onToggleFaceCrop: (enabled: boolean) => void;
   layoutPreset: string;
   onSelectLayoutPreset: (id: string) => void;
-  whisperSettings: WhisperSettingsType;
-  whisperToken: string;
-  onSaveWhisper: (settings: WhisperSettingsType, token: string) => string | null;
   agentShare: AgentShareSettingsType;
   onSaveAgentShare: (settings: AgentShareSettingsType) => string | null;
   onRotateCrew: () => void;
@@ -101,9 +96,6 @@ export function SidebarSettings({
   onToggleFaceCrop,
   layoutPreset,
   onSelectLayoutPreset,
-  whisperSettings,
-  whisperToken,
-  onSaveWhisper,
   agentShare,
   onSaveAgentShare,
   onRotateCrew,
@@ -118,7 +110,6 @@ export function SidebarSettings({
     { id: "video", label: "Video" },
     { id: "audio", label: "Audio" },
     { id: "connections", label: "Connections" },
-    { id: "whisper", label: "Whisper" },
     { id: "agents", label: "Agent share" },
     ...(canRotate && activeCrew
       ? [{ id: "crew", label: "Crew" }]
@@ -277,15 +268,6 @@ export function SidebarSettings({
           <div className="settings-group" id="settings-section-connections">
             <h2 className="sidebar__label">Connections</h2>
             <ConnectionsSettings crews={crews} />
-          </div>
-
-          <div className="settings-group" id="settings-section-whisper">
-            <h2 className="sidebar__label">Whisper</h2>
-            <WhisperSettings
-              settings={whisperSettings}
-              token={whisperToken}
-              onSave={onSaveWhisper}
-            />
           </div>
 
           <div className="settings-group" id="settings-section-agents">

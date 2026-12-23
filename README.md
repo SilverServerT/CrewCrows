@@ -55,7 +55,6 @@ No account is ever created. Leaving a crew (the × on its row) removes it from y
 - **Agents & models** — bring-your-own connections (Ollama/LM Studio/vLLM, OpenAI-compatible, Anthropic, OpenCode, MCP servers); agents are room members with `@handle` + AI badge, owner-aware routing (`@handle@Owner`), share with crew (execution stays on the owner’s device/key), free-only/favorites model picking, and chat model switching (`@ollama models`, `@ollama use <model>`, etc.)
 - **AI images** — owner-only image generation in chat with Gemini, Cloudflare Workers AI (flux-1-schnell), or local ComfyUI; selector in the AI image bar, AI image badge + prompt/model attribution in chat
 - **AI speech** — owner-only ElevenLabs text-to-speech: add a TTS connection in Settings → Connections (API key sealed locally), then click the speaker on any chat message to hear it
-- **Whisper** — optional device-global whisper playback with session-only transcript rows
 - **Code channels & git** — LivePanel preview, hotload build cards, project bind + git sync/landing safety rails
 - **Privacy-first joins** — every join is media-off until you enable mic/cam; device selection and audio filters (echo cancellation, noise suppression, gain, gate/compressor/limiter) live in Settings
 - **Your look** — 15 accent colors (light→deep in five hues) that retint backgrounds; Auto follows your OS light/dark setting; Fraunces headings + Nunito UI; deterministic crow profile pictures per display name

@@ -341,7 +341,7 @@ push — branch protection or a hook? Crew never force-pushes"). Precedence per 
 - **Chat mirror:** the `crewLanding` card itself is the mirror (state, reason code→copy,
   diffstat, redacted excerpt ≤2000). Cards are session rows in the code channel (audit §3.1-B:
   rendered like agent-result rows, **not** written via `saveChatHistory` — same ephemeral
-  discipline as whisper/agent-status rows, contract §1.6). Late joiners reconstruct terminal
+  discipline as agent-status rows, contract §1.6). Late joiners reconstruct terminal
   state from presence + Topics panel (§6), not from history.
 - **Every device** (not just lander) derives its card view purely from envelopes; no device
   trusts a peer's `landed` claim for its own git state — its own Sync re-decides (existing

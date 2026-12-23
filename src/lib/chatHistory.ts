@@ -27,8 +27,6 @@ export type ChatEntry = {
   imageName?: string;
   /** AI-generated image attribution (owner name stays in `from`). */
   aiImage?: ChatAiImageMeta;
-  /** Session-only whisper transcript row — never persisted. */
-  whisper?: boolean;
   /**
    * Hotload announcement card (crewHotBuild envelope, constructed
    * locally on receipt). Small bounded strings persist fine; the card
@@ -145,8 +143,7 @@ export function saveChatHistory(
     const all = loadAllChatHistory(storage);
     const storable = entries
       .filter(
-        (e) =>
-          !e.whisper && (!e.image || e.image.length <= MAX_STORED_IMAGE_CHARS),
+        (e) => !e.image || e.image.length <= MAX_STORED_IMAGE_CHARS,
       )
       .slice(-MAX_STORED_PER_CHANNEL);
     if (storable.length === 0) delete all[channelId];
