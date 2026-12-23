@@ -10,7 +10,12 @@ import {
 } from "react";
 import { fileToChatImage } from "../lib/image";
 import { insertAtCursor } from "../lib/insertText";
-import { tokenizeMessageLinks, type MessageChunk } from "../lib/links";
+import {
+  isSafeLinkHref,
+  shortenLinkText,
+  tokenizeMessageLinks,
+  type MessageChunk,
+} from "../lib/links";
 import {
   findMentionToken,
   rankMentionCandidates,
@@ -423,7 +428,7 @@ export function ChatPanel({
     // in the autocomplete (e.g. "Cloudflare Workers AI via SilverServerT"
     // next to `cloudflare-workers-ai`).
     for (const message of messages) {
-      if (message.self || message.agent) continue;
+      if (message.self || message.agent || message.system) continue;
       const from = message.from?.trim();
       if (!from) continue;
       if (/\bvia\b/i.test(from)) continue;
@@ -510,10 +515,22 @@ export function ChatPanel({
             {channelName ? "Say hello…" : "Join a channel to chat."}
           </p>
         ) : (
-          messages.map((message) => (
+          messages.map((message) =>
+            message.system ? (
+              <div key={message.id} className="chat__system" role="note">
+                {message.text}
+              </div>
+            ) : (
             <div
               key={message.id}
-              className={`chat__msg${message.self ? " chat__msg--self" : ""}`}
+              className={`chat__msg${message.self ? " chat__msg--self" : ""}${
+                onSpeakMessage &&
+                message.text &&
+                message.text.trim() &&
+                !message.hotBuild
+                  ? " chat__msg--speakable"
+                  : ""
+              }`}
             >
               <span className="chat__msg-head">
                 <CrowAvatar name={message.from || "Peer"} size={24} />
@@ -615,13 +632,19 @@ export function ChatPanel({
                       ) : null}
                     </div>
                     </div>
-                    <img
-                      className="chat__crowbadge"
-                      src={crowMark}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                    />
+                    <span
+                      className="chat__media-chip chat__media-chip--ai"
+                      title="AI image"
+                    >
+                      <img
+                        className="chat__media-chip-mark"
+                        src={crowMark}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                      />
+                      <span>AI image</span>
+                    </span>
                   </div>
                   </div>
                 ) : (
@@ -647,13 +670,19 @@ export function ChatPanel({
                         onLoad={() => pinBottomSoon()}
                       />
                     </button>
-                    <img
-                      className="chat__crowbadge"
-                      src={crowMark}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                    />
+                    <span
+                      className="chat__media-chip chat__media-chip--brand"
+                      title="Shared via CrewCrows"
+                    >
+                      <img
+                        className="chat__media-chip-mark"
+                        src={crowMark}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                      />
+                      <span>CrewCrows</span>
+                    </span>
                   </div>
                   </div>
                 )
@@ -699,18 +728,23 @@ export function ChatPanel({
               ) : message.text ? (
                 <span className="chat__text">
                   {(chunksById.get(message.id) ?? []).map((chunk, i) =>
-                    chunk.type === "link" ? (
+                    chunk.type === "link" && isSafeLinkHref(chunk.href) ? (
                       <a
                         key={i}
                         className="chat__link"
                         href={chunk.href}
+                        title={chunk.href}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        {chunk.text}
+                        {shortenLinkText(chunk.text)}
                       </a>
                     ) : (
-                      <span key={i}>{chunk.text}</span>
+                      <span key={i}>
+                        {chunk.type === "link"
+                          ? shortenLinkText(chunk.text)
+                          : chunk.text}
+                      </span>
                     ),
                   )}
                 </span>
@@ -745,7 +779,8 @@ export function ChatPanel({
                 </button>
               ) : null}
             </div>
-          ))
+            ),
+          )
         )}
       </div>
       {error ? (
@@ -1001,8 +1036,9 @@ export function ChatPanel({
         {onGenerateImage ? (
           <button
             type="button"
-            className={`btn btn--ghost chat__imgpick${genOpen ? " chat__imgpick--active" : ""}`}
+            className={`btn btn--ghost chat__imgpick chat__pickbtn${genOpen ? " chat__imgpick--active" : ""}`}
             disabled={!canChat || busy || genBusy}
+            aria-label="Generate an AI image"
             aria-expanded={genOpen}
             aria-controls="chat-image-gen"
             onClick={() => {
@@ -1021,27 +1057,60 @@ export function ChatPanel({
             }}
             title="Generate an image with your image connection (owner only — runs on this device with your key)"
           >
-            ✦ AI image
+            <span aria-hidden="true">✦</span>
           </button>
         ) : null}
         <button
           type="button"
-          className="btn btn--ghost chat__imgpick"
+          className="btn btn--ghost chat__imgpick chat__pickbtn"
           disabled={!canChat || busy}
+          aria-label="Send an image"
           onClick={() => fileRef.current?.click()}
           title="Send an image (or paste / drag one here)"
         >
-          {busy ? "…" : "Image"}
+          {busy ? (
+            <span aria-hidden="true">…</span>
+          ) : (
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <circle cx="8.5" cy="9.5" r="1.4" />
+              <path d="m4 17 5-5 3.5 3.5L16 12l4 5" />
+            </svg>
+          )}
         </button>
         {onShareScreen ? (
           <button
             type="button"
-            className="btn btn--ghost chat__imgpick"
+            className="btn btn--ghost chat__imgpick chat__pickbtn"
             disabled={!canChat || busy}
+            aria-label="Share a screenshot"
             onClick={onShareScreen}
             title="Share a screenshot — you pick the screen or window"
           >
-            Screen
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="4" width="18" height="12" rx="2" />
+              <path d="M8 20h8M12 16v4" />
+            </svg>
           </button>
         ) : null}
         <input

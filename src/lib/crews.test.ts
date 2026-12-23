@@ -39,11 +39,10 @@ describe("createCrew", () => {
     expect(crew.name).toBe("Game Night");
     expect(crew.room).toMatch(/^crew-game-night-[a-z0-9]{6}$/);
     expect(crew.password.length).toBeGreaterThanOrEqual(16);
-    expect(crew.channels.map((c) => c.id)).toEqual([
-      "general",
-      "hangout",
-      "voice",
-      "afk",
+    expect(crew.channels).toEqual([
+      { id: "general", name: "General", mode: "video" },
+      { id: "hangout", name: "Hangout", mode: "video" },
+      { id: "afk", name: "AFK", mode: "idle" },
     ]);
     expect(crew.owned).toBe(true);
     expect(canRotateCrewCredentials(crew)).toBe(true);
@@ -425,6 +424,77 @@ describe("per-room project config", () => {
     expect(loadCrews(storage)[0]?.channels[1]?.project).toEqual(
       crew.channels[1]?.project,
     );
+  });
+
+  it("round-trips room presets through storage and invites and drops invalid ones", () => {
+    const crew: Crew = {
+      id: "crew-presets",
+      name: "Preset Crew",
+      room: "crew-presets-abc123",
+      password: "s3cret-password-value",
+      channels: [
+        { id: "general", name: "General", mode: "video" },
+        {
+          id: "game-night",
+          name: "Game Night",
+          mode: "voice",
+          preset: "game-night",
+        },
+      ],
+      customChannels: [
+        {
+          id: "build-room",
+          name: "Build Room",
+          mode: "code",
+          preset: "build-room",
+        },
+      ],
+    };
+    const payload = decodeCrewInvite(encodeCrewInvite(crew));
+    expect(payload?.channels?.find((c) => c.id === "game-night")?.preset).toBe(
+      "game-night",
+    );
+    expect(payload?.channels?.find((c) => c.id === "build-room")?.preset).toBe(
+      "build-room",
+    );
+    const joined = crewFromInvite(payload!, []);
+    expect(joined.channels.find((c) => c.id === "game-night")?.preset).toBe(
+      "game-night",
+    );
+
+    const storage = fakeStorage();
+    saveCrews([crew], storage);
+    const loaded = loadCrews(storage)[0];
+    expect(loaded?.channels.find((c) => c.id === "game-night")?.preset).toBe(
+      "game-night",
+    );
+    expect(
+      loaded?.customChannels.find((c) => c.id === "build-room")?.preset,
+    ).toBe("build-room");
+
+    // Invalid preset drops but the room itself stays valid; missing preset is fine.
+    const stored = fakeStorage({
+      [CREWS_KEY]: JSON.stringify([
+        {
+          ...crew,
+          channels: [
+            {
+              id: "game-night",
+              name: "Game Night",
+              mode: "voice",
+              preset: "custom",
+            },
+            { id: "hangout", name: "Hangout", mode: "video" },
+          ],
+          customChannels: [],
+        },
+      ]),
+    });
+    const sanitized = loadCrews(stored)[0];
+    expect(sanitized?.channels).toEqual([
+      { id: "game-night", name: "Game Night", mode: "voice" },
+      { id: "hangout", name: "Hangout", mode: "video" },
+    ]);
   });
 
   it("drops malformed per-room project fields but keeps the room", () => {

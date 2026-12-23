@@ -96,6 +96,7 @@
 }
 
 .chat__msg {
+  position: relative;
   width: 100%;
   margin: 0;
   font-size: 0.92rem;
@@ -104,11 +105,84 @@
   overflow-wrap: anywhere;
 }
 
+/* Reserve a compact slot for the hover-only speaker control so revealing it
+   never reflows or wraps the message. */
+.chat__msg--speakable {
+  padding-right: 1.75rem;
+}
+
+.chat__msg .chat__speak {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.chat__msg:hover .chat__speak,
+.chat__msg:focus-within .chat__speak,
+.chat__msg .chat__speak:focus-visible,
+.chat__msg .chat__speak--on {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat__msg .chat__speak:hover {
+  color: var(--text);
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.chat__msg .chat__speak--on {
+  color: var(--accent-text, var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat__msg .chat__speak {
+    transition: none;
+  }
+}
+
+.chat__system {
+  align-self: center;
+  max-width: 100%;
+  margin: 0.1rem auto;
+  padding: 0 0.5rem;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.chat__text {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 .chat__link {
   color: var(--accent-text, var(--accent));
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 
 .chat__link:hover {
@@ -128,7 +202,8 @@
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 .chat__time {
@@ -212,13 +287,13 @@
 
 .chat__form input[type="text"],
 .chat__form input:not([type="file"]) {
-  flex: 1 1 100%;
+  flex: 1 1 auto;
 }
 
 .chat__form input {
   flex: 1;
   min-width: 0;
-  padding: 0.6rem 0.7rem;
+  padding: 0.6rem 0.55rem;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--bg-deep);
@@ -238,22 +313,22 @@
 
 .chat__input-wrap {
   position: relative;
-  flex: 1 1 100%;
+  flex: 1 1 70px;
   min-width: 0;
   display: flex;
 }
 
 .chat__input-wrap input {
-  padding-right: 2.65rem;
+  padding-right: 1.85rem;
 }
 
 .chat__emoji-toggle {
   position: absolute;
   top: 50%;
-  right: 0.25rem;
+  right: 0.15rem;
   transform: translateY(-50%);
-  width: 2rem;
-  height: 2rem;
+  width: 1.6rem;
+  height: 1.6rem;
   display: grid;
   place-items: center;
   padding: 0;
@@ -278,8 +353,9 @@
 }
 
 .chat__send {
-  flex: 1;
-  padding: 0.6rem 0.9rem;
+  flex: 0 0 auto;
+  padding: 0.6rem 0.7rem;
+  white-space: nowrap;
 }
 
 .update-banner {

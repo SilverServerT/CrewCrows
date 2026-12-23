@@ -285,27 +285,27 @@ export default [
   {
     id: "visual-code-panel-1440x900",
     title:
-      "Visual: CodePanel build-room project form expanded with saved config",
+      "Visual: CodePanel Project tab saved summary and edit form with saved config",
     async run(ctx) {
       await ctx.seed(
         seedCodeRoom({ layout: "stack", lastChannel: "dev" }),
         { width: 1440, height: 900 },
       );
 
+      const panelPresent = await ctx.waitForSelector(".codepanel", 4000);
+      await ctx.click('.codepanel__main-tab[data-tab="project"]');
+      const summaryPresent = await ctx.waitForSelector(
+        ".codepanel__project-summary",
+        3000,
+      );
+      const summaryText = await ctx.evaluate(
+        `(document.querySelector(".codepanel__project-summary")?.textContent || "").replace(/\\s+/g, " ").trim()`,
+      );
+      await ctx.click(".codepanel__project-edit");
       const detailsPresent = await ctx.waitForSelector(
-        ".codepanel__project",
-        4000,
+        ".codepanel__project form",
+        3000,
       );
-      const alreadyOpen = await ctx.evaluate(
-        `Boolean(document.querySelector(".codepanel__project")?.hasAttribute("open"))`,
-      );
-      if (!alreadyOpen) {
-        await ctx.click(".codepanel__project summary");
-        await ctx.waitFor(
-          `Boolean(document.querySelector(".codepanel__project")?.hasAttribute("open"))`,
-          3000,
-        );
-      }
 
       const m = JSON.parse(
         await ctx.evaluate(`JSON.stringify((() => {
@@ -340,7 +340,7 @@ export default [
                 detailsRect.top >= -1 &&
                 detailsRect.bottom <= window.innerHeight + 1,
             ),
-            detailsOpen: Boolean(details?.hasAttribute("open")),
+            detailsOpen: Boolean(details?.querySelector("form")),
             detailsIframes: details ? details.querySelectorAll("iframe").length : null,
             detailsScrollWidth: details ? details.scrollWidth : null,
             detailsClientWidth: details ? details.clientWidth : null,
@@ -353,6 +353,15 @@ export default [
 
       const checks = [
         assert(
+          panelPresent &&
+            summaryPresent &&
+            summaryText.includes(SEEDED_PROJECT.repoUrl) &&
+            summaryText.includes(SEEDED_PROJECT.buildCommand) &&
+            summaryText.includes(SEEDED_PROJECT.outputDir),
+          "Project tab shows compact saved project summary",
+          { panelPresent, summaryPresent, summaryText },
+        ),
+        assert(
           detailsPresent &&
             m.detailsOpen &&
             m.values.length === 5 &&
@@ -361,7 +370,7 @@ export default [
             m.values[2] === SEEDED_PROJECT.buildCommand &&
             m.values[3] === SEEDED_PROJECT.outputDir &&
             m.values[4] === SEEDED_PROJECT.verifyCommand,
-          "build room project details are expanded with saved config",
+          "Edit project opens form with saved config",
           { detailsPresent, detailsOpen: m.detailsOpen, values: m.values },
         ),
         assert(
@@ -369,7 +378,7 @@ export default [
             m.detailsInsidePanel &&
             m.detailsFitsViewport &&
             m.detailsIframes === 0,
-          "project details crop stays inside panel and viewport without iframes",
+          "project form crop stays inside panel and viewport without iframes",
           {
             details: m.details,
             panel: m.panel,
@@ -383,7 +392,7 @@ export default [
             m.detailsClientWidth !== null &&
             m.detailsScrollWidth <= m.detailsClientWidth + 1 &&
             m.docScrollWidth <= m.innerWidth + 1,
-          "no horizontal overflow in CodePanel project details or page",
+          "no horizontal overflow in CodePanel project form or page",
           {
             detailsScrollWidth: m.detailsScrollWidth,
             detailsClientWidth: m.detailsClientWidth,
@@ -397,7 +406,7 @@ export default [
         await ctx.baseline(
           "visual-code-panel-1440x900",
           ".codepanel__project",
-          "CodePanel project details crop matches baseline",
+          "CodePanel project form crop matches baseline",
         ),
       );
       return { checks };

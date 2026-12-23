@@ -38,6 +38,14 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(crewId || ""),
       String(channelId || ""),
     ),
+  /** Pick a parent folder, clone the room's repo there, and bind it (native dialog). */
+  cloneProjectRepo: (crewId, channelId, repoUrl) =>
+    ipcRenderer.invoke(
+      "project:clone-repo",
+      String(crewId || ""),
+      String(channelId || ""),
+      String(repoUrl || ""),
+    ),
   /** Read-only status of the room's bound repo clone, or null when unbound. */
   getProjectStatus: (crewId, channelId) =>
     ipcRenderer.invoke(

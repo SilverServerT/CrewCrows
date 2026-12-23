@@ -59,6 +59,8 @@ export type AgentsRoomProps = {
   sharedAgents: AgentsRoomSharedAgent[];
   /** Called after this component saves connection changes (AppShell bumps state). */
   onConnectionsChanged?: () => void;
+  /** Close this room and open Settings on the Connections section. */
+  onOpenConnections?: () => void;
 };
 
 type LooseConn = ConnectionEntry & { shared?: boolean };
@@ -150,6 +152,7 @@ function AgentsRoomPanel({
   selfName,
   sharedAgents,
   onConnectionsChanged,
+  onOpenConnections,
 }: Omit<AgentsRoomProps, "open">) {
   // The panel mounts when `open` flips true, so this lazy initializer
   // doubles as the reload-on-open. Refresh and the window event reload later.
@@ -559,9 +562,20 @@ function AgentsRoomPanel({
             key/provider for a second model.
           </p>
           {ownAgents.length === 0 ? (
-            <p className="agents-room__empty">
-              No LLM or agent connections yet — add one under Connections.
-            </p>
+            <div className="agents-room__empty">
+              <p className="agents-room__empty-text">
+                No LLM or agent connections yet — add one under Connections.
+              </p>
+              {onOpenConnections ? (
+                <button
+                  type="button"
+                  className="btn btn--primary connections__btn agents-room__empty-btn"
+                  onClick={onOpenConnections}
+                >
+                  Open Connections
+                </button>
+              ) : null}
+            </div>
           ) : (
             <ul className="agents-room__list">
               {ownAgents.map((conn) => {

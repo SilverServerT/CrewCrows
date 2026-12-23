@@ -61,11 +61,10 @@
    the stage/webcam area (which caused visible VDO redraws). */
 .shell__notices {
   position: absolute;
-  left: 50%;
-  bottom: 4.6rem;
-  transform: translateX(-50%);
+  top: 1rem;
+  right: 1rem;
   z-index: 45;
-  width: min(560px, calc(100% - 2rem));
+  width: min(460px, calc(100% - 2rem));
   display: flex;
   flex-direction: column;
   gap: 0.4rem;

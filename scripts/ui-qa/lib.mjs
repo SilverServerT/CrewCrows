@@ -389,7 +389,6 @@ export function seedState(overrides = {}) {
   const channels = overrides.channels ?? [
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
-    { id: "voice", name: "Voice", mode: "voice" },
     { id: "afk", name: "AFK", mode: "idle" },
   ];
   const crew = {
@@ -415,6 +414,17 @@ export function seedState(overrides = {}) {
     "crew.themeMode.v1": overrides.themeMode ?? "dark",
     "crew.accent.v1": overrides.accent ?? "green",
     "crew.layoutPreset.v1": overrides.layout ?? "stack",
+    ...(overrides.onboardingComplete !== false
+      ? {
+          "crew.onboarding.v1": JSON.stringify({
+            [crew.id]: {
+              version: 1,
+              completedAt: fixedTime,
+              ...(overrides.onboardingSkipped ? { skipped: true } : {}),
+            },
+          }),
+        }
+      : {}),
     "crew.chatHistory.v1": JSON.stringify(
       overrides.chatHistory ?? {
         [`${crew.id}:general`]: [

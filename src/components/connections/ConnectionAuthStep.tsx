@@ -91,11 +91,69 @@ export function ConnectionAuthStep({ controller }: Props) {
                 </button>
               </div>
             </div>
+            {template.keyUrl || (template.keyLinks?.length ?? 0) > 0 ? (
+              <div className="connections__keylinks">
+                {template.keyUrl ? (
+                  <div className="connections__keylink-row">
+                    <a
+                      className="btn btn--ghost connections__keylink"
+                      href={template.keyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {template.keyUrlLabel ?? "Open API key page ↗"}
+                    </a>
+                    <span className="connections__keylink-help">
+                      Create a key, then paste it here — it stays sealed on
+                      this device.
+                    </span>
+                  </div>
+                ) : null}
+                {template.id === "github-mcp" ? (
+                  <>
+                    <p className="connections__note">
+                      For limited repo access, choose{" "}
+                      <strong>Only select repositories</strong> and pick the
+                      repo(s). Permissions: <code>Metadata: Read</code>{" "}
+                      (mandatory), <code>Contents: Read and write</code> for
+                      clone/push (Read-only for read-only), and{" "}
+                      <code>Pull requests</code> /{" "}
+                      <code>Issues: Read and write</code> only if your MCP
+                      tools need them.
+                    </p>
+                    <p className="connections__note">
+                      CrewCrows never stores git credentials — clones and
+                      pushes use your system git/SSH.
+                    </p>
+                  </>
+                ) : null}
+                {template.keyLinks?.map((link) => (
+                  <div
+                    key={link.url}
+                    className="connections__keylink-row connections__keylink-row--secondary"
+                  >
+                    <a
+                      className="btn btn--ghost connections__keylink connections__keylink--secondary"
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {link.label}
+                    </a>
+                    {link.note ? (
+                      <span className="connections__keylink-help connections__keylink-help--warn">
+                        {link.note}
+                      </span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
             {template.id === "github-mcp" ? (
               <p className="connections__note">
-                Paste a GitHub personal access token (classic or
-                fine-grained). It is sent only as a Bearer token to the
-                GitHub MCP endpoint.
+                Paste a GitHub personal access token (fine-grained recommended,
+                or classic). It is sent only as a Bearer token to the GitHub
+                MCP endpoint.
               </p>
             ) : null}
             {editingId && secretSaved ? (

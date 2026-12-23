@@ -153,12 +153,20 @@ describe("buildVdoUrl", () => {
     expect(buildVdoThemeCss("green", false, "tiles")).toContain(
       "grid-template-rows:repeat(4,minmax(0,1fr))",
     );
+    // Stack is adaptive: with live camera holders, grid-auto-rows splits
+    // the stage by holder count; no holders keeps the fixed 4 crow rows.
+    expect(buildVdoThemeCss("green", false, "stack")).toContain(
+      "#gridlayout:has(>.container_holder_video){grid-template-rows:none}",
+    );
     expect(buildVdoThemeCss("green", false)).not.toContain("#gridlayout{display:grid");
   });
 
   it("hides the black self-preview track when the camera is off", () => {
-    expect(buildVdoThemeCss("green", false, undefined, true)).toContain(
-      "#videosource{display:none",
+    const camOffCss = buildVdoThemeCss("green", false, undefined, true);
+    expect(camOffCss).toContain("#videosource{display:none");
+    // The cam-off self holder must not steal a row from live remote cams.
+    expect(camOffCss).toContain(
+      "#container,#videosource{display:none!important}",
     );
     expect(buildVdoThemeCss("green", false)).not.toContain("#videosource");
     const url = new URL(
@@ -670,6 +678,45 @@ describe("VdoPeerTracker", () => {
     ]);
   });
 
+  it("forwards a valid crewChat uid and drops invalid uids", () => {
+    const seen: VdoChatMessage[] = [];
+    const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
+    tracker.handle({
+      dataReceived: {
+        crewChat: { text: "with uid", from: "Peer2", uid: "c-abc_123:xyz.9" },
+      },
+      UUID: "u-1",
+    });
+    tracker.handle({
+      dataReceived: {
+        crewChat: { text: "bad uid", from: "Peer2", uid: "not a uid!" },
+      },
+      UUID: "u-1",
+    });
+    tracker.handle({
+      dataReceived: {
+        crewChat: { text: "too long", from: "Peer2", uid: "u".repeat(97) },
+      },
+      UUID: "u-1",
+    });
+    tracker.handle({
+      dataReceived: {
+        crewChat: { text: "non-string", from: "Peer2", uid: 42 },
+      },
+      UUID: "u-1",
+    });
+    expect(seen).toHaveLength(4);
+    expect(seen[0]).toEqual({
+      text: "with uid",
+      from: "Peer2",
+      time: expect.any(Number),
+      uid: "c-abc_123:xyz.9",
+    });
+    for (const msg of seen.slice(1)) {
+      expect(msg).not.toHaveProperty("uid");
+    }
+  });
+
   it("parses crew chat images over the sendData pipe", () => {
     const seen: unknown[] = [];
     const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
@@ -830,6 +877,97 @@ describe("VdoPeerTracker", () => {
               repoUrl: "https://github.com/example/site.git",
               updatedAt: 55,
             },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("parses crewChatSync pipe messages and drops invalid ones", () => {
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({
+      onChatSync: (s) => seen.push(s),
+    });
+    tracker.handle({
+      dataReceived: {
+        crewChatSync: {
+          v: 1,
+          kind: "request",
+          from: "Peer2",
+          channelId: "general",
+          requestId: "req-1",
+          ts: 99,
+        },
+      },
+      UUID: "u-9",
+    });
+    tracker.handle({
+      dataReceived: {
+        crewChatSync: {
+          v: 1,
+          kind: "reply",
+          from: "Peer2",
+          channelId: "general",
+          requestId: "req-1",
+          ts: 100,
+          entries: [
+            {
+              uid: "u-1",
+              from: "Peer2",
+              time: 90,
+              text: "missed message",
+            },
+            { from: "Peer2", time: 0, text: "invalid time" },
+            { from: "Peer2", time: 91, text: "a".repeat(3000) },
+          ],
+        },
+      },
+      UUID: "u-9",
+    });
+    tracker.handle({
+      dataReceived: { crewChatSync: { v: 2, kind: "request" } },
+    });
+    tracker.handle({
+      dataReceived: {
+        crewChatSync: {
+          v: 1,
+          kind: "reply",
+          from: "Peer2",
+          channelId: "general",
+          requestId: "bad id!",
+          ts: 100,
+          entries: [],
+        },
+      },
+    });
+    tracker.handle({ dataReceived: { crewChatSync: "junk" } });
+    expect(seen).toEqual([
+      {
+        v: 1,
+        kind: "request",
+        from: "Peer2",
+        channelId: "general",
+        requestId: "req-1",
+        ts: 99,
+      },
+      {
+        v: 1,
+        kind: "reply",
+        from: "Peer2",
+        channelId: "general",
+        requestId: "req-1",
+        ts: 100,
+        entries: [
+          {
+            uid: "u-1",
+            from: "Peer2",
+            time: 90,
+            text: "missed message",
+          },
+          {
+            from: "Peer2",
+            time: 91,
+            text: "a".repeat(2000),
           },
         ],
       },

@@ -69,7 +69,8 @@ export function AppearanceSection({
 }: AppearanceProps) {
   return (
     <div className="settings-group" id="settings-section-appearance">
-      <h2 className="sidebar__label">Accent color</h2>
+      <h2 className="sidebar__label">Appearance</h2>
+      <h3 className="sidebar__label">Theme</h3>
       <div
         className="theme-mode-row"
         role="radiogroup"
@@ -94,6 +95,7 @@ export function AppearanceSection({
           </button>
         ))}
       </div>
+      <h3 className="sidebar__label">Accent color</h3>
       <div
         className="accent-row"
         role="radiogroup"
@@ -121,6 +123,7 @@ export function AppearanceSection({
           />
         ))}
       </div>
+      <h3 className="sidebar__label">Time format</h3>
       <div className="audio-filters">
         <label className="audio-filter">
           <input
@@ -167,96 +170,107 @@ export function VideoSection({
   );
   return (
     <div className="settings-group" id="settings-section-video">
-      <h2 className="sidebar__label">Video crop</h2>
-      <div>
-        <select
-          className="mic-select"
-          aria-label="Camera"
-          value={selectedCamId ?? "default"}
-          onChange={(e) => {
-            const opt = e.target.options[e.target.selectedIndex];
-            onSelectCam(
-              e.target.value === "default" ? null : e.target.value,
-              e.target.value === "default" ? null : (opt?.text ?? null),
-            );
-          }}
-          disabled={physicalCameras.length === 0}
-        >
-          <option value="default">
-            {physicalCameras.length === 0
-              ? "No physical camera (OBS is screen-share only)"
-              : "System default"}
-          </option>
-          {physicalCameras.map((device, index) => (
+      <h2 className="sidebar__label">Video &amp; camera</h2>
+      <div className="settings-fields">
+        <label className="field settings-field">
+          <span>Camera</span>
+          <select
+            className="mic-select"
+            aria-label="Camera"
+            value={selectedCamId ?? "default"}
+            onChange={(e) => {
+              const opt = e.target.options[e.target.selectedIndex];
+              onSelectCam(
+                e.target.value === "default" ? null : e.target.value,
+                e.target.value === "default" ? null : (opt?.text ?? null),
+              );
+            }}
+            disabled={physicalCameras.length === 0}
+          >
+            <option value="default">
+              {physicalCameras.length === 0
+                ? "No physical camera (OBS is screen-share only)"
+                : "System default"}
+            </option>
+            {physicalCameras.map((device, index) => (
               <option key={`${device.deviceId}-${index}`} value={device.deviceId}>
                 {device.label || `Camera ${index + 1}`}
               </option>
             ))}
-        </select>
-        <select
-          className="mic-select"
-          aria-label="Camera quality"
-          value={videoQuality}
-          onChange={(e) =>
-            onSelectVideoQuality(e.target.value as VideoQualityId)
-          }
-        >
-          {VIDEO_QUALITIES.map((q) => (
-            <option key={q.id} value={q.id}>
-              {q.label}
-            </option>
-          ))}
-        </select>
-        <select
-          className="mic-select"
-          aria-label="Video aspect ratio"
-          value={videoAspect ?? "auto"}
-          onChange={(e) =>
-            onSelectVideoAspect(e.target.value === "auto" ? null : e.target.value)
-          }
-        >
-          <option value="auto">Auto aspect</option>
-          <option value="landscape">16:9 Landscape</option>
-          <option value="1.33333">4:3</option>
-          <option value="square">Square 1:1</option>
-          <option value="portrait">Portrait 9:16</option>
-        </select>
-        <div
-          className="theme-mode-row"
-          role="radiogroup"
-          aria-label="Mixer layout"
-          onKeyDown={(e) =>
-            onRadioGroupKeyDown(
-              e,
-              LAYOUT_PRESETS.map((p) => p.id),
-              onSelectLayoutPreset,
-            )
-          }
-        >
-          {LAYOUT_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={layoutPreset === p.id}
-              tabIndex={layoutPreset === p.id ? 0 : -1}
-              className={`theme-mode-btn${layoutPreset === p.id ? " theme-mode-btn--active" : ""}`}
-              onClick={() => onSelectLayoutPreset(p.id)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <div className="audio-filters">
-          <label className="audio-filter">
-            <input
-              type="checkbox"
-              checked={faceCrop}
-              onChange={(e) => onToggleFaceCrop(e.target.checked)}
-            />
-            <span>Auto face crop</span>
-          </label>
-        </div>
+          </select>
+        </label>
+        <label className="field settings-field">
+          <span>Quality</span>
+          <select
+            className="mic-select"
+            aria-label="Camera quality"
+            value={videoQuality}
+            onChange={(e) =>
+              onSelectVideoQuality(e.target.value as VideoQualityId)
+            }
+          >
+            {VIDEO_QUALITIES.map((q) => (
+              <option key={q.id} value={q.id}>
+                {q.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field settings-field">
+          <span>Aspect ratio</span>
+          <select
+            className="mic-select"
+            aria-label="Video aspect ratio"
+            value={videoAspect ?? "auto"}
+            onChange={(e) =>
+              onSelectVideoAspect(e.target.value === "auto" ? null : e.target.value)
+            }
+          >
+            <option value="auto">Auto aspect</option>
+            <option value="landscape">16:9 Landscape</option>
+            <option value="1.33333">4:3</option>
+            <option value="square">Square 1:1</option>
+            <option value="portrait">Portrait 9:16</option>
+          </select>
+        </label>
+      </div>
+      <h3 className="sidebar__label">Mixer layout</h3>
+      <div
+        className="theme-mode-row"
+        role="radiogroup"
+        aria-label="Mixer layout"
+        onKeyDown={(e) =>
+          onRadioGroupKeyDown(
+            e,
+            LAYOUT_PRESETS.map((p) => p.id),
+            onSelectLayoutPreset,
+          )
+        }
+      >
+        {LAYOUT_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            aria-checked={layoutPreset === p.id}
+            tabIndex={layoutPreset === p.id ? 0 : -1}
+            className={`theme-mode-btn${layoutPreset === p.id ? " theme-mode-btn--active" : ""}`}
+            onClick={() => onSelectLayoutPreset(p.id)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <h3 className="sidebar__label">Video crop</h3>
+      <div className="audio-filters">
+        <label className="audio-filter">
+          <input
+            type="checkbox"
+            checked={faceCrop}
+            onChange={(e) => onToggleFaceCrop(e.target.checked)}
+          />
+          <span>Auto face crop</span>
+        </label>
       </div>
     </div>
   );
@@ -284,8 +298,9 @@ export function AudioSection({
   onTestSound,
 }: AudioProps) {
   return (
-    <div className="sidebar__section" id="settings-section-audio">
-      <h2 className="sidebar__label">Microphone</h2>
+    <div className="settings-group" id="settings-section-audio">
+      <h2 className="sidebar__label">Audio</h2>
+      <h3 className="sidebar__label">Microphone</h3>
       <select
         className="mic-select"
         aria-label="Microphone"
@@ -316,7 +331,7 @@ export function AudioSection({
         }
       />
       <h3 className="sidebar__label">Audio filters</h3>
-        <div className="audio-filters">
+      <div className="audio-filters">
           {(
             [
               ["echoCancellation", "Echo cancellation"],

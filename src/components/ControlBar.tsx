@@ -28,6 +28,8 @@ type Props = {
   onToggleObsShare?: (() => void) | null;
   /** True while camera is publishing the OBS Virtual Camera. */
   obsCamSharing?: boolean;
+  /** Visible recovery action while a connection is stuck on "Connecting…". */
+  onRetryConnect?: (() => void) | null;
 };
 
 export function ControlBar({
@@ -48,6 +50,7 @@ export function ControlBar({
   screenSharing,
   onToggleObsShare,
   obsCamSharing = false,
+  onRetryConnect = null,
 }: Props) {
   const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
   const volPct =
@@ -81,6 +84,16 @@ export function ControlBar({
             <span>
               {connected ? "Connected" : "Connecting…"} · {channel.name}
             </span>
+            {!connected && onRetryConnect ? (
+              <button
+                type="button"
+                className="ctrl ctrl--retry"
+                onClick={onRetryConnect}
+                title="Reload the stage and try connecting again"
+              >
+                Retry
+              </button>
+            ) : null}
             <span
               className={`volmeter${volSpeaking ? " volmeter--speaking" : ""}${micMuted ? " volmeter--muted" : ""}`}
               role="meter"

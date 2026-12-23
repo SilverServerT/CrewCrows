@@ -52,6 +52,52 @@ describe("crew room catalog envelopes", () => {
     ).toBeNull();
   });
 
+  it("preserves valid room presets and drops invalid ones", () => {
+    const withPreset = [
+      {
+        id: "game-night",
+        name: "Game Night",
+        mode: "voice" as const,
+        preset: "game-night" as const,
+      },
+    ];
+    const built = buildCrewRoomCatalog({
+      from: "Peer2",
+      ts: 99,
+      rooms: withPreset,
+    });
+    expect(built?.rooms).toEqual(withPreset);
+    expect(parseCrewRoomCatalog(built)?.rooms).toEqual(withPreset);
+
+    const parsed = parseCrewRoomCatalog({
+      from: "Peer2",
+      ts: 99,
+      rooms: [
+        {
+          id: "game-night",
+          name: "Game Night",
+          mode: "voice",
+          preset: "game-night",
+        },
+        {
+          id: "build-room",
+          name: "Build Room",
+          mode: "code",
+          preset: "custom",
+        },
+      ],
+    });
+    expect(parsed?.rooms).toEqual([
+      {
+        id: "game-night",
+        name: "Game Night",
+        mode: "voice",
+        preset: "game-night",
+      },
+      { id: "build-room", name: "Build Room", mode: "code" },
+    ]);
+  });
+
   it("parse drops invalid rooms and keeps valid ones", () => {
     const parsed = parseCrewRoomCatalog({
       from: "Peer2",
@@ -113,6 +159,29 @@ describe("mergeRoomCatalog", () => {
         project: { repoUrl: "git@github.com:example/api.git", updatedAt: 10 },
       },
     ]);
+  });
+
+  it("preserves preset on newly added catalog rooms", () => {
+    const local = baseLocal();
+    const result = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [
+        {
+          id: "game-night",
+          name: "Game Night",
+          mode: "voice",
+          preset: "game-night",
+        },
+      ],
+    });
+    expect(result.changed).toBe(true);
+    expect(result.customChannels[result.customChannels.length - 1]).toEqual({
+      id: "game-night",
+      name: "Game Night",
+      mode: "voice",
+      preset: "game-night",
+    });
   });
 
   it("applies LWW project updates without changing name/mode", () => {

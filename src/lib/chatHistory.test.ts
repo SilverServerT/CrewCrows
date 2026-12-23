@@ -120,6 +120,50 @@ describe("AI image metadata", () => {
   });
 });
 
+describe("uid and system schema fields", () => {
+  it("round-trips valid uid and system fields and keeps legacy entries valid", () => {
+    const s = fakeStorage();
+    saveChatHistory(
+      "general",
+      [
+        entry(1, "legacy"),
+        entry(2, "tagged", { uid: "u-1:abc.def_2" }),
+        entry(3, "Bella joined General", { system: true }),
+      ],
+      s,
+    );
+    const loaded = loadChatHistory("general", s);
+    expect(loaded[0]).toEqual(entry(1, "legacy"));
+    expect(loaded[0]?.uid).toBeUndefined();
+    expect(loaded[0]?.system).toBeUndefined();
+    expect(loaded[1]?.uid).toBe("u-1:abc.def_2");
+    expect(loaded[2]?.system).toBe(true);
+    expect(loaded.map((e) => e.id)).toEqual([1, 2, 3]);
+  });
+
+  it("drops invalid uid/system values without discarding the entry", () => {
+    const s = fakeStorage();
+    s.setItem(
+      "crew.chatHistory.v1",
+      JSON.stringify({
+        general: [
+          entry(1, "bad uid", { uid: "has space" }),
+          entry(2, "too long uid", { uid: "a".repeat(97) }),
+          entry(3, "false system", { system: false, uid: "ok-uid" }),
+          entry(4, "empty uid", { uid: "" }),
+        ],
+      }),
+    );
+    const loaded = loadChatHistory("general", s);
+    expect(loaded).toHaveLength(4);
+    expect(loaded[0]?.uid).toBeUndefined();
+    expect(loaded[1]?.uid).toBeUndefined();
+    expect(loaded[2]?.uid).toBe("ok-uid");
+    expect(loaded[2]?.system).toBeUndefined();
+    expect(loaded[3]?.uid).toBeUndefined();
+  });
+});
+
 describe("stored image validation", () => {
   it("persists crew-image refs and rejects unbounded inline or remote images", () => {
     const s = new Map<string, string>();

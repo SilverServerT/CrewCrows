@@ -94,6 +94,21 @@
   pointer-events: none;
 }
 
+/* Split the stage evenly across the live tile slots: one camera fills
+   the stage, each additional slot halves/thirds/quarters the rows.
+   No data-tile-count (0 slots) keeps the empty-state 4 crow rows. */
+.stage__tiles:not(.stage__tiles--has-screen)[data-tile-count='1'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.stage__tiles:not(.stage__tiles--has-screen)[data-tile-count='2'] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.stage__tiles:not(.stage__tiles--has-screen)[data-tile-count='3'] {
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+
 .stage__tile {
   position: relative;
   min-height: 0;

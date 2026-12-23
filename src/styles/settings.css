@@ -40,6 +40,21 @@
   font-size: 1.05rem;
 }
 
+.settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 0 0 auto;
+}
+
+.settings-replay {
+  width: auto;
+  padding: 0.12rem 0.65rem;
+  font-size: 0.76rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
 .settings-close {
   flex: 0 0 auto;
   width: auto;
@@ -126,6 +141,36 @@
 
 .settings-group > .sidebar__label {
   padding-left: 0;
+}
+
+.settings-group > h2.sidebar__label {
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.settings-group > h3.sidebar__label {
+  margin-top: 0.15rem;
+}
+
+/* Separate the anchored sections so the scrolling page reads as distinct
+   groups: Appearance / Video / Audio / Connections / Whisper / Agent share. */
+.settings-scroll > .settings-group + .settings-group {
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.settings-fields {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.settings-field {
+  min-width: 0;
+}
+
+.settings-field > span {
+  font-size: 0.82rem;
+  color: var(--text-dim);
 }
 
 /* Hide scrollbars everywhere scrolling is internal (scroll still works). */

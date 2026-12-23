@@ -47,6 +47,12 @@ export type CrewDesktop = {
     crewId: string,
     channelId: string,
   ) => Promise<ProjectResult>;
+  /** Pick a parent folder, clone the room's repo URL there, and bind it (native dialog). */
+  cloneProjectRepo: (
+    crewId: string,
+    channelId: string,
+    repoUrl: string,
+  ) => Promise<ProjectCloneResult>;
   /** Read-only status of the room's bound repo clone, or null when unbound. */
   getProjectStatus: (
     crewId: string,
@@ -272,6 +278,11 @@ export type ProjectSyncResult =
 export type ProjectResult =
   | { ok: true; status: ProjectStatus | null }
   | { ok: false; error: string };
+
+/** Clone repo result: cancelling the folder picker returns cancelled with no change. */
+export type ProjectCloneResult =
+  | { ok: true; status: ProjectStatus | null; cancelled?: boolean }
+  | ProjectOpFailure;
 
 /** Failure shape shared by landing/push/fetch/verify IPC results. */
 export type ProjectOpFailure = {

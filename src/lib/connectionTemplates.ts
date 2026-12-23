@@ -26,6 +26,15 @@ export type TemplateAuth = {
   headerName?: string;
 };
 
+export type TemplateKeyLink = {
+  /** Button label for this key page link. */
+  label: string;
+  /** Official https key/token page (opened via user-click only). */
+  url: string;
+  /** Optional note shown beside/below the link (e.g. scope warning). */
+  note?: string;
+};
+
 export type ConnectionTemplate = {
   id: string;
   label: string;
@@ -47,6 +56,12 @@ export type ConnectionTemplate = {
   defaultModel?: string;
   modelHint?: string;
   hint?: string;
+  /** Primary official https page where the user creates an API key/token (opened via user-click only). */
+  keyUrl?: string;
+  /** Label for the primary key-page link; defaults to "Open API key page ↗". */
+  keyUrlLabel?: string;
+  /** Secondary key-page links shown below the primary link (e.g. GitHub classic vs fine-grained tokens). */
+  keyLinks?: TemplateKeyLink[];
 };
 
 export const CUSTOM_TEMPLATE_ID = "custom";
@@ -147,6 +162,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     exec: "openai-compat",
     modelHint: "e.g. gpt-…",
     hint: "The key stays on this device — it is never included in exports or invites.",
+    keyUrl: "https://platform.openai.com/api-keys",
+    keyUrlLabel: "Open OpenAI API keys page ↗",
   },
   {
     id: "groq",
@@ -163,6 +180,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "openai/gpt-oss-20b",
     modelHint: "openai/gpt-oss-20b (free plan · cheapest)",
     hint: "Has a free plan (rate-limited). Free-plan models include openai/gpt-oss-20b (default), openai/gpt-oss-120b and qwen/qwen3.8-27b; gpt-oss-20b is the smallest/cheapest. Key from console.groq.com; stays on this device.",
+    keyUrl: "https://console.groq.com/keys",
+    keyUrlLabel: "Open Groq API keys page ↗",
   },
   {
     id: "openrouter",
@@ -179,6 +198,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "openrouter/free",
     modelHint: "openrouter/free (free router) or any :free model",
     hint: "Free option: openrouter/free (auto-routes among the free models; default) or any model id ending in :free. Free-model limits: 20 req/min, 50 req/day with under 10 credits purchased (1,000/day after). Key stays on this device.",
+    keyUrl: "https://openrouter.ai/keys",
+    keyUrlLabel: "Open OpenRouter keys page ↗",
   },
   {
     id: "together",
@@ -193,6 +214,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     exec: "openai-compat",
     modelHint: "e.g. provider/model",
     hint: "The key stays on this device — it is never included in exports or invites.",
+    keyUrl: "https://api.together.xyz/settings/api-keys",
+    keyUrlLabel: "Open Together API keys page ↗",
   },
   {
     id: "gemini",
@@ -209,6 +232,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "gemini-3.1-flash-lite",
     modelHint: "gemini-3.1-flash-lite (free tier · cheapest)",
     hint: "Uses a Google AI Studio API key as a Bearer token. Free tier exists on some text models (check AI Studio limits); image models are paid only. Default: gemini-3.1-flash-lite (free tier, cheapest paid rate among free Gemini text models).",
+    keyUrl: "https://aistudio.google.com/apikey",
+    keyUrlLabel: "Open Google AI Studio key page ↗",
   },
   {
     id: "mistral",
@@ -225,6 +250,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "mistral-5-nano",
     modelHint: "mistral-5-nano (free plan · cheapest)",
     hint: "Has a free Experiment/Free plan (rate-limited; prompts may be used for training — check the limits in your Mistral workspace). Default: mistral-5-nano (newest cheap model; Mistral 5 Flash is also on the free plan). API key from console.mistral.ai; stays on this device.",
+    keyUrl: "https://console.mistral.ai/api-keys",
+    keyUrlLabel: "Open Mistral API keys page ↗",
   },
   {
     id: "cloudflare-ai",
@@ -243,6 +270,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "@cf/ibm-granite/granite-4.0-h-micro",
     modelHint: "@cf/ibm-granite/granite-4.0-h-micro (cheapest free pool)",
     hint: "Replace YOUR_ACCOUNT_ID with your Cloudflare account id (Workers & Pages dashboard); key is a Cloudflare API token with Workers AI permission. Test and Fetch models use /ai/models/search; chat calls /ai/v1/chat/completions automatically. Default: @cf/ibm-granite/granite-4.0-h-micro (cheapest per neuron; llama-3.1-8b-fp8-fast is a stronger option). Free allocation: 10,000 neurons/day (00:00 UTC reset); some frontier models require a paid plan.",
+    keyUrl: "https://dash.cloudflare.com/profile/api-tokens",
+    keyUrlLabel: "Open Cloudflare API tokens page ↗",
   },
   {
     id: "gemini-image",
@@ -258,6 +287,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "gemini-3.1-flash-lite-image",
     modelHint: "gemini-3.1-flash-lite-image (cheapest paid image)",
     hint: "Uses a Google AI Studio API key (sent as x-goog-api-key). Paid only: Gemini image models have no free API tier (roughly $0.03–0.15 per image depending on model/resolution). Owner-only: runs on this device with your key and is never shared with the crew. After saving, use “AI image” in chat.",
+    keyUrl: "https://aistudio.google.com/apikey",
+    keyUrlLabel: "Open Google AI Studio key page ↗",
   },
   {
     id: "cloudflare-image",
@@ -280,6 +311,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "@cf/black-forest-labs/flux-1-schnell",
     modelHint: "@cf/black-forest-labs/flux-1-schnell (cheapest image)",
     hint: "Replace YOUR_ACCOUNT_ID with your Cloudflare account id (Workers & Pages dashboard); key is a Cloudflare API token with Workers AI permission. Fetch models uses /ai/models/search to list models; chat calls /ai/run/<model> automatically. Free allocation: 10,000 neurons/day (00:00 UTC reset); some models require a paid plan. Owner-only: runs on this device with your key and is never shared with the crew.",
+    keyUrl: "https://dash.cloudflare.com/profile/api-tokens",
+    keyUrlLabel: "Open Cloudflare API tokens page ↗",
   },
   {
     id: "elevenlabs",
@@ -297,6 +330,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     defaultModel: "21m00Tcm4TlvDq8ikWAM",
     modelHint: "voice ID (Fetch models lists your voices)",
     hint: "ElevenLabs text-to-speech (key sent as xi-api-key). Paid API usage. Owner-only: the key stays on this device and is never shared with the crew or included in exports. After saving, click the speaker on a chat message to hear it. Model = voice ID; leave the default (Rachel) or pick one with Fetch models.",
+    keyUrl: "https://elevenlabs.io/app/settings/api-keys",
+    keyUrlLabel: "Open ElevenLabs API keys page ↗",
   },
   {
     id: "anthropic",
@@ -311,6 +346,8 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     exec: "anthropic",
     modelHint: "e.g. claude-…",
     hint: "Sent as the x-api-key header (with anthropic-version). The key stays on this device. Usable for shared agents.",
+    keyUrl: "https://console.anthropic.com/settings/keys",
+    keyUrlLabel: "Open Anthropic API keys page ↗",
   },
   // --- Agents ------------------------------------------------------------
   {
@@ -362,7 +399,17 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     auth: { type: "bearer" },
     probe: { method: "POST", path: "" },
     exec: "mcp",
-    hint: "GitHub's hosted MCP server: issues, pull requests, code search and more. Uses a GitHub personal access token with the scopes your tools need (repo, read:org, …). Test lists the tools.",
+    hint: "GitHub's hosted MCP server: issues, pull requests, code search and more. Recommended: a fine-grained token with “Only select repositories” for limited repo access — Metadata: Read (mandatory), Contents: Read and write for clone/push (Read-only for read-only), Pull requests/Issues: Read and write only if your MCP tools need them. A classic token (repo, read:org, read:user) grants broad account access across all repos. CrewCrows never stores git credentials — clones and pushes use your system git/SSH. Test lists the tools.",
+    keyUrl: "https://github.com/settings/personal-access-tokens/new",
+    keyUrlLabel: "Open GitHub fine-grained token page (repo-scoped) ↗",
+    keyLinks: [
+      {
+        label:
+          "Open GitHub classic token page (broad account access, prefilled scopes) ↗",
+        url: "https://github.com/settings/tokens/new?scopes=repo,read:org,read:user&description=CrewCrows%20MCP",
+        note: "Classic repo scope covers all your repositories — prefer a fine-grained token for repo-limited access.",
+      },
+    ],
   },
   {
     id: "mcp-stdio",

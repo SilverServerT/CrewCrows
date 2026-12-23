@@ -1,0 +1,119 @@
+/* Chat unread + @mention badges (sidebar channels, crew tiles, rail). */
+
+.sidebar .channel__unread,
+.sidebar .channel__mention,
+.sidebar .crew-tile__unread,
+.sidebar .rail-btn__badge {
+  --badge-mention-bg: #e8a33d;
+  --badge-mention-text: #2b1602;
+}
+
+.channel__badges {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 0.25rem;
+}
+
+.channel__unread {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--btn-text, #042218);
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.25;
+  box-shadow: 0 0 0 2px var(--glow);
+}
+
+.channel__mention {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  padding: 0.06rem 0.32rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--badge-mention-bg);
+  color: var(--badge-mention-text);
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.crew-tile {
+  position: relative;
+}
+
+.crew-tile__unread {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.24rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--bg-panel);
+  background: var(--accent);
+  color: var(--btn-text, #042218);
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.crew-tile__unread.crew-tile__mention {
+  background: var(--badge-mention-bg);
+  color: var(--badge-mention-text);
+}
+
+.rail-btn {
+  position: relative;
+}
+
+.rail-btn__badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--bg-panel);
+  background: var(--accent);
+  color: var(--btn-text, #042218);
+  font-size: 0.58rem;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.rail-btn__badge--mention {
+  background: var(--badge-mention-bg);
+  color: var(--badge-mention-text);
+}
+
+/* Light theme keeps the same pill contrast. */
+:root[data-theme="light"] .channel__unread,
+:root[data-theme="light"] .crew-tile__unread,
+:root[data-theme="light"] .rail-btn__badge {
+  color: var(--btn-text, #042218);
+}
+
+:root[data-theme="light"] .crew-tile__mention,
+:root[data-theme="light"] .channel__mention,
+:root[data-theme="light"] .rail-btn__badge--mention {
+  background: #c67f24;
+  color: #fffaf0;
+}

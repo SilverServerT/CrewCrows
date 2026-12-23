@@ -10,9 +10,23 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 ## 1. Visual / UX
 
 ### Stage & crow backdrop
-- **Stack is 4 fixed crow slots.** Grid rows are unconditionally
-  `repeat(4, 1fr)`: one live tile occupies the top quarter (crow-1 slot),
-  never stretched full-height. Cover-fit video, full-width holders.
+- **Stack is 4 crow slots with zero live cameras, adaptive once a camera lands.**
+  With no live `.container_holder_video` children, grid rows stay
+  `repeat(4, 1fr)` and the 4-crow backdrop shows. Once a live camera tile
+  exists, `#gridlayout:has(>.container_holder_video)` drops the fixed rows so
+  1 camera fills the stage and 2–4 split equal rows; the parent backdrop is
+  suppressed. Separate-view tiles split rows from `Stage`'s `data-tile-count`
+  (`1`–`3`), excluding screen-share layouts (`.stage__tiles--has-screen`).
+  The VDO theme URL stayed at 6827 chars (<7500 guard) after ~100 added chars.
+- **Cam-off needs `#container,#videosource`, not just `#videosource`.** The
+  disabled self-preview container can still paint a dark box over the holder;
+  hide both in the cam-off theme CSS so the crow placeholder is what shows.
+- **Provider key pages belong beside the key field.** Template `keyUrl`/
+  `keyUrlLabel` (plus secondary `keyLinks` for GitHub) render as external
+  links via `setWindowOpenHandler` without touching form state. GitHub MCP must
+  steer to the fine-grained repo-scoped token page (“Only select repositories”
+  + Metadata/Contents/PR/Issues guidance, no stored git credentials), with the
+  broad classic prefilled token as a clearly warned secondary link.
 - **Backdrop gating must count *remote* video, not "any video".** The old
   "any video visible" flag counted the user's own cam-off disabled-preview
   stream, so the backdrop hid itself and exposed a blurry placeholder + dark
@@ -89,6 +103,41 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 - Label the hidden audio-only publisher `<agent> (voice)` and classify it as AI
   presence so it never counts as a person/member/camera.
 
+### Chat, onboarding & rooms feedback batch (2026-12-23)
+- **Chat catch-up needs stable uids and strict self/request matching.** Live
+  `crewChat` carries `uid`; legacy lines without uid dedupe by deterministic
+  content key. Over VDO `sendData`, `crewChatSync` is request/reply-scoped to
+  the active channel; replies (text + agent metadata only, images/system
+  excluded, bounded ≤40 entries/24k chars) are accepted only for an
+  unexpired pending `requestId` in the same crew+channel, then merged and
+  persisted. Ignore `from === selfName`; local VDO chat echo has no uid, so
+  never double-append when the data-pipe copy lands.
+- **Dedupe join lines by person, not VDO UUID.** VDO hands reconnecting streams
+  a new UUID; key `joinAnnouncements` by channel + normalized label
+  (`trim().toLowerCase()`) with a 60s reconnect grace window, collapsing
+  duplicate streams for one person. Store joins as `system:true` entries so
+  they render as quiet centered `.chat__system` lines with no avatar/speaker.
+  Keep mention unread badges (`@displayName`, token-bounded) distinct from the
+  people-count loading `…`.
+- **Onboarding replay must use live state and never overwrite completion.**
+  Store `{version:1, completedAt, skipped?}` per crew under
+  `crew.onboarding.v1`; replay reopens the wizard reading current connections
+  (Connected vs Configured (off)) and leaves the saved record intact. Suspend
+  when opening Connections and resume on close; corrupt records fail soft to
+  “show again”. Use `public/onboarding/{welcome,ai,build}.webp` with bundled
+  fallback.
+- **Room defaults are General/Hangout/AFK; presets are additive.** Existing
+  crews stay untouched and `Channel.preset` must survive storage, invites, and
+  `crewRooms`. Disable Watch Party honestly: screen-share audio is video-only
+  right now (`screensharevideoonly`) — show a Soon card rather than shipping a
+  broken room. Number duplicate preset names (`Game Night 2`).
+- **Project join onboarding offers a clone, not a dead end.** Main-process
+  folder picker + fixed-argv `git clone -- <url> <dest>` with
+  `GIT_TERMINAL_PROMPT=0` and fixed error copy (never raw stderr), auto-bind on
+  success, cleanup partial clones; allow Skip for chat & audio (`crew.projectJoinSkip.v1`)
+  and reopen via Connect repo. Repo-less members still get chat/audio/shared
+  agents in code rooms; camera video is not shown there.
+
 ### Screenshare & stage (2026-12-23)
 - **Screen guests need a sibling group, not the channel group.** A hidden
   `&screenshare` guest joined to the same `group=<channel>` gets rendered by
@@ -149,10 +198,7 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 - **Evidence hygiene:** check `git cat-file -t <sha>` and actual test counts;
   one earlier agent returned a fabricated completion report (nonexistent
   commits/report). Always verify claims against the tree.
-- **Gates:** Vitest (365 tests) + `npm run test:electron` node:test checks
-  (gitRunner, hotloadServer, mcpStdio) + `npm run lint` (4 known baseline
-  warnings — no new ones allowed) + generic `npm run build` + CI workflow on
-  every push/PR + release workflow running the same checks before publish.
+- **Gates:** Vitest (~635 tests at last count; see `PROJECT.md` §11 for verified counts) + `npm run test:electron` node:test checks (115+) + `npm run lint` (4 known baseline warnings — no new ones allowed) + `CI=true node scripts/ui-qa.mjs` (27 single-instance scenarios) + generic `npm run build` + CI workflow on every push/PR + release workflow running the same checks before publish. Interactive/network sync checks: `npm run qa:ui:sync` (`sync-invite-join-rooms`, `sync-chat-catchup`, optional `--peer-tiles` peer-tiles + `sync-single-camera-layout`).
 - **Release gotchas:** CI runners lack git identity (`gitRunner.check.cjs`
   failed on rebase tests until the test rig set user.name/email and
   `core.autocrlf=false`); Linux/Windows matrices need CRLF-safe reads.

@@ -1,5 +1,12 @@
-import { useCallback, useRef, useState, type FormEvent } from "react";
-import type { Channel, ChannelMode } from "../config";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import type { Channel, ChannelMode, ChannelPreset } from "../config";
+import { createRoomFromPreset, presetById, type RoomPresetId } from "../lib/roomPresets";
 import {
   encodeCrewInvite,
   type Crew,
@@ -22,6 +29,7 @@ import type {
   VdoPeer,
 } from "../lib/vdo";
 import type { CrewAgentStatus } from "../lib/agentStatus";
+import type { ChannelUnread } from "../lib/chatRead";
 
 type Props = {
   collapsed: boolean;
@@ -71,7 +79,11 @@ type Props = {
   roomCounts: Record<string, number> | null;
   /** Legacy AI agent guests per room id (labels), from presence. */
   roomAgents?: Record<string, string[]>;
-  onCreateRoom: (name: string, mode: ChannelMode) => void;
+  /** Per-channel unread count + @mention count for the active crew. */
+  channelUnread?: Record<string, ChannelUnread>;
+  /** Aggregate unread count + @mention count per crew id. */
+  crewUnread?: Record<string, ChannelUnread>;
+  onCreateRoom: (name: string, mode: ChannelMode, preset?: ChannelPreset) => void;
   onDeleteRoom: (id: string) => void;
   selfName: string;
   onSelectChannel: (channel: Channel) => void;
@@ -98,6 +110,12 @@ type Props = {
   onToggleTime24h: (enabled: boolean) => void;
   layoutPreset: string;
   onSelectLayoutPreset: (id: string) => void;
+  /** Ask Sidebar to open Settings on a specific section. */
+  openSettingsRequest?: { section: string; seq: number } | null;
+  /** Called when the Settings popup opens/closes (used to resume the tour). */
+  onSettingsOpenChange?: (open: boolean) => void;
+  /** Close Settings and start the onboarding tour again (replay mode). */
+  onReplayOnboarding?: () => void;
 };
 
 export function Sidebar({
@@ -132,6 +150,8 @@ export function Sidebar({
   customChannelIds,
   roomCounts,
   roomAgents,
+  channelUnread,
+  crewUnread,
   onCreateRoom,
   onDeleteRoom,
   selfName,
@@ -156,6 +176,9 @@ export function Sidebar({
   onToggleTime24h,
   layoutPreset,
   onSelectLayoutPreset,
+  openSettingsRequest,
+  onSettingsOpenChange,
+  onReplayOnboarding,
 }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
@@ -174,10 +197,43 @@ export function Sidebar({
   const settingsBtnRef = useRef<HTMLButtonElement>(null);
   const activeCrew = crews.find((c) => c.id === activeCrewId) ?? null;
 
+  // External request (e.g. onboarding "Open Connections"): open the popup
+  // on the requested section during render and scroll to it once mounted.
+  const [handledSettingsRequest, setHandledSettingsRequest] = useState<
+    number | null
+  >(null);
+  const [pendingScrollSection, setPendingScrollSection] = useState<
+    string | null
+  >(null);
+
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
+    setPendingScrollSection(null);
     settingsBtnRef.current?.focus({ preventScroll: true });
-  }, []);
+    onSettingsOpenChange?.(false);
+  }, [onSettingsOpenChange]);
+
+  if (
+    openSettingsRequest &&
+    openSettingsRequest.seq !== handledSettingsRequest
+  ) {
+    setHandledSettingsRequest(openSettingsRequest.seq);
+    setSettingsSection(openSettingsRequest.section);
+    setSettingsOpen(true);
+    setPendingScrollSection(openSettingsRequest.section);
+  }
+
+  useEffect(() => {
+    if (!settingsOpen || !pendingScrollSection) return;
+    const section = pendingScrollSection;
+    const raf = window.requestAnimationFrame(() => {
+      document.getElementById(`settings-section-${section}`)?.scrollIntoView({
+        behavior: "auto",
+        block: "start",
+      });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [settingsOpen, pendingScrollSection, handledSettingsRequest]);
 
   const [roomName, setRoomName] = useState("");
   const [roomMode, setRoomMode] = useState<ChannelMode>("video");
@@ -187,6 +243,14 @@ export function Sidebar({
     const name = roomName.trim();
     if (!name) return;
     onCreateRoom(name, roomMode);
+    setCreatingRoom(false);
+    setRoomName("");
+  }
+
+  function createPresetRoom(presetId: RoomPresetId) {
+    const draft = createRoomFromPreset(presetId, channels);
+    if (!draft) return;
+    onCreateRoom(draft.name, draft.mode, draft.preset);
     setCreatingRoom(false);
     setRoomName("");
   }
@@ -316,43 +380,110 @@ export function Sidebar({
           »
         </button>
         <div className="rail-channels rail-crews" aria-label="Your crews">
-          {crews.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`rail-btn rail-btn--crew${c.id === activeCrewId ? " rail-btn--active" : ""}`}
-              title={c.name}
-              aria-label={c.name}
-              aria-current={c.id === activeCrewId ? "true" : undefined}
-              onClick={() => onSwitchCrew(c.id)}
-            >
-              {c.name.trim().charAt(0).toUpperCase() || "C"}
-            </button>
-          ))}
+          {crews.map((c) => {
+            const isActive = c.id === activeCrewId;
+            const unread = crewUnread?.[c.id];
+            const unreadCount =
+              !isActive && unread && unread.count > 0 ? unread.count : 0;
+            const mentionCount =
+              unreadCount > 0 && unread && unread.mentions > 0
+                ? unread.mentions
+                : 0;
+            const unreadAria =
+              unreadCount > 0
+                ? `, ${unreadCount} unread message${unreadCount === 1 ? "" : "s"}${
+                    mentionCount > 0
+                      ? `, ${mentionCount} mention${mentionCount === 1 ? "" : "s"}`
+                      : ""
+                  }`
+                : "";
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`rail-btn rail-btn--crew${isActive ? " rail-btn--active" : ""}`}
+                title={`${c.name}${unreadAria}`}
+                aria-label={`${c.name}${unreadAria}`}
+                aria-current={isActive ? "true" : undefined}
+                onClick={() => onSwitchCrew(c.id)}
+              >
+                {c.name.trim().charAt(0).toUpperCase() || "C"}
+                {unreadCount > 0 ? (
+                  <span
+                    className={`rail-btn__badge${mentionCount > 0 ? " rail-btn__badge--mention" : ""}`}
+                    aria-hidden="true"
+                  >
+                    {mentionCount > 0
+                      ? "@"
+                      : unreadCount > 99
+                        ? "99+"
+                        : unreadCount}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
         <div className="rail-divider" aria-hidden />
         <div className="rail-channels">
-          {channels.map((channel) => (
-            <button
-              key={channel.id}
-              type="button"
-              className={`rail-btn${channel.id === activeChannelId ? " rail-btn--active" : ""}`}
-              title={`${channel.name} (${roomCounts ? (roomCounts[channel.id] ?? 0) : "…"} people)`}
-              aria-label={`${channel.name} (${roomCounts ? (roomCounts[channel.id] ?? 0) : "…"} people)`}
-              aria-current={channel.id === activeChannelId ? "true" : undefined}
-              onClick={() => onSelectChannel(channel)}
-            >
-              {channel.mode === "voice" ? (
-                <CrowBadge kind="voice" size={22} />
-              ) : channel.mode === "idle" ? (
-                <CrowBadge kind="afk" size={22} />
-              ) : channel.mode === "code" ? (
-                "</>"
-              ) : (
-                "◉"
-              )}
-            </button>
-          ))}
+          {channels.map((channel) => {
+            const unread = channelUnread?.[channel.id];
+            const unreadCount =
+              channel.id !== activeChannelId && unread && unread.count > 0
+                ? unread.count
+                : 0;
+            const mentionCount =
+              unreadCount > 0 && unread && unread.mentions > 0
+                ? unread.mentions
+                : 0;
+            const unreadAria =
+              unreadCount > 0
+                ? `, ${unreadCount} unread message${unreadCount === 1 ? "" : "s"}${
+                    mentionCount > 0
+                      ? `, ${mentionCount} mention${mentionCount === 1 ? "" : "s"}`
+                      : ""
+                  }`
+                : "";
+            const label = `${channel.name} (${roomCounts ? (roomCounts[channel.id] ?? 0) : "…"} people${unreadAria})`;
+            const presetGlyph = channel.preset
+              ? presetById(channel.preset)?.icon
+              : null;
+            return (
+              <button
+                key={channel.id}
+                type="button"
+                className={`rail-btn${channel.id === activeChannelId ? " rail-btn--active" : ""}`}
+                title={label}
+                aria-label={label}
+                aria-current={channel.id === activeChannelId ? "true" : undefined}
+                onClick={() => onSelectChannel(channel)}
+              >
+                {presetGlyph ? (
+                  presetGlyph
+                ) : channel.mode === "voice" ? (
+                  <CrowBadge kind="voice" size={22} />
+                ) : channel.mode === "idle" ? (
+                  <CrowBadge kind="afk" size={22} />
+                ) : channel.mode === "code" ? (
+                  "</>"
+                ) : (
+                  "◉"
+                )}
+                {unreadCount > 0 ? (
+                  <span
+                    className={`rail-btn__badge${mentionCount > 0 ? " rail-btn__badge--mention" : ""}`}
+                    aria-hidden="true"
+                  >
+                    {mentionCount > 0
+                      ? "@"
+                      : unreadCount > 99
+                        ? "99+"
+                        : unreadCount}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       </aside>
     );
@@ -381,6 +512,7 @@ export function Sidebar({
         crews={crews}
         activeCrewId={activeCrewId}
         activeCrew={activeCrew}
+        crewUnread={crewUnread}
         onSwitchCrew={onSwitchCrew}
         state={{
           creatingCrew,
@@ -405,6 +537,7 @@ export function Sidebar({
         agents={agents}
         roomCounts={roomCounts}
         roomAgents={roomAgents}
+        channelUnread={channelUnread}
         customChannelIds={customChannelIds}
         onSelectChannel={onSelectChannel}
         onDeleteRoom={onDeleteRoom}
@@ -417,6 +550,7 @@ export function Sidebar({
           setRoomName,
           setRoomMode,
           submitRoom,
+          createPresetRoom,
         }}
       />
 
@@ -461,6 +595,7 @@ export function Sidebar({
           agentShare={agentShare}
           onSaveAgentShare={onSaveAgentShare}
           onRotateCrew={onRotateCrew}
+          onReplayOnboarding={onReplayOnboarding}
         />
       </div>
 
@@ -507,7 +642,10 @@ export function Sidebar({
             ref={settingsBtnRef}
             type="button"
             className="btn btn--ghost controls-card__btn"
-            onClick={() => setSettingsOpen((v) => !v)}
+            onClick={() => {
+              if (settingsOpen) closeSettings();
+              else setSettingsOpen(true);
+            }}
             aria-expanded={settingsOpen}
             aria-haspopup="dialog"
           >

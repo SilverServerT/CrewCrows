@@ -68,6 +68,7 @@ type Props = {
   agentShare: AgentShareSettingsType;
   onSaveAgentShare: (settings: AgentShareSettingsType) => string | null;
   onRotateCrew: () => void;
+  onReplayOnboarding?: () => void;
 };
 
 export function SidebarSettings({
@@ -110,6 +111,7 @@ export function SidebarSettings({
   agentShare,
   onSaveAgentShare,
   onRotateCrew,
+  onReplayOnboarding,
 }: Props) {
   const activeCrew = crews.find((c) => c.id === activeCrewId) ?? null;
   const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
@@ -212,14 +214,29 @@ export function SidebarSettings({
       >
         <div className="settings-head">
           <h2 className="settings-title">Settings</h2>
-          <button
-            type="button"
-            className="btn btn--ghost settings-close"
-            aria-label="Close settings"
-            onClick={onClose}
-          >
-            ×
-          </button>
+          <div className="settings-head-actions">
+            {onReplayOnboarding ? (
+              <button
+                type="button"
+                className="btn btn--ghost settings-replay"
+                title="Walk through the CrewCrows welcome tour again (uses your current settings and connections)"
+                onClick={() => {
+                  onClose();
+                  onReplayOnboarding();
+                }}
+              >
+                Replay welcome tour
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn--ghost settings-close"
+              aria-label="Close settings"
+              onClick={onClose}
+            >
+              ×
+            </button>
+          </div>
         </div>
         <div className="settings-body">
           <nav className="settings-nav" aria-label="Settings sections">

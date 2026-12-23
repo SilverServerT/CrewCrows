@@ -9,6 +9,125 @@
   overflow-y: auto;
 }
 
+/* Main Build Room sections: Project | Build | Agent | Preview. */
+.codepanel__main-tabs {
+  flex: none;
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.22rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated) 55%, var(--bg-panel));
+}
+
+.codepanel__main-tab {
+  flex: 1 1 0;
+  width: auto;
+  padding: 0.38rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.codepanel__main-tab:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.codepanel__main-tab--active,
+.codepanel__main-tab--active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  color: var(--accent-text, var(--accent));
+}
+
+.codepanel__panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.codepanel__panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.55rem;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+.codepanel__hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+/* App-styled form fields inside the code panel (scoped so other panels
+   keep their own field densities). */
+.codepanel .field input,
+.codepanel .field select,
+.codepanel .field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background-color: var(--bg-deep);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.codepanel .field select {
+  appearance: none;
+  padding-right: 1.9rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
+    linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
+  background-position:
+    calc(100% - 1.05rem) calc(50% - 0.12rem),
+    calc(100% - 0.75rem) calc(50% - 0.12rem);
+  background-size: 0.32rem 0.32rem;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.codepanel .field textarea {
+  min-height: 4.5rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.codepanel .field input:focus,
+.codepanel .field select:focus,
+.codepanel .field textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.codepanel .field input:disabled,
+.codepanel .field select:disabled,
+.codepanel .field textarea:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.codepanel .field input::placeholder,
+.codepanel .field textarea::placeholder {
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
 .codepanel__presence {
   display: flex;
   flex-wrap: wrap;
@@ -138,31 +257,181 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.codepanel__project {
-  padding: 0.35rem 0.2rem;
-  border-top: 1px solid var(--line);
-  font-size: 0.82rem;
+/* “Join this project” onboarding card (unbound member in a code room). */
+.codepanel__join {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel));
+  font-size: 0.85rem;
   color: var(--text-dim);
 }
-.codepanel__project > summary {
-  cursor: pointer;
-  font-weight: 700;
-  padding: 0.2rem 0;
+.codepanel__join-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.codepanel__join-head strong {
+  color: var(--text);
+  font-size: 0.92rem;
+}
+.codepanel__join-repo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.codepanel__join-url {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.24rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg-deep);
+  color: var(--text);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  user-select: text;
+}
+.codepanel__join-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.codepanel__join-btn {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 0.38rem 0.72rem;
+  font-size: 0.8rem;
+}
+.codepanel__join-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.42;
+}
+.codepanel__join-invite {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.codepanel__join-invite .codepanel__join-note {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.codepanel__join-copy {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.76rem;
+}
+.codepanel__join-skip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-elevated) 25%, var(--bg-panel));
+}
+.codepanel__connect-repo {
+  padding: 0.24rem 0.55rem;
+  font-size: 0.74rem;
+}
+.codepanel__link {
+  color: var(--accent-text, var(--accent));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.codepanel__project {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-elevated) 40%, var(--bg-panel));
+  font-size: 0.85rem;
+  color: var(--text-dim);
 }
 .codepanel__project .codepanel__form {
-  padding: 0.4rem 0;
+  padding: 0;
+}
+.codepanel__project .codepanel__repo-status {
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.4;
+}
+.codepanel__actions {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.codepanel__cancel {
+  width: auto;
+  flex: 0 0 auto;
+}
+.codepanel__summary-grid {
+  margin: 0;
+  display: grid;
+  gap: 0.38rem;
+}
+.codepanel__summary-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 7.5rem) minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: baseline;
+}
+.codepanel__summary-row dt {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.codepanel__summary-row dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.codepanel__project-edit {
+  width: auto;
+  flex: none;
+  padding: 0.32rem 0.7rem;
+  font-size: 0.78rem;
+}
+.codepanel__build {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.codepanel__buildrow .codepanel__repo-status {
+  white-space: normal;
+  line-height: 1.4;
 }
 .codepanel__access {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.35rem 0;
-  border-top: 1px solid var(--line);
+  gap: 0.45rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-elevated) 35%, var(--bg-panel));
 }
 .codepanel__access label {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
+}
+.codepanel__access input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 .codepanel__branches {
   display: flex;
@@ -185,9 +454,11 @@
 .codepanel__ask {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.55rem 0.2rem;
-  border-top: 1px solid var(--line);
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-elevated) 45%, var(--bg-panel));
   font-size: 0.85rem;
 }
 .codepanel__ask-head {
@@ -198,6 +469,11 @@
 }
 .codepanel__ask textarea {
   resize: vertical;
+}
+.codepanel__ask .codepanel__repo-status,
+.codepanel__access .codepanel__repo-status {
+  white-space: normal;
+  line-height: 1.4;
 }
 
 /* Hotload builds v1 (replica-per-device): publish row, preview tabs,

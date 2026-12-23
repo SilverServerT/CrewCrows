@@ -10,6 +10,7 @@ import {
   uniqueRoomId,
   type Channel,
   type ChannelMode,
+  type ChannelPreset,
   type RoomProject,
 } from "../config";
 import { useAgentChat } from "../hooks/useAgentChat";
@@ -38,6 +39,11 @@ import {
   type WhisperIntakeJob,
 } from "../lib/desktop";
 import { loadTime24h, saveTime24h } from "../lib/timeFormat";
+import {
+  createJoinAnnouncementState,
+  observeJoinPeers,
+  type JoinAnnouncementState,
+} from "../lib/joinAnnouncements";
 import { presenceHeadFor, projectStatusSummary } from "../lib/projectBind";
 import { parseCommandLine } from "../lib/roomProject";
 import {
@@ -176,6 +182,7 @@ import { ChatPanel } from "./ChatPanel";
 import { CodePanel, type HotTabView } from "./CodePanel";
 import {
   clearChatHistory,
+  isValidChatUid,
   loadAllChatHistory,
   loadChatHistory,
   saveChatHistory,
@@ -183,8 +190,30 @@ import {
   type ChatAiImageMeta,
   type ChatEntry,
 } from "../lib/chatHistory";
+import {
+  buildChatSyncReply,
+  buildChatSyncRequest,
+  mergeChatCatchup,
+  newChatUid,
+  selectChatSyncEntries,
+  type CrewChatSync,
+} from "../lib/chatSync";
+import {
+  computeUnreadByChannel,
+  loadChatReadState,
+  markChannelRead as markChannelReadState,
+  saveChatReadState,
+  sumUnread,
+  type ChannelUnread,
+  type ChatReadState,
+} from "../lib/chatRead";
 import { isChatImageRef, persistChatImage } from "../lib/chatImageStore";
 import { ControlBar } from "./ControlBar";
+import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
+import {
+  isCrewOnboardingDone,
+  markCrewOnboardingDone,
+} from "../lib/onboarding";
 import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
 import { ScreenShareGuest } from "./ScreenShareGuest";
@@ -208,6 +237,12 @@ type Props = {
 
 const MIC_DEVICES_KEY = "crew.audioDevices.v1";
 const MIC_SELECTION_KEY = "crew.micDeviceId.v1";
+
+const CHAT_SYNC_PENDING_TTL_MS = 15_000;
+const CHAT_SYNC_PENDING_MAX = 50;
+const CHAT_SYNC_REQUEST_COALESCE_MS = 1_500;
+const CHAT_SYNC_REPLY_DEDUPE_TTL_MS = 30_000;
+const CHAT_DIRECT_PIPE_DEDUPE_MS = 10_000;
 
 function loadCachedMicDevices(): VdoDevice[] {
   try {
@@ -432,6 +467,24 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
+  const [chatReadState, setChatReadState] = useState<ChatReadState>(() =>
+    loadChatReadState(),
+  );
+  const [unreadVersion, setUnreadVersion] = useState(0);
+  const bumpUnread = useCallback(() => {
+    setUnreadVersion((v) => v + 1);
+  }, []);
+  const markChannelRead = useCallback(
+    (crewId: string, channelId: string, at = Date.now()) => {
+      setChatReadState((prev) => {
+        const next = markChannelReadState(prev, crewId, channelId, at);
+        if (next === prev) return prev;
+        saveChatReadState(next);
+        return next;
+      });
+    },
+    [],
+  );
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
   const [roomVideoCounts, setRoomVideoCounts] = useState<Record<string, number> | null>(null);
@@ -514,6 +567,33 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setInlineReloadNonce((n) => n + 1);
     }, 20_000);
     return () => window.clearTimeout(timer);
+  }, [channel, connected, stagePopped]);
+  // After a few seconds stuck on "Connecting…", expose a manual Retry that
+  // performs the same inline guest remount as the watchdog. Hidden when the
+  // stage is popped out (the inline iframe is not mounted then) and reset
+  // automatically on connection or channel change.
+  const [stalledConnectChannelId, setStalledConnectChannelId] = useState<
+    string | null
+  >(null);
+  useEffect(() => {
+    if (!channel || connected || stagePopped) return;
+    const channelId = channel.id;
+    const timer = window.setTimeout(() => {
+      setStalledConnectChannelId(channelId);
+    }, 7_000);
+    return () => window.clearTimeout(timer);
+  }, [channel, connected, stagePopped, inlineReloadNonce]);
+  const showConnectRetry = Boolean(
+    channel &&
+      !connected &&
+      !stagePopped &&
+      stalledConnectChannelId === channel.id,
+  );
+  const retryConnection = useCallback(() => {
+    if (!channel || connected || stagePopped) return;
+    joinWatchdogFiredForRef.current = channel.id;
+    setStalledConnectChannelId(null);
+    setInlineReloadNonce((n) => n + 1);
   }, [channel, connected, stagePopped]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -620,6 +700,65 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const [agentsRoomOpen, setAgentsRoomOpen] = useState(false);
   const closeAgentsRoom = useCallback(() => setAgentsRoomOpen(false), []);
+  // Onboarding wizard: auto-shows once per crew/device until completed or
+  // skipped; replayable from Settings without touching saved settings.
+  const [onboardingOpen, setOnboardingOpen] = useState(
+    () => !isCrewOnboardingDone(undefined, crew.id),
+  );
+  const [onboardingSuspended, setOnboardingSuspended] = useState(false);
+  const [onboardingRun, setOnboardingRun] = useState(0);
+  const resumeOnboardingRef = useRef(false);
+  // Settings popup/section are owned by Sidebar; requests are sent as a
+  // prop instead of driving its DOM from here.
+  const [settingsRequest, setSettingsRequest] = useState<{
+    section: string;
+    seq: number;
+  } | null>(null);
+
+  // AppShell is keyed by active crew id in App.tsx, so switching crews
+  // remounts this shell and re-evaluates onboarding from storage above.
+
+  const finishOnboarding = useCallback(
+    (options: { skipped?: boolean } = {}) => {
+      // First run marks completion; replaying an already-completed crew
+      // closes without overwriting its original completedAt.
+      if (!isCrewOnboardingDone(undefined, crew.id)) {
+        markCrewOnboardingDone(undefined, crew.id, options);
+      }
+      setOnboardingOpen(false);
+      setOnboardingSuspended(false);
+      resumeOnboardingRef.current = false;
+    },
+    [crew.id],
+  );
+
+  const openConnectionsSettings = useCallback(() => {
+    setAgentsRoomOpen(false);
+    setSettingsRequest((prev) => ({
+      section: "connections",
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  }, []);
+
+  const handleOpenConnectionsFromWizard = useCallback(() => {
+    resumeOnboardingRef.current = true;
+    setOnboardingSuspended(true);
+    openConnectionsSettings();
+  }, [openConnectionsSettings]);
+
+  const handleSettingsOpenChange = useCallback((open: boolean) => {
+    if (!open && resumeOnboardingRef.current) {
+      resumeOnboardingRef.current = false;
+      setOnboardingSuspended(false);
+    }
+  }, []);
+
+  const replayOnboarding = useCallback(() => {
+    resumeOnboardingRef.current = false;
+    setOnboardingSuspended(false);
+    setOnboardingRun((n) => n + 1);
+    setOnboardingOpen(true);
+  }, []);
 
   // Hotload builds v1 (docs/hotload-design.md): announce-and-follow over
   // replica-per-device serving. Announced builds are ephemeral pipe
@@ -995,6 +1134,90 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     channelIdRef.current = channel?.id ?? null;
   }, [channel]);
 
+  // Read/unread: active channel is marked read on focus/visibility return;
+  // unread counts derive from persisted history + device-local lastReadAt.
+  useEffect(() => {
+    const markActiveRead = () => {
+      const activeId = channelIdRef.current;
+      if (activeId) {
+        markChannelRead(crewRef.current.id, activeId, Date.now());
+      }
+    };
+    const onFocus = () => {
+      markActiveRead();
+      bumpUnread();
+    };
+    const onBlur = () => {
+      bumpUnread();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        markActiveRead();
+        bumpUnread();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [bumpUnread, markChannelRead]);
+
+  const unreadByCrew = useMemo(() => {
+    void unreadVersion;
+    const allHistory = loadAllChatHistory();
+    const crewLists: Array<{ id: string; channelIds: string[] }> = [];
+    for (const c of crews) {
+      const list =
+        c.id === crew.id ? channels : [...c.channels, ...(c.customChannels ?? [])];
+      const seen = new Set<string>();
+      const channelIds: string[] = [];
+      for (const ch of list) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id);
+          channelIds.push(ch.id);
+        }
+      }
+      crewLists.push({ id: c.id, channelIds });
+    }
+    if (!crewLists.some((c) => c.id === crew.id)) {
+      crewLists.push({ id: crew.id, channelIds: channels.map((c) => c.id) });
+    }
+    const out: Record<
+      string,
+      { channels: Record<string, ChannelUnread>; total: number; mentions: number }
+    > = {};
+    for (const entry of crewLists) {
+      const histories: Record<string, ChatEntry[]> = {};
+      for (const channelId of entry.channelIds) {
+        histories[channelId] = allHistory[`${entry.id}:${channelId}`] ?? [];
+      }
+      const channelMap = computeUnreadByChannel(
+        histories,
+        chatReadState[entry.id],
+        session.displayName,
+      );
+      const total = sumUnread(channelMap);
+      out[entry.id] = {
+        channels: channelMap,
+        total: total.count,
+        mentions: total.mentions,
+      };
+    }
+    return out;
+  }, [crews, crew.id, channels, chatReadState, unreadVersion, session.displayName]);
+  const activeChannelUnread = unreadByCrew[crew.id]?.channels ?? {};
+  const crewUnread = useMemo(() => {
+    const out: Record<string, ChannelUnread> = {};
+    for (const [id, info] of Object.entries(unreadByCrew)) {
+      out[id] = { count: info.total, mentions: info.mentions };
+    }
+    return out;
+  }, [unreadByCrew]);
+
   const [buildRoomAccessMap, setBuildRoomAccessMap] =
     useState<BuildRoomAccessMap>(() => loadBuildRoomAccess());
   const buildRoomAccessRef = useRef(buildRoomAccessMap);
@@ -1031,6 +1254,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         id: c.id,
         name: c.name,
         mode: c.mode,
+        ...(c.preset ? { preset: c.preset } : {}),
         ...(c.project ? { project: c.project } : {}),
       })),
     });
@@ -1054,6 +1278,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           c.id,
           c.name,
           c.mode,
+          c.preset ?? "",
           c.project?.repoUrl ?? "",
           c.project?.defaultBranch ?? "",
           c.project?.buildCommand ?? "",
@@ -1144,6 +1369,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const lastSentChatImagesRef = useRef<Array<{ dataUrl: string; ts: number }>>(
     [],
   );
+  // Live text dedupe between the crewChat pipe (carries stable uid) and
+  // VDO's native legacy chat echo (no uid), keyed by from+text.
+  const recentPipeChatRef = useRef<Map<string, { count: number; ts: number }>>(
+    new Map(),
+  );
+  const recentNativeChatRef = useRef<Map<string, Array<{ id: number; ts: number }>>>(
+    new Map(),
+  );
+  // Chat catch-up request bookkeeping + reply dedupe + peer appearance watch.
+  const chatSyncPendingRef = useRef<
+    Map<string, { crewId: string; channelId: string; ts: number }>
+  >(new Map());
+  const chatSyncReplyDedupeRef = useRef<Map<string, number>>(new Map());
+  const knownChatPeersRef = useRef<Set<string>>(new Set());
 
   const appendChat = useCallback(
     (
@@ -1152,7 +1391,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       crewId: string = crewRef.current.id,
     ) => {
       chatIdRef.current += 1;
-      const full: ChatEntry = { ...entry, id: chatIdRef.current };
+      const full: ChatEntry = {
+        ...entry,
+        uid: isValidChatUid(entry.uid) ? entry.uid : newChatUid(),
+        id: chatIdRef.current,
+      };
       const storageKey = `${crewId}:${channelId}`;
       const visible =
         crewRef.current.id === crewId && channelId === channelIdRef.current;
@@ -1165,6 +1408,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           saveChatHistory(storageKey, next);
           return next;
         });
+        if (typeof document === "undefined" || document.hasFocus()) {
+          markChannelRead(crewId, channelId, Date.now());
+        }
+        bumpUnread();
         return full.id;
       }
       // Async result for a channel that is not on screen (e.g. an agent
@@ -1173,9 +1420,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const existing = loadChatHistory(storageKey);
       const next = [...existing.slice(-(MAX_STORED_PER_CHANNEL - 1)), full];
       saveChatHistory(storageKey, next);
+      bumpUnread();
       return full.id;
     },
-    [],
+    [bumpUnread, markChannelRead],
   );
 
   const pruneChatImages = useCallback(() => {
@@ -1209,7 +1457,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       original: Omit<ChatEntry, "id">,
     ) => {
       const storageKey = `${crewId}:${channelId}`;
-      const updated: ChatEntry = { ...original, id: messageId, image: imageRef };
+      const updated: ChatEntry = {
+        ...original,
+        uid: isValidChatUid(original.uid) ? original.uid : newChatUid(),
+        id: messageId,
+        image: imageRef,
+      };
       const visible =
         crewRef.current.id === crewId && channelId === channelIdRef.current;
       if (visible) {
@@ -1237,6 +1490,201 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     },
     [],
   );
+
+  // Attach the sender's stable uid to an entry first stored from VDO's native
+  // chat echo (no uid), avoiding a duplicate when the crewChat pipe lands next.
+  const upgradeChatUid = useCallback(
+    (messageId: number, uid: string, channelId: string, crewId: string) => {
+      if (!isValidChatUid(uid)) return;
+      const storageKey = `${crewId}:${channelId}`;
+      const applyUid = (entries: ChatEntry[]) => {
+        let changed = false;
+        const next = entries.map((entry) => {
+          if (entry.id !== messageId || entry.uid === uid) return entry;
+          changed = true;
+          return { ...entry, uid };
+        });
+        return changed ? next : entries;
+      };
+      const visible =
+        crewRef.current.id === crewId && channelId === channelIdRef.current;
+      if (visible) {
+        setChatMessages((prev) => {
+          const next = applyUid(prev);
+          if (next === prev) return prev;
+          saveChatHistory(storageKey, next);
+          return next;
+        });
+        return;
+      }
+      const existing = loadChatHistory(storageKey);
+      const next = applyUid(existing);
+      if (next !== existing) saveChatHistory(storageKey, next);
+    },
+    [],
+  );
+
+  // --- Chat catch-up (crewChatSync over VDO sendData) ----------------------
+  // Requests are scoped to the active channel group. Pending requestIds expire
+  // after CHAT_SYNC_PENDING_TTL_MS; unsolicited or expired replies are ignored.
+  const requestChatSync = useCallback(
+    (channelId: string, opts?: { coalesce?: boolean }) => {
+      if (!channelId || channelIdRef.current !== channelId) return;
+      const bridge = bridgeRef.current;
+      if (!bridge) return;
+      const now = Date.now();
+      const pending = chatSyncPendingRef.current;
+      for (const [id, info] of pending) {
+        if (now - info.ts > CHAT_SYNC_PENDING_TTL_MS) pending.delete(id);
+      }
+      if (opts?.coalesce) {
+        for (const info of pending.values()) {
+          if (
+            info.channelId === channelId &&
+            info.crewId === crewRef.current.id &&
+            now - info.ts < CHAT_SYNC_REQUEST_COALESCE_MS
+          ) {
+            return;
+          }
+        }
+      }
+      const req = buildChatSyncRequest({
+        from: sessionRef.current.displayName,
+        channelId,
+      });
+      if (!req) return;
+      pending.set(req.requestId, {
+        crewId: crewRef.current.id,
+        channelId,
+        ts: Date.now(),
+      });
+      while (pending.size > CHAT_SYNC_PENDING_MAX) {
+        const oldest = pending.keys().next().value;
+        if (oldest === undefined) break;
+        pending.delete(oldest);
+      }
+      try {
+        bridge.send({ sendData: { crewChatSync: req } });
+      } catch {
+        // Transport not ready yet; next join/peer appearance retries.
+      }
+    },
+    [],
+  );
+
+  const receiveChatSync = useCallback(
+    (sync: CrewChatSync) => {
+      const selfName = sessionRef.current.displayName;
+      if (!sync || sync.from === selfName) return;
+      const crewId = crewRef.current.id;
+      const activeChannelId = channelIdRef.current;
+      if (!activeChannelId || sync.channelId !== activeChannelId) return;
+      const now = Date.now();
+      if (sync.kind === "request") {
+        const dedupe = chatSyncReplyDedupeRef.current;
+        for (const [key, ts] of dedupe) {
+          if (now - ts > CHAT_SYNC_REPLY_DEDUPE_TTL_MS) dedupe.delete(key);
+        }
+        const dedupeKey = `${sync.from}\u0000${sync.requestId}`;
+        if (dedupe.has(dedupeKey)) return;
+        dedupe.set(dedupeKey, now);
+        while (dedupe.size > 128) {
+          const oldest = dedupe.keys().next().value;
+          if (oldest === undefined) break;
+          dedupe.delete(oldest);
+        }
+        const storageKey = `${crewId}:${sync.channelId}`;
+        const history = loadChatHistory(storageKey);
+        const entries = selectChatSyncEntries(history);
+        // Nothing syncable stored here: skip the reply to save traffic.
+        if (entries.length === 0) return;
+        const reply = buildChatSyncReply({
+          from: selfName,
+          channelId: sync.channelId,
+          requestId: sync.requestId,
+          entries,
+        });
+        if (!reply) return;
+        try {
+          bridgeRef.current?.send({ sendData: { crewChatSync: reply } });
+        } catch {
+          // Best-effort catch-up.
+        }
+        return;
+      }
+      // Reply: only accept one that matches an unexpired pending request.
+      const pending = chatSyncPendingRef.current;
+      const req = pending.get(sync.requestId);
+      if (!req) return;
+      if (now - req.ts > CHAT_SYNC_PENDING_TTL_MS) {
+        pending.delete(sync.requestId);
+        return;
+      }
+      if (req.crewId !== crewId || req.channelId !== sync.channelId) return;
+      pending.delete(sync.requestId);
+      const incoming = Array.isArray(sync.entries) ? sync.entries : [];
+      if (incoming.length === 0) return;
+      const storageKey = `${crewId}:${sync.channelId}`;
+      const local = loadChatHistory(storageKey);
+      const merged = mergeChatCatchup(local, incoming);
+      if (merged.added <= 0) return;
+      saveChatHistory(storageKey, merged.entries);
+      for (const entry of merged.entries) {
+        if (typeof entry.id === "number" && entry.id > chatIdRef.current) {
+          chatIdRef.current = entry.id;
+        }
+      }
+      if (channelIdRef.current === sync.channelId) {
+        setChatMessages((prev) => {
+          // Merge against the live list too so a concurrent local append
+          // between the storage read and this update is never clobbered.
+          const next = mergeChatCatchup(prev, incoming);
+          for (const entry of next.entries) {
+            if (typeof entry.id === "number" && entry.id > chatIdRef.current) {
+              chatIdRef.current = entry.id;
+            }
+          }
+          saveChatHistory(storageKey, next.entries);
+          return next.entries;
+        });
+        // Catch-up entries in the active channel are visible now: mark read.
+        markChannelRead(crewId, sync.channelId, Date.now());
+      }
+      bumpUnread();
+    },
+    [bumpUnread, markChannelRead],
+  );
+
+  // Catch-up triggers: (re)connect / channel change (coalesced) and whenever
+  // a new human peer appears in the active channel group (they may have
+  // missed, or hold, messages we didn't get). Requests are active-group only.
+  useEffect(() => {
+    if (!connected || !channel) return;
+    requestChatSync(channel.id, { coalesce: true });
+  }, [connected, channel, requestChatSync]);
+
+  useEffect(() => {
+    if (!channel) {
+      knownChatPeersRef.current = new Set();
+      return;
+    }
+    const keys = new Set<string>();
+    for (const peer of visibleHumanPeers) {
+      keys.add(peer.uuid || `${peer.label ?? ""}:${peer.streamID ?? ""}`);
+    }
+    const known = knownChatPeersRef.current;
+    let added = false;
+    for (const key of keys) {
+      if (!known.has(key)) {
+        added = true;
+        break;
+      }
+    }
+    knownChatPeersRef.current = keys;
+    if (added && connected && keys.size > 0) {
+      requestChatSync(channel.id);
+    }
+  }, [visibleHumanPeers, connected, channel, requestChatSync]);
 
   // --- Group-shared agents -------------------------------------------------
   // This device executes jobs addressed to its shared connection only
@@ -2537,23 +2985,34 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || !channel) return;
+      const from = sessionRef.current.displayName;
+      const uid = newChatUid();
+      const sentAt = Date.now();
       appendChat(
         {
           text: trimmed,
-          from: sessionRef.current.displayName,
+          from,
           self: true,
-          time: Date.now(),
+          time: sentAt,
+          uid,
         },
         channel.id,
       );
-      lastSentChatRef.current = { text: trimmed, ts: Date.now() };
+      lastSentChatRef.current = { text: trimmed, ts: sentAt };
       // Pending in-chat model picker + local model-admin commands are
       // handled locally (not broadcast).
       if (handleLocalModelChat(channel.id, trimmed)) return;
-      // Legacy action format: the modern {sendChat} form is suppressed
-      // by VDO when the receiving page uses &hidechat (verified live);
-      // {action:"sendChat", value} delivers to hidechat guests.
-      bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+      // crewChat pipe carries the stable uid to CrewCrows peers; the legacy
+      // {action:"sendChat", value} still delivers to VDO-native/standalone
+      // guests (the receiver dedupes the native echo against the pipe copy).
+      try {
+        bridgeRef.current?.send({
+          sendData: { crewChat: { text: trimmed, from, uid } },
+        });
+        bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+      } catch {
+        // Transport not ready; local history still has the message.
+      }
       routeChat(trimmed);
     },
     [appendChat, channel, handleLocalModelChat, routeChat],
@@ -2978,6 +3437,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setProjectBranches(null);
     lastSentChatRef.current = null;
     lastTypingSentRef.current = 0;
+    chatSyncPendingRef.current.clear();
+    knownChatPeersRef.current = new Set();
+    recentPipeChatRef.current.clear();
+    recentNativeChatRef.current.clear();
     setMicMuted(true);
     prefsRef.current.micMuted = true;
     setMicEnabled(false);
@@ -3076,6 +3539,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setChatMessages(history);
       lastSentChatRef.current = null;
       lastTypingSentRef.current = 0;
+      chatSyncPendingRef.current.clear();
+      knownChatPeersRef.current = new Set();
+      recentPipeChatRef.current.clear();
+      recentNativeChatRef.current.clear();
+      // Opening a channel marks it read (stored per crew/channel locally).
+      markChannelRead(crew.id, next.id, Date.now());
       // Every join starts media-off (chat first); enable via toggles.
       setMicEnabled(false);
       setCamEnabled(false);
@@ -3114,7 +3583,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setMediaNotice(mediaNoticeFor(joinDecision.reason));
       }
     },
-    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
@@ -3162,7 +3631,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const createRoom = useCallback(
-    (name: string, mode: ChannelMode) => {
+    (name: string, mode: ChannelMode, preset?: ChannelPreset) => {
       const trimmed = name.trim().slice(0, 40);
       if (!trimmed) return;
       const all = [
@@ -3175,6 +3644,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         id: uniqueRoomId(trimmed, all.map((c) => c.id)),
         name: trimmed,
         mode,
+        ...(preset ? { preset } : {}),
       };
       // Send the catalog while still connected to the current channel's
       // peers (joining the new empty room would isolate the announcement).
@@ -3338,25 +3808,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, [desktop, pinned]);
 
   // Notify when a new peer joins the active channel (unfocused only).
-  const announcedPeerIdsRef = useRef<Set<string>>(new Set());
-  const peerBaselineRef = useRef(false);
-  const announcedChannelIdRef = useRef<string | null>(null);
+  // Identity is the normalized display label per channel, not the VDO
+  // UUID: a reconnect/stream rotation can give one person a new UUID,
+  // which used to print duplicate join lines. The helper also suppresses
+  // repeat joins within a reconnect grace window and dedupes multiple
+  // stream entries for the same person.
+  const joinAnnouncementRef = useRef<JoinAnnouncementState>(
+    createJoinAnnouncementState(),
+  );
   useEffect(() => {
     if (!channel) {
-      peerBaselineRef.current = false;
-      announcedPeerIdsRef.current.clear();
-      announcedChannelIdRef.current = null;
+      joinAnnouncementRef.current = createJoinAnnouncementState();
       return;
-    }
-    // Switching straight from channel A to B (no null in between) must not
-    // carry A's announced set/baseline over: a peer already announced in A
-    // would never be announced joining B. Within one channel the set is
-    // deliberately kept across iframe reloads (mic/cam toggles) so peers
-    // are not re-announced after every reload.
-    if (announcedChannelIdRef.current !== channel.id) {
-      announcedChannelIdRef.current = channel.id;
-      announcedPeerIdsRef.current.clear();
-      peerBaselineRef.current = false;
     }
     // Until the director's first group map lands, visiblePeers still
     // contains cross-group peers (fail-open for the member list) —
@@ -3369,34 +3832,31 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ) {
       return;
     }
-    if (!peerBaselineRef.current) {
-      visibleHumanPeers.forEach((p) => announcedPeerIdsRef.current.add(p.uuid));
-      peerBaselineRef.current = true;
-      return;
-    }
-    const fresh = visibleHumanPeers.filter(
-      (p) => p.connected && p.label && !announcedPeerIdsRef.current.has(p.uuid),
-    );
+    const result = observeJoinPeers(joinAnnouncementRef.current, {
+      channelId: channel.id,
+      peers: visibleHumanPeers,
+      selfName: session.displayName,
+      now: Date.now(),
+    });
+    joinAnnouncementRef.current = result.state;
+    const fresh = result.fresh;
     if (fresh.length === 0) return;
-    fresh.forEach((p) => announcedPeerIdsRef.current.add(p.uuid));
-    const announced = fresh;
-    if (announced.length > 0) {
-      appendChat(
-        {
-          text: `${announced.map((p) => p.label).join(", ")} joined ${channel.name}`,
-          from: "Crew",
-          self: false,
-          time: Date.now(),
-        },
-        channel.id,
-      );
-    }
+    appendChat(
+      {
+        text: `${fresh.map((p) => p.label).join(", ")} joined ${channel.name}`,
+        from: "Crew",
+        self: false,
+        system: true,
+        time: Date.now(),
+      },
+      channel.id,
+    );
     if (document.hasFocus()) return;
     notify(
       `${fresh[0]?.label} joined ${channel.name}`,
       fresh.length > 1 ? `+${fresh.length - 1} more` : undefined,
     );
-  }, [appendChat, visibleHumanPeers, channel, notify, presenceGroups]);
+  }, [appendChat, visibleHumanPeers, channel, notify, presenceGroups, session.displayName]);
 
   // Notify when occupancy grows in a room we're not sitting in.
   const prevCountsRef = useRef<Record<string, number> | null>(null);
@@ -3536,19 +3996,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       },
       onChat: (msg: VdoChatMessage) => {
         const selfName = sessionRef.current.displayName;
+        const now = Date.now();
         const last = lastSentChatRef.current;
-        // Swallow a possible self-echo of just-sent text.
+        // Swallow a possible self-echo of just-sent text (pipe + native).
         if (
           msg.from === selfName &&
           last &&
           msg.text === last.text &&
-          Date.now() - last.ts < 3000
+          now - last.ts < 3000
         ) {
           return;
         }
         // VDO loopback can echo our own image envelope; drop the duplicate.
         if (msg.image && msg.from === selfName) {
-          const now = Date.now();
           const recent = lastSentChatImagesRef.current;
           const idx = recent.findIndex(
             (e) => now - e.ts < 5000 && e.dataUrl === msg.image,
@@ -3559,20 +4019,86 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           }
         }
         const crewId = crewRef.current.id;
+        const chatChannelId = channel.id;
+        const from = msg.from || "Peer";
+        const isText = Boolean(msg.text) && !msg.image;
+        const dedupeKey = isText ? `${from}\u0000${msg.text}` : "";
+        if (dedupeKey) {
+          const pipeMap = recentPipeChatRef.current;
+          const nativeMap = recentNativeChatRef.current;
+          for (const [key, info] of pipeMap) {
+            if (now - info.ts > CHAT_DIRECT_PIPE_DEDUPE_MS) pipeMap.delete(key);
+          }
+          for (const [key, list] of nativeMap) {
+            const fresh = list.filter(
+              (item) => now - item.ts <= CHAT_DIRECT_PIPE_DEDUPE_MS,
+            );
+            if (fresh.length > 0) nativeMap.set(key, fresh);
+            else nativeMap.delete(key);
+          }
+          if (msg.uid) {
+            // Pipe copy carries the sender's stable uid. If VDO's native
+            // echo landed first, upgrade that row instead of adding a dup.
+            const natives = nativeMap.get(dedupeKey);
+            const matched = natives?.shift();
+            if (natives && natives.length === 0) nativeMap.delete(dedupeKey);
+            if (matched) {
+              upgradeChatUid(matched.id, msg.uid, chatChannelId, crewId);
+              return;
+            }
+            const pipe = pipeMap.get(dedupeKey);
+            pipeMap.set(dedupeKey, {
+              count: (pipe?.count ?? 0) + 1,
+              ts: now,
+            });
+            if (pipeMap.size > 200) {
+              const oldest = pipeMap.keys().next().value;
+              if (oldest !== undefined) pipeMap.delete(oldest);
+            }
+          } else {
+            // Native copy without uid: a matching pipe copy already landed.
+            const pipe = pipeMap.get(dedupeKey);
+            if (pipe && pipe.count > 0) {
+              if (pipe.count <= 1) pipeMap.delete(dedupeKey);
+              else pipeMap.set(dedupeKey, { ...pipe, count: pipe.count - 1 });
+              return;
+            }
+          }
+        }
         const entry: Omit<ChatEntry, "id"> = {
           text: msg.text,
-          from: msg.from || "Peer",
-          self: msg.from === selfName,
+          from,
+          self: from === selfName,
           time: msg.time,
-          image: msg.image,
-          imageName: msg.imageName,
+          ...(msg.uid ? { uid: msg.uid } : {}),
+          ...(msg.image !== undefined ? { image: msg.image } : {}),
+          ...(msg.imageName !== undefined
+            ? { imageName: msg.imageName }
+            : {}),
           ...(msg.aiImage ? { aiImage: msg.aiImage } : {}),
         };
-        const messageId = appendChat(entry, channel.id, crewId);
+        const messageId = appendChat(entry, chatChannelId, crewId);
+        if (dedupeKey && !msg.uid) {
+          const list = recentNativeChatRef.current.get(dedupeKey) ?? [];
+          list.push({ id: messageId, ts: now });
+          recentNativeChatRef.current.set(dedupeKey, list);
+          if (recentNativeChatRef.current.size > 200) {
+            const oldest = recentNativeChatRef.current.keys().next().value;
+            if (oldest !== undefined) {
+              recentNativeChatRef.current.delete(oldest);
+            }
+          }
+        }
         if (msg.image) {
           void persistChatImage(msg.image).then((imageRef) => {
             if (imageRef !== msg.image) {
-              replaceChatImage(messageId, imageRef, channel.id, crewId, entry);
+              replaceChatImage(
+                messageId,
+                imageRef,
+                chatChannelId,
+                crewId,
+                entry,
+              );
             }
           });
         }
@@ -3734,6 +4260,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onCrewRooms: (catalog: CrewRoomCatalog) => {
         receiveRoomCatalog(catalog);
       },
+      onChatSync: (sync: CrewChatSync) => {
+        receiveChatSync(sync);
+      },
       onHotViewing: (viewing: CrewHotViewing) => {
         receiveHotViewing(viewing);
       },
@@ -3763,6 +4292,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       },
       onJoinedRoom: () => {
         setConnected(true);
+        // Catch up the active channel's text chat from connected peers.
+        requestChatSync(channel.id, { coalesce: true });
         // Announce the room catalog (rooms + per-room project configs) so
         // a room added/changed on one device appears for everyone. Reset
         // the dedupe sig: a (re)join into a group must always announce.
@@ -3860,6 +4391,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, [
     appendChat,
     replaceChatImage,
+    upgradeChatUid,
     channel,
     notify,
     stagePopped,
@@ -3867,6 +4399,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     inlineReloadNonce,
     receiveAgentJob,
     receiveAgentResult,
+    receiveChatSync,
+    requestChatSync,
     receiveHotBuild,
     receiveHotViewing,
     receiveRoomCatalog,
@@ -4321,6 +4855,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onToggleSidebar={toggleSidebar}
         roomCounts={roomCounts}
         roomAgents={roomAgentGroups}
+        channelUnread={activeChannelUnread}
+        crewUnread={crewUnread}
         channels={channels}
         crewName={crew.name}
         crews={crews}
@@ -4393,6 +4929,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onSelectVideoQuality={setVideoQuality}
         agentShare={agentShare}
         onSaveAgentShare={saveAgentShare}
+        openSettingsRequest={settingsRequest}
+        onSettingsOpenChange={handleSettingsOpenChange}
+        onReplayOnboarding={replayOnboarding}
       />
       <div className="shell__main">
         <div
@@ -4634,6 +5173,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           screenSharing={screenMode === "native" && screenSharing}
           onToggleObsShare={toggleObsScreenShare}
           obsCamSharing={obsCamSharing}
+          onRetryConnect={showConnectRetry ? retryConnection : null}
         />
       </div>
       <AgentsRoom
@@ -4646,7 +5186,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         selfName={session.displayName}
         sharedAgents={peerSharedAgentsForRoom}
         onConnectionsChanged={refreshConnections}
+        onOpenConnections={openConnectionsSettings}
       />
+      {onboardingOpen ? (
+        <CrewOnboardingWizard
+          key={`${crew.id}-${onboardingRun}`}
+          crewName={crew.name}
+          displayName={session.displayName}
+          channels={channels.map((c) => ({ name: c.name, mode: c.mode }))}
+          suspended={onboardingSuspended}
+          onComplete={() => finishOnboarding()}
+          onSkip={() => finishOnboarding({ skipped: true })}
+          onOpenConnections={handleOpenConnectionsFromWizard}
+        />
+      ) : null}
     </div>
   );
 }

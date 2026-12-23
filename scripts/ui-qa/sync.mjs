@@ -27,10 +27,12 @@ import {
   applySeedAndReload,
   applySeedAny,
   assert,
+  captureElement,
   captureFull,
   clickByText,
   clickElement,
   connectCdp,
+  decodePng,
   fillInput,
   findFreeDisplay,
   freePort,
@@ -66,8 +68,15 @@ Scenarios:
                           catalog + project config sync from A to B
   sync-presence-chat      Both peers in General; sidebar roster presence and
                           chat delivery from A to B
+  sync-chat-catchup       Peer A sends messages in General before Peer B joins;
+                          B catches up missed text (stable uids, no duplicates)
   sync-peer-tiles         (optional, requires --peer-tiles) Remote camera tile
-                          appears in Peer A's Tiles layout grid
+                          appears in Peer A's Tiles layout grid and its rows
+                          adapt to the live tile count
+  sync-single-camera-layout
+                          (optional, requires --peer-tiles) A single remote
+                          camera fills Peer A's stack stage instead of a
+                          short strip
 
 The suite always starts its own private Xvfb display and two isolated HOME
 profiles. It never attaches to the live app profile, display, or CDP ports.`;
@@ -476,45 +485,10 @@ async function waitConnectedPair(
 }
 
 /**
- * Seed Peer A's crew (basic channels only), join Peer B through the real
- * start-screen invite flow, then put both peers in General and wait for their
- * VDO bridges to report Connected. Returns the shared crew details.
+ * Put Peer B on a fresh start screen and join Peer A's crew through the real
+ * invite UI. Returns Peer B's joined crew record + active crew info.
  */
-async function pairFresh(ctx, { layoutA = "stack", suffix = randomSuffix() } = {}) {
-  const seedA = makeSyncCrewSeed({ layout: layoutA, suffix });
-  await applySeedAndReload(ctx.cdpA, seedA, VIEWPORT);
-  const aInfo = await readActiveCrewInfo(ctx.cdpA);
-  const aCrew = aInfo.crew;
-  const channelIds = (aCrew?.channels || []).map((c) => c.id);
-  const channelModes = (aCrew?.channels || []).map((c) => c.mode);
-  const onlyBasic =
-    JSON.stringify(channelIds) === JSON.stringify(["general", "voice", "afk"]) &&
-    JSON.stringify(channelModes) === JSON.stringify(["video", "voice", "idle"]);
-  ctx.check(
-    assert(
-      Boolean(aCrew) &&
-        onlyBasic &&
-        typeof aCrew.room === "string" &&
-        aCrew.room.startsWith("crew-ui-qa-sync-") &&
-        typeof aCrew.password === "string" &&
-        aCrew.password.startsWith("qa-sync-pass-"),
-      "Peer A seeded crew has only basic channels and fake sync room",
-      aCrew
-        ? {
-            id: aCrew.id,
-            name: aCrew.name,
-            room: aCrew.room,
-            channels: aCrew.channels,
-            hasFakePassword: aCrew.password.startsWith("qa-sync-pass-"),
-          }
-        : null,
-    ),
-  );
-  if (!aCrew) {
-    throw new Error("Peer A crew was not persisted by seedState/applySeedAndReload");
-  }
-
-  // Peer B starts from the fresh start screen and joins through the real UI.
+async function joinPeerBFromStart(ctx, aCrew) {
   await applySeedAny(ctx.cdpB, {}, VIEWPORT);
   const startVisible = await waitForSelector(ctx.cdpB, ".start-panel", 5000);
   const startState = await peerState(ctx.cdpB);
@@ -554,6 +528,13 @@ async function pairFresh(ctx, { layoutA = "stack", suffix = randomSuffix() } = {
     );
   }
 
+  // First-run onboarding can overlay a freshly joined crew; these sync
+  // scenarios don't cover it, so dismiss it when it is present.
+  if (await waitForSelector(ctx.cdpB, ".wizard__skip", 1200)) {
+    await clickElement(ctx.cdpB, ".wizard__skip");
+    await waitFor(ctx.cdpB, `!document.querySelector(".wizard")`, 3000);
+  }
+
   const bInfo = await readActiveCrewInfo(ctx.cdpB);
   const joined = bInfo.crews.find(
     (c) => c && c.room === aCrew.room && c.password === aCrew.password,
@@ -580,6 +561,50 @@ async function pairFresh(ctx, { layoutA = "stack", suffix = randomSuffix() } = {
       )}`,
     );
   }
+  return { invite, joined, bInfo };
+}
+
+/**
+ * Seed Peer A's crew (basic channels only), join Peer B through the real
+ * start-screen invite flow, then put both peers in General and wait for their
+ * VDO bridges to report Connected. Returns the shared crew details.
+ */
+async function pairFresh(ctx, { layoutA = "stack", suffix = randomSuffix() } = {}) {
+  const seedA = makeSyncCrewSeed({ layout: layoutA, suffix });
+  await applySeedAndReload(ctx.cdpA, seedA, VIEWPORT);
+  const aInfo = await readActiveCrewInfo(ctx.cdpA);
+  const aCrew = aInfo.crew;
+  const channelIds = (aCrew?.channels || []).map((c) => c.id);
+  const channelModes = (aCrew?.channels || []).map((c) => c.mode);
+  const onlyBasic =
+    JSON.stringify(channelIds) === JSON.stringify(["general", "voice", "afk"]) &&
+    JSON.stringify(channelModes) === JSON.stringify(["video", "voice", "idle"]);
+  ctx.check(
+    assert(
+      Boolean(aCrew) &&
+        onlyBasic &&
+        typeof aCrew.room === "string" &&
+        aCrew.room.startsWith("crew-ui-qa-sync-") &&
+        typeof aCrew.password === "string" &&
+        aCrew.password.startsWith("qa-sync-pass-"),
+      "Peer A seeded crew has only basic channels and fake sync room",
+      aCrew
+        ? {
+            id: aCrew.id,
+            name: aCrew.name,
+            room: aCrew.room,
+            channels: aCrew.channels,
+            hasFakePassword: aCrew.password.startsWith("qa-sync-pass-"),
+          }
+        : null,
+    ),
+  );
+  if (!aCrew) {
+    throw new Error("Peer A crew was not persisted by seedState/applySeedAndReload");
+  }
+
+  // Peer B starts from the fresh start screen and joins through the real UI.
+  const { invite, joined } = await joinPeerBFromStart(ctx, aCrew);
 
   // Peer A auto-joins General via crew.lastChannel.v1; Peer B joins General.
   const aAutoJoined = await waitFor(
@@ -668,15 +693,198 @@ async function ensurePeersInGeneral(ctx) {
   await waitConnectedPair(ctx, { timeoutMs: 25000, channelName: "General" });
 }
 
-async function ensureProjectDetailsOpen(cdp) {
-  const open = await cdp.eval(
-    `Boolean(document.querySelector(".codepanel__project")?.hasAttribute("open"))`,
+/**
+ * Turn on Peer B's fake-media camera and verify the control flips. Shared by
+ * the peer-tiles and single-camera layout scenarios.
+ */
+async function enablePeerBCamera(ctx) {
+  const bDevicesReady = await waitFor(
+    ctx.cdpB,
+    `(() => {
+      try {
+        const raw = localStorage.getItem("crew.videoDevices.v1");
+        if (!raw) return false;
+        const list = JSON.parse(raw);
+        return Array.isArray(list) && list.some((d) => d && d.kind === "videoinput");
+      } catch { return false; }
+    })()`,
+    10000,
   );
-  if (open) return true;
-  await clickElement(cdp, ".codepanel__project summary");
+  const bCamButton = await ctx.cdpB.eval(
+    `JSON.stringify((() => {
+      const btn = document.querySelector('.controls button[aria-label="Camera on"]');
+      return {
+        found: Boolean(btn),
+        disabled: btn ? Boolean(btn.disabled) : null,
+        ariaLabel: btn ? btn.getAttribute("aria-label") : null,
+        devicesRaw: localStorage.getItem("crew.videoDevices.v1"),
+      };
+    })())`,
+  );
+  const bCamInfo = JSON.parse(bCamButton);
+  if (!bDevicesReady || !bCamInfo.found || bCamInfo.disabled) {
+    throw new Error(
+      `Peer B camera control/device not ready: ${JSON.stringify({
+        bDevicesReady,
+        bCamInfo,
+        peerB: await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+      })}`,
+    );
+  }
+
+  await clickElement(ctx.cdpB, '.controls button[aria-label="Camera on"]');
+  const camEnabled = await waitFor(
+    ctx.cdpB,
+    `Boolean(document.querySelector('.controls button[aria-label="Camera off"]'))`,
+    12000,
+  );
+  const bCamState = JSON.parse(
+    await ctx.cdpB.eval(
+      `JSON.stringify((() => {
+        const cam = document.querySelector('.controls button[aria-label="Camera off"]') ||
+          document.querySelector('.controls button[aria-label="Camera on"]');
+        return {
+          camFound: Boolean(cam),
+          camAriaLabel: cam ? cam.getAttribute("aria-label") : null,
+          pressed: cam ? cam.getAttribute("aria-pressed") : null,
+          notice: (document.querySelector(".media-notice")?.textContent || "").trim(),
+        };
+      })())`,
+    ),
+  );
+  ctx.check(
+    assert(camEnabled, "Peer B enabled camera with fake media device", {
+      camEnabled,
+      bCamState,
+      bDevicesReady,
+    }),
+  );
+  if (!camEnabled) {
+    throw new Error(
+      `Peer B camera did not enable: ${JSON.stringify({
+        bCamState,
+        peerB: await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+      })}`,
+    );
+  }
+  return { bDevicesReady, bCamState };
+}
+
+/**
+ * Compare two element screenshots and locate changed pixels. Used to prove a
+ * cross-origin VDO iframe camera covers the stage (parent JS cannot inspect
+ * the iframe internals).
+ */
+function diffPixelBounds(aBuf, bBuf, tolerance = 30) {
+  const a = decodePng(aBuf);
+  const b = decodePng(bBuf);
+  if (a.width !== b.width || a.height !== b.height) {
+    return {
+      sameSize: false,
+      detail: `${a.width}x${a.height} vs ${b.width}x${b.height}`,
+    };
+  }
+  const { width, height } = a;
+  let changed = 0;
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const ia = (y * width + x) * a.channels;
+      const ib = (y * width + x) * b.channels;
+      const d = Math.max(
+        Math.abs(a.data[ia] - b.data[ib]),
+        Math.abs(a.data[ia + 1] - b.data[ib + 1]),
+        Math.abs(a.data[ia + 2] - b.data[ib + 2]),
+      );
+      if (d > tolerance) {
+        changed++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const total = width * height;
+  const bboxW = maxX >= 0 ? maxX - minX + 1 : 0;
+  const bboxH = maxY >= 0 ? maxY - minY + 1 : 0;
+  return {
+    sameSize: true,
+    width,
+    height,
+    changedPixels: changed,
+    changedPct: (changed / total) * 100,
+    bbox: maxX >= 0 ? { x: minX, y: minY, width: bboxW, height: bboxH } : null,
+    bboxWidthPct: (bboxW / width) * 100,
+    bboxHeightPct: (bboxH / height) * 100,
+  };
+}
+
+/**
+ * Fake-media camera frames are bright saturated green; locate them in a
+ * stage screenshot so the assertion measures the camera itself, not just
+ * any pixel change (e.g. a backdrop swap or placeholder tile).
+ */
+function cameraGreenCoverage(buf) {
+  const img = decodePng(buf);
+  const { width, height } = img;
+  let count = 0;
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * img.channels;
+      const r = img.data[i];
+      const g = img.data[i + 1];
+      const b = img.data[i + 2];
+      if (g >= 120 && g >= r * 1.8 && g >= b * 1.8) {
+        count++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const bboxW = maxX >= 0 ? maxX - minX + 1 : 0;
+  const bboxH = maxY >= 0 ? maxY - minY + 1 : 0;
+  return {
+    width,
+    height,
+    greenPixels: count,
+    greenPct: (count / (width * height)) * 100,
+    bboxWidthPct: (bboxW / width) * 100,
+    bboxHeightPct: (bboxH / height) * 100,
+  };
+}
+
+async function ensureProjectDetailsOpen(cdp) {
+  // Main tabs (Project | Build | Agent | Preview): open Project, then
+  // click "Edit project" when the saved summary is collapsed.
+  if (await waitForSelector(cdp, '.codepanel__main-tab[data-tab="project"]', 3000)) {
+    await clickElement(cdp, '.codepanel__main-tab[data-tab="project"]');
+    await waitFor(
+      cdp,
+      `document.querySelector('.codepanel__main-tab[data-tab="project"]')?.getAttribute("aria-selected") === "true"`,
+      3000,
+    );
+  }
+  const hasForm = await cdp.eval(
+    `Boolean(document.querySelector(".codepanel__project form"))`,
+  );
+  if (hasForm) return true;
+  if (!(await waitForSelector(cdp, ".codepanel__project-edit", 3000))) {
+    return false;
+  }
+  await clickElement(cdp, ".codepanel__project-edit");
   return waitFor(
     cdp,
-    `Boolean(document.querySelector(".codepanel__project")?.hasAttribute("open"))`,
+    `Boolean(document.querySelector(".codepanel__project form"))`,
     3000,
   );
 }
@@ -1055,6 +1263,287 @@ const SCENARIOS = [
           },
         ),
       );
+
+      if (delivered) {
+        const liveInfo = JSON.parse(
+          await ctx.cdpB.eval(
+            `JSON.stringify((() => {
+              const text = ${JSON.stringify(message)};
+              const domCount = [...document.querySelectorAll(".chat__msg")].filter(
+                (el) => (el.textContent || "").includes(text),
+              ).length;
+              let histCount = 0;
+              let entry = null;
+              try {
+                const all = JSON.parse(localStorage.getItem("crew.chatHistory.v1") || "{}");
+                for (const list of Object.values(all)) {
+                  if (!Array.isArray(list)) continue;
+                  for (const e of list) {
+                    if (e && e.text === text) {
+                      histCount += 1;
+                      entry = e;
+                    }
+                  }
+                }
+              } catch {}
+              return {
+                domCount,
+                histCount,
+                self: entry ? entry.self : null,
+                uid: entry && typeof entry.uid === "string" ? entry.uid : null,
+              };
+            })())`,
+          ),
+        );
+        let aUid = null;
+        try {
+          const aAll = await readStorage(ctx.cdpA, "crew.chatHistory.v1");
+          for (const list of Object.values(aAll || {})) {
+            if (!Array.isArray(list)) continue;
+            const hit = list.find((e) => e && e.text === message);
+            if (hit && typeof hit.uid === "string") aUid = hit.uid;
+          }
+        } catch {}
+        ctx.check(
+          assert(
+            liveInfo.domCount === 1 &&
+              liveInfo.histCount === 1 &&
+              liveInfo.self === false &&
+              typeof liveInfo.uid === "string" &&
+              liveInfo.uid === aUid,
+            "Live chat appears once on Peer B and preserves Peer A's stable uid",
+            { ...liveInfo, aUid },
+          ),
+        );
+      }
+    },
+  },
+  {
+    id: "sync-chat-catchup",
+    title:
+      "Peer A chats in General before Peer B joins; Peer B catches up missed text via crewChatSync with stable uids and no duplicates",
+    async run(ctx) {
+      const suffix = randomSuffix();
+      const seedA = makeSyncCrewSeed({ layout: "stack", suffix });
+      await applySeedAndReload(ctx.cdpA, seedA, VIEWPORT);
+      const aInfo = await readActiveCrewInfo(ctx.cdpA);
+      const aCrew = aInfo.crew;
+      if (!aCrew) {
+        throw new Error("Peer A crew missing after sync seed");
+      }
+      const aAutoJoined = await waitFor(
+        ctx.cdpA,
+        ACTIVE_CHANNEL_EXPR("General"),
+        5000,
+      );
+      ctx.check(
+        assert(
+          aAutoJoined,
+          "Peer A auto-joined General for catch-up seed",
+          aAutoJoined ? undefined : await peerDiagnostics(ctx.cdpA, ctx.appA, "A"),
+        ),
+      );
+      if (!aAutoJoined) {
+        throw new Error("Peer A did not auto-join General for catch-up");
+      }
+      await waitConnectedPeer(
+        ctx,
+        ctx.cdpA,
+        ctx.appA,
+        "A",
+        "General",
+        25000,
+      );
+
+      // Keep Peer B on the fresh start screen (not in the room) while A chats.
+      await applySeedAny(ctx.cdpB, {}, VIEWPORT);
+      const bFresh = await waitForSelector(ctx.cdpB, ".start-panel", 5000);
+      ctx.check(
+        assert(
+          bFresh,
+          "Peer B is on the fresh start screen while Peer A chats",
+          bFresh ? undefined : await peerState(ctx.cdpB),
+        ),
+      );
+      if (!bFresh) {
+        throw new Error("Peer B start screen did not render for catch-up seed");
+      }
+
+      const messages = [
+        `Catch-up alpha ${suffix}`,
+        `Catch-up beta ${suffix}`,
+        `Catch-up gamma ${suffix}`,
+      ];
+      for (const msg of messages) {
+        await fillInput(
+          ctx.cdpA,
+          '.chat__form input[aria-label="Chat message"]',
+          msg,
+        );
+        const ready = await waitFor(
+          ctx.cdpA,
+          `Boolean(document.querySelector(".chat__send") && !document.querySelector(".chat__send").disabled)`,
+          3000,
+        );
+        if (!ready) {
+          throw new Error(`Peer A composer send button not ready for: ${msg}`);
+        }
+        await clickElement(ctx.cdpA, ".chat__send");
+        const selfSeen = await waitFor(
+          ctx.cdpA,
+          `[...document.querySelectorAll(".chat__msg")].some((el) => (el.textContent || "").includes(${JSON.stringify(msg)}))`,
+          4000,
+        );
+        if (!selfSeen) {
+          throw new Error(`Peer A message did not render locally: ${msg}`);
+        }
+      }
+
+      const aSeededExpr = `(() => {
+        try {
+          const all = JSON.parse(localStorage.getItem("crew.chatHistory.v1") || "{}");
+          const msgs = ${JSON.stringify(messages)};
+          const flat = Object.values(all).flatMap((l) => (Array.isArray(l) ? l : []));
+          return msgs.every((t) => {
+            const hits = flat.filter((e) => e && e.text === t);
+            return hits.length === 1 && typeof hits[0].uid === "string" && hits[0].uid.length > 0;
+          });
+        } catch { return false; }
+      })()`;
+      const aSeeded = await waitFor(ctx.cdpA, aSeededExpr, 5000);
+      ctx.check(
+        assert(
+          aSeeded,
+          "Peer A persisted the 3 messages locally with stable uids before Peer B joins",
+          aSeeded ? undefined : await readStorage(ctx.cdpA, "crew.chatHistory.v1"),
+        ),
+      );
+      if (!aSeeded) {
+        throw new Error("Peer A did not persist the seeded messages");
+      }
+
+      // Now Peer B joins the crew via invite and enters General.
+      const { joined } = await joinPeerBFromStart(ctx, aCrew);
+      const bJoinedGeneral = await joinChannelByName(ctx.cdpB, "General");
+      ctx.check(
+        assert(
+          bJoinedGeneral,
+          "Peer B joined General after Peer A seeded messages",
+          bJoinedGeneral ? undefined : await peerState(ctx.cdpB),
+        ),
+      );
+      if (!bJoinedGeneral) {
+        throw new Error("Peer B did not join General for catch-up");
+      }
+      await waitConnectedPair(ctx, { timeoutMs: 25000, channelName: "General" });
+
+      const bCatchupExpr = `(() => {
+        const msgs = ${JSON.stringify(messages)};
+        const dom = [...document.querySelectorAll(".chat__msg")].map(
+          (el) => (el.textContent || ""),
+        );
+        if (!msgs.every((t) => dom.some((x) => x.includes(t)))) return false;
+        try {
+          const all = JSON.parse(localStorage.getItem("crew.chatHistory.v1") || "{}");
+          const flat = Object.values(all).flatMap((l) => (Array.isArray(l) ? l : []));
+          return msgs.every((t) => {
+            const hits = flat.filter((e) => e && e.text === t);
+            return (
+              hits.length === 1 &&
+              hits[0].self === false &&
+              typeof hits[0].uid === "string" &&
+              hits[0].uid.length > 0
+            );
+          });
+        } catch { return false; }
+      })()`;
+      const catchupStarted = Date.now();
+      const caughtUp = await waitFor(ctx.cdpB, bCatchupExpr, 25000);
+      const catchupElapsedMs = Date.now() - catchupStarted;
+
+      const bCountsInfo = JSON.parse(
+        await ctx.cdpB.eval(
+          `JSON.stringify((() => {
+            const msgs = ${JSON.stringify(messages)};
+            const dom = [...document.querySelectorAll(".chat__msg")].map(
+              (el) => (el.textContent || "").trim(),
+            );
+            let hist = {};
+            try {
+              hist = JSON.parse(localStorage.getItem("crew.chatHistory.v1") || "{}");
+            } catch {}
+            const flat = Object.values(hist).flatMap((l) => (Array.isArray(l) ? l : []));
+            const domCounts = {};
+            const historyCounts = {};
+            for (const m of msgs) {
+              domCounts[m] = dom.filter((x) => x.includes(m)).length;
+              historyCounts[m] = flat.filter((e) => e && e.text === m).length;
+            }
+            return { domCounts, historyCounts };
+          })())`,
+        ),
+      );
+      ctx.check(
+        assert(
+          caughtUp,
+          "Peer B receives all 3 missed messages via crewChatSync catch-up",
+          {
+            caughtUp,
+            elapsedMs: catchupElapsedMs,
+            messages,
+            ...bCountsInfo,
+            peerA: caughtUp
+              ? undefined
+              : await peerDiagnostics(ctx.cdpA, ctx.appA, "A"),
+            peerB: caughtUp
+              ? undefined
+              : await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
+          },
+        ),
+      );
+      ctx.check(
+        assert(
+          messages.every(
+            (m) => bCountsInfo.domCounts[m] === 1 && bCountsInfo.historyCounts[m] === 1,
+          ),
+          "Peer B shows each caught-up message exactly once (DOM + history)",
+          bCountsInfo,
+        ),
+      );
+
+      let uidMatch = false;
+      let uidDetail = null;
+      try {
+        const aHist = await readStorage(ctx.cdpA, "crew.chatHistory.v1");
+        const bHist = await readStorage(ctx.cdpB, "crew.chatHistory.v1");
+        const flat = (h) =>
+          Object.values(h && typeof h === "object" ? h : {}).flatMap((l) =>
+            Array.isArray(l) ? l : [],
+          );
+        const aEntries = flat(aHist);
+        const bEntries = flat(bHist);
+        const pairs = messages.map((m) => ({
+          text: m,
+          a: aEntries.find((e) => e && e.text === m)?.uid ?? null,
+          b: bEntries.find((e) => e && e.text === m)?.uid ?? null,
+        }));
+        uidMatch = pairs.every(
+          (p) =>
+            typeof p.a === "string" &&
+            p.a.length > 0 &&
+            p.a === p.b,
+        );
+        uidDetail = { pairs, peerBJoined: Boolean(joined) };
+      } catch (err) {
+        uidDetail = { error: String(err?.message || err) };
+      }
+      ctx.check(
+        assert(
+          uidMatch,
+          "Caught-up messages preserve Peer A's stable uids",
+          uidDetail,
+        ),
+      );
     },
   },
   {
@@ -1066,79 +1555,7 @@ const SCENARIOS = [
       // Fresh pair with A in Tiles layout so both peers start clean in General.
       await pairFresh(ctx, { layoutA: "tiles" });
 
-      const bDevicesReady = await waitFor(
-        ctx.cdpB,
-        `(() => {
-          try {
-            const raw = localStorage.getItem("crew.videoDevices.v1");
-            if (!raw) return false;
-            const list = JSON.parse(raw);
-            return Array.isArray(list) && list.some((d) => d && d.kind === "videoinput");
-          } catch { return false; }
-        })()`,
-        10000,
-      );
-      const bCamButton = await ctx.cdpB.eval(
-        `JSON.stringify((() => {
-          const btn = document.querySelector('.controls button[aria-label="Camera on"]');
-          return {
-            found: Boolean(btn),
-            disabled: btn ? Boolean(btn.disabled) : null,
-            ariaLabel: btn ? btn.getAttribute("aria-label") : null,
-            devicesRaw: localStorage.getItem("crew.videoDevices.v1"),
-          };
-        })())`,
-      );
-      const bCamInfo = JSON.parse(bCamButton);
-      if (!bDevicesReady || !bCamInfo.found || bCamInfo.disabled) {
-        throw new Error(
-          `Peer B camera control/device not ready: ${JSON.stringify({
-            bDevicesReady,
-            bCamInfo,
-            peerB: await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
-          })}`,
-        );
-      }
-
-      await clickElement(
-        ctx.cdpB,
-        '.controls button[aria-label="Camera on"]',
-      );
-      const camEnabled = await waitFor(
-        ctx.cdpB,
-        `Boolean(document.querySelector('.controls button[aria-label="Camera off"]'))`,
-        12000,
-      );
-      const bCamState = JSON.parse(
-        await ctx.cdpB.eval(
-          `JSON.stringify((() => {
-            const btn = document.querySelector(".controls button[aria-label]");
-            const cam = document.querySelector('.controls button[aria-label="Camera off"]') ||
-              document.querySelector('.controls button[aria-label="Camera on"]');
-            return {
-              camFound: Boolean(cam),
-              camAriaLabel: cam ? cam.getAttribute("aria-label") : null,
-              pressed: cam ? cam.getAttribute("aria-pressed") : null,
-              notice: (document.querySelector(".media-notice")?.textContent || "").trim(),
-            };
-          })())`,
-        ),
-      );
-      ctx.check(
-        assert(camEnabled, "Peer B enabled camera with fake media device", {
-          camEnabled,
-          bCamState,
-          bDevicesReady,
-        }),
-      );
-      if (!camEnabled) {
-        throw new Error(
-          `Peer B camera did not enable: ${JSON.stringify({
-            bCamState,
-            peerB: await peerDiagnostics(ctx.cdpB, ctx.appB, "B"),
-          })}`,
-        );
-      }
+      await enablePeerBCamera(ctx);
 
       const peerTileExpr = `(() => {
         const stage = document.querySelector(".stage");
@@ -1192,19 +1609,150 @@ const SCENARIOS = [
         ),
       );
 
+      // Let the view iframe finish loading before the final screenshot and
+      // geometry snapshot (the frame fades in once ready).
+      const frameReady = await waitFor(
+        ctx.cdpA,
+        `Boolean(document.querySelector(".stage__tiles .stage__tile-frame.stage__tile-frame--ready"))`,
+        6000,
+      );
+      await sleep(450);
       const aMetrics = await readStageMetrics(ctx.cdpA);
       const rows = parseGridRows(aMetrics.gridRows);
+      const tileRectsInfo = JSON.parse(
+        await ctx.cdpA.eval(
+          `JSON.stringify((() => {
+            const grid = document.querySelector(".stage__tiles");
+            const tile = document.querySelector(".stage__tiles .stage__tile");
+            const frame = document.querySelector(".stage__tiles .stage__tile-frame");
+            const gr = grid ? grid.getBoundingClientRect() : null;
+            const tr = tile ? tile.getBoundingClientRect() : null;
+            const fr = frame ? frame.getBoundingClientRect() : null;
+            return {
+              dataTileCount: grid ? grid.getAttribute("data-tile-count") : null,
+              tileChildren: grid ? grid.children.length : 0,
+              frameReady: Boolean(frame && frame.classList.contains("stage__tile-frame--ready")),
+              grid: gr ? { x: gr.x, y: gr.y, width: gr.width, height: gr.height } : null,
+              firstTile: tr ? { x: tr.x, y: tr.y, width: tr.width, height: tr.height } : null,
+              frame: fr ? { x: fr.x, y: fr.y, width: fr.width, height: fr.height } : null,
+            };
+          })())`,
+        ),
+      );
+      const expectedRows = Math.min(Math.max(tileInfo.tileCount, 1), 4);
       ctx.check(
         assert(
-          rows.length === 4 && rows.every((r) => near(r, rows[0], 2)),
-          "Peer A Tiles grid keeps 4 equal row tracks",
+          tileInfo.tileCount === 1 &&
+            expectedRows === 1 &&
+            rows.length === 1 &&
+            near(rows[0], tileRectsInfo.firstTile?.height ?? 0, 2) &&
+            tileRectsInfo.grid &&
+            tileRectsInfo.firstTile &&
+            tileRectsInfo.firstTile.height >=
+              tileRectsInfo.grid.height - 30 &&
+            frameReady &&
+            tileRectsInfo.frameReady &&
+            tileRectsInfo.frame &&
+            tileRectsInfo.frame.height >= tileRectsInfo.grid.height - 30,
+          "Peer A Tiles grid adapts to 1 live tile and fills the stage height",
           {
             gridRows: aMetrics.gridRows,
             parsed: rows,
             tiles: aMetrics.tiles,
+            tileInfo,
+            tileRectsInfo,
+            expectedRows,
+            frameReady,
           },
         ),
       );
+    },
+  },
+  {
+    id: "sync-single-camera-layout",
+    title:
+      "Optional/experimental: a single remote camera fills Peer A's stack stage instead of a short top strip",
+    requiresPeerTiles: true,
+    async run(ctx) {
+      await pairFresh(ctx, { layoutA: "stack" });
+
+      // Let the empty 4-crow backdrop settle before the baseline stage shot.
+      await sleep(1500);
+      const beforeShot = await captureElement(ctx.cdpA, ".stage");
+      if (!beforeShot) {
+        throw new Error("Peer A .stage not found before camera enable");
+      }
+      const beforePath = path.join(
+        ctx.outDir,
+        "sync-single-camera-layout-before-stage.png",
+      );
+      fs.writeFileSync(beforePath, beforeShot.buf);
+
+      await enablePeerBCamera(ctx);
+
+      // Presence video updates arrive asynchronously; poll A's stage until the
+      // remote camera visibly changes it (or time out for diagnostics).
+      const started = Date.now();
+      let afterShot = null;
+      let diff = null;
+      while (Date.now() < started + 25000) {
+        await sleep(700);
+        const shot = await captureElement(ctx.cdpA, ".stage");
+        if (!shot) continue;
+        const d = diffPixelBounds(beforeShot.buf, shot.buf);
+        if (d.sameSize && d.changedPct > 5) {
+          // Let the VDO resize/video settle, then take the final shot.
+          await sleep(1500);
+          const settled = await captureElement(ctx.cdpA, ".stage");
+          if (settled) {
+            afterShot = settled;
+            diff = diffPixelBounds(beforeShot.buf, settled.buf);
+          } else {
+            afterShot = shot;
+            diff = d;
+          }
+          break;
+        }
+        afterShot = shot;
+        diff = d;
+      }
+      const elapsedMs = Date.now() - started;
+      if (!afterShot) {
+        throw new Error("Peer A .stage not found after camera enable");
+      }
+      const afterPath = path.join(
+        ctx.outDir,
+        "sync-single-camera-layout-after-stage.png",
+      );
+      fs.writeFileSync(afterPath, afterShot.buf);
+
+      const green = cameraGreenCoverage(afterShot.buf);
+      ctx.check(
+        assert(
+          Boolean(diff) &&
+            diff.sameSize &&
+            diff.changedPct >= 55 &&
+            green.greenPct >= 45 &&
+            green.bboxHeightPct >= 60 &&
+            green.bboxWidthPct >= 70,
+          "Single remote camera fills most of Peer A's stack stage",
+          {
+            elapsedMs,
+            diff,
+            green,
+            beforeClip: beforeShot.clip,
+            afterClip: afterShot.clip,
+            peerAState: await peerDiagnostics(ctx.cdpA, ctx.appA, "A"),
+          },
+        ),
+      );
+
+      return {
+        artifacts: [
+          path.relative(ROOT, beforePath),
+          path.relative(ROOT, afterPath),
+        ],
+      };
     },
   },
 ];

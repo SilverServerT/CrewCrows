@@ -29,6 +29,11 @@ import {
   parseCrewRoomCatalog,
   type CrewRoomCatalog,
 } from "./roomCatalog";
+import {
+  parseCrewChatSync,
+  type CrewChatSync,
+} from "./chatSync";
+import { isValidChatUid } from "./chatHistory";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -65,6 +70,8 @@ export type VdoChatMessage = {
   /** Sender display name when known (may be ""). */
   from: string;
   time: number;
+  /** Stable cross-peer message id from the crewChat pipe, when present. */
+  uid?: string;
   /** JPEG data URL when the message carries an image. */
   image?: string;
   imageName?: string;
@@ -332,6 +339,11 @@ function layoutThemeCss(layoutId: string | undefined): string {
     // iframe backdrop white here — reverted to opaque guest.)
     (isStack
       ? `#gridlayout{grid-template-rows:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}` +
+        // Live camera tiles are direct .container_holder_video children
+        // (VDO creates none for cam-off peers): drop the fixed 4 rows and
+        // let grid-auto-rows split the stage evenly across 1..N tiles.
+        // No children keeps the 4 fixed crow slots above.
+        `#gridlayout:has(>.container_holder_video){grid-template-rows:none}` +
         `.container_holder_video{height:100%!important}` +
         `.holder{height:100%!important;aspect-ratio:auto!important}` +
         `.holder video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important}`
@@ -367,7 +379,7 @@ export function buildVdoThemeCss(
   // With the camera off, VDO still paints a black disabled self-preview
   // track over the tile; hide it so the slot placeholder crow shows.
   const selfPreviewCss = hideSelfPreview
-    ? "#videosource{display:none!important}"
+    ? "#container,#videosource{display:none!important}"
     : "";
   return themed + (layoutId ? layoutThemeCss(layoutId) : "") + selfPreviewCss;
 }
@@ -1008,6 +1020,8 @@ export type VdoBridgeHandlers = {
   onHotViewing?: (viewing: CrewHotViewing) => void;
   /** A peer published the crew's room catalog (crewRooms pipe). */
   onCrewRooms?: (catalog: CrewRoomCatalog) => void;
+  /** A peer sent a chat catch-up request/reply (crewChatSync pipe). */
+  onChatSync?: (sync: CrewChatSync) => void;
   /** VDO screen-share-state event (active + streamID). */
   onScreenShareState?: (active: boolean, streamID?: string) => void;
 };
@@ -1065,10 +1079,10 @@ export class VdoPeerTracker {
       return;
     }
 
-    // Crew chat over the sendData pipe: { dataReceived: { crewChat: { text, from } } }
+    // Crew chat over the sendData pipe: { dataReceived: { crewChat: { text, from, uid? } } }
     const received = payload.dataReceived as
       | {
-          crewChat?: { text?: unknown; from?: unknown };
+          crewChat?: { text?: unknown; from?: unknown; uid?: unknown };
           crewChatImage?: {
             dataUrl?: unknown;
             from?: unknown;
@@ -1084,6 +1098,7 @@ export class VdoPeerTracker {
           crewHotBuild?: unknown;
           crewHotViewing?: unknown;
           crewRooms?: unknown;
+          crewChatSync?: unknown;
         }
       | undefined;
     if (received?.crewAgentJob !== undefined) {
@@ -1109,6 +1124,11 @@ export class VdoPeerTracker {
     if (received?.crewRooms !== undefined) {
       const catalog = parseCrewRoomCatalog(received.crewRooms);
       if (catalog) this.handlers.onCrewRooms?.(catalog);
+      return;
+    }
+    if (received?.crewChatSync !== undefined) {
+      const sync = parseCrewChatSync(received.crewChatSync);
+      if (sync) this.handlers.onChatSync?.(sync);
       return;
     }
     if (received?.crewHotViewing !== undefined) {
@@ -1164,6 +1184,9 @@ export class VdoPeerTracker {
       received.crewChat.text &&
       received.crewChat.text.length <= 8192
     ) {
+      const uid = isValidChatUid(received.crewChat.uid)
+        ? received.crewChat.uid
+        : undefined;
       this.handlers.onChat?.({
         text: received.crewChat.text,
         from:
@@ -1171,6 +1194,7 @@ export class VdoPeerTracker {
             ? received.crewChat.from.slice(0, 80)
             : "",
         time: Date.now(),
+        ...(uid ? { uid } : {}),
       });
       return;
     }

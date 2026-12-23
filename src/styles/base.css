@@ -152,8 +152,13 @@
 }
 
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.6;
   cursor: not-allowed;
+  background: color-mix(in srgb, var(--bg-elevated) 65%, var(--bg-panel));
+  border-color: color-mix(in srgb, var(--line) 65%, transparent);
+  color: var(--text-dim);
+  filter: none;
+  box-shadow: none;
 }
 
 .btn--primary {

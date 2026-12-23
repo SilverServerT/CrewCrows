@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import type { Crew } from "../lib/crews";
+import type { ChannelUnread } from "../lib/chatRead";
 
 export type SidebarCrewsState = {
   creatingCrew: boolean;
@@ -21,6 +22,8 @@ type Props = {
   crews: Crew[];
   activeCrewId: string;
   activeCrew: Crew | null;
+  /** Aggregate unread count + mention count per crew id (non-active tiles). */
+  crewUnread?: Record<string, ChannelUnread>;
   onSwitchCrew: (crewId: string) => void;
   state: SidebarCrewsState;
 };
@@ -29,6 +32,7 @@ export function SidebarCrews({
   crews,
   activeCrewId,
   activeCrew,
+  crewUnread,
   onSwitchCrew,
   state,
 }: Props) {
@@ -80,21 +84,55 @@ export function SidebarCrews({
         >
           <span aria-hidden>+</span>
         </button>
-        {crews.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={`crew-tile${c.id === activeCrewId ? " crew-tile--active" : ""}`}
-            onClick={() => onSwitchCrew(c.id)}
-            aria-current={c.id === activeCrewId ? "true" : undefined}
-            aria-label={c.name}
-            title={c.id === activeCrewId ? `${c.name} (current)` : `Switch to ${c.name}`}
-          >
-            <span aria-hidden>
-              {c.name.trim().charAt(0).toUpperCase() || "C"}
-            </span>
-          </button>
-        ))}
+        {crews.map((c) => {
+          const isActive = c.id === activeCrewId;
+          const unread = crewUnread?.[c.id];
+          const unreadCount =
+            !isActive && unread && unread.count > 0 ? unread.count : 0;
+          const mentionCount =
+            unreadCount > 0 && unread && unread.mentions > 0
+              ? unread.mentions
+              : 0;
+          const unreadAria =
+            unreadCount > 0
+              ? `, ${unreadCount} unread message${unreadCount === 1 ? "" : "s"}${
+                  mentionCount > 0
+                    ? `, ${mentionCount} mention${mentionCount === 1 ? "" : "s"}`
+                    : ""
+                }`
+              : "";
+          return (
+            <button
+              key={c.id}
+              type="button"
+              className={`crew-tile${isActive ? " crew-tile--active" : ""}`}
+              onClick={() => onSwitchCrew(c.id)}
+              aria-current={isActive ? "true" : undefined}
+              aria-label={`${c.name}${unreadAria}`}
+              title={
+                isActive
+                  ? `${c.name} (current)`
+                  : `Switch to ${c.name}${unreadAria}`
+              }
+            >
+              <span aria-hidden>
+                {c.name.trim().charAt(0).toUpperCase() || "C"}
+              </span>
+              {unreadCount > 0 ? (
+                <span
+                  className={`crew-tile__unread${mentionCount > 0 ? " crew-tile__mention" : ""}`}
+                  aria-hidden="true"
+                >
+                  {mentionCount > 0
+                    ? "@"
+                    : unreadCount > 99
+                      ? "99+"
+                      : unreadCount}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
         {activeCrew ? (
           <button
             type="button"

@@ -112,6 +112,12 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     ? tileSlots.findIndex((slot) => isScreenShareLabel(slot.label))
     : -1;
   const hasScreenTile = firstScreenIndex >= 0;
+  // In stack mode the parent backdrop only belongs when no live video tile
+  // exists; a single remote camera must not stay hidden behind the 4-crow
+  // overlay while the fixed-slot backdrop condition is still true.
+  const hasLiveVideoTile = tileSlots.some(
+    (slot) => slot.videoOn && slot.present,
+  );
   return (
     <section className={`stage${tilesActive ? " stage--tiles" : ""}`}>
       {!channel || !iframeSrc ? (
@@ -172,6 +178,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           />
           <div
             className={`stage__tiles${hasScreenTile ? " stage__tiles--has-screen" : ""}`}
+            data-tile-count={tileSlots.length > 0 ? String(tileSlots.length) : undefined}
             aria-label="Camera tiles"
           >
             {tileSlots.map((slot, i) => (
@@ -213,7 +220,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
           />
           {/* Backdrop always behind the (transparent) guest: empty
               slots/rows reveal the crow bands; tiles cover their own. */}
-          {showSlotsBg && !popped ? (
+          {showSlotsBg && !popped && !hasLiveVideoTile ? (
             <img
               className="stage__slots-bg"
               src={bgSrc}

@@ -1,5 +1,8 @@
 export type ChannelMode = "video" | "voice" | "idle" | "code";
 
+/** One-click room presets that can be persisted on a channel. */
+export type ChannelPreset = "game-night" | "watch-party" | "build-room";
+
 export type RoomProject = {
   repoUrl?: string;
   defaultBranch?: string;
@@ -13,6 +16,8 @@ export type Channel = {
   id: string;
   name: string;
   mode: ChannelMode;
+  /** Optional one-click preset the room was created from (additive). */
+  preset?: ChannelPreset;
   project?: RoomProject;
 };
 
@@ -20,7 +25,6 @@ export function parseChannels(raw: string | undefined): Channel[] {
   const fallback: Channel[] = [
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
-    { id: "voice", name: "Voice", mode: "voice" },
     { id: "afk", name: "AFK", mode: "idle" },
   ];
 

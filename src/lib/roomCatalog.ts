@@ -1,10 +1,17 @@
-import type { Channel, ChannelMode, RoomProject } from "../config";
+import type {
+  Channel,
+  ChannelMode,
+  ChannelPreset,
+  RoomProject,
+} from "../config";
 import { parseRoomProject } from "./roomProject";
+import { isChannelPreset } from "./roomPresets";
 
 export type RoomCatalogEntry = {
   id: string;
   name: string;
   mode: ChannelMode;
+  preset?: ChannelPreset;
   project?: RoomProject;
 };
 
@@ -42,10 +49,12 @@ function parseRoomEntry(value: unknown): RoomCatalogEntry | null {
   if (!name || name.length > ROOM_NAME_MAX_LENGTH) return null;
   if (!isChannelMode(e.mode)) return null;
   const project = parseRoomProject(e.project);
+  const preset = isChannelPreset(e.preset) ? e.preset : undefined;
   return {
     id,
     name,
     mode: e.mode,
+    ...(preset ? { preset } : {}),
     ...(project ? { project } : {}),
   };
 }
@@ -184,6 +193,7 @@ export function mergeRoomCatalog(
       id: room.id,
       name: room.name,
       mode: room.mode,
+      ...(room.preset ? { preset: room.preset } : {}),
       ...(room.project ? { project: room.project } : {}),
     });
     changed = true;

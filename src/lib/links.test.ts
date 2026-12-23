@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { tokenizeMessageLinks } from "./links";
+import {
+  isSafeLinkHref,
+  LINK_DISPLAY_MAX_LENGTH,
+  shortenLinkText,
+  tokenizeMessageLinks,
+} from "./links";
 
 describe("tokenizeMessageLinks", () => {
   it("returns plain text untouched when there are no links", () => {
@@ -72,5 +77,46 @@ describe("tokenizeMessageLinks", () => {
       (c) => c.type === "link",
     );
     expect(links).toHaveLength(2);
+  });
+});
+
+describe("shortenLinkText", () => {
+  it("leaves short links and ordinary text untouched", () => {
+    const short = "https://vdo.ninja/?room=abc";
+    expect(shortenLinkText(short)).toBe(short);
+    expect(shortenLinkText("www.example.com/docs")).toBe("www.example.com/docs");
+  });
+
+  it("leaves a link exactly at the threshold unchanged", () => {
+    const atLimit = "https://example.com/" + "a".repeat(LINK_DISPLAY_MAX_LENGTH - 20);
+    expect(atLimit).toHaveLength(LINK_DISPLAY_MAX_LENGTH);
+    expect(shortenLinkText(atLimit)).toBe(atLimit);
+  });
+
+  it("shortens long URLs with a middle ellipsis and keeps start/end", () => {
+    const long = "https://example.com/" + "a".repeat(400);
+    const shown = shortenLinkText(long);
+    expect(shown.length).toBe(LINK_DISPLAY_MAX_LENGTH);
+    expect(shown).toContain("…");
+    expect(shown.startsWith("https://example.com/")).toBe(true);
+    expect(shown.endsWith("a")).toBe(true);
+    expect(shown).not.toBe(long);
+  });
+
+  it("respects a custom maximum length", () => {
+    const shown = shortenLinkText("https://example.com/abcdefghijklmnop", 20);
+    expect(shown.length).toBeLessThanOrEqual(20);
+    expect(shown).toContain("…");
+    expect(shown.startsWith("https://")).toBe(true);
+    expect(shown.endsWith("op")).toBe(true);
+  });
+
+  it("never turns a non-http(s)/mailto target into a safe link", () => {
+    expect(isSafeLinkHref("https://example.com/x")).toBe(true);
+    expect(isSafeLinkHref("http://example.com/x")).toBe(true);
+    expect(isSafeLinkHref("mailto:sam@example.com")).toBe(true);
+    expect(isSafeLinkHref("javascript:alert(1)")).toBe(false);
+    expect(isSafeLinkHref("data:text/html,hi")).toBe(false);
+    expect(isSafeLinkHref("file:///etc/passwd")).toBe(false);
   });
 });

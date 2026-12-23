@@ -181,6 +181,96 @@ describe("connection template catalog", () => {
     expect(templateById("github-mcp")?.summary).toContain("Issues");
   });
 
+  it("offers safe official key-page links for providers that need a key", () => {
+    const expected: Record<string, string> = {
+      openai: "https://platform.openai.com/api-keys",
+      groq: "https://console.groq.com/keys",
+      openrouter: "https://openrouter.ai/keys",
+      together: "https://api.together.xyz/settings/api-keys",
+      gemini: "https://aistudio.google.com/apikey",
+      mistral: "https://console.mistral.ai/api-keys",
+      "cloudflare-ai": "https://dash.cloudflare.com/profile/api-tokens",
+      "gemini-image": "https://aistudio.google.com/apikey",
+      "cloudflare-image": "https://dash.cloudflare.com/profile/api-tokens",
+      elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
+      anthropic: "https://console.anthropic.com/settings/keys",
+      "github-mcp": "https://github.com/settings/personal-access-tokens/new",
+    };
+    const validateUrl = (url: string, id: string) => {
+      expect(url, id).toMatch(/^https:\/\/[^\s]+$/);
+      expect(url.length, id).toBeLessThanOrEqual(200);
+      const parsed = new URL(url);
+      expect(parsed.protocol, id).toBe("https:");
+      expect(parsed.username, id).toBe("");
+      expect(parsed.password, id).toBe("");
+      // The only allowed query is GitHub's documented classic-token prefill
+      // (scopes + description); never credentials or secrets.
+      const isGithubClassicPrefill =
+        id === "github-mcp" && url.startsWith("https://github.com/settings/tokens/new?");
+      if (isGithubClassicPrefill) {
+        expect(parsed.searchParams.get("scopes")).toBe(
+          "repo,read:org,read:user",
+        );
+        expect(parsed.searchParams.get("description")).toBe("CrewCrows MCP");
+        expect([...parsed.searchParams.keys()].sort()).toEqual([
+          "description",
+          "scopes",
+        ]);
+      } else {
+        expect(parsed.search, url).toBe("");
+      }
+    };
+    for (const t of CONNECTION_TEMPLATES) {
+      const needsKey = t.auth.type === "bearer" || t.auth.type === "apiKey";
+      if (needsKey) {
+        expect(t.keyUrl, t.id).toBeTruthy();
+      } else {
+        expect(t.keyUrl, t.id).toBeUndefined();
+        expect(t.keyLinks, t.id).toBeUndefined();
+      }
+      if (t.keyUrlLabel !== undefined) {
+        expect(t.keyUrl, t.id).toBeTruthy();
+        expect(t.keyUrlLabel.trim(), t.id).not.toBe("");
+      }
+      if (t.id !== "github-mcp") {
+        expect(t.keyLinks, t.id).toBeUndefined();
+      }
+      const links = [
+        ...(t.keyUrl
+          ? [{ label: t.keyUrlLabel ?? "Open API key page ↗", url: t.keyUrl }]
+          : []),
+        ...(t.keyLinks ?? []),
+      ];
+      for (const link of links) {
+        expect(link.label.trim(), `${t.id} label`).not.toBe("");
+        validateUrl(link.url, t.id);
+      }
+      for (const extra of t.keyLinks ?? []) {
+        if (extra.note !== undefined) {
+          expect(extra.note.trim(), `${t.id} link note`).not.toBe("");
+        }
+      }
+    }
+    for (const [id, url] of Object.entries(expected)) {
+      expect(templateById(id)?.keyUrl, id).toBe(url);
+    }
+    const github = templateById("github-mcp")!;
+    expect(github.keyUrlLabel).toContain("fine-grained");
+    expect(github.keyUrlLabel).toContain("repo-scoped");
+    expect(github.keyLinks).toHaveLength(1);
+    const classic = github.keyLinks![0];
+    expect(classic.url).toBe(
+      "https://github.com/settings/tokens/new?scopes=repo,read:org,read:user&description=CrewCrows%20MCP",
+    );
+    expect(classic.label).toMatch(/classic/i);
+    expect(classic.label).toMatch(/broad account access/i);
+    expect(classic.note).toMatch(/all your repositories/i);
+    expect(github.hint).toMatch(/fine-grained/i);
+    expect(github.hint).toMatch(/select repositories/i);
+    expect(github.hint).toMatch(/never stores git credentials/i);
+    expect(github.hint).toMatch(/git\/SSH/i);
+  });
+
   it("templateById resolves known ids and nulls unknowns", () => {
     expect(templateById("ollama")?.label).toBe("Ollama");
     expect(templateById("nope")).toBeNull();

@@ -114,6 +114,10 @@
   line-height: 1.4;
 }
 .agents-room__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
   margin: 0;
   padding: 0.65rem 0.75rem;
   border: 1px dashed var(--line);
@@ -121,6 +125,14 @@
   color: var(--text-dim);
   font-size: 0.8rem;
   line-height: 1.4;
+}
+.agents-room__empty-text {
+  margin: 0;
+}
+.agents-room__empty-btn {
+  width: auto;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.78rem;
 }
 .agents-room__list {
   display: flex;

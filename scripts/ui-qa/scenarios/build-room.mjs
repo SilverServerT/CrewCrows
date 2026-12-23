@@ -33,18 +33,31 @@ function seedCodeRoom(extra = {}, project = SEEDED_PROJECT) {
   return seedState({ ...extra, channels });
 }
 
-async function ensureProjectDetailsOpen(ctx) {
-  const open = await ctx.evaluate(
-    `Boolean(document.querySelector(".codepanel__project")?.hasAttribute("open"))`,
+async function openMainTab(ctx, tab) {
+  await ctx.click(`.codepanel__main-tab[data-tab="${tab}"]`);
+  const ok = await ctx.waitFor(
+    `document.querySelector('.codepanel__main-tab[data-tab="${tab}"]')?.getAttribute("aria-selected") === "true"`,
+    3000,
   );
-  if (!open) {
-    await ctx.click(".codepanel__project summary");
-    await ctx.waitFor(
-      `Boolean(document.querySelector(".codepanel__project")?.hasAttribute("open"))`,
+  if (!ok) throw new Error(`main tab did not activate: ${tab}`);
+}
+
+async function ensureProjectEditOpen(ctx) {
+  await openMainTab(ctx, "project");
+  const hasForm = await ctx.evaluate(
+    `Boolean(document.querySelector(".codepanel__project form"))`,
+  );
+  if (!hasForm) {
+    const editVisible = await ctx.waitForSelector(".codepanel__project-edit", 3000);
+    if (!editVisible) throw new Error("Edit project button not found");
+    await ctx.click(".codepanel__project-edit");
+    const opened = await ctx.waitFor(
+      `Boolean(document.querySelector(".codepanel__project form"))`,
       3000,
     );
+    if (!opened) throw new Error("project form did not open");
   }
-  return open;
+  return hasForm;
 }
 
 function readCrew(crews, crewId = "qa-crew") {
@@ -86,9 +99,19 @@ export default [
         width: 1440,
         height: 900,
       });
-      await ensureProjectDetailsOpen(ctx);
+      const defaultTab = await ctx.evaluate(
+        `document.querySelector(".codepanel__main-tab[aria-selected='true']")?.getAttribute("data-tab") || null`,
+      );
+      await ensureProjectEditOpen(ctx);
 
       const checks = [];
+      checks.push(
+        assert(
+          defaultTab === "preview",
+          "seeded build room defaults to Preview tab",
+          { defaultTab },
+        ),
+      );
 
       // Invalid repo URL must show an error and leave stored project untouched.
       await ctx.fill(
@@ -150,6 +173,12 @@ export default [
         4000,
       );
       const saved = devProject(await ctx.readStorage("crew.crews.v1"));
+      const summaryAfterSave = await ctx.evaluate(
+        `(document.querySelector(".codepanel__project-summary")?.textContent || "").replace(/\\s+/g, " ").trim()`,
+      );
+      const formAfterSave = await ctx.evaluate(
+        `Boolean(document.querySelector(".codepanel__project form"))`,
+      );
       const errorAfterSave = await ctx.evaluate(
         `Boolean(document.querySelector(".codepanel__project .codepanel__error"))`,
       );
@@ -169,13 +198,51 @@ export default [
       );
       checks.push(
         assert(
-          !errorAfterSave,
-          "validation error clears after valid save",
-          { errorVisible: errorAfterSave },
+          !errorAfterSave && !formAfterSave &&
+            summaryAfterSave.includes("https://github.com/example/other-app") &&
+            summaryAfterSave.includes("node build.mjs"),
+          "valid save collapses form into updated project summary",
+          { errorVisible: errorAfterSave, formAfterSave, summaryAfterSave },
         ),
       );
 
-      // Agent access checkboxes: read -> read+write -> removed.
+      // Agent tab: styled ask controls + access checkboxes read -> read+write -> removed.
+      await openMainTab(ctx, "agent");
+      const askStyling = JSON.parse(
+        await ctx.evaluate(
+          `JSON.stringify((() => {
+            const pick = (el) => {
+              if (!el) return null;
+              const cs = getComputedStyle(el);
+              return {
+                bg: cs.backgroundColor,
+                border: cs.borderTopWidth,
+                radius: parseFloat(cs.borderRadius),
+                font: cs.fontFamily,
+              };
+            };
+            return {
+              select: pick(document.querySelector(".codepanel__ask select")),
+              textarea: pick(document.querySelector(".codepanel__ask textarea")),
+            };
+          })())`,
+        ),
+      );
+      checks.push(
+        assert(
+          askStyling.select &&
+            askStyling.textarea &&
+            askStyling.select.bg !== "rgba(0, 0, 0, 0)" &&
+            askStyling.textarea.bg !== "rgba(0, 0, 0, 0)" &&
+            askStyling.select.border !== "0px" &&
+            askStyling.textarea.border !== "0px" &&
+            askStyling.select.radius >= 8 &&
+            askStyling.textarea.radius >= 8,
+          "Agent tab select and textarea use app field styling",
+          askStyling,
+        ),
+      );
+
       await ctx.click(".codepanel__access input[type=checkbox]", 0);
       await ctx.waitFor(
         `(() => {
@@ -245,7 +312,8 @@ export default [
         ),
       );
 
-      // Layout: form stays inside the panel, no horizontal overflow.
+      // Layout: project form stays inside the panel, no horizontal overflow.
+      await ensureProjectEditOpen(ctx);
       const geo = await readProjectGeometry(ctx);
       const m = await ctx.stageMetrics();
       checks.push(
@@ -270,6 +338,211 @@ export default [
         ),
       );
 
+      return { checks };
+    },
+  },
+  {
+    id: "build-room-join-project-1440x900",
+    title:
+      "Unbound member sees Join this project card with GitHub links, invite copy, and skip/connect persistence",
+    async run(ctx) {
+      // Guarantee this room is unbound in the isolated profile.
+      const userData = path.join(ctx.home, ".config", "crewcrows");
+      try {
+        fs.rmSync(path.join(userData, "projectbinds.json"), { force: true });
+      } catch {}
+      const project = {
+        repoUrl: "https://github.com/example/team-project",
+        defaultBranch: "main",
+        buildCommand: "npm run build",
+        outputDir: "dist",
+        verifyCommand: "npm test",
+        updatedAt: 1760000000000,
+      };
+      await ctx.seed(
+        seedCodeRoom({ lastChannel: "dev", layout: "stack" }, project),
+        { width: 1440, height: 900 },
+      );
+      const panelPresent = await ctx.waitForSelector(".codepanel", 4000);
+      await openMainTab(ctx, "project");
+      const joinVisible = await ctx.waitForSelector(".codepanel__join", 4000);
+      const join = JSON.parse(
+        await ctx.evaluate(
+          `JSON.stringify((() => {
+            const card = document.querySelector(".codepanel__join");
+            if (!card) return null;
+            const buttons = [...card.querySelectorAll("button")].map((b) => ({
+              text: (b.textContent || "").replace(/\\s+/g, " ").trim(),
+              disabled: Boolean(b.disabled),
+            }));
+            const links = [...card.querySelectorAll("a")].map((a) => ({
+              text: (a.textContent || "").replace(/\\s+/g, " ").trim(),
+              href: a.getAttribute("href"),
+              target: a.getAttribute("target"),
+              rel: a.getAttribute("rel") || "",
+            }));
+            const r = card.getBoundingClientRect();
+            const panel = document.querySelector(".codepanel").getBoundingClientRect();
+            return {
+              text: (card.textContent || "").replace(/\\s+/g, " ").trim(),
+              urlText: (card.querySelector(".codepanel__join-url")?.textContent || "").trim(),
+              buttons,
+              links,
+              insidePanel: r.left >= panel.left - 1 && r.right <= panel.right + 1,
+              presence: Boolean(document.querySelector(".codepanel__presence")),
+              repoRowText: (document.querySelector(".codepanel__repo")?.textContent || "").replace(/\\s+/g, " ").trim(),
+            };
+          })())`,
+        ),
+      );
+
+      const hasButton = (label) =>
+        Boolean(join?.buttons.some((b) => b.text.includes(label)));
+      const repoLink = join?.links.find((l) =>
+        /Open on GitHub/.test(l.text),
+      );
+      const accessLink = join?.links.find((l) =>
+        /Manage collaborators on GitHub/.test(l.text),
+      );
+      const checks = [];
+      checks.push(
+        assert(
+          panelPresent &&
+            joinVisible &&
+            join &&
+            join.urlText === project.repoUrl &&
+            join.text.includes("Join this project"),
+          "unbound member sees Join this project card with repo URL",
+          { panelPresent, joinVisible, join },
+        ),
+      );
+      checks.push(
+        assert(
+          hasButton("Clone repo…") &&
+            hasButton("Use existing folder…") &&
+            hasButton("Skip — just here for chat & audio") &&
+            hasButton("Copy crew invite") &&
+            !join.buttons.find((b) => b.text.includes("Clone repo…"))?.disabled,
+          "Join card shows clone, existing folder, skip, and invite controls",
+          { buttons: join?.buttons },
+        ),
+      );
+      checks.push(
+        assert(
+          repoLink &&
+            repoLink.href === "https://github.com/example/team-project" &&
+            repoLink.target === "_blank" &&
+            /noopener/.test(repoLink.rel) &&
+            /noreferrer/.test(repoLink.rel),
+          "Open on GitHub link is safe external https with target/rel",
+          repoLink,
+        ),
+      );
+      checks.push(
+        assert(
+          accessLink &&
+            accessLink.href ===
+              "https://github.com/example/team-project/settings/access" &&
+            accessLink.target === "_blank" &&
+            /noopener/.test(accessLink.rel) &&
+            /noreferrer/.test(accessLink.rel),
+          "GitHub collaborators helper links to repo settings/access safely",
+          accessLink,
+        ),
+      );
+      checks.push(
+        assert(
+          join &&
+            /CrewCrows never stores git credentials/.test(join.text) &&
+            /They join the crew, open this room, clone\/bind the repo/.test(
+              join.text,
+            ) &&
+            join.presence &&
+            /No local repo bound on this device/.test(join.repoRowText),
+          "Join card keeps presence/repo row and shows access + invite guidance",
+          join && { presence: join.presence, repoRow: join.repoRowText },
+        ),
+      );
+
+      // Copy crew invite: button label switches to Copied! briefly.
+      await ctx.click(".codepanel__join-copy");
+      const copied = await ctx.waitFor(
+        `(document.querySelector(".codepanel__join-copy")?.textContent || "").includes("Copied!")`,
+        2500,
+      );
+      checks.push(
+        assert(copied, "Copy crew invite shows brief Copied! state", { copied }),
+      );
+
+      // Skip hides the card for this room on this device and persists.
+      await ctx.clickByText(
+        ".codepanel__join button",
+        "Skip — just here for chat & audio",
+      );
+      const skipped = await ctx.waitFor(
+        `!document.querySelector(".codepanel__join") && Boolean(document.querySelector(".codepanel__connect-repo"))`,
+        3000,
+      );
+      const skipMap = await ctx.readStorage("crew.projectJoinSkip.v1");
+      const skipNotice = await ctx.evaluate(
+        `(document.querySelector(".codepanel__join-skip")?.textContent || "").replace(/\\s+/g, " ").trim()`,
+      );
+      checks.push(
+        assert(
+          skipped &&
+            skipMap &&
+            skipMap["qa-crew:dev"] === true &&
+            /No local repo bound — chat and audio still work\./.test(
+              skipNotice,
+            ) &&
+            /Connect repo/.test(skipNotice),
+          "Skip hides Join card, persists crew.projectJoinSkip.v1, and shows subtle notice",
+          { skipped, skipMap, skipNotice },
+        ),
+      );
+
+      // Connect repo clears the skip flag and reopens the Join card.
+      await ctx.click(".codepanel__connect-repo");
+      const reopened = await ctx.waitFor(
+        `Boolean(document.querySelector(".codepanel__join")) && !document.querySelector(".codepanel__join-skip")`,
+        3000,
+      );
+      const skipAfter = await ctx.readStorage("crew.projectJoinSkip.v1");
+      checks.push(
+        assert(
+          reopened &&
+            (!skipAfter ||
+              skipAfter["qa-crew:dev"] === undefined ||
+              skipAfter["qa-crew:dev"] === false),
+          "Connect repo reopens Join card and clears room skip flag",
+          { reopened, skipAfter },
+        ),
+      );
+
+      const geo = JSON.parse(
+        await ctx.evaluate(
+          `JSON.stringify((() => {
+            const card = document.querySelector(".codepanel__join");
+            const panel = document.querySelector(".codepanel");
+            if (!card || !panel) return null;
+            const r = card.getBoundingClientRect();
+            const p = panel.getBoundingClientRect();
+            return {
+              insidePanel: r.left >= p.left - 1 && r.right <= p.right + 1,
+              cardWidth: r.width,
+              panelWidth: p.width,
+            };
+          })())`,
+        ),
+      );
+      const m = await ctx.stageMetrics();
+      checks.push(
+        assert(
+          geo && geo.insidePanel && m.doc.scrollWidth <= m.viewport.width + 1,
+          "Join card stays inside CodePanel with no horizontal overflow",
+          { geo, doc: m.doc, viewport: m.viewport },
+        ),
+      );
       return { checks };
     },
   },
@@ -342,11 +615,11 @@ export default [
         });
 
         await ctx.seed(seed, { width: 1440, height: 900 });
-        await ensureProjectDetailsOpen(ctx);
+        await openMainTab(ctx, "build");
 
         const enabled = await ctx.waitFor(
           `(() => {
-            const btn = [...document.querySelectorAll(".codepanel__project button")]
+            const btn = [...document.querySelectorAll(".codepanel__buildrow button")]
               .find((b) => (b.textContent || "").includes("Build & publish"));
             return Boolean(btn && !btn.disabled);
           })()`,
@@ -355,7 +628,7 @@ export default [
         if (!enabled) {
           const diag = await ctx.evaluate(
             `JSON.stringify((() => {
-              const btn = [...document.querySelectorAll(".codepanel__project button")]
+              const btn = [...document.querySelectorAll(".codepanel__buildrow button")]
                 .find((b) => (b.textContent || "").includes("Build & publish"));
               return {
                 found: Boolean(btn),
@@ -369,7 +642,7 @@ export default [
         }
 
         await ctx.clickByText(
-          ".codepanel__project button",
+          ".codepanel__buildrow button",
           "Build & publish",
         );
 
@@ -397,27 +670,46 @@ export default [
           ),
         );
 
-        // Wait for UI: hotload watching + own tab + chat card.
-        const uiReady = await ctx.waitFor(
+        // Wait for Build tab UI: hotload watching + chat card + persisted entry.
+        const buildReady = await ctx.waitFor(
           `(() => {
             const hotrows = [...document.querySelectorAll(".codepanel__hotrow")]
               .map((el) => el.textContent || "").join(" ");
-            const tabs = [...document.querySelectorAll(".codepanel__tab")]
-              .map((el) => el.textContent || "").join(" ");
             const cards = [...document.querySelectorAll(".chat__hotcard")];
             return /watching/i.test(hotrows) &&
-              /Mine · build/.test(tabs) &&
               cards.length > 0 &&
               localStorage.getItem("crew.chatHistory.v1")?.includes("hotBuild");
           })()`,
           10000,
         );
 
-        const dom = JSON.parse(
+        const buildDom = JSON.parse(
           await ctx.evaluate(
             `JSON.stringify((() => {
               const hotrows = [...document.querySelectorAll(".codepanel__hotrow")]
                 .map((el) => (el.textContent || "").replace(/\\s+/g, " ").trim());
+              const errors = [...document.querySelectorAll(".codepanel__error")]
+                .map((el) => (el.textContent || "").trim())
+                .filter(Boolean);
+              return { hotrows, errors };
+            })())`,
+          ),
+        );
+
+        // Switch to Preview tab for hotload tab strip + sandboxed frame.
+        await openMainTab(ctx, "preview");
+        const previewReady = await ctx.waitFor(
+          `(() => {
+            const tabs = [...document.querySelectorAll(".codepanel__tab")]
+              .map((el) => el.textContent || "").join(" ");
+            return /Mine · build/.test(tabs) &&
+              Boolean(document.querySelector(".codepanel__frame"));
+          })()`,
+          10000,
+        );
+        const previewDom = JSON.parse(
+          await ctx.evaluate(
+            `JSON.stringify((() => {
               const tabs = [...document.querySelectorAll(".codepanel__tab")].map((el) => ({
                 text: (el.textContent || "").replace(/\\s+/g, " ").trim(),
                 selected: el.getAttribute("aria-selected") === "true",
@@ -429,13 +721,26 @@ export default [
                 build: el.getAttribute("data-hot-build"),
                 text: (el.textContent || "").replace(/\\s+/g, " ").trim(),
               }));
-              const errors = [...document.querySelectorAll(".codepanel__project .codepanel__error")]
+              const errors = [...document.querySelectorAll(".codepanel__error")]
                 .map((el) => (el.textContent || "").trim())
                 .filter(Boolean);
-              return { hotrows, tabs, cards, errors };
+              return {
+                tabs,
+                cards,
+                errors,
+                frame: Boolean(document.querySelector(".codepanel__frame")),
+              };
             })())`,
           ),
         );
+        const uiReady = buildReady && previewReady;
+        const dom = {
+          hotrows: buildDom.hotrows,
+          tabs: previewDom.tabs,
+          cards: previewDom.cards,
+          errors: [...buildDom.errors, ...previewDom.errors],
+          frame: previewDom.frame,
+        };
 
         checks.push(
           assert(
@@ -454,8 +759,15 @@ export default [
                 /Mine · build/.test(t.text) &&
                 (t.selected || t.active || /current/.test(t.text)),
             ),
-            "CodePanel shows active Mine · build hotload tab",
-            { uiReady, tabs: dom.tabs },
+            "CodePanel shows active Mine · build hotload tab in Preview",
+            { uiReady, tabs: dom.tabs, frame: dom.frame },
+          ),
+        );
+        checks.push(
+          assert(
+            dom.frame,
+            "Preview tab renders sandboxed hotload iframe",
+            { frame: dom.frame },
           ),
         );
         checks.push(

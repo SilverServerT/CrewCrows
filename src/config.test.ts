@@ -49,10 +49,14 @@ describe("parseChannels", () => {
     expect(parseChannels("a:A:video,a:A2:voice").length).toBe(1);
   });
 
-  it("falls back when nothing parses", () => {
+  it("falls back to the three default rooms when nothing parses", () => {
     const fallback = parseChannels(",,,");
-    expect(fallback.length).toBeGreaterThan(0);
-    expect(fallback[0]?.id).toBe("general");
+    expect(fallback).toEqual([
+      { id: "general", name: "General", mode: "video" },
+      { id: "hangout", name: "Hangout", mode: "video" },
+      { id: "afk", name: "AFK", mode: "idle" },
+    ]);
+    expect(fallback.some((c) => c.id === "voice")).toBe(false);
     expect(parseChannels(undefined)).toEqual(fallback);
     expect(parseChannels("")).toEqual(fallback);
   });

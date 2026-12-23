@@ -200,24 +200,63 @@ export default [
   {
     id: "code-room-1440x900",
     title:
-      "Build room panel renders project config and keeps layout inside viewport",
+      "Build room panel renders tabs, saved project summary, and keeps layout inside viewport",
     async run(ctx) {
       await ctx.seed(seedWithCodeRoom({ lastChannel: "dev" }), {
         width: 1440,
         height: 900,
       });
+      const tabs = JSON.parse(
+        await ctx.evaluate(
+          `JSON.stringify([...document.querySelectorAll(".codepanel__main-tab")].map((el) => ({
+            tab: el.getAttribute("data-tab"),
+            label: (el.textContent || "").trim(),
+            selected: el.getAttribute("aria-selected") === "true",
+          })))`,
+        ),
+      );
+      const defaultSelected = tabs.find((t) => t.selected)?.tab ?? null;
+
+      await ctx.click('.codepanel__main-tab[data-tab="project"]');
+      await ctx.waitForSelector(".codepanel__project-summary", 3000);
+      const summaryText = await ctx.evaluate(
+        `(document.querySelector(".codepanel__project-summary")?.textContent || "").replace(/\\s+/g, " ").trim()`,
+      );
+      await ctx.click(".codepanel__project-edit");
+      await ctx.waitForSelector(".codepanel__project form", 3000);
+      const projectValues = JSON.parse(
+        await ctx.evaluate(
+          `JSON.stringify([...document.querySelectorAll(".codepanel__project form input")].map((el) => el.value))`,
+        ),
+      );
       const m = await ctx.stageMetrics();
       return {
         checks: [
           assert(m.codepanel, "code panel rendered", m.codepanel),
-          assert(m.codepanelProject, "build room project form present"),
           assert(
-            m.projectValues.length === 5 &&
-              m.projectValues[0] === "https://github.com/example/sample-app" &&
-              m.projectValues[2] === "npm run build" &&
-              m.projectValues[3] === "dist",
-            "project form reflects saved room config",
-            m.projectValues,
+            tabs.length === 4 &&
+              tabs.map((t) => t.label).join("|") ===
+                "Project|Build|Agent|Preview" &&
+              defaultSelected === "preview",
+            "build room tabs render and default to Preview when a project exists",
+            { tabs, defaultSelected },
+          ),
+          assert(
+            summaryText.includes("https://github.com/example/sample-app") &&
+              summaryText.includes("main") &&
+              summaryText.includes("npm run build") &&
+              summaryText.includes("dist") &&
+              summaryText.includes("npm test"),
+            "Project tab shows compact saved project summary",
+            summaryText,
+          ),
+          assert(
+            projectValues.length === 5 &&
+              projectValues[0] === "https://github.com/example/sample-app" &&
+              projectValues[2] === "npm run build" &&
+              projectValues[3] === "dist",
+            "Edit project opens form with saved room config",
+            projectValues,
           ),
           assert(
             m.codepanel &&

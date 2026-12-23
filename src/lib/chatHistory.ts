@@ -35,10 +35,26 @@ export type ChatEntry = {
   hotBuild?: HotBuildCard;
   /** AI agent attribution: `from` is the owner name, this is the agent. */
   agent?: ChatAgentMeta;
+  /** Globally unique stable message id used for cross-device catch-up dedupe. */
+  uid?: string;
+  /** True for system lines (e.g. join notices); omitted otherwise. */
+  system?: boolean;
 };
 
 export const CHAT_HISTORY_KEY = "crew.chatHistory.v1";
 export const MAX_STORED_PER_CHANNEL = 100;
+export const CHAT_UID_MAX_LENGTH = 96;
+export const CHAT_UID_RE = /^[A-Za-z0-9._:-]+$/;
+
+export function isValidChatUid(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length >= 1 &&
+    value.length <= CHAT_UID_MAX_LENGTH &&
+    CHAT_UID_RE.test(value)
+  );
+}
+
 /** Images larger than this (data URL chars) stay session-only. */
 export const MAX_STORED_IMAGE_CHARS = 60_000;
 const CHAT_IMAGE_REF_RE =
@@ -66,7 +82,7 @@ function defaultStorage(): ChatStorage | null {
   }
 }
 
-function isValidEntry(value: unknown): value is ChatEntry {
+function isBaseEntryValid(value: unknown): value is ChatEntry {
   if (!value || typeof value !== "object") return false;
   const e = value as Record<string, unknown>;
   return (
@@ -96,6 +112,27 @@ function isValidEntry(value: unknown): value is ChatEntry {
   );
 }
 
+/**
+ * Parse a stored entry, tolerating invalid optional uid/system fields by
+ * dropping them rather than discarding the whole message (legacy entries
+ * without uid/system stay valid).
+ */
+function parseEntry(value: unknown): ChatEntry | null {
+  if (!isBaseEntryValid(value)) return null;
+  const e = value as Record<string, unknown>;
+  const out: ChatEntry = { ...(value as ChatEntry) };
+  if (!isValidChatUid(e.uid)) delete out.uid;
+  if (e.system !== true) delete out.system;
+  return out;
+}
+
+function sanitizeEntry(entry: ChatEntry): ChatEntry {
+  const out: ChatEntry = { ...entry };
+  if (!isValidChatUid(out.uid)) delete out.uid;
+  if (out.system !== true) delete out.system;
+  return out;
+}
+
 export function loadAllChatHistory(
   storage: ChatStorage | null = defaultStorage(),
 ): Record<string, ChatEntry[]> {
@@ -111,7 +148,8 @@ export function loadAllChatHistory(
       // Cap on load too: a stored blob from an older/tampered version must
       // not resurrect more than MAX_STORED_PER_CHANNEL into the UI.
       out[channelId] = entries
-        .filter(isValidEntry)
+        .map(parseEntry)
+        .filter((e): e is ChatEntry => e !== null)
         .slice(-MAX_STORED_PER_CHANNEL);
     }
     return out;
@@ -152,6 +190,7 @@ export function saveChatHistory(
   try {
     const all = loadAllChatHistory(storage);
     const storable = entries
+      .map(sanitizeEntry)
       .filter(
         (e) => !e.image || isValidStoredImage(e.image),
       )

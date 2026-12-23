@@ -59,6 +59,26 @@ export default [
           const chat = document.querySelector(".chat");
           const msgs = [...document.querySelectorAll(".chat__msg")];
           const msg = msgs.find((el) => (el.textContent || "").includes(${JSON.stringify(text)})) || null;
+          const form = document.querySelector(".chat__form");
+          const wrap = document.querySelector(".chat__input-wrap");
+          const send = document.querySelector(".chat__send");
+          const picks = [...document.querySelectorAll(".chat__form .chat__pickbtn")];
+          const speaker = document.querySelector(".chat__msg--speakable .chat__speak");
+          const speakerMsg = speaker ? speaker.closest(".chat__msg") : null;
+          const speakerBefore = speaker ? getComputedStyle(speaker) : null;
+          const speakerInfo = speaker ? {
+            opacityBefore: speakerBefore.opacity,
+            pointerEventsBefore: speakerBefore.pointerEvents,
+            position: speakerBefore.position,
+            ariaLabel: speaker.getAttribute("aria-label"),
+            title: speaker.getAttribute("title"),
+            msgPaddingRight: speakerMsg ? parseFloat(getComputedStyle(speakerMsg).paddingRight) : 0,
+          } : null;
+          if (speaker) {
+            speaker.focus();
+            speakerInfo.pointerEventsFocused = getComputedStyle(speaker).pointerEvents;
+            speaker.blur();
+          }
           const r = (el) => {
             if (!el) return null;
             const b = el.getBoundingClientRect();
@@ -69,11 +89,23 @@ export default [
             chat: r(chat),
             msg: r(msg),
             msgCount: msgs.length,
+            form: r(form),
+            input: r(input),
+            wrap: r(wrap),
+            send: r(send),
+            picks: picks.map((el) => ({
+              rect: r(el),
+              label: el.getAttribute("aria-label"),
+              title: el.getAttribute("title"),
+            })),
+            speaker: speakerInfo,
             docScrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
           };
         })())`),
       );
+
+      const midY = (rect) => (rect ? (rect.top + rect.bottom) / 2 : null);
 
       return {
         checks: [
@@ -106,6 +138,176 @@ export default [
             "no horizontal page overflow after send",
             { docScrollWidth: dom.docScrollWidth, innerWidth: dom.innerWidth },
           ),
+          assert(
+            dom.form &&
+              dom.input &&
+              dom.send &&
+              dom.wrap &&
+              dom.picks.length === 3 &&
+              Math.abs(midY(dom.input) - midY(dom.send)) <= 4 &&
+              Math.abs(midY(dom.wrap) - midY(dom.send)) <= 4 &&
+              dom.send.right <= dom.form.right + 1 &&
+              dom.picks.every(
+                (p) =>
+                  p.rect &&
+                  p.rect.top >= dom.form.top - 1 &&
+                  p.rect.bottom <= dom.form.bottom + 1 &&
+                  p.rect.right <= dom.form.right + 1 &&
+                  p.label &&
+                  p.title,
+              ),
+            "composer keeps input, icon buttons, and Send on one row",
+            {
+              form: dom.form,
+              input: dom.input,
+              send: dom.send,
+              picks: dom.picks,
+            },
+          ),
+          assert(
+            dom.speaker &&
+              dom.speaker.opacityBefore === "0" &&
+              dom.speaker.pointerEventsBefore === "none" &&
+              dom.speaker.pointerEventsFocused === "auto" &&
+              dom.speaker.position === "absolute" &&
+              dom.speaker.msgPaddingRight > 0 &&
+              (dom.speaker.ariaLabel || "").includes("Speak message") &&
+              Boolean(dom.speaker.title),
+            "speaker button is hover/focus-only with reserved layout slot",
+            dom.speaker,
+          ),
+        ],
+      };
+    },
+  },
+  {
+    id: "chat-composer-1180x760",
+    title:
+      "Composer stays compact at 1180x760: input + icon buttons + Send on one row, AI panel opens",
+    async run(ctx) {
+      await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), {
+        width: 1180,
+        height: 760,
+      });
+      await ctx.waitForSelector(".chat__form", 4000);
+      await ctx.waitForSelector(".chat__send", 3000);
+
+      const m = JSON.parse(
+        await ctx.evaluate(`JSON.stringify((() => {
+          const r = (el) => {
+            if (!el) return null;
+            const b = el.getBoundingClientRect();
+            return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+          };
+          const form = document.querySelector(".chat__form");
+          const input = document.querySelector('.chat__form input[aria-label="Chat message"]');
+          const wrap = document.querySelector(".chat__input-wrap");
+          const send = document.querySelector(".chat__send");
+          const picks = [...document.querySelectorAll(".chat__form .chat__pickbtn")];
+          return {
+            chat: r(document.querySelector(".chat")),
+            form: r(form),
+            input: r(input),
+            wrap: r(wrap),
+            send: r(send),
+            picks: picks.map((el) => ({ rect: r(el), label: el.getAttribute("aria-label") })),
+            sendText: send ? (send.textContent || "").trim() : null,
+            docScrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+          };
+        })())`),
+      );
+      const midY = (rect) => (rect ? (rect.top + rect.bottom) / 2 : null);
+      const sameRow =
+        Boolean(m.input && m.send && m.wrap) &&
+        Math.abs(midY(m.input) - midY(m.send)) <= 4 &&
+        Math.abs(midY(m.wrap) - midY(m.send)) <= 4 &&
+        m.picks.every(
+          (p) => p.rect && Math.abs(midY(p.rect) - midY(m.send)) <= 5,
+        );
+
+      await ctx.click('button[aria-label="Generate an AI image"]');
+      const genOpened = await ctx.waitForSelector(".chat__genpanel", 3000);
+      const gen = JSON.parse(
+        await ctx.evaluate(`JSON.stringify((() => {
+          const r = (el) => {
+            if (!el) return null;
+            const b = el.getBoundingClientRect();
+            return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+          };
+          const panel = document.querySelector(".chat__genpanel");
+          const prompt = document.querySelector(".chat__genprompt");
+          const chat = document.querySelector(".chat");
+          const pr = r(panel);
+          const cr = r(chat);
+          return {
+            panel: pr,
+            prompt: r(prompt),
+            fits:
+              Boolean(pr && cr && prompt) &&
+              pr.left >= cr.left - 1 &&
+              pr.right <= cr.right + 1 &&
+              pr.right <= window.innerWidth + 1 &&
+              r(prompt).width > 0,
+          };
+        })())`),
+      );
+      await ctx.click(".chat__genclose");
+      const genClosed = await ctx.waitFor(
+        `!document.querySelector(".chat__genpanel")`,
+        2000,
+      );
+
+      return {
+        checks: [
+          assert(
+            m.chat && m.form && m.input && m.send && m.wrap,
+            "composer elements rendered at 1180x760",
+            { chat: m.chat, form: m.form, input: m.input, send: m.send },
+          ),
+          assert(
+            m.picks.length === 3 &&
+              m.picks.some((p) => p.label === "Generate an AI image") &&
+              m.picks.some((p) => p.label === "Send an image") &&
+              m.picks.some((p) => p.label === "Share a screenshot"),
+            "Image, Screen, and AI image are compact labelled icon buttons",
+            m.picks,
+          ),
+          assert(
+            m.sendText === "Send" &&
+              sameRow &&
+              m.input.width >= 48 &&
+              m.send.right <= m.form.right + 1 &&
+              m.picks.every((p) => p.rect.right <= m.form.right + 1),
+            "input, icon buttons, and Send stay on one row at 1180x760",
+            {
+              sameRow,
+              input: m.input,
+              send: m.send,
+              form: m.form,
+              picks: m.picks,
+            },
+          ),
+          assert(
+            m.chat &&
+              m.form &&
+              m.form.left >= m.chat.left - 1 &&
+              m.form.right <= m.chat.right + 1 &&
+              m.docScrollWidth <= m.innerWidth + 1,
+            "compact composer fits chat column without overflow",
+            {
+              chat: m.chat,
+              form: m.form,
+              docScrollWidth: m.docScrollWidth,
+              innerWidth: m.innerWidth,
+            },
+          ),
+          assert(
+            genOpened && gen.fits,
+            "AI image button opens the generation panel inside the chat column",
+            gen,
+          ),
+          assert(genClosed, "AI image panel closes from its close button"),
         ],
       };
     },
@@ -176,10 +378,15 @@ export default [
           const media = [...document.querySelectorAll(".chat__media")];
           const regular = media.find((el) => !el.classList.contains("chat__media--aigen")) || null;
           const aigen = document.querySelector(".chat__media--aigen");
+          const regularMsg = regular ? regular.closest(".chat__msg") : null;
+          const aigenMsg = aigen ? aigen.closest(".chat__msg") : null;
           const regularImg = regular ? regular.querySelector(".chat__img") : null;
           const aigenImg = aigen ? aigen.querySelector(".chat__aigen-img") : null;
           const provider = document.querySelector(".chat__aigen-provider");
           const prompt = document.querySelector(".chat__aigen-prompt");
+          const aiChip = document.querySelector(".chat__media-chip--ai");
+          const chip = document.querySelector(".chat__media-chip");
+          const chipCs = chip ? getComputedStyle(chip) : null;
           const imgInfo = (img) => img ? {
             complete: img.complete,
             naturalWidth: img.naturalWidth,
@@ -191,13 +398,21 @@ export default [
             mediaCount: media.length,
             aigenCount: document.querySelectorAll(".chat__media--aigen").length,
             regular: r(regular),
+            regularMsg: r(regularMsg),
             regularBtn: r(regular ? regular.querySelector(".chat__imgbtn") : null),
             regularImg: imgInfo(regularImg),
             aigen: r(aigen),
+            aigenMsg: r(aigenMsg),
             aigenBtn: r(aigen ? aigen.querySelector(".chat__aigen-media") : null),
             aigenImg: imgInfo(aigenImg),
             providerText: provider ? (provider.textContent || "").replace(/\\s+/g, " ").trim() : null,
             promptText: prompt ? (prompt.textContent || "").trim() : null,
+            crowbadgeCount: document.querySelectorAll(".chat__crowbadge").length,
+            chipCount: document.querySelectorAll(".chat__media-chip").length,
+            aiChip: r(aiChip),
+            aiChipText: aiChip ? (aiChip.textContent || "").trim() : null,
+            aiChipTitle: aiChip ? aiChip.getAttribute("title") : null,
+            chipPointerEvents: chipCs ? chipCs.pointerEvents : null,
             docScrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
           };
@@ -303,6 +518,39 @@ export default [
               aigen: metrics.aigen,
               aigenImg: metrics.aigenImg,
               chat: metrics.chat,
+            },
+          ),
+          assert(
+            metrics.regular &&
+              metrics.regularMsg &&
+              metrics.aigen &&
+              metrics.aigenMsg &&
+              Math.abs(metrics.regular.left - metrics.regularMsg.left) <= 2 &&
+              Math.abs(metrics.aigen.left - metrics.aigenMsg.left) <= 2,
+            "image cards left-align with their message text",
+            {
+              regular: metrics.regular,
+              regularMsg: metrics.regularMsg,
+              aigen: metrics.aigen,
+              aigenMsg: metrics.aigenMsg,
+            },
+          ),
+          assert(
+            metrics.crowbadgeCount === 0 &&
+              metrics.chipCount === 2 &&
+              metrics.aiChip &&
+              metrics.aiChipText === "AI image" &&
+              metrics.aiChipTitle === "AI image" &&
+              metrics.aiChip.width > metrics.aiChip.height + 8 &&
+              metrics.chipPointerEvents === "none",
+            "image cards use a non-circular, non-interactive attribution chip",
+            {
+              crowbadgeCount: metrics.crowbadgeCount,
+              chipCount: metrics.chipCount,
+              aiChip: metrics.aiChip,
+              aiChipText: metrics.aiChipText,
+              aiChipTitle: metrics.aiChipTitle,
+              chipPointerEvents: metrics.chipPointerEvents,
             },
           ),
           assert(

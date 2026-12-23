@@ -9,6 +9,7 @@ const { createWhisperIntake } = require("./whisperIntake.cjs");
 const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const chatImageStore = require("./chatImageStore.cjs");
 const buildRoom = require("./buildRoom.cjs");
+const projectSetup = require("./projectSetup.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -799,6 +800,89 @@ function registerIpc() {
       return { ok: false, error: err?.message || "Couldn't read that repo." };
     }
   });
+  ipcHandle(
+    "project:clone-repo",
+    async (_event, crewIdRaw, channelIdRaw, repoUrlRaw) => {
+      const crewId = validCrewId(crewIdRaw);
+      if (!crewId) {
+        return {
+          ok: false,
+          code: "invalid-crew",
+          error: projectSetup.messageForCode("invalid-crew"),
+        };
+      }
+      const channel = validChannelPart(channelIdRaw);
+      if (!channel.ok) {
+        return {
+          ok: false,
+          code: "invalid-channel",
+          error: projectSetup.messageForCode("invalid-channel"),
+        };
+      }
+      const repoUrl = projectSetup.validateCloneRepoUrl(repoUrlRaw);
+      if (!repoUrl) {
+        return {
+          ok: false,
+          code: "invalid-url",
+          error: projectSetup.messageForCode("invalid-url"),
+        };
+      }
+      const picked = dialog.showOpenDialogSync({
+        properties: ["openDirectory"],
+        title: "Choose a folder to clone into",
+      });
+      if (!picked || picked.length === 0) {
+        return { ok: true, status: null, cancelled: true };
+      }
+      const parentDir = picked[0];
+      const resolved = await projectSetup.resolveCloneDestination(
+        parentDir,
+        repoUrl,
+      );
+      if (!resolved.ok) {
+        return {
+          ok: false,
+          code: resolved.code,
+          error: projectSetup.messageForCode(resolved.code),
+        };
+      }
+      const { dest } = resolved;
+      const cloned = await projectSetup.runGitClone({
+        repoUrl,
+        parentDir,
+        dest,
+      });
+      if (!cloned.ok) {
+        await projectSetup.safeRemovePartialClone(dest, false);
+        console.error(`[project:clone-repo] ${cloned.code}`);
+        return {
+          ok: false,
+          code: cloned.code,
+          error: projectSetup.messageForCode(cloned.code),
+        };
+      }
+      let status;
+      try {
+        status = await gitRunner.introspect(dest);
+      } catch (err) {
+        await projectSetup.safeRemovePartialClone(dest, false);
+        const code = typeof err?.code === "string" && err.code ? err.code : "unknown";
+        console.error(`[project:clone-repo] introspect:${code}`);
+        return {
+          ok: false,
+          code: "unknown",
+          error: projectSetup.messageForCode("unknown"),
+        };
+      }
+      const binds = loadBinds();
+      const key = channel.channelId
+        ? bindKey(crewId, channel.channelId)
+        : crewId;
+      binds[key] = dest;
+      saveBinds(binds);
+      return { ok: true, status };
+    },
+  );
   ipcHandle("project:status", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
@@ -1276,7 +1360,7 @@ function registerIpc() {
       try {
         real = await fs.promises.realpath(dirRaw);
       } catch {
-        throw new Error("That build folder couldn't be read.");
+        throw new Error("That build folder couldn't be read. Choose another folder.");
       }
       if (!viaDialog) {
         const roots = [];
@@ -1289,7 +1373,7 @@ function registerIpc() {
         );
         if (!allowed) {
           throw new Error(
-            "Build folders must live in your home folder, the bound repo, or the app folder.",
+            "Build folders must live in your home folder, the bound repo, or the app folder. Choose another folder.",
           );
         }
       }
@@ -1321,7 +1405,7 @@ function registerIpc() {
         const real = await fs.promises.realpath(designatedDir);
         return real;
       } catch {
-        throw new Error("That designated build folder couldn't be read.");
+        throw new Error("That designated build folder couldn't be read. Choose another folder.");
       }
     }
     if (typeof crewRepo === "string" && crewRepo) {
