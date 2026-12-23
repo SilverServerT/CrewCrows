@@ -4585,3 +4585,26 @@ button {
   border: 0;
   background: #101814;
 }
+
+/* Toasts float above the controls so showing/hiding notices never resizes
+   the stage/webcam area (which caused visible VDO redraws). */
+.shell__main {
+  position: relative;
+}
+.shell__notices {
+  position: absolute;
+  left: 50%;
+  bottom: 4.6rem;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(560px, calc(100% - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  pointer-events: none;
+}
+.shell__notices > * {
+  margin: 0 !important;
+  pointer-events: auto;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}

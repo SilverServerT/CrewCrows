@@ -2941,16 +2941,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return Math.max(0, total - (prefsRef.current.camEnabled ? 1 : 0));
   };
 
-  const hasScreenShare = useMemo(() => {
-    if (!channel) return false;
-    if (screenSharing) return true;
-    return Object.values(presenceScreenStreams).some(
-      (s) =>
-        (s.groups.includes(channel.id) ||
-          s.groups.includes(screenGroupFor(channel.id))) &&
-        (s.active || s.screenshareUrl),
-    );
-  }, [channel, screenSharing, presenceScreenStreams]);
 
   // Active screen share (own or remote) → label + stream ID for the
   // compact chat preview and the dedicated pop-out feed window.
@@ -4459,7 +4449,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     showSlotsBg={Boolean(
                       channel &&
                         !camEnabled &&
-                        !hasScreenShare &&
                         (!connected ||
                           (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                     )}
@@ -4542,7 +4531,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 showSlotsBg={Boolean(
                   channel &&
                     !camEnabled &&
-                    !hasScreenShare &&
                     (!connected ||
                       (roomVideoCounts?.[channel.id] ?? 0) <= 1),
                 )}
@@ -4550,6 +4538,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             )}
           </div>
         </div>
+        <div className="shell__notices">
         {whisperUi !== "idle" ? (
           <div
             className={`whisper-pill${
@@ -4600,6 +4589,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             </button>
           </div>
         ) : null}
+        </div>
         <ControlBar
           channel={channel}
           micMuted={micMuted}
