@@ -72,6 +72,16 @@ function createClaudeCode({
     return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
   }
 
+  /** Answers go to the room: write the home folder, and so the user name, as ~. */
+  function hideHome(text) {
+    const homes = new Set([path.resolve(homeDir), realpath(homeDir) ?? path.resolve(homeDir)]);
+    return [...homes].reduce((out, home) => {
+      const parts = home.split(/[\\/]+/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      const pattern = `(?<![\\w.-])${parts.join("[\\\\/]+")}(?![\\w-]|\\.\\w)`;
+      return out.replace(new RegExp(pattern, windows ? "gi" : "g"), "~");
+    }, text);
+  }
+
   function refusedFolder(dir) {
     const home = realpath(homeDir) ?? path.resolve(homeDir);
     const data = realpath(userDataDir) ?? path.resolve(userDataDir);
@@ -267,7 +277,9 @@ function createClaudeCode({
     if (res.stopped) return fail(res.stopped);
     const body = parseJson(res.stdout);
     const text = typeof body?.result === "string" ? body.result : "";
-    if (res.code === 0 && body?.is_error === false && text.trim()) return { ok: true, text };
+    if (res.code === 0 && body?.is_error === false && text.trim()) {
+      return { ok: true, text: hideHome(text) };
+    }
     if (/not logged in|run \/login/i.test(text)) return fail("not-logged-in");
     if (body?.is_error && /usage limit|limit reached|hit your .*limit/i.test(text)) return fail("limit");
     return fail("failed");

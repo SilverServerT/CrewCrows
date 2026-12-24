@@ -122,6 +122,17 @@ test("keeps the folder in main and hands out its name only", options, async () =
   assert.deepEqual(r.cc.folder("conn-1"), { ok: true, name: null });
 });
 
+test("writes the home folder as ~ in an answer", options, async () => {
+  const r = rig();
+  await r.choose(r.project);
+  const said = async (prompt) => (await r.ask({ prompt })).text;
+  assert.equal(await said(`in \`${r.project}\`, ${r.home}/a.`), "answer: in `~/project`, ~/a.");
+  assert.equal(await said(`home is ${r.home}. ok`), "answer: home is ~. ok");
+  // Another folder that only starts or ends the same stays as it is.
+  const other = `${r.home}2/x ${r.home}-old /mnt${r.home}/y`;
+  assert.equal(await said(other), `answer: ${other}`);
+});
+
 test("refuses folders that are too broad or private, also through links", options, async () => {
   const r = rig();
   const link = path.join(r.root, "link-home");
