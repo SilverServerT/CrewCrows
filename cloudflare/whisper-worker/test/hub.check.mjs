@@ -1,13 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MAX_BODY_BYTES, PENDING_LIMIT } from "../src/core.js";
+import {
+  MAX_BODY_BYTES,
+  MAX_IMAGE_DATAURL_LENGTH,
+  PENDING_LIMIT,
+  PENDING_TTL_MS,
+} from "../src/core.js";
 import { WhisperHub } from "../src/hub.js";
 import worker from "../src/index.js";
 
 const ADMIN = "admin-secret-token";
 const ALICE_TOKEN = "alice-token-0123456789";
 const AGENT_TOKEN = "agent-token-0123456789";
+
+// SQLite-backed Durable Objects: key and value combined cannot exceed 8 MB.
+// https://developers.cloudflare.com/durable-objects/platform/limits/
+const MAX_STORED_BYTES = 8_000_000;
 
 function makeState() {
   const data = new Map();
@@ -18,7 +27,17 @@ function makeState() {
         return data.has(key) ? structuredClone(data.get(key)) : undefined;
       },
       async put(key, value) {
+        if (key.length + JSON.stringify(value).length > MAX_STORED_BYTES) {
+          throw new Error("string or blob too big: SQLITE_TOOBIG");
+        }
         data.set(key, structuredClone(value));
+      },
+      async delete(key) {
+        return data.delete(key);
+      },
+      async list({ prefix = "" } = {}) {
+        const keys = [...data.keys()].filter((key) => key.startsWith(prefix)).sort();
+        return new Map(keys.map((key) => [key, structuredClone(data.get(key))]));
       },
     },
   };
@@ -322,7 +341,7 @@ test("POST /whisper auth, permissions, body limits, queueing, and 429", async ()
   assert.equal((await hub.fetch(whisperPost(AGENT_TOKEN, { text: "hi", to: "Agent" }))).status, 200);
 
   // Queue cap: already 2 pending for Agent (ownerName Agent) — fill to 20 then 429
-  const pendingNow = await state.storage.get("pending");
+  const pendingNow = await hub.readPending();
   let count = Object.values(pendingNow).filter((e) => e.ownerKey === "room\0Agent").length;
   while (count < PENDING_LIMIT) {
     const r = await hub.fetch(whisperPost(AGENT_TOKEN, { text: `msg ${count}` }));
@@ -425,13 +444,13 @@ test("GET /crew hello, ready, pending replay, ack, replacement, unauthorized, de
     assert.equal(server.sent[2].job.text, "second");
 
     // Pending still present until ack
-    let pending = await state.storage.get("pending");
+    let pending = await hub.readPending();
     assert.equal(pending[w1.id].ownerKey, bobKey);
 
     // Ack removes only that job
     server.receive({ type: "ack", id: w1.id });
     await settle();
-    pending = await state.storage.get("pending");
+    pending = await hub.readPending();
     assert.equal(w1.id in pending, false);
     assert.equal(w2.id in pending, true);
 
@@ -471,7 +490,7 @@ test("GET /crew hello, ready, pending replay, ack, replacement, unauthorized, de
     );
     assert.equal(delRes.status, 200);
     assert.equal(server2.closed.code, 4003);
-    pending = await state.storage.get("pending");
+    pending = await hub.readPending();
     assert.equal(
       Object.values(pending).some((entry) => entry.ownerKey === bobKey),
       false,
@@ -586,7 +605,7 @@ test("POST /whisper and MCP send_image carry bounded agent images", async () => 
   assert.equal(res.status, 200);
   const json = await res.json();
   assert.equal(json.ok, true);
-  let pending = await state.storage.get("pending");
+  let pending = await hub.readPending();
   const job = pending[json.id]?.job;
   assert.equal(job.image, png);
   assert.equal(job.imageName, "generated.png");
@@ -617,7 +636,103 @@ test("POST /whisper and MCP send_image carry bounded agent images", async () => 
   const callJson = await call.json();
   assert.equal(callJson.result.isError, false);
   assert.match(callJson.result.content[0].text, /Image/);
-  pending = await state.storage.get("pending");
+  pending = await hub.readPending();
   const imageJobs = Object.values(pending).filter((e) => e.job.image);
   assert.equal(imageJobs.length, 2);
+});
+
+const DUO_TOKEN = "duo-token-01234567890";
+
+async function makeDuoHub(state = makeState()) {
+  const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+  for (const [ownerName, token] of [["Duo", DUO_TOKEN], ["Agent", AGENT_TOKEN]]) {
+    await hub.fetch(
+      adminPost({ crewId: "room", ownerName, token, permissions: ["send", "receive"] }),
+    );
+  }
+  return { hub, state };
+}
+
+async function connectDuo(hub) {
+  await hub.fetch(req("/crew", { headers: { Upgrade: "websocket" } }));
+  const server = lastPair[1];
+  server.receive({ type: "hello", token: DUO_TOKEN, crewId: "room" });
+  await settle();
+  assert.equal(server.sent[0].type, "ready");
+  return server;
+}
+
+const replayedIds = (server) => server.sent.slice(1).map((m) => m.job.id);
+
+test("reconnect does not replay whispers older than the pending lifetime", async (t) => {
+  const restore = installGlobals();
+  try {
+    const { hub } = await makeDuoHub();
+    const start = Date.now();
+    let now = start;
+    t.mock.method(Date, "now", () => now);
+    await hub.fetch(whisperPost(DUO_TOKEN, { text: "stale" }));
+    now = start + 1000;
+    const fresh = await (await hub.fetch(whisperPost(DUO_TOKEN, { text: "fresh" }))).json();
+
+    now = start + PENDING_TTL_MS + 1;
+    assert.deepEqual(replayedIds(await connectDuo(hub)), [fresh.id]);
+    assert.deepEqual(Object.keys(await hub.readPending()), [fresh.id]);
+  } finally {
+    restore();
+  }
+});
+
+test("full image queues stay within the per-value storage limit", async () => {
+  const { hub } = await makeDuoHub();
+  const prefix = "data:image/png;base64,";
+  const image = prefix + "A".repeat(MAX_IMAGE_DATAURL_LENGTH - prefix.length);
+  for (const token of [AGENT_TOKEN, DUO_TOKEN]) {
+    for (let i = 0; i < PENDING_LIMIT; i += 1) {
+      assert.equal((await hub.fetch(whisperPost(token, { image }))).status, 200);
+    }
+  }
+  assert.equal((await hub.fetch(whisperPost(DUO_TOKEN, { text: "x" }))).status, 429);
+});
+
+test("pending jobs stored by the previous version are kept, replayed and ackable", async () => {
+  const restore = installGlobals();
+  try {
+    const { hub, state } = await makeDuoHub();
+    const entry = (id, ts, ownerKey = "room\0Duo") => ({
+      job: { id, text: id, public: false, ts },
+      ownerKey,
+    });
+    const now = Date.now();
+    await state.storage.put("pending", {
+      "w-old": entry("w-old", now - PENDING_TTL_MS - 60_000),
+      "w-b": entry("w-b", now - 1000),
+      "w-a": entry("w-a", now - 500),
+      "w-other": entry("w-other", now, "room\0Agent"),
+    });
+
+    const server = await connectDuo(hub);
+    assert.deepEqual(replayedIds(server), ["w-b", "w-a"]);
+    assert.equal(state.data.has("pending"), false);
+
+    server.receive({ type: "ack", id: "w-b" });
+    server.receive({ type: "ack", id: "w-other" });
+    await settle();
+    assert.deepEqual(Object.keys(await hub.readPending()).sort(), ["w-a", "w-other"]);
+  } finally {
+    restore();
+  }
+});
+
+test("a failed queue write returns a clear error and later sends still work", async (t) => {
+  const { hub, state } = await makeDuoHub();
+  const put = t.mock.method(state.storage, "put", async () => {
+    throw new Error("database or disk is full: SQLITE_FULL");
+  });
+  const failed = await hub.fetch(whisperPost(DUO_TOKEN, { text: "lost" }));
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { ok: false, error: "storage_failed" });
+
+  put.mock.restore();
+  assert.equal((await hub.fetch(whisperPost(DUO_TOKEN, { text: "ok" }))).status, 200);
 });

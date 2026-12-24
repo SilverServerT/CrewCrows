@@ -24,6 +24,13 @@ function makeState() {
       async put(key, value) {
         data.set(key, structuredClone(value));
       },
+      async delete(key) {
+        return data.delete(key);
+      },
+      async list({ prefix = "" } = {}) {
+        const keys = [...data.keys()].filter((key) => key.startsWith(prefix)).sort();
+        return new Map(keys.map((key) => [key, structuredClone(data.get(key))]));
+      },
     },
   };
 }
@@ -193,7 +200,7 @@ test("mcp initialize, initialized notification, ping, tools/list", async () => {
 });
 
 test("mcp tools/call queues whisper for targetOwner and allows public", async () => {
-  const { hub, state } = await makeHub();
+  const { hub } = await makeHub();
 
   const call = await hub.fetch(
     mcpPost(AGENT_TOKEN, {
@@ -217,7 +224,7 @@ test("mcp tools/call queues whisper for targetOwner and allows public", async ()
   assert.equal(callJson.result.isError, false);
   assert.match(callJson.result.content[0].text, /queued for Alice/);
 
-  const pending = await state.storage.get("pending");
+  const pending = await hub.readPending();
   const jobs = Object.values(pending);
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].ownerKey, "room\0Alice");

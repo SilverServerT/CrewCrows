@@ -15,8 +15,10 @@ private/public agent whispers.
 - Tokens are SHA-256 hashed before storage/lookup. Stored state keys:
   - `users`: `{ [tokenSha256Hex]: { ownerName, crewId, permissions } }`
   - `ownerIndex`: `{ ["<crewId>\0<ownerName>"]: tokenSha256Hex }`
-  - `pending`: `{ [jobId]: { job, ownerKey } }` (kept until client `ack`, max 20 per
-    owner, jobs older than 10 minutes pruned on new whispers)
+  - `pending:<jobId>`: `{ job, ownerKey }`, one key per job because a stored value is
+    limited to 8 MB (kept until client `ack`, max 20 per owner, jobs older than 10 minutes
+    pruned on new whispers and on `/crew` connect). An older single `pending` value is
+    split into these keys on first read.
 - Admin auth uses `X-Admin-Token` or `Authorization: Bearer <ADMIN_TOKEN>`.
   If `ADMIN_TOKEN` is not configured, admin endpoints return `503`.
 - No permissive CORS headers; `OPTIONS` and unsupported methods return `405`.
@@ -177,7 +179,7 @@ payloads and up to 512 KB for image payloads (`413`). Pending queue max is 20 pe
 
 Statuses: `400` validation, `401` unauthorized, `403` forbidden, `404` not found,
 `405` method not allowed, `413` payload too large, `429` queue full, `503` admin not
-configured.
+configured or `storage_failed` (the whisper was not queued; retry later).
 
 ### `POST /mcp` (remote MCP, Streamable HTTP)
 

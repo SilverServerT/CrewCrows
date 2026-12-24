@@ -7,6 +7,7 @@ import {
   hasPermission,
   ownerKeyFor,
   ownerPendingCount,
+  ownerPendingEntries,
   pendingJobsForOwner,
   prunePending,
   readRequestJson,
@@ -30,6 +31,9 @@ import {
 const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8" };
 const WS_OPEN = 1;
 const HELLO_TIMEOUT_MS = 5000;
+// One storage key per job: a single value (key included) is limited to 8 MB.
+const PENDING_PREFIX = "pending:";
+const LEGACY_PENDING_KEY = "pending";
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -58,8 +62,36 @@ export class WhisperHub {
   }
 
   async readPending() {
-    const pending = await this.state.storage.get("pending");
-    return isPlainObject(pending) ? pending : {};
+    await this.migrateLegacyPending();
+    const stored = await this.state.storage.list({ prefix: PENDING_PREFIX });
+    return Object.fromEntries(
+      [...stored].map(([key, entry]) => [key.slice(PENDING_PREFIX.length), entry]),
+    );
+  }
+
+  /** Split the older single "pending" value into one key per job. */
+  async migrateLegacyPending() {
+    const { storage } = this.state;
+    const legacy = await storage.get(LEGACY_PENDING_KEY);
+    if (legacy === undefined) return;
+    // No await between these writes, so they are stored atomically.
+    const entries = isPlainObject(legacy) ? Object.entries(legacy) : [];
+    await Promise.all([
+      ...entries.map(([jobId, entry]) => storage.put(PENDING_PREFIX + jobId, entry)),
+      storage.delete(LEGACY_PENDING_KEY),
+    ]);
+  }
+
+  async deletePending(jobIds) {
+    await Promise.all(jobIds.map((jobId) => this.state.storage.delete(PENDING_PREFIX + jobId)));
+  }
+
+  /** Pending jobs still within their lifetime; expired ones are deleted. */
+  async readLivePending(now) {
+    const pending = await this.readPending();
+    const live = prunePending(pending, now);
+    await this.deletePending(Object.keys(pending).filter((jobId) => !(jobId in live)));
+    return live;
   }
 
   /** Close and remove an owner's open /crew socket (admin update/removal). */
@@ -207,17 +239,11 @@ export class WhisperHub {
       delete ownerIndex[ownerKey];
 
       const pending = await this.readPending();
-      let pendingChanged = false;
-      for (const [jobId, entry] of Object.entries(pending)) {
-        if (isPlainObject(entry) && entry.ownerKey === ownerKey) {
-          delete pending[jobId];
-          pendingChanged = true;
-        }
-      }
+      const ownerJobIds = ownerPendingEntries(pending, ownerKey).map(([jobId]) => jobId);
 
       await this.state.storage.put("users", users);
       await this.state.storage.put("ownerIndex", ownerIndex);
-      if (pendingChanged) await this.state.storage.put("pending", pending);
+      await this.deletePending(ownerJobIds);
 
       this.closeOwnerSocket(ownerKey, "removed");
 
@@ -255,15 +281,17 @@ export class WhisperHub {
         : record.ownerName;
     const ownerKey = ownerKeyFor(record.crewId, targetOwner);
 
-    const pruned = prunePending(await this.readPending(), now);
-    if (ownerPendingCount(pruned, ownerKey) >= PENDING_LIMIT) {
-      // Persist cleanup even when rejecting so expired jobs do not linger.
-      await this.state.storage.put("pending", pruned);
-      return { ok: false, status: 429, error: "queue_full" };
+    try {
+      const pending = await this.readLivePending(now);
+      if (ownerPendingCount(pending, ownerKey) >= PENDING_LIMIT) {
+        return { ok: false, status: 429, error: "queue_full" };
+      }
+      await this.state.storage.put(PENDING_PREFIX + job.id, { job, ownerKey });
+    } catch (error) {
+      // Error name only: never log whisper text or tokens.
+      console.error("whisper queue storage failed", error?.name);
+      return { ok: false, status: 503, error: "storage_failed" };
     }
-
-    pruned[job.id] = { job, ownerKey };
-    await this.state.storage.put("pending", pruned);
 
     let queued = true;
     const socket = this.connections.get(ownerKey);
@@ -473,7 +501,7 @@ export class WhisperHub {
 
         safeSend({ type: "ready", ownerName: record.ownerName, crewId: record.crewId });
 
-        const pending = await this.readPending();
+        const pending = await this.readLivePending(Date.now());
         for (const job of pendingJobsForOwner(pending, ownerKey)) {
           safeSend({ type: "whisper", job });
         }
@@ -484,8 +512,7 @@ export class WhisperHub {
         const pending = await this.readPending();
         const entry = pending[message.id];
         if (isPlainObject(entry) && entry.ownerKey === ownerKey) {
-          delete pending[message.id];
-          await this.state.storage.put("pending", pending);
+          await this.deletePending([message.id]);
         }
         return;
       }
