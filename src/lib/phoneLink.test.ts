@@ -9,7 +9,7 @@ const guestLink = buildStandaloneVdoLink({
   accent: "green",
   layout: "stack",
 });
-const link = buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" }, 1);
+const link = buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" }, 1, "k3y");
 const phone = new URL(link);
 /** VDO.Ninja reads the part after `#` the same way as normal parameters. */
 const params = new URLSearchParams(phone.hash.slice(1));
@@ -29,7 +29,7 @@ describe("buildPhoneLink", () => {
 
   it("differs before the # per code, so a page that is still open loads again", () => {
     const before = (visit: number) =>
-      buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" }, visit).split("#")[0];
+      buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" }, visit, "k3y").split("#")[0];
     expect(before(1)).not.toBe(before(2));
   });
 
@@ -57,6 +57,10 @@ describe("buildPhoneLink", () => {
     expect(params.has("base64css")).toBe(false);
   });
 
+  it("can only be ended with the owner's key", () => {
+    expect(params.get("remote")).toBe("k3y");
+  });
+
   it("keeps peers' websites and files out", () => {
     expect(params.has("nif")).toBe(true);
     expect(params.has("nofiles")).toBe(true);
@@ -72,7 +76,7 @@ describe("buildPhoneLink", () => {
     const odd = new URL(guestLink);
     odd.searchParams.set("room", "a+b c&d");
     odd.searchParams.set("password", "p#1?%=é");
-    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href, "Zoë & co", { accent: "green", theme: "dark" }, 1)).hash.slice(1));
+    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href, "Zoë & co", { accent: "green", theme: "dark" }, 1, "k3y")).hash.slice(1));
     expect(read.get("r")).toBe("a+b c&d");
     expect(read.get("p")).toBe("p#1?%=é");
     expect(read.get("l")).toBe("Zoë & co (phone)");
@@ -95,7 +99,7 @@ describe("buildPhoneLink", () => {
 
   it("uses Crew's own colours, dark or light", () => {
     const css = (accent: string, theme: "dark" | "light") =>
-      new URLSearchParams(new URL(buildPhoneLink(guestLink, "Alex", { accent, theme }, 1)).hash.slice(1)).get("css");
+      new URLSearchParams(new URL(buildPhoneLink(guestLink, "Alex", { accent, theme }, 1, "k3y")).hash.slice(1)).get("css");
     expect(css("ocean", "dark")).toContain("#2f7fc4");
     expect(css("green", "dark")).toContain("#2f9a74");
     expect(css("green", "light")).not.toBe(css("green", "dark"));

@@ -1149,6 +1149,8 @@ export type VdoBridge = {
   hangup: () => void;
   /** Ask for the pictures received per stream (answer: `onLinkStats`). */
   requestLinkStats: () => void;
+  /** Ask one of the owner's own phone pages to hang up; it checks `key`. */
+  endPhone: (uuid: string, key: string) => void;
   /** The guest page reloads in place: forget the old page's connections. */
   resetPeers: () => void;
   destroy: () => void;
@@ -1606,6 +1608,13 @@ export function createVdoBridgeForTransport(
     },
     requestLinkStats: () => {
       send({ getStats: true, cib: LINK_STATS_CIB });
+    },
+    endPhone: (uuid, key) => {
+      // VDO's `sendRequest` message goes to everyone, which would hand out the
+      // key. Only its page script can ask one person. Both values are quoted.
+      const id = JSON.stringify(uuid);
+      const request = JSON.stringify({ hangup: true, remote: key });
+      send({ function: "eval", value: `if (session.rpcs[${id}]) session.sendRequest(${request}, ${id});` });
     },
     resetPeers: () => {
       tracker.reset();

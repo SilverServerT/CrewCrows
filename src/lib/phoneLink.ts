@@ -6,9 +6,9 @@ import { phoneLabel, videoQualityPreset } from "./vdo";
 /**
  * "Join from phone" (trial, 2026-12-24): the normal guest link with a small
  * phone look. The whole link has to fit in a QR code, so it uses VDO.Ninja's
- * short names and almost no styling. To remove the trial: this file, its
- * test, `PhoneJoinModal`, its button in `Sidebar` and the `qrcode-generator`
- * package.
+ * short names and almost no styling. To remove the trial: this file,
+ * `ownPhones.ts`, their tests, `useOwnPhones`, `PhoneJoinModal`, its button in
+ * `Sidebar`, `endPhone` in `vdo.ts` and the `qrcode-generator` package.
  */
 
 /**
@@ -95,7 +95,7 @@ function encodeValue(value: string): string {
  * `visit` differs per code: a phone that still has the page open would only
  * see another part after the `#`, and then it doesn't load or join again.
  */
-export function buildPhoneLink(guestLink: string, displayName: string, look: PhoneLook, visit: number): string {
+export function buildPhoneLink(guestLink: string, displayName: string, look: PhoneLook, visit: number, key: string): string {
   const url = new URL(guestLink);
   const small = videoQualityPreset("360p");
   const params = new Map([
@@ -107,6 +107,8 @@ export function buildPhoneLink(guestLink: string, displayName: string, look: Pho
     ["rbr", small.rbr],
     ["mute", ""],
     ["videomute", ""],
+    // Lets Crew, and nobody without this key, end this page when a newer one joins (`ownPhones.ts`).
+    ["remote", key],
     // Send no sound while it is silent: a muted phone otherwise uploads about 130 kbit/s per person.
     ["dtx", ""],
     // No header or settings button. The sound starts off, because the computer next to it already plays the call.
