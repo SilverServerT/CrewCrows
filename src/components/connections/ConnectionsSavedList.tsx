@@ -10,6 +10,7 @@ import {
 } from "../../lib/connectionTemplates";
 import { hasSecret } from "../../lib/connectionSecrets";
 import { agentDisplayName } from "../../lib/agentJobs";
+import { isClaudeCode } from "../../lib/claudeCode";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { BANNER_ICONS, KIND_LABELS } from "./connectionUtils";
 
@@ -51,6 +52,7 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
           const menuOpen = openActionsId === conn.id;
           const scheme = connectionScheme(conn.url);
           const canOpen = scheme === "http" || scheme === "https";
+          const claudeCode = isClaudeCode(conn);
           const keySaved = hasSecret(conn.id);
           const displayName = agentDisplayName(conn);
           const hasCustomAgentName = displayName !== conn.name;
@@ -122,13 +124,18 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                   </button>
                 </div>
               </div>
-              <span className="connections__url" title={conn.url}>
-                {conn.url}
-              </span>
+              {claudeCode ? null : (
+                <span className="connections__url" title={conn.url}>
+                  {conn.url}
+                </span>
+              )}
               <div className="connections__chips">
                 <span className="connections__chip">
                   {KIND_LABELS[conn.kind]}
                 </span>
+                {claudeCode ? (
+                  <span className="connections__chip">Only you</span>
+                ) : null}
                 {!isConnectionEnabled(conn) ? (
                   <span className="connections__chip connections__chip--off">
                     Paused
@@ -248,39 +255,43 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                       Open
                     </a>
                   ) : null}
-                  <button
-                    type="button"
-                    className="btn btn--ghost connections__btn"
-                    aria-label={
-                      copied === `${conn.id}-url`
-                        ? `Copied! URL for ${conn.name}`
-                        : `Copy URL for ${conn.name}`
-                    }
-                    onClick={() =>
-                      void handleCopy(conn.url, `${conn.id}-url`)
-                    }
-                  >
-                    {copied === `${conn.id}-url` ? "Copied!" : "Copy URL"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--ghost connections__btn"
-                    aria-label={
-                      copied === `${conn.id}-json`
-                        ? `Copied! bridge JSON for ${conn.name}`
-                        : `Copy bridge JSON for ${conn.name}`
-                    }
-                    onClick={() =>
-                      void handleCopy(
-                        connectionToBridgeJson(conn),
-                        `${conn.id}-json`,
-                      )
-                    }
-                  >
-                    {copied === `${conn.id}-json`
-                      ? "Copied!"
-                      : "Copy bridge JSON"}
-                  </button>
+                  {claudeCode ? null : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        aria-label={
+                          copied === `${conn.id}-url`
+                            ? `Copied! URL for ${conn.name}`
+                            : `Copy URL for ${conn.name}`
+                        }
+                        onClick={() =>
+                          void handleCopy(conn.url, `${conn.id}-url`)
+                        }
+                      >
+                        {copied === `${conn.id}-url` ? "Copied!" : "Copy URL"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost connections__btn"
+                        aria-label={
+                          copied === `${conn.id}-json`
+                            ? `Copied! bridge JSON for ${conn.name}`
+                            : `Copy bridge JSON for ${conn.name}`
+                        }
+                        onClick={() =>
+                          void handleCopy(
+                            connectionToBridgeJson(conn),
+                            `${conn.id}-json`,
+                          )
+                        }
+                      >
+                        {copied === `${conn.id}-json`
+                          ? "Copied!"
+                          : "Copy bridge JSON"}
+                      </button>
+                    </>
+                  )}
                   {confirmDeleteId === conn.id ? (
                     <>
                       <button

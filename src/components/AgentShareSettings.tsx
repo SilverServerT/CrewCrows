@@ -10,6 +10,7 @@ import {
 import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
+import { isOwnerOnlyConnection } from "../lib/claudeCode";
 import {
   agentDisplayName,
   agentHandleFor,
@@ -25,7 +26,7 @@ type Props = {
 };
 
 function isRunnable(conn: ConnectionEntry): boolean {
-  return isConnectionRunnable(conn);
+  return !isOwnerOnlyConnection(conn) && isConnectionRunnable(conn);
 }
 
 /**

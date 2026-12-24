@@ -6,6 +6,7 @@ import {
   isConnectionEnabled,
   isStdioUrl,
   loadConnections,
+  newConnectionId,
   probeConnection,
   probeSummary,
   removeConnection,
@@ -15,6 +16,11 @@ import {
   type ConnectionInput,
   type ConnectionKind,
 } from "../../lib/connections";
+import {
+  forgetClaudeCodeFolder,
+  isClaudeCode,
+  testClaudeCode,
+} from "../../lib/claudeCode";
 import {
   CUSTOM_TEMPLATE_ID,
   templateById,
@@ -41,6 +47,10 @@ export function useConnectionForm() {
     loadConnections(),
   );
   const [editingId, setEditingId] = useState<string | null>(null);
+  // The id a new connection will get, so its folder can be picked first.
+  const [draftId, setDraftId] = useState(() =>
+    newConnectionId(connections.map((c) => c.id)),
+  );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +142,11 @@ export function useConnectionForm() {
   }
 
   function resetForm() {
+    // A folder picked for a connection that was never added.
+    if (!loadConnections().some((c) => c.id === draftId)) {
+      forgetClaudeCodeFolder(draftId);
+    }
+    setDraftId(newConnectionId(loadConnections().map((c) => c.id)));
     setEditingId(null);
     setName("");
     setKind("api");
@@ -250,7 +265,7 @@ export function useConnectionForm() {
     };
     const result = editingId
       ? updateConnection(connections, editingId, input)
-      : addConnection(connections, input);
+      : addConnection(connections, input, draftId);
     if (!result.ok) {
       setError(result.error);
       if (/name/i.test(result.error)) setDetailsOpen(true);
@@ -324,6 +339,14 @@ export function useConnectionForm() {
 
   async function handleTest(conn: ConnectionEntry) {
     setRowTests((prev) => ({ ...prev, [conn.id]: { status: "pending" } }));
+    if (isClaudeCode(conn)) {
+      const result = await testClaudeCode(conn.id);
+      setRowTests((prev) => ({
+        ...prev,
+        [conn.id]: { status: "done", ...result },
+      }));
+      return;
+    }
     const found = templateById(conn.templateId ?? undefined);
     const saved = getSecret(conn.id);
     const deps = {
@@ -399,6 +422,12 @@ export function useConnectionForm() {
   }
 
   async function handleFormTest() {
+    if (template.id === "claude-code") {
+      setFormTest({ status: "pending" });
+      const result = await testClaudeCode(editingId ?? draftId);
+      setFormTest({ status: "done", tone: result.tone, title: result.text });
+      return;
+    }
     const entryUrl = resolveFormUrl(template, url);
     if (!entryUrl) {
       setFormTest({
@@ -562,6 +591,7 @@ export function useConnectionForm() {
 
   function deleteConnection(conn: ConnectionEntry) {
     deleteSecret(conn.id);
+    if (isClaudeCode(conn)) forgetClaudeCodeFolder(conn.id);
     persist(removeConnection(connections, conn.id));
     if (editingId === conn.id) resetForm();
     setConfirmDeleteId(null);
@@ -576,6 +606,7 @@ export function useConnectionForm() {
   return {
     connections,
     editingId,
+    formConnectionId: editingId ?? draftId,
     confirmDeleteId,
     openActionsId,
     error,

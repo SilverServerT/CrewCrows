@@ -31,7 +31,7 @@ export function ConnectionProviderStep({ controller }: Props) {
           className="connections__step-title"
           id="connections-step-provider"
         >
-          Provider &amp; URL
+          {template.id === "claude-code" ? "Provider" : "Provider & URL"}
         </h4>
       </div>
       <div className="connections__step-body">
@@ -40,7 +40,7 @@ export function ConnectionProviderStep({ controller }: Props) {
           onSelect={applyTemplate}
         />
 
-        {isStdioField ? (
+        {template.id === "claude-code" ? null : isStdioField ? (
           <label className="field">
             <span>Command line (runs locally, no shell)</span>
             <input

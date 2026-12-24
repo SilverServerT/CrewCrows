@@ -390,4 +390,102 @@ export default [
       return { checks };
     },
   },
+  {
+    id: "connections-claude-code-1440x900",
+    title:
+      "Claude Code connection: no URL or key fields, only you can ask, added and listed",
+    async run(ctx) {
+      await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), {
+        width: 1440,
+        height: 900,
+      });
+      const checks = [];
+      await openConnectionsSettings(ctx);
+      await selectProvider(ctx, "Claude Code");
+      const form = JSON.parse(
+        await ctx.evaluate(`JSON.stringify((() => {
+          const el = document.querySelector('form[aria-label="Add a connection"]');
+          const inputs = [...el.querySelectorAll('input:not([type="radio"])')];
+          return {
+            inputs: inputs.map((i) => i.getAttribute("aria-label")),
+            name: el.querySelector('input[aria-label="Connection name"]')?.value,
+            text: el.textContent.replace(/\\s+/g, " "),
+          };
+        })())`),
+      );
+      checks.push(
+        assert(
+          JSON.stringify(form.inputs) ===
+            JSON.stringify(["Connection name", "Short name for @mentions", "Model"]) &&
+            form.name === "Claude Code",
+          "Claude Code asks for name, handle and model only (no URL or key)",
+          form,
+        ),
+      );
+      checks.push(
+        assert(
+          form.text.includes("your own login") &&
+            form.text.includes("plan’s limits") &&
+            form.text.includes("can only read") &&
+            form.text.includes("Only you can ask it") &&
+            form.text.includes("appear in the room’s chat") &&
+            form.text.includes("No folder chosen"),
+          "The form explains login, limits, read-only and who sees the answers",
+          form.text,
+        ),
+      );
+      await ctx.evaluate(
+        `document.querySelector('section[aria-label="Claude Code settings"]').scrollIntoView({ block: "start", behavior: "instant" })`,
+      );
+      await ctx.sleep(200);
+      await ctx.artifact("connections-claude-code-form");
+
+      // No folder yet, so the test stops before looking for any program.
+      await ctx.clickByText("button", "Test connection", { exact: true });
+      const tested = await ctx.waitFor(
+        `document.querySelector(".connections__banner-title")?.textContent.includes("Pick a project folder")`,
+        3000,
+      );
+      checks.push(assert(tested, "Test says a folder is needed"));
+
+      await ctx.clickByText("button", "Add connection", { exact: true });
+      await ctx.sleep(300);
+      const stored = await ctx.readStorage("crew.connections.v1");
+      const row = await ctx.evaluate(
+        `document.querySelector(".connections__row")?.textContent || ""`,
+      );
+      checks.push(
+        assert(
+          stored.length === 1 &&
+            stored[0].templateId === "claude-code" &&
+            stored[0].kind === "agent" &&
+            stored[0].shared === undefined &&
+            row.includes("Only you") &&
+            !row.includes("claude-code://"),
+          "The connection is saved unshared and listed without an address",
+          { stored, row },
+        ),
+      );
+
+      await ctx.click('button[aria-label="Close settings"]');
+      await ctx.clickByText(".sidebar__agents-room", "Agents & models");
+      await ctx.waitForSelector(".agents-room__row", 3000);
+      const room = await ctx.evaluate(
+        `document.querySelector(".agents-room__row").textContent`,
+      );
+      const shareSwitch = await ctx.evaluate(
+        `Boolean(document.querySelector('[aria-label^="Toggle share"]'))`,
+      );
+      checks.push(
+        assert(
+          !shareSwitch && room.includes("Only you can ask"),
+          "Agents & models has no share switch for it",
+          { shareSwitch, room },
+        ),
+      );
+      await ctx.artifact("connections-claude-code-room");
+      await ctx.click(".agents-room__close");
+      return { checks };
+    },
+  },
 ];

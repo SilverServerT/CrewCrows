@@ -1,4 +1,6 @@
+import { CLAUDE_CODE_TEMPLATE_ID } from "../../lib/claudeCode";
 import type { Crew } from "../../lib/crews";
+import { ClaudeCodeFields } from "./ClaudeCodeFields";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { ConnectionProviderStep } from "./ConnectionProviderStep";
 import { ConnectionAuthStep } from "./ConnectionAuthStep";
@@ -41,9 +43,15 @@ export function ConnectionForm({ crews, controller }: Props) {
         </div>
 
         <ConnectionProviderStep controller={controller} />
-        <ConnectionAuthStep controller={controller} />
-        <ConnectionModelStep controller={controller} />
-        <ConnectionDetailsStep controller={controller} crews={crews} />
+        {controller.template.id === CLAUDE_CODE_TEMPLATE_ID ? (
+          <ClaudeCodeFields controller={controller} />
+        ) : (
+          <>
+            <ConnectionAuthStep controller={controller} />
+            <ConnectionModelStep controller={controller} />
+            <ConnectionDetailsStep controller={controller} crews={crews} />
+          </>
+        )}
 
         {error ? (
           <p

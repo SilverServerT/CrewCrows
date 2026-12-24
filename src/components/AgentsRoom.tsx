@@ -20,6 +20,7 @@ import {
 import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
+import { isOwnerOnlyConnection, testClaudeCode } from "../lib/claudeCode";
 import { connectionAvailability } from "../lib/agentAvailability";
 import {
   agentDisplayName,
@@ -370,6 +371,7 @@ function AgentsRoomPanel({
   function toggleShared(conn: ConnectionEntry) {
     const template = templateById(conn.templateId ?? undefined);
     if (
+      isOwnerOnlyConnection(conn) ||
       !isConnectionEnabled(conn) ||
       !isConnectionRunnable(conn, template ?? undefined)
     ) {
@@ -385,6 +387,14 @@ function AgentsRoomPanel({
 
   async function handleTest(conn: ConnectionEntry) {
     setRowTests((prev) => ({ ...prev, [conn.id]: { status: "pending" } }));
+    if (isOwnerOnlyConnection(conn)) {
+      const checked = await testClaudeCode(conn.id);
+      setRowTests((prev) => ({
+        ...prev,
+        [conn.id]: { status: "done", ...checked },
+      }));
+      return;
+    }
     const template = templateById(conn.templateId ?? undefined);
     const saved = getSecret(conn.id);
     const result = await probeConnection(conn, {
@@ -591,7 +601,9 @@ function AgentsRoomPanel({
                   template?.label ??
                   (conn.kind === "agent" ? "Agent host" : "LLM");
                 const enabled = isConnectionEnabled(conn);
-                const shared = (conn as LooseConn).shared === true;
+                const ownerOnly = isOwnerOnlyConnection(conn);
+                const shared =
+                  !ownerOnly && (conn as LooseConn).shared === true;
                 const runnable = isConnectionRunnable(
                   conn,
                   template ?? undefined,
@@ -688,29 +700,38 @@ function AgentsRoomPanel({
                             />
                           </button>
                         </span>
-                        <span
-                          className="agents-room__toggle"
-                          title={SHARE_TOOLTIP}
-                        >
-                          <span>Share with crew</span>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={shared}
-                            aria-label={`Toggle share ${displayName}`}
-                            title={SHARE_TOOLTIP}
-                            disabled={!enabled || !runnable}
-                            className={`connections__switch${
-                              shared ? " connections__switch--on" : ""
-                            }`}
-                            onClick={() => toggleShared(conn)}
+                        {ownerOnly ? (
+                          <span
+                            className="agents-room__toggle"
+                            title="Uses your own Claude Code login, so it is never shared. Answers still appear in the room's chat."
                           >
-                            <span
-                              className="connections__switch-knob"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </span>
+                            Only you can ask
+                          </span>
+                        ) : (
+                          <span
+                            className="agents-room__toggle"
+                            title={SHARE_TOOLTIP}
+                          >
+                            <span>Share with crew</span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={shared}
+                              aria-label={`Toggle share ${displayName}`}
+                              title={SHARE_TOOLTIP}
+                              disabled={!enabled || !runnable}
+                              className={`connections__switch${
+                                shared ? " connections__switch--on" : ""
+                              }`}
+                              onClick={() => toggleShared(conn)}
+                            >
+                              <span
+                                className="connections__switch-knob"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="btn btn--primary connections__btn agents-room__test-btn"
@@ -780,15 +801,17 @@ function AgentsRoomPanel({
                           <option key={m.id} value={m.id} />
                         ))}
                       </datalist>
-                      <button
-                        type="button"
-                        className="btn btn--ghost connections__btn agents-room__model-btn"
-                        aria-label={`Fetch models for ${displayName}`}
-                        disabled={modelsState?.pending === true}
-                        onClick={() => void handleFetchModels(conn)}
-                      >
-                        {modelsState?.pending ? "Fetching…" : "Fetch models"}
-                      </button>
+                      {ownerOnly ? null : (
+                        <button
+                          type="button"
+                          className="btn btn--ghost connections__btn agents-room__model-btn"
+                          aria-label={`Fetch models for ${displayName}`}
+                          disabled={modelsState?.pending === true}
+                          onClick={() => void handleFetchModels(conn)}
+                        >
+                          {modelsState?.pending ? "Fetching…" : "Fetch models"}
+                        </button>
+                      )}
                       {modelSaved[conn.id] ? (
                         <span className="agents-room__saved" role="status">
                           Saved
