@@ -14,9 +14,16 @@ import {
   type ChatAgentMeta,
   type ChatEntry,
 } from "./chatHistory";
+import {
+  CHAT_SYNC_MAX_TEXT,
+  agentAnswerKey,
+  chatEntryKey,
+} from "./chatKeys";
+
+export { CHAT_SYNC_MAX_TEXT, chatEntryKey };
+export type { ChatEntryKeyInput } from "./chatKeys";
 
 export const CHAT_SYNC_MAX_ENTRIES = 40;
-export const CHAT_SYNC_MAX_TEXT = 2000;
 export const CHAT_SYNC_MAX_PAYLOAD_CHARS = 24000;
 export const CHAT_SYNC_REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
@@ -82,14 +89,6 @@ export type MergeChatCatchupResult = {
   added: number;
 };
 
-export type ChatEntryKeyInput = {
-  uid?: string;
-  from: string;
-  time: number;
-  text: string;
-  agent?: ChatAgentMeta;
-};
-
 let uidCounter = 0;
 
 /** Browser-safe unique id matching the chat uid charset (<= 96 chars). */
@@ -111,48 +110,6 @@ export function newChatUid(): string {
   const rand = Math.floor(Math.random() * 0xffffffff).toString(36);
   // Base36 time/counter/random plus the prefix are all in the uid charset.
   return `c-${time}-${counter}-${rand}`.slice(0, CHAT_UID_MAX_LENGTH);
-}
-
-/** Pure JS stable string hash: two FNV-1a-ish 32-bit lanes -> 16 hex chars. */
-function hashString(value: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < value.length; i += 1) {
-    const c = value.charCodeAt(i);
-    h1 ^= c;
-    h1 = Math.imul(h1, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
-  }
-  return (
-    h1.toString(16).padStart(8, "0") +
-    h2.toString(16).padStart(8, "0")
-  );
-}
-
-/**
- * Cross-peer dedupe key. Stable uid wins; legacy entries without a valid uid
- * fall back to a deterministic hash of stable fields (from/time/text/agent).
- */
-export function chatEntryKey(entry: ChatEntryKeyInput): string {
-  if (!entry || typeof entry !== "object") return "legacy:invalid";
-  if (isValidChatUid(entry.uid)) return `uid:${entry.uid}`;
-  const from = typeof entry.from === "string" ? entry.from : "";
-  const time =
-    typeof entry.time === "number" && Number.isFinite(entry.time)
-      ? entry.time
-      : 0;
-  const text = typeof entry.text === "string" ? entry.text : "";
-  const agent =
-    entry.agent && typeof entry.agent === "object" ? entry.agent : undefined;
-  const payload = JSON.stringify([
-    from,
-    time,
-    text,
-    agent?.name ?? null,
-    agent?.handle ?? null,
-    agent?.model ?? null,
-  ]);
-  return `legacy:${hashString(payload)}`;
 }
 
 function cleanString(value: unknown, max: number): string {
@@ -455,10 +412,14 @@ export function mergeChatCatchup(
       ? Math.floor(rawMax)
       : MAX_STORED_PER_CHANNEL;
 
-  const localKeys = new Set<string>();
+  const seen = new Set<string>();
+  // Agent answers carry another uid on each device: see agentAnswerKey.
+  const seenAnswers = new Set<string>();
   let maxId = 0;
   for (const e of local) {
-    localKeys.add(chatEntryKey(e));
+    seen.add(chatEntryKey(e));
+    const answer = agentAnswerKey(e);
+    if (answer) seenAnswers.add(answer);
     if (
       typeof e.id === "number" &&
       Number.isFinite(e.id) &&
@@ -468,7 +429,6 @@ export function mergeChatCatchup(
     }
   }
 
-  const seen = new Set<string>(localKeys);
   const newEntries: ChatEntry[] = [];
   const newKeys = new Set<string>();
   let nextId = maxId + 1;
@@ -476,8 +436,10 @@ export function mergeChatCatchup(
     const parsed = parseWireEntry(raw);
     if (!parsed) continue;
     const key = chatEntryKey(parsed);
-    if (seen.has(key)) continue;
+    const answer = agentAnswerKey(parsed);
+    if (seen.has(key) || (answer && seenAnswers.has(answer))) continue;
     seen.add(key);
+    if (answer) seenAnswers.add(answer);
     newEntries.push({
       id: nextId,
       text: parsed.text,
@@ -486,6 +448,10 @@ export function mergeChatCatchup(
       time: parsed.time,
       ...(parsed.uid ? { uid: parsed.uid } : {}),
       ...(parsed.agent ? { agent: parsed.agent } : {}),
+      // Possibly shortened: the full live result may complete it.
+      ...(parsed.agent && parsed.text.length === CHAT_SYNC_MAX_TEXT
+        ? { cut: true as const }
+        : {}),
     });
     newKeys.add(key);
     nextId += 1;

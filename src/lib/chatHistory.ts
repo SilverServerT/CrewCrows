@@ -52,6 +52,8 @@ export type ChatEntry = {
   agent?: ChatAgentMeta;
   /** Globally unique stable message id used for cross-device catch-up dedupe. */
   uid?: string;
+  /** Local only: an agent answer that catch-up may have shortened. */
+  cut?: boolean;
   /** True for system lines (e.g. join notices); omitted otherwise. */
   system?: boolean;
 };

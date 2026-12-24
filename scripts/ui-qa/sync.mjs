@@ -75,6 +75,8 @@ Scenarios:
                           same single shared agent (stable connection id)
   sync-agent-job          B's request to A's shared agent runs once without write
                           or MCP tools; an unshared agent stays private
+  sync-agent-one-answer   An answer finished while the owner is elsewhere stays
+                          one row on both sides, also after a restart
   sync-peer-versions      Both apps learn each other's version; an older one is
                           marked and its agent request refused until it updates
   sync-hot-build          Live builds: B gets one chat line and tab for A's build,
@@ -1110,6 +1112,62 @@ async function startFakeAgentServer() {
       return new Promise((resolve) => server.close(resolve));
     },
   };
+}
+
+/** Send one chat line through the composer. */
+async function typeChat(cdp, text) {
+  await fillInput(cdp, '.chat__form textarea[aria-label="Chat message"]', text);
+  await waitFor(
+    cdp,
+    `Boolean(document.querySelector(".chat__send") && !document.querySelector(".chat__send").disabled)`,
+    2000,
+  );
+  await clickElement(cdp, ".chat__send");
+}
+
+const CHAT_ROWS = (needle) =>
+  `[...document.querySelectorAll(".chat__msg")].filter((el) =>
+    (el.textContent || "").includes(${JSON.stringify(needle)})).length`;
+
+/**
+ * Two fresh peers in General, Peer A sharing one agent ("Sharedbot") that
+ * answers through the fake model server.
+ */
+async function pairWithSharedAgent(ctx, fake) {
+  await pairFresh(ctx, {
+    extraSeedA: {
+      "crew.connections.v1": JSON.stringify([
+        {
+          id: "conn-qa-shared",
+          name: "Sharedbot",
+          agentName: "Sharedbot",
+          kind: "llm",
+          url: `${fake.url}/`,
+          templateId: "ollama",
+          model: "qa",
+          enabled: true,
+          shared: true,
+        },
+      ]),
+    },
+  });
+  await waitConnectedPair(ctx);
+  const seen = await waitFor(
+    ctx.cdpB,
+    `[...document.querySelectorAll(".sidebar .member--agent")].some(
+      (el) => (el.textContent || "").includes("Sharedbot"))`,
+    20000,
+  );
+  ctx.check(assert(seen, "Peer B sees the shared agent of Peer A"));
+}
+
+async function until(check, timeoutMs = 10000) {
+  const started = Date.now();
+  while (!(await check())) {
+    if (Date.now() - started > timeoutMs) return false;
+    await sleep(250);
+  }
+  return true;
 }
 
 const SCENARIOS = [
@@ -2223,6 +2281,57 @@ const SCENARIOS = [
             running && runs("qa-waiting").length === 0,
             "A request still waiting when Peer A switches crew never runs",
             { running, waiting: runs("qa-waiting").length },
+          ),
+        );
+      } finally {
+        await fake.close();
+      }
+    },
+  },
+  {
+    id: "sync-agent-one-answer",
+    title:
+      "An answer that finishes while the owner is in another room stays one row on both sides, also after a restart",
+    async run(ctx) {
+      const fake = await startFakeAgentServer();
+      try {
+        await pairWithSharedAgent(ctx, fake);
+        const answer = "QA answer for qa-away";
+        const rows = async () => [
+          await ctx.cdpA.eval(CHAT_ROWS(answer)),
+          await ctx.cdpB.eval(CHAT_ROWS(answer)),
+        ];
+        fake.hold();
+        await typeChat(ctx.cdpB, "@sharedbot qa-away");
+        const running = await until(() => fake.requests.length === 1);
+        await joinChannelByName(ctx.cdpA, "Hangout");
+        await sleep(1500);
+        fake.release();
+        const live = await waitFor(ctx.cdpB, `${CHAT_ROWS(answer)} === 1`, 10000);
+        await joinChannelByName(ctx.cdpA, "General");
+        await waitFor(ctx.cdpA, `${CHAT_ROWS(answer)} >= 1`, 15000);
+        // Time for catch-up in both directions.
+        await sleep(3000);
+        const back = await rows();
+        ctx.check(
+          assert(
+            running && live && back[0] === 1 && back[1] === 1,
+            "One answer row on each side after the owner returns",
+            { running, live, rows: back },
+          ),
+        );
+        for (const cdp of [ctx.cdpA, ctx.cdpB]) {
+          await cdp.eval("location.reload()");
+        }
+        await sleep(1000);
+        await waitConnectedPair(ctx);
+        await sleep(3000);
+        const restarted = await rows();
+        ctx.check(
+          assert(
+            restarted[0] === 1 && restarted[1] === 1,
+            "Still one row on each side after both apps restart",
+            { rows: restarted },
           ),
         );
       } finally {

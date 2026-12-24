@@ -1,5 +1,6 @@
 import { MAX_STORED_PER_CHANNEL, type ChatEntry } from "./chatHistory";
 import { isChatImageRef } from "./chatImageStore";
+import { agentAnswerKey } from "./chatKeys";
 import {
   computeUnreadByChannel,
   sumUnread,
@@ -17,6 +18,26 @@ export function appendCapped(
   entry: ChatEntry,
 ): ChatEntry[] {
   return [...entries.slice(-(MAX_STORED_PER_CHANNEL - 1)), entry];
+}
+
+/**
+ * `appendCapped`, except that an agent answer already in the list (catch-up
+ * may bring it before the live result) gets no second row. Returns the same
+ * array when nothing changed.
+ */
+export function addChatEntry(
+  entries: ChatEntry[],
+  entry: ChatEntry,
+): ChatEntry[] {
+  const key = agentAnswerKey(entry);
+  const at = key ? entries.findIndex((e) => agentAnswerKey(e) === key) : -1;
+  if (at < 0) return appendCapped(entries, entry);
+  const { cut, ...known } = entries[at];
+  // Only a shortened copy takes the longer text, never a full row.
+  if (!cut || entry.text.length <= known.text.length) return entries;
+  return entries.map((e, i) =>
+    i === at ? { ...known, text: entry.text } : e,
+  );
 }
 
 /** Null when the message is not in the list: the caller decides how to add it. */

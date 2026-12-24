@@ -26,6 +26,7 @@ import {
   type ChatReadState,
 } from "../lib/chatRead";
 import {
+  addChatEntry,
   appendCapped,
   computeUnreadByCrew,
   patchEntry,
@@ -143,7 +144,8 @@ export function useChatStore({
       };
       if (visible) {
         setChatMessages((prev) => {
-          const next = appendCapped(prev, full);
+          const next = addChatEntry(prev, full);
+          if (next === prev) return prev;
           saveChatHistory(storageKey, next);
           return next;
         });
@@ -156,8 +158,7 @@ export function useChatStore({
       // Async result for a channel that is not on screen (e.g. an agent
       // reply or generated image finishing after a channel switch):
       // persist to that channel's history without polluting the visible list.
-      const next = appendCapped(existing, full);
-      saveChatHistory(storageKey, next);
+      saveChatHistory(storageKey, addChatEntry(existing, full));
       bumpUnread();
       return full.id;
     },
