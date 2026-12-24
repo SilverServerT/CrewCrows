@@ -252,6 +252,15 @@
   font-size: 0.82rem;
   color: var(--text-dim);
 }
+/* The text changes by itself when a build is detected. Below the buttons it
+   can't push them away under someone's click. */
+.codepanel__hotrow > button ~ .codepanel__error {
+  order: 2;
+}
+.codepanel__hotrow > .codepanel__repo-status:has(~ button) {
+  order: 1;
+  flex: 1 1 100%;
+}
 .codepanel__repo-status {
   overflow: hidden;
   text-overflow: ellipsis;

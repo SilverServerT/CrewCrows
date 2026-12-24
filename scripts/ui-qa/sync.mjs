@@ -2960,8 +2960,29 @@ const SCENARIOS = [
       );
 
       // Same topic, different build: B's own preview must stay in B's tab.
+      // The row notices the new build by itself. If that moves the buttons, a
+      // click can land on "Pick folder…" and wait for a dialog forever.
+      const pickSpot = `(() => {
+        const b = [...document.querySelectorAll(".codepanel__hotrow button")].find((x) => x.textContent.includes("Pick folder"));
+        const r = b?.getBoundingClientRect();
+        return r ? [r.x, r.y].map(Math.round).join() : "";
+      })()`;
+      const spotBefore = await ctx.cdpB.eval(pickSpot);
       writeHotBuild(ctx.homeB, slug, "Bella's own build");
-      await clickByText(ctx.cdpB, ".codepanel__hotrow button", "Hotload this build");
+      const noticed = await waitFor(
+        ctx.cdpB,
+        `document.querySelector(".codepanel__hotrow")?.textContent.includes("New build detected")`,
+        10000,
+      );
+      const spotAfter = await ctx.cdpB.eval(pickSpot);
+      ctx.check(
+        assert(
+          noticed && spotBefore !== "" && spotBefore.split(",")[1] === spotAfter.split(",")[1],
+          "Noticing a new build leaves the buttons on their line",
+          { noticed, spotBefore, spotAfter },
+        ),
+      );
+      await clickByText(ctx.cdpB, ".codepanel__hotrow button", "Hotload new build");
       await checkHotView(
         ctx,
         ctx.cdpB,
