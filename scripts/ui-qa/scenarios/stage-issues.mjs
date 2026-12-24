@@ -35,4 +35,59 @@ const afk = {
   },
 };
 
-export default [afk];
+const sayJoined = (ctx) =>
+  ctx.evaluate(`(() => {
+    const frame = document.querySelector(".stage__frame");
+    window.dispatchEvent(new MessageEvent("message", {
+      data: { action: "joined-room-complete" },
+      origin: "https://vdo.ninja",
+      source: frame.contentWindow,
+    }));
+  })()`);
+
+const footer = `document.querySelector(".controls__meta")?.textContent ?? ""`;
+const isConnected = `(${footer}).startsWith("Connected")`;
+
+async function joinUntilConnected(ctx) {
+  for (let i = 0; i < 20; i++) {
+    await sayJoined(ctx);
+    if (await ctx.waitFor(isConnected, 400)) return true;
+  }
+  return false;
+}
+
+const failedReload = {
+  id: "stage-failed-reload-1440x900",
+  title: "A reload that fails shows Retry, and Retry restores Connected",
+  async run(ctx) {
+    await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), { width: 1440, height: 900 });
+    await ctx.waitForSelector(".stage__frame", 4000);
+    const first = await joinUntilConnected(ctx);
+    // From here every new guest address fails to load.
+    await ctx.evaluate(`(() => {
+      const native = Element.prototype.setAttribute;
+      window.__qaRestore = () => { Element.prototype.setAttribute = native; };
+      Element.prototype.setAttribute = function (name, value) {
+        const fail = this.tagName === "IFRAME" && name === "src" && String(value).startsWith("https://vdo.ninja");
+        return native.call(this, name, fail ? "data:text/html,failed" : value);
+      };
+    })()`);
+    await ctx.click('[aria-label="Turn microphone on"]');
+    const dropped = await ctx.waitFor(`!(${isConnected})`, 2000);
+    const retry = await ctx.waitForSelector(".ctrl--retry", 11000);
+    await ctx.evaluate(`window.__qaRestore()`);
+    if (retry) await ctx.click(".ctrl--retry");
+    await ctx.sleep(1500);
+    const restored = retry ? await joinUntilConnected(ctx) : false;
+    return {
+      checks: [
+        assert(first, "connected at first", first),
+        assert(dropped, "the reload drops Connected", await ctx.evaluate(footer)),
+        assert(retry, "Retry appears", await ctx.evaluate(footer)),
+        assert(restored, "Retry restores Connected", await ctx.evaluate(footer)),
+      ],
+    };
+  },
+};
+
+export default [afk, failedReload];

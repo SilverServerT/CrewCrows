@@ -126,6 +126,7 @@ import {
   type PresenceScreenStream,
   type PresenceStreamGroups,
 } from "../lib/vdo";
+import { createGuestPage } from "../lib/guestPage";
 import { createMicGuardWatch, type MicGuardWatch } from "../lib/micGuard";
 import type { Crew } from "../lib/crews";
 import {
@@ -590,6 +591,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Bumped when a pop-out fails after the inline guest was hung up, to
   // force a fresh inline iframe (see toggleStage).
   const [inlineReloadNonce, setInlineReloadNonce] = useState(0);
+  // A guest reloaded in place: connected again only once the new page says so.
+  // The counter restarts the two timers below for every new page.
+  const [guestPage] = useState(createGuestPage);
+  const [guestLoad, setGuestLoad] = useState(0);
   // Join watchdog: a fresh guest that never reaches joined-room (seen
   // on first-join into a brand-new group, esp. creator in a new code
   // channel) gets exactly one forced iframe remount per channel join.
@@ -603,32 +608,30 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setInlineReloadNonce((n) => n + 1);
     }, 20_000);
     return () => window.clearTimeout(timer);
-  }, [channel, connected, stagePopped]);
+  }, [channel, connected, stagePopped, guestLoad]);
   // After a few seconds stuck on "Connecting…", expose a manual Retry that
   // performs the same inline guest remount as the watchdog. Hidden when the
   // stage is popped out (the inline iframe is not mounted then) and reset
   // automatically on connection or channel change.
-  const [stalledConnectChannelId, setStalledConnectChannelId] = useState<
-    string | null
-  >(null);
+  const [stalledLoad, setStalledLoad] = useState<string | null>(null);
+  const loadKey = `${channel?.id}:${inlineReloadNonce}:${guestLoad}`;
   useEffect(() => {
     if (!channel || connected || stagePopped) return;
-    const channelId = channel.id;
     const timer = window.setTimeout(() => {
-      setStalledConnectChannelId(channelId);
+      setStalledLoad(loadKey);
     }, 7_000);
     return () => window.clearTimeout(timer);
-  }, [channel, connected, stagePopped, inlineReloadNonce]);
+  }, [channel, connected, stagePopped, loadKey]);
   const showConnectRetry = Boolean(
     channel &&
       !connected &&
       !stagePopped &&
-      stalledConnectChannelId === channel.id,
+      stalledLoad === loadKey,
   );
   const retryConnection = useCallback(() => {
     if (!channel || connected || stagePopped) return;
     joinWatchdogFiredForRef.current = channel.id;
-    setStalledConnectChannelId(null);
+    setStalledLoad(null);
     setInlineReloadNonce((n) => n + 1);
   }, [channel, connected, stagePopped]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -2274,6 +2277,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     });
     const offPinned = desktop.onPinnedChanged(setPinned);
     const offStage = desktop.onStageClosed(() => {
+      setConnected(false);
       setStagePopped(false);
     });
     return () => {
@@ -2415,6 +2419,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const onGuestLoad = () => {
       micStateApplied = false;
       micGuardRef.current?.pageLoaded();
+      if (guestPage.load()) setConnected(true);
     };
     rearmMicStateRef.current = rearmMicState;
     const applyMicState = () => {
@@ -2435,7 +2440,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onPeers: (next: VdoPeer[]) => {
         versionTracker.setPeers(next);
         if (next.length > 0) {
-          setConnected(true);
+          if (guestPage.signal(false)) setConnected(true);
           if (!micStateApplied) applyMicState();
         }
         const visible = next.filter(isListedPeer);
@@ -2483,7 +2488,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onLevels: (next: Record<string, number>) => {
         // Loudness only flows after room join — also a join signal if
         // joined-room-complete was missed (fast cache load race).
-        setConnected(true);
+        if (guestPage.signal(false)) setConnected(true);
         if (!micStateApplied) applyMicState();
         // Remember the self streamID when unambiguous (exactly one key
         // matching no visible peer), so onPeers pruning can keep it while
@@ -2844,7 +2849,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setAgentStatusByFrom((prev) => withAgentStatus(prev, status));
       },
       onJoinedRoom: () => {
-        setConnected(true);
+        if (guestPage.signal(true)) setConnected(true);
         versionTracker.rejoined();
         if (cameraStack) {
           // Camera and mic switches reload the iframe, even when the row IDs stay the same.
@@ -2978,6 +2983,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ownSharedLabelRef,
     setAgentStatusByFrom,
     setPeerSharedAnnouncements,
+    guestPage,
   ]);
 
   const answerMediaPrompt = useCallback(() => {
@@ -3279,6 +3285,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     rearmMicStateRef.current?.();
   }, [iframeSrc]);
+  useEffect(() => {
+    if (!guestPage.show(iframeSrc ? iframeRef.current : null, iframeSrc)) return;
+    setConnected(false);
+    setGuestLoad((n) => n + 1);
+  }, [iframeSrc, inlineReloadNonce, guestPage]);
 
   // Self level: prefer the learned self streamID (from our own peer
   // entry); fall back to the one loudness key matching no visible peer
