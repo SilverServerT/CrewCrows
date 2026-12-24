@@ -2599,14 +2599,17 @@ const SCENARIOS = [
       await openBuildPreview(ctx.cdpB, slug);
       await waitConnectedPair(ctx, { channelName: "Build Room" });
       // A build sent before the peers know each other would be dropped.
-      for (const [cdp, other] of [[ctx.cdpA, "Bella"], [ctx.cdpB, "Alex"]]) {
-        await waitFor(
-          cdp,
-          `[...document.querySelectorAll(".sidebar .member .member__name")].some(
-            (el) => (el.textContent || "").trim() === ${JSON.stringify(other)})`,
-          10000,
-        );
-      }
+      const waitForEachOther = async () => {
+        for (const [cdp, other] of [[ctx.cdpA, "Bella"], [ctx.cdpB, "Alex"]]) {
+          await waitFor(
+            cdp,
+            `[...document.querySelectorAll(".sidebar .member .member__name")].some(
+              (el) => (el.textContent || "").trim() === ${JSON.stringify(other)})`,
+            10000,
+          );
+        }
+      };
+      await waitForEachOther();
       await countHotMessages(ctx.cdpA, "crewHotViewing");
       await countHotMessages(ctx.cdpB, "crewHotBuild");
 
@@ -2699,6 +2702,68 @@ const SCENARIOS = [
         ctx.cdpB,
         "Peer B's own tab keeps working",
         (view) => view.frame.startsWith("http://127.0.0.1:"),
+      );
+
+      // Leaving with a live build on asks what to do with it.
+      const askToLeave = async () => {
+        await clickByText(ctx.cdpB, ".ctrl", "Leave channel");
+        return waitForSelector(ctx.cdpB, ".confirm-popup", 3000);
+      };
+      const inChannel = `[...document.querySelectorAll(".ctrl")].some((b) => b.textContent.includes("Leave channel") && !b.disabled)`;
+      const asked = await askToLeave();
+      const popup = await ctx.cdpB.eval(
+        `document.querySelector(".confirm-popup")?.innerText || ""`,
+      );
+      const shot = path.join(OPTS.outDir, "sync-hot-build-leave-popup.png");
+      fs.writeFileSync(shot, await captureFull(ctx.cdpB));
+      ctx.check(
+        assert(
+          asked && popup.includes(slug) && popup.includes("ends your live build"),
+          "Leave channel warns that it ends the live build",
+          { popup },
+        ),
+      );
+      await clickByText(ctx.cdpB, ".confirm-popup button", "Cancel");
+      ctx.check(
+        assert(
+          (await waitFor(ctx.cdpB, `!document.querySelector(".confirm-popup")`, 2000)) &&
+            (await ctx.cdpB.eval(inChannel)),
+          "Cancel stays in the channel",
+        ),
+      );
+      await askToLeave();
+      await clickByText(ctx.cdpB, ".confirm-popup button", "Keep it running");
+      const left = await waitFor(ctx.cdpB, `!(${inChannel})`, 5000);
+      // Peer A keeps showing the old tab, so count what it hears from now on.
+      await countHotMessages(ctx.cdpA, "crewHotBuild");
+      await openBuildPreview(ctx.cdpB, slug);
+      await waitConnectedPair(ctx, { channelName: "Build Room" });
+      await waitForEachOther();
+      ctx.check(assert(left, "Keep it running leaves the channel"));
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "The kept build is still live after coming back",
+        (view) => view.tabs.some((t) => t.label.startsWith(`Mine · ${slug}`)),
+      );
+      const bellas = (view) => view.tabs.filter((t) => t.label.startsWith("Bella's build"));
+      await checkHotView(
+        ctx,
+        ctx.cdpA,
+        "Peer A hears of the kept build again and shows it as live",
+        (view) =>
+          view.received > 0 &&
+          bellas(view).length === 1 && !bellas(view)[0].label.includes("stopped"),
+        20000,
+      );
+      await askToLeave();
+      await clickByText(ctx.cdpB, ".confirm-popup button", "End build");
+      await waitFor(ctx.cdpB, `!(${inChannel})`, 5000);
+      await checkHotView(
+        ctx,
+        ctx.cdpA,
+        "End build shows Peer A that it stopped",
+        (view) => bellas(view)[0]?.label.includes("stopped"),
       );
     },
   },

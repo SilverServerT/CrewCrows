@@ -9,6 +9,8 @@ type Props = {
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** A second, harmless way to go on, for example "Keep it running". */
+  alternative?: { label: string; onChoose: () => void };
 };
 
 /**
@@ -21,6 +23,7 @@ export function ConfirmModal({
   confirmLabel,
   onConfirm,
   onCancel,
+  alternative,
 }: Props) {
   const popupRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -79,6 +82,15 @@ export function ConfirmModal({
             >
               Cancel
             </button>
+            {alternative ? (
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={alternative.onChoose}
+              >
+                {alternative.label}
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn--danger"

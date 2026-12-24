@@ -495,20 +495,27 @@ export function useOwnHotBuild({
     ownHotRef,
   ]);
 
-  // Stop every hotload session + clear ephemeral hotload state (leave).
-  const stopAllHotSessions = useCallback(() => {
+  // Stop hotload sessions + clear ephemeral hotload state (leave).
+  // `keepOwn`: our own build stays up, and is announced again on the next join.
+  const stopAllHotSessions = useCallback(({ keepOwn = false } = {}) => {
+    const kept = keepOwn ? ownHotRef.current?.slug : undefined;
     if (desktop) {
       const slugs = new Set([
         ...Object.keys(hotSessionsRef.current),
         ...(ownHotRef.current ? [ownHotRef.current.slug] : []),
       ]);
       for (const slug of slugs) {
+        if (slug === kept) continue;
         void desktop.stopHotBuild(crewRef.current.id, slug).catch(() => {});
       }
     }
-    ownHotSlugRef.current = null;
-    setOwnHot(null);
-    setHotSessions({});
+    if (kept) {
+      setHotSessions((prev) => (prev[kept] ? { [kept]: prev[kept] } : {}));
+    } else {
+      ownHotSlugRef.current = null;
+      setOwnHot(null);
+      setHotSessions({});
+    }
     clearPeerHotBuilds();
     setHotDetectedBuildId(null);
     setActiveHotTab(DEV_HOT_TAB_ID);

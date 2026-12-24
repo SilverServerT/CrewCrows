@@ -209,6 +209,7 @@ import { persistChatImage } from "../lib/chatImageStore";
 import {
   LOCAL_LINEAGE,
 } from "../lib/agentJobAuth";
+import { ConfirmModal } from "./ConfirmModal";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
@@ -367,6 +368,9 @@ function loadSpeakerMuted(): boolean {
 
 /** Shared by all shells of this run: a crew switch mounts a new one. */
 const whisperLedger = createWhisperLedger();
+
+/** Time for a last message to reach the others before we hang up. */
+const LEAVE_MESSAGE_MS = 250;
 
 export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onRotateCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
@@ -2251,7 +2255,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     bridgeRef.current = null;
   }, []);
 
-  const leaveChannel = useCallback(() => {
+  const leaveChannel = useCallback(({ keepBuild = false } = {}) => {
     bridgeRef.current?.hangup();
     teardownBridge();
     if (desktop && stagePopped) {
@@ -2273,7 +2277,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setTypingUsers({});
     setCrewLivePresence([]);
     setAgentStatusByFrom({});
-    stopAllHotSessions();
+    stopAllHotSessions({ keepOwn: keepBuild });
     resetScreenShare();
     stopSpeaking();
     stopVoice();
@@ -2396,10 +2400,29 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // crew. Internal leaves (crew switch, rotate, sign-out) go through
   // leaveChannel directly and keep the memory, so returning to a crew
   // restores its last channel.
+  // Set while asking what to do with our live build, which leaving would end.
+  const [leaveAskBuild, setLeaveAskBuild] = useState<string | null>(null);
+  const leaveForGood = useCallback(
+    (options?: { keepBuild?: boolean }) => {
+      setLeaveAskBuild(null);
+      clearLastChannelId(crew.id);
+      leaveChannel(options);
+    },
+    [crew.id, leaveChannel],
+  );
   const handleExplicitLeave = useCallback(() => {
-    clearLastChannelId(crew.id);
-    leaveChannel();
-  }, [crew.id, leaveChannel]);
+    if (ownHotRef.current) setLeaveAskBuild(ownHotRef.current.slug);
+    else leaveForGood();
+  }, [leaveForGood, ownHotRef]);
+  const cancelLeave = useCallback(() => setLeaveAskBuild(null), []);
+  const endBuildAndLeave = async () => {
+    const leaving = channelIdRef.current;
+    setLeaveAskBuild(null);
+    await stopOwnHot();
+    // Hanging up at once would drop the message that the build ended.
+    await new Promise((resolve) => setTimeout(resolve, LEAVE_MESSAGE_MS));
+    if (channelIdRef.current === leaving) leaveForGood();
+  };
 
   // Auto-join the remembered channel on mount (once per crew mount;
   // AppShell is keyed by crew in App.tsx). Joining stays chat-first /
@@ -4165,6 +4188,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onRetryConnect={showConnectRetry ? retryConnection : null}
         />
       </div>
+      {leaveAskBuild ? (
+        <ConfirmModal
+          title="Leave with your live build on?"
+          confirmLabel="End build"
+          onConfirm={() => void endBuildAndLeave()}
+          alternative={{
+            label: "Keep it running",
+            onChoose: () => leaveForGood({ keepBuild: true }),
+          }}
+          onCancel={cancelLeave}
+        >
+          Leaving the channel ends your live build “{leaveAskBuild}”, unless you
+          keep it running. If you keep it, others get your updates again once
+          you are back in a room.
+        </ConfirmModal>
+      ) : null}
       <AgentsRoom
         open={agentsRoomOpen}
         onClose={closeAgentsRoom}
