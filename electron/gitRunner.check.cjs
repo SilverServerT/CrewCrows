@@ -1518,9 +1518,9 @@ describe("commitPaths (single-file chat image pushes)", () => {
   it("leaves the index as it was when the commit fails", async () => {
     await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
       await stageOwnWork(cloneA);
-      const hook = path.join(cloneA, ".git", "hooks", "pre-commit");
-      await fs.promises.mkdir(path.dirname(hook), { recursive: true });
-      await fs.promises.writeFile(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      // Signing fails, so git refuses the commit.
+      await git(cloneA, ["config", "commit.gpgsign", "true"]);
+      await git(cloneA, ["config", "gpg.program", "false"]);
       const head = await headOf(cloneA);
       await writeImage(cloneA, "first");
       // Once with the path untracked, once with an older version staged.

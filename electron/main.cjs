@@ -4,6 +4,7 @@ const path = require("node:path");
 const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
+const imagePush = require("./imagePush.cjs");
 const verifyPackages = require("./verifyPackages.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
@@ -1647,97 +1648,10 @@ function registerIpc() {
       }
     },
   );
-  // Off trunk, chat images go to one branch that every crew member pushes to.
-  const IMAGE_BRANCH = "crew-images";
-  const IMAGE_PUSH_REASONS = {
-    "non-fast-forward":
-      "The branch has newer commits on the remote. Sync the repo, then push the image again.",
-    "push-rejected":
-      "The remote refused the push or couldn't be reached. Check the connection, your access and the branch rules, then try again.",
-  };
-  /**
-   * Writes an image into the repo unless it is already there. Resolves to a
-   * function that takes back exactly what this call wrote or created.
-   */
-  const writeRepoImage = async (repoPath, relPath, buf) => {
-    // Validate before creating directories: a `.crewcrows` or `images`
-    // symlink pointing at .git must be rejected before mkdir follows it.
-    buildRoom.resolveSafePath(repoPath, relPath, { forWrite: true });
-    const repoRoot = await fs.promises.realpath(repoPath);
-    const imagesDir = path.join(repoRoot, path.dirname(relPath));
-    const madeDir = await fs.promises.mkdir(imagesDir, { recursive: true });
-    const target = path.join(imagesDir, path.basename(relPath));
-    const tmp = path.join(
-      imagesDir,
-      `.crew-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`,
-    );
-    const replaceTarget = async (contents) => {
-      try {
-        await fs.promises.writeFile(tmp, contents, { mode: 0o644, flag: "wx" });
-        await fs.promises.rename(tmp, target);
-      } catch (err) {
-        await fs.promises.rm(tmp, { force: true });
-        throw err;
-      }
-    };
-    const removeMadeDirs = async () => {
-      if (!madeDir) return;
-      // rmdir refuses folders that hold anything else.
-      for (const dir of [imagesDir, path.dirname(imagesDir)]) {
-        if (dir.startsWith(madeDir)) await fs.promises.rmdir(dir);
-      }
-    };
-    let previous = null;
-    try {
-      // Re-validate after mkdir so the real directory (including symlinks)
-      // still stays inside the repo and never resolves into .git.
-      buildRoom.resolveSafePath(repoPath, relPath, { forWrite: true });
-      const realImagesDir = await fs.promises.realpath(imagesDir);
-      if (!realImagesDir.startsWith(repoRoot + path.sep)) {
-        throw new Error("outside-repo");
-      }
-      const existing = await fs.promises.lstat(target).catch((err) => {
-        if (err?.code === "ENOENT") return null;
-        throw err;
-      });
-      if (existing) {
-        if (!existing.isFile()) throw new Error("bad-target");
-        previous = await fs.promises.readFile(target);
-        if (previous.equals(buf)) return async () => {};
-      }
-      await replaceTarget(buf);
-    } catch (err) {
-      await removeMadeDirs().catch(() => {});
-      throw err;
-    }
-    return async () => {
-      try {
-        if (previous) {
-          await replaceTarget(previous);
-          return;
-        }
-        await fs.promises.rm(target, { force: true });
-        await removeMadeDirs();
-      } catch (err) {
-        console.error(
-          `[project:push-chat-image:undo] ${err?.code || "failed"}`,
-        );
-      }
-    };
-  };
-  const pushImageBranch = async (repoPath, shared) => {
-    try {
-      return await gitRunner.pushCurrentBranch(repoPath);
-    } catch (err) {
-      if (!shared || err?.code !== "non-fast-forward") throw err;
-      // A crew mate pushed in the meantime: catch up once and try again.
-      await gitRunner.switchToSharedBranch(repoPath, IMAGE_BRANCH);
-      return gitRunner.pushCurrentBranch(repoPath);
-    }
-  };
-  // Push one chat image into the bound Build Room repo as a git commit on a
-  // working branch (auto-creates/switches off protected trunk), then pushes
-  // it. Renderer supplies only the bounded image data URL + display name.
+  // Push one chat image to the bound Build Room repo's shared image branch
+  // (electron/imagePush.cjs). Renderer supplies only the bounded image data
+  // URL + display name. The checkout stays as it is, but the push runs the
+  // owner's pre-push hook, which may change it.
   ipcRepoChange(
     "project:push-chat-image",
     async (_event, crewIdRaw, channelIdRaw, dataUrlRaw, nameRaw) => {
@@ -1768,86 +1682,18 @@ function registerIpc() {
         .digest("hex")
         .slice(0, 8);
       const fileName = `${base}-${hash}.${ext}`;
-      const relPath = `.crewcrows/images/${fileName}`;
-      let branch;
-      let shared;
       try {
-        const status = await gitRunner.introspect(bound.repoPath);
-        shared =
-          !status.branch ||
-          status.branch === IMAGE_BRANCH ||
-          gitRunner.isProtectedTrunkName(status.branch);
-        branch = shared ? IMAGE_BRANCH : status.branch;
-        // Before the file is written: an untracked copy would block the switch.
-        if (shared) {
-          await gitRunner.switchToSharedBranch(bound.repoPath, IMAGE_BRANCH);
-        }
-      } catch (err) {
-        return landingFailure(
-          "project:push-chat-image",
-          err,
-          "Couldn't push the image to the repo.",
-        );
-      }
-      let undoWrite;
-      try {
-        undoWrite = await writeRepoImage(
+        const pushed = await imagePush.pushChatImage(
           bound.repoPath,
-          relPath,
+          fileName,
           prepared.buf,
         );
-      } catch (err) {
-        console.error(
-          `[project:push-chat-image:write] ${err?.code || "failed"}`,
-        );
-        return {
-          ok: false,
-          code: "write-failed",
-          error: "Couldn't save the image into the repo.",
-        };
-      }
-      let commit;
-      try {
-        commit = await gitRunner.commitPaths(
-          bound.repoPath,
-          [relPath],
-          `Add chat image ${fileName}`,
-        );
-      } catch (err) {
-        await undoWrite();
-        return landingFailure(
-          "project:push-chat-image:commit",
-          err,
-          "Couldn't commit the image to the repo.",
-        );
-      }
-      try {
-        const pushed = await pushImageBranch(bound.repoPath, shared);
-        return {
-          ok: true,
-          path: relPath,
-          branch: pushed.branch,
-          remote: pushed.remote,
-          commit: commit.head || pushed.head,
-          clean: commit.clean,
-        };
+        return { ok: true, ...pushed };
       } catch (err) {
         const code =
-          typeof err?.code === "string" && err.code
-            ? err.code
-            : "push-failed";
-        console.error(`[project:push-chat-image:push] ${code}`);
-        return {
-          ok: false,
-          code,
-          error: `Saved ${relPath} on branch ${branch} on this device, but it isn't on the remote yet. ${
-            IMAGE_PUSH_REASONS[code] || gitRunner.messageForCode(code)
-          }`,
-          saved: true,
-          path: relPath,
-          branch,
-          commit: commit.head,
-        };
+          typeof err?.code === "string" && err.code ? err.code : "git-failed";
+        console.error(`[project:push-chat-image] ${code}`);
+        return { ok: false, code, error: imagePush.messageForCode(code) };
       }
     },
   );

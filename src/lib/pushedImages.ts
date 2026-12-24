@@ -26,6 +26,6 @@ export function buildPushedImagesPrompt(
     "Chat images pushed to git for this room:",
     ...lines,
     ...repo,
-    "When the user asks you to use a pushed image, fetch/pull that branch or commit, read the image file from the repo, then copy/commit it where it belongs.",
+    "When the user asks you to use a pushed image, note that it is not in the working tree: fetch/pull that branch or commit, take the image file from it (for example `git checkout <commit> -- <path>`), then copy/commit it where it belongs. If your tools cannot do that, say so.",
   ].join("\n");
 }

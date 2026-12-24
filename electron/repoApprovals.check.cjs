@@ -250,7 +250,7 @@ describe("main.cjs repo handlers", () => {
     "project:publish-build",
   ]);
   const CHANGES_REPO =
-    /gitRunner\.(syncRepo|switchBranch|createOrSwitchBranch|switchToSharedBranch|pullCurrentBranch|commitAll|commitPaths)\(|buildRoom\.writeFile\(|projectSetup\.runGitClone\(|saveBinds\(/;
+    /gitRunner\.(syncRepo|switchBranch|createOrSwitchBranch|pullCurrentBranch|commitAll|commitPaths)\(|buildRoom\.writeFile\(|imagePush\.pushChatImage\(|projectSetup\.runGitClone\(|saveBinds\(/;
 
   const read = (name) => fs.readFileSync(path.join(__dirname, name), "utf8");
   const source = read("main.cjs").replace(/^\s*\/\/.*$/gm, "");

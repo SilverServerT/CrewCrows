@@ -294,10 +294,6 @@ const pushImage = (name, bytes = PNG) =>
     `data:image/png;base64,${bytes.toString("base64")}`,
     `${name}.png`,
   );
-const imagesOn = (dir, ref) =>
-  git(dir, "ls-tree", "-r", "--name-only", ref, ".crewcrows")
-    .split("\n")
-    .filter(Boolean);
 
 describe("project:push-chat-image", () => {
   let remote;
@@ -318,8 +314,31 @@ describe("project:push-chat-image", () => {
     git(peer, "push", "--quiet", "origin", "crew-images");
     return git(peer, "rev-parse", "HEAD");
   };
-  const status = () => git(repo, "status", "--porcelain");
-  const branch = () => git(repo, "branch", "--show-current");
+  /** Everything of the owner's that an image push must leave alone. */
+  const ownerState = () => ({
+    head: git(repo, "rev-parse", "HEAD"),
+    branch: git(repo, "branch", "--show-current"),
+    branches: git(repo, "for-each-ref", "refs/heads"),
+    index: git(repo, "ls-files", "-s"),
+    status: git(repo, "status", "--porcelain"),
+    worktrees: git(repo, "worktree", "list"),
+  });
+  /** Pushes an image and checks that nothing local changed. */
+  const pushUntouched = async (name) => {
+    const before = ownerState();
+    const result = await pushImage(name);
+    assert.deepEqual(ownerState(), before);
+    return result;
+  };
+  /** Commits on the remote that are not in `known`, as changed file lists. */
+  const published = (ref, known) =>
+    git(remote, "log", "--format=", "--name-only", ref, `^${known}`)
+      .split("\n")
+      .filter(Boolean);
+  const hook = (dir, name, body) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  };
 
   beforeEach(() => {
     remote = path.join(base, `remote-${count}.git`);
@@ -332,139 +351,157 @@ describe("project:push-chat-image", () => {
     identify(peer);
   });
 
-  it("builds on a crew-images branch that exists only on the remote", async () => {
+  it("publishes only the image, never unpushed commits or staged work", async () => {
+    const trunk = git(remote, "rev-parse", "main");
+    commit("unpushed on main");
+    git(repo, "tag", "-a", "private", "-m", "private");
+    git(repo, "config", "push.followTags", "true");
+    fs.writeFileSync(path.join(repo, "staged.txt"), "x");
+    git(repo, "add", "staged.txt");
+    fs.writeFileSync(path.join(repo, "task.js"), "unfinished");
+    const first = await pushUntouched("a");
+    assert.equal(first.ok, true, first.error);
+    assert.equal(first.branch, "crew-images");
+    assert.equal(first.remote, "origin");
+    assert.equal(git(remote, "rev-parse", "--short=12", "crew-images"), first.commit);
+    assert.deepEqual(published("crew-images", trunk), [first.path]);
+
+    git(repo, "stash", "--quiet");
+    git(repo, "switch", "--quiet", "-c", "feature");
+    commit("unpushed on feature");
+    const second = await pushUntouched("b");
+    assert.equal(second.ok, true, second.error);
+    assert.deepEqual(published("crew-images", first.commit), [second.path]);
+    assert.equal(git(remote, "for-each-ref", "--format=%(refname)"), "refs/heads/crew-images\nrefs/heads/main");
+    assert.equal(git(repo, "show", `${second.remote}/${second.branch}:${second.path}`).length > 0, true);
+  });
+
+  it("builds on the remote branch and leaves local commits on it alone", async () => {
     const theirs = peerPush(".crewcrows/images/peer.png", "peer");
-    const result = await pushImage("mine");
+    git(repo, "switch", "--quiet", "-c", "crew-images");
+    commit("never pushed");
+    const result = await pushUntouched("mine");
     assert.equal(result.ok, true, result.error);
     assert.equal(git(remote, "rev-parse", "crew-images^"), theirs);
-    assert.deepEqual(imagesOn(remote, "crew-images"), [
-      result.path,
-      ".crewcrows/images/peer.png",
-    ]);
+    assert.deepEqual(published("crew-images", theirs), [result.path]);
   });
 
-  it("catches up when the local branch is behind, on it or on main", async () => {
-    assert.equal((await pushImage("a")).ok, true);
-    const theirs = peerPush("peer.txt", "1");
-    assert.equal((await pushImage("b")).ok, true);
-    git(repo, "merge-base", "--is-ancestor", theirs, "crew-images");
-    git(repo, "switch", "--quiet", "main");
-    peerPush("peer.txt", "2");
-    assert.equal((await pushImage("c")).ok, true);
-    assert.equal(imagesOn(remote, "crew-images").length, 3);
-  });
-
-  it("keeps unpushed local commits when both sides moved", async () => {
-    assert.equal((await pushImage("a")).ok, true);
-    fs.writeFileSync(path.join(repo, "local.txt"), "local");
-    git(repo, "add", "-A");
-    git(repo, "commit", "--quiet", "-m", "local");
-    const mine = git(repo, "rev-parse", "HEAD");
-    const theirs = peerPush("peer.txt", "1");
-    const result = await pushImage("b");
-    assert.equal(result.ok, true, result.error);
-    for (const sha of [mine, theirs]) {
-      git(remote, "merge-base", "--is-ancestor", sha, "crew-images");
-    }
-  });
-
-  it("catches up once more when a mate pushes just before our push", async () => {
-    const first = await pushImage("a");
-    assert.equal(first.ok, true);
-    // The mate's commit reaches the remote between our commit and our push.
-    const theirs = peerPush("peer.txt", "1");
-    git(remote, "update-ref", "refs/heads/crew-images", `${theirs}^`);
-    const hook = path.join(repo, ".git", "hooks", "post-commit");
-    fs.mkdirSync(path.dirname(hook), { recursive: true });
-    fs.writeFileSync(
-      hook,
-      `#!/bin/sh\nunset GIT_DIR GIT_INDEX_FILE\ngit -C "${peer}" push --quiet origin crew-images\n`,
-      { mode: 0o755 },
-    );
-    const result = await pushImage("b");
-    assert.equal(result.ok, true, result.error);
-    git(remote, "merge-base", "--is-ancestor", theirs, "crew-images");
-    assert.equal(imagesOn(remote, "crew-images").length, 2);
-  });
-
-  it("undoes a conflicting update and says so", async () => {
-    assert.equal((await pushImage("a")).ok, true);
-    fs.writeFileSync(path.join(repo, "same.txt"), "mine");
-    git(repo, "add", "-A");
-    git(repo, "commit", "--quiet", "-m", "local");
-    const mine = git(repo, "rev-parse", "HEAD");
-    const theirs = peerPush("same.txt", "theirs");
-    git(repo, "switch", "--quiet", "main");
-    const result = await pushImage("b");
-    assert.equal(result.ok, false);
-    assert.equal(result.code, "branch-conflict");
-    assert.doesNotMatch(result.error, /credential|login/i);
-    assert.equal(branch(), "main");
-    assert.equal(status(), "");
-    assert.equal(git(repo, "rev-parse", "crew-images"), mine);
-    assert.equal(git(remote, "rev-parse", "crew-images"), theirs);
-  });
-
-  it("pushes the same image again from main and leaves nothing behind", async () => {
-    const first = await pushImage("a");
-    git(repo, "switch", "--quiet", "main");
-    const again = await pushImage("a");
+  it("is not blocked by a stray copy, and pushes the same image only once", async () => {
+    const first = await pushUntouched("a");
+    fs.mkdirSync(path.dirname(path.join(repo, first.path)), { recursive: true });
+    fs.writeFileSync(path.join(repo, first.path), PNG);
+    const again = await pushUntouched("a");
     assert.equal(again.ok, true, again.error);
     assert.equal(again.clean, true);
     assert.equal(again.commit, first.commit);
-    git(repo, "switch", "--quiet", "main");
-    assert.equal(status(), "");
-    assert.equal((await pushImage("b")).ok, true);
+    assert.equal(again.branch, "crew-images");
   });
 
-  it("removes only its own file when the commit fails", async () => {
-    const hook = path.join(repo, ".git", "hooks", "pre-commit");
-    fs.mkdirSync(path.dirname(hook), { recursive: true });
-    fs.writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    git(repo, "switch", "--quiet", "-c", "work");
-    fs.writeFileSync(path.join(repo, "own.txt"), "own");
-    const failed = await pushImage("a");
-    assert.equal(failed.code, "commit-failed");
-    assert.equal(status(), "?? own.txt");
-    assert.equal(fs.existsSync(path.join(repo, ".crewcrows")), false);
-
-    fs.rmSync(hook);
-    const pushed = await pushImage("a");
-    fs.writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    git(repo, "switch", "--quiet", "main");
-    git(repo, "switch", "--quiet", "work");
-    assert.equal((await pushImage("a")).ok, true, "nothing new to commit");
-    fs.writeFileSync(path.join(repo, "loose.png"), "x");
-    assert.equal((await pushImage("b")).code, "commit-failed");
-    assert.equal(fs.existsSync(path.join(repo, pushed.path)), true);
-    assert.equal(status(), "?? loose.png\n?? own.txt");
+  it("names the default branch when the image is already there", async () => {
+    const first = await pushImage("a");
+    git(remote, "update-ref", "refs/heads/main", "refs/heads/crew-images");
+    git(remote, "update-ref", "-d", "refs/heads/crew-images");
+    const again = await pushImage("a");
+    assert.equal(again.clean, true);
+    assert.equal(again.branch, "main");
+    assert.equal(again.commit, first.commit);
   });
 
-  it("does not switch away from uncommitted work, and publishes none of it", async () => {
+  it("tries again when a mate pushes just before our push", async () => {
     assert.equal((await pushImage("a")).ok, true);
-    git(repo, "switch", "--quiet", "main");
-    fs.writeFileSync(path.join(repo, "task.js"), "unfinished");
-    git(repo, "add", "task.js");
-    const result = await pushImage("b");
-    assert.equal(result.code, "dirty");
-    assert.equal(branch(), "main");
-    assert.equal(status(), "M  task.js");
+    const theirs = peerPush("peer.txt", "1");
+    git(remote, "update-ref", "refs/heads/crew-images", `${theirs}^`);
+    // A filter runs while the image is being added, after the fetch.
+    hook(
+      path.join(repo, ".git"),
+      "race",
+      `cat\nunset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE\ngit -C "${peer}" push --quiet origin crew-images >&2`,
+    );
+    git(repo, "config", "filter.race.clean", path.join(repo, ".git", "race"));
+    fs.writeFileSync(path.join(repo, ".git", "info", "attributes"), "*.png filter=race\n");
+    const result = await pushUntouched("b");
+    assert.equal(result.ok, true, result.error);
+    assert.equal(git(remote, "rev-parse", "crew-images^"), theirs);
+    assert.deepEqual(published("crew-images", theirs), [result.path]);
   });
 
-  it("explains a refused push without blaming the login", async () => {
-    git(repo, "switch", "--quiet", "-c", "crew/work");
-    git(repo, "push", "--quiet", "origin", "crew/work");
-    git(peer, "fetch", "--quiet", "origin");
-    git(peer, "switch", "--quiet", "crew/work");
-    fs.writeFileSync(path.join(peer, "p.txt"), "p");
+  it("explains an empty remote, an unreachable one and a refused push", async () => {
+    const refused = path.join(remote, "hooks");
+    hook(refused, "pre-receive", "exit 1");
+    const rejected = await pushUntouched("a");
+    assert.equal(rejected.code, "push-rejected");
+    assert.doesNotMatch(rejected.error, /saved .* in the repo/i);
+
+    git(repo, "remote", "set-url", "origin", path.join(base, "gone.git"));
+    const offline = await pushUntouched("a");
+    assert.equal(offline.code, "fetch-failed");
+    assert.match(offline.error, /connection/);
+
+    const empty = path.join(base, `empty-${count}.git`);
+    git(base, "init", "--quiet", "--bare", "-b", "main", empty);
+    git(repo, "remote", "set-url", "origin", empty);
+    const none = await pushUntouched("a");
+    assert.equal(none.code, "remote-empty");
+    assert.match(none.error, /first/);
+    assert.equal(git(empty, "for-each-ref"), "");
+  });
+
+  it("finds the default branch when the remote HEAD names a missing one", async () => {
+    git(repo, "push", "--quiet", "origin", "main:develop");
+    git(remote, "update-ref", "-d", "refs/heads/main");
+    assert.equal((await pushImage("a")).ok, true);
+    git(remote, "update-ref", "refs/heads/other", "refs/heads/develop");
+    git(remote, "update-ref", "-d", "refs/heads/crew-images");
+    assert.equal((await pushUntouched("b")).code, "no-default-branch");
+  });
+
+  it("never runs anything from the remote tree, only pre-push at home", async () => {
+    const log = path.join(base, `ran-${count}`);
+    const job = (who) => `echo "${who} $1" >> "${log}"`;
+    const HOOKS = [
+      "pre-commit",
+      "prepare-commit-msg",
+      "commit-msg",
+      "post-commit",
+      "post-checkout",
+      "post-index-change",
+    ];
+    // What husky-like setups do: the hook starts a script of the project.
+    peerPush(".gitattributes", "* filter=job\n");
+    hook(peer, "job.sh", job("remote"));
+    for (const name of [...HOOKS, "pre-push"]) {
+      hook(path.join(peer, "hooks"), name, job("remote"));
+    }
     git(peer, "add", "-A");
-    git(peer, "commit", "--quiet", "-m", "p");
-    git(peer, "push", "--quiet", "origin", "crew/work");
+    git(peer, "commit", "--quiet", "-m", "jobs");
+    git(peer, "push", "--quiet", "origin", "crew-images");
+    fs.rmSync(log, { force: true });
+
+    hook(repo, "job.sh", job("own"));
+    for (const name of [...HOOKS, "pre-push"]) {
+      hook(path.join(repo, "hooks"), name, `./job.sh ${name}`);
+    }
+    git(repo, "config", "core.hooksPath", "hooks");
+    git(repo, "config", "filter.job.smudge", "./job.sh smudge");
+    git(repo, "config", "filter.job.clean", "./job.sh clean");
+    git(repo, "config", "core.fsmonitor", "./job.sh");
     const result = await pushImage("a");
-    assert.equal(result.code, "non-fast-forward");
-    assert.equal(result.saved, true);
-    assert.doesNotMatch(result.error, /credential|login/i);
-    assert.match(result.error, /newer commits/);
+    assert.equal(result.ok, true, result.error);
+    const ran = fs.readFileSync(log, "utf8");
+    assert.doesNotMatch(ran, /remote/);
+    assert.match(ran, /^own pre-push$/m);
+    for (const name of HOOKS.slice(0, 5)) assert.ok(!ran.includes(name), name);
+  });
+
+  it("refuses a remote branch whose image folder is a link", async () => {
+    peerPush("x", "x");
+    fs.mkdirSync(path.join(base, `outside-${count}`));
+    fs.symlinkSync(path.join(base, `outside-${count}`), path.join(peer, ".crewcrows"));
+    git(peer, "add", "-A");
+    git(peer, "commit", "--quiet", "-m", "link");
+    git(peer, "push", "--quiet", "origin", "crew-images");
+    assert.equal((await pushUntouched("a")).code, "write-failed");
+    assert.deepEqual(fs.readdirSync(path.join(base, `outside-${count}`)), []);
   });
 });
 

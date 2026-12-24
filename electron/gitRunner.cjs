@@ -81,8 +81,10 @@ const LANDING_MESSAGES = {
     "That topic branch isn't merged into the trunk yet — nothing was deleted.",
   conflict:
     "This topic conflicts with the current trunk — nothing was landed.",
-  "branch-conflict":
-    "The shared branch and this device's copy of it changed the same files — the update was undone. Merge them outside CrewCrows, then retry.",
+  "remote-empty":
+    "The remote has no branches yet. Push the project's first branch, then try again.",
+  "no-default-branch":
+    "The remote has no default branch to start from. Set one on the repo host, then try again.",
   "merge-failed":
     "Couldn't bring the branch up to date with the remote — nothing was overwritten.",
   "conflict-check-unavailable":
@@ -155,6 +157,7 @@ const DEPENDENCY_FILES = [
   "bun.lock",
   "bun.lockb",
 ];
+const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
 const VERIFY_MAX_ARGS = 16;
 const VERIFY_MAX_ARG_LENGTH = 256;
 const VERIFY_MIN_TIMEOUT_MS = 50;
@@ -962,17 +965,16 @@ async function pushTopic(repoPath, remote, topic) {
   } catch {
     throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
   }
+  await runPush(repoPath, [remote, `refs/heads/${topic}:refs/heads/${topic}`]);
+  return { remote, topic, head: localSha };
+}
+
+async function runPush(repoPath, args) {
   let result;
   try {
-    result = await runGitStatus(
-      repoPath,
-      [
-        "push",
-        remote,
-        `refs/heads/${topic}:refs/heads/${topic}`,
-      ],
-      { timeoutMs: PUSH_TIMEOUT_MS },
-    );
+    result = await runGitStatus(repoPath, ["push", ...args], {
+      timeoutMs: PUSH_TIMEOUT_MS,
+    });
   } catch (err) {
     if (err?.code === "git-missing" || err?.code === "timeout") throw err;
     throw gitError("push-failed", LANDING_MESSAGES["push-failed"]);
@@ -981,7 +983,30 @@ async function pushTopic(repoPath, remote, topic) {
     const code = classifyPushFailure(result.stderr, false);
     throw gitError(code, LANDING_MESSAGES[code]);
   }
-  return { remote, topic, head: localSha };
+}
+
+/**
+ * Push one commit to a remote topic branch, whatever is checked out here.
+ * Tags and submodules stay home even when git config would send them along.
+ */
+async function pushCommit(repoPath, remote, sha, topic) {
+  await validateRepoRootLite(repoPath);
+  if (typeof sha !== "string" || !FULL_SHA_RE.test(sha)) {
+    throw gitError("invalid-ref", LANDING_MESSAGES["invalid-ref"]);
+  }
+  if (!isValidTopicArg(topic)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"]);
+  }
+  if (isProtectedTrunkName(topic)) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+  }
+  await ensureRemoteExists(repoPath, remote);
+  await runPush(repoPath, [
+    "--no-follow-tags",
+    "--recurse-submodules=no",
+    remote,
+    `${sha}:refs/heads/${topic}`,
+  ]);
 }
 
 /** Parse `git diff --numstat --no-renames` output (names + line counts). */
@@ -1248,9 +1273,17 @@ async function isScratchDirPath(dir) {
 /**
  * Create a detached scratch worktree under os.tmpdir()/crew-land-* at
  * `ref` (default HEAD). Path is generated main-side only; the name is
- * validated and a random suffix prevents collisions.
+ * validated and a random suffix prevents collisions. `checkout: false`
+ * leaves the folder empty and runs no hooks: relative commands in the owner's
+ * git config (hooks, filters, fsmonitor) resolve inside the worktree, so files
+ * from a remote commit could otherwise run.
  */
-async function createScratchWorktree(repoPath, nameRaw, ref = "HEAD") {
+async function createScratchWorktree(
+  repoPath,
+  nameRaw,
+  ref = "HEAD",
+  { checkout = true } = {},
+) {
   await validateRepoRootLite(repoPath);
   const name = validateScratchName(nameRaw);
   const refArg = ref === undefined || ref === null || ref === "" ? "HEAD" : ref;
@@ -1277,7 +1310,15 @@ async function createScratchWorktree(repoPath, nameRaw, ref = "HEAD") {
   try {
     result = await runGitStatus(
       repoPath,
-      ["worktree", "add", "--detach", dir, headSha],
+      [
+        ...(checkout ? [] : NO_HOOKS),
+        "worktree",
+        "add",
+        ...(checkout ? [] : ["--no-checkout"]),
+        "--detach",
+        dir,
+        headSha,
+      ],
       { timeoutMs: MERGE_TIMEOUT_MS },
     );
   } catch (err) {
@@ -1286,6 +1327,17 @@ async function createScratchWorktree(repoPath, nameRaw, ref = "HEAD") {
   }
   if (result.exitCode !== 0) {
     throw gitError("scratch-failed", LANDING_MESSAGES["scratch-failed"]);
+  }
+  if (!checkout) {
+    // Without an index the next commit would delete every other file.
+    try {
+      await runGit(dir, [...NO_HOOKS, "read-tree", headSha], {
+        timeoutMs: MERGE_TIMEOUT_MS,
+      });
+    } catch {
+      await removeScratchWorktree(repoPath, dir).catch(() => {});
+      throw gitError("scratch-failed", LANDING_MESSAGES["scratch-failed"]);
+    }
   }
   return { path: dir, head: headSha };
 }
@@ -1842,6 +1894,7 @@ async function commitAll(repoPath, message) {
  * Commit only the given repo-relative paths on the current branch. Unlike
  * commitAll it leaves every other change alone, staged or not. When nothing
  * is committed, the index entries of the paths go back to what they were.
+ * Runs no git hooks.
  */
 async function commitPaths(repoPath, relPaths, message) {
   await validateRepoRootLite(repoPath);
@@ -1881,7 +1934,7 @@ async function commitPaths(repoPath, relPaths, message) {
   const fail = () =>
     gitError("commit-failed", LANDING_MESSAGES["commit-failed"]);
   const run = (args) =>
-    runGitStatus(repoPath, ["--literal-pathspecs", ...args], {
+    runGitStatus(repoPath, ["--literal-pathspecs", ...NO_HOOKS, ...args], {
       timeoutMs: COMMIT_TIMEOUT_MS,
     });
   const mustRun = async (args) => {
@@ -2246,106 +2299,47 @@ async function createOrSwitchBranch(repoPath, branchRaw) {
 }
 
 /**
- * Switch to a branch that several devices push to and bring it up to date,
- * before anything is added to it. The remote's commits are merged in: local
- * commits are never rewritten, and nothing is forced. When that conflicts the
- * merge is undone, the clone goes back to where it was, and this throws
- * branch-conflict. Uncommitted tracked changes are never carried to another
- * existing branch (code dirty).
+ * Fetch the remote commit that new work for `branch` builds on: the branch
+ * itself, or the remote's default branch while it doesn't exist. Resolves
+ * {remote, branch, sha}. Never uses a local branch.
  */
-async function switchToSharedBranch(repoPath, branch) {
-  if (!isValidTopicArg(branch) || isProtectedTrunkName(branch)) {
+async function fetchRemoteBase(repoPath, branch) {
+  await validateRepoRootLite(repoPath);
+  if (!isValidTopicArg(branch)) {
     throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"]);
-  }
-  const status = await introspectForSync(repoPath);
-  if (await detectInProgress(repoPath)) {
-    throw gitError("in-progress", LANDING_MESSAGES["in-progress"]);
   }
   const remote = await pushRemoteFor(repoPath, branch);
   await ensureRemoteExists(repoPath, remote);
-  let remoteSha = null;
-  try {
-    remoteSha = (await fetchRefSha(repoPath, remote, branch)).sha;
-  } catch (err) {
-    if (err?.code !== "ref-not-found") throw err;
-  }
-  const switchTo = async (args) => {
+  const fetchBase = async (name) => {
     try {
-      await runGit(repoPath, ["switch", "--quiet", ...args], {
-        timeoutMs: SWITCH_TIMEOUT_MS,
-      });
+      const { sha } = await fetchRefSha(repoPath, remote, name);
+      return { remote, branch: name, sha };
     } catch (err) {
-      throw syncOpError(err, "switch-failed");
+      if (err?.code === "ref-not-found") return null;
+      throw err;
     }
   };
-  const isLocal = await revParseExists(repoPath, `refs/heads/${branch}`);
-  if (!isLocal && !remoteSha) {
-    // A repo without commits can already be on the still unborn branch.
-    if (status.branch !== branch) await switchTo(["-c", branch]);
-    return;
+  const existing = await fetchBase(branch);
+  if (existing) return existing;
+  const trunk = await detectRemoteTrunk(repoPath, remote);
+  for (const name of new Set([trunk, "main", "master"])) {
+    const base = await fetchBase(name);
+    if (base) return base;
   }
-  if (status.branch !== branch && status.trackedDirty) {
-    throw gitError("dirty", LANDING_MESSAGES.dirty);
-  }
-  if (!isLocal) {
-    await switchTo(["--no-track", "-c", branch, remoteSha]);
-    return;
-  }
-  const back = status.branch
-    ? ["--", status.branch]
-    : ["--detach", await resolveCommitRef(repoPath, "HEAD")];
-  if (status.branch !== branch) await switchTo(["--", branch]);
-  if (!remoteSha || (await isAncestor(repoPath, remoteSha, "HEAD"))) return;
-  try {
-    await mergeRemoteCommit(repoPath, remoteSha, status.trackedDirty);
-  } catch (err) {
-    if (status.branch !== branch) await switchTo(back);
-    throw err;
-  }
+  const heads = await listRemoteBranches(repoPath, remote);
+  const only = heads.length === 1 ? await fetchBase(heads[0].name) : null;
+  if (only) return only;
+  const code = heads.length === 0 ? "remote-empty" : "no-default-branch";
+  throw gitError(code, LANDING_MESSAGES[code]);
 }
 
-/** Merge a fetched commit into the current branch, or leave it as it was. */
-async function mergeRemoteCommit(repoPath, sha, trackedDirty) {
-  // A fast-forward keeps uncommitted changes or refuses; a merge needs none.
-  if (trackedDirty && !(await isAncestor(repoPath, "HEAD", sha))) {
-    throw gitError("dirty", LANDING_MESSAGES.dirty);
-  }
-  const identity = await identityArgs(repoPath);
-  let failure;
-  try {
-    await runGit(
-      repoPath,
-      [
-        ...identity,
-        "-c",
-        "merge.autoStash=false",
-        "merge",
-        "--quiet",
-        "--ff",
-        "--no-edit",
-        sha,
-      ],
-      { timeoutMs: MERGE_TIMEOUT_MS },
-    );
-    return;
-  } catch (err) {
-    failure = err;
-  }
-  const stopped = await detectInProgress(repoPath);
-  if (stopped) {
-    try {
-      await runGit(repoPath, ["merge", "--abort"], {
-        timeoutMs: MERGE_TIMEOUT_MS,
-      });
-    } catch {
-      // The probe below decides what surfaces.
-    }
-    if (await detectInProgress(repoPath)) {
-      throw gitError("in-progress", LANDING_MESSAGES["in-progress"]);
-    }
-  }
-  const code = stopped ? "branch-conflict" : "merge-failed";
-  throw envError(failure) || gitError(code, LANDING_MESSAGES[code]);
+/** True when every existing entry among `dirs` is a real folder in `sha`. */
+async function areFoldersInCommit(repoPath, sha, dirs) {
+  const out = await runGit(repoPath, ["ls-tree", "-z", sha, "--", ...dirs]);
+  return out
+    .split("\0")
+    .filter(Boolean)
+    .every((line) => line.startsWith("040000 tree "));
 }
 
 /** package.json and lock files tracked in a worktree, outside node_modules. */
@@ -2397,7 +2391,9 @@ module.exports = {
   pullCurrentBranch,
   recentCommits,
   createOrSwitchBranch,
-  switchToSharedBranch,
+  fetchRemoteBase,
+  areFoldersInCommit,
+  pushCommit,
   listDependencyFiles,
   parseRecentCommits,
   messageForCode,

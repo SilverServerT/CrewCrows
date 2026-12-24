@@ -1,7 +1,7 @@
 /**
- * Build Room chat image push-to-git: one-click icon copies the image into
- * the bound repo on an auto-created working branch, commits and pushes it,
- * and persists the pushed path/branch on the chat entry for agent context.
+ * Build Room chat image push-to-git: one-click icon publishes the image as a
+ * single commit on the shared crew-images branch, leaves the owner's checkout
+ * and unpushed commits alone, and persists path/branch for agent context.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -55,6 +55,11 @@ export default [
         git(["commit", "-m", "fixture"], repo);
         git(["remote", "add", "origin", remote], repo);
         git(["push", "-u", "origin", "main"], repo);
+        // Work the owner has not pushed; an image push must not publish it.
+        fs.writeFileSync(path.join(repo, "private.txt"), "not pushed\n");
+        git(["add", "private.txt"], repo);
+        git(["commit", "-m", "unpushed work"], repo);
+        const ownHead = git(["rev-parse", "HEAD"], repo);
 
         const userData = path.join(ctx.home, ".config", "crewcrows");
         fs.mkdirSync(userData, { recursive: true });
@@ -134,25 +139,32 @@ export default [
         );
 
         if (meta) {
-          const onDisk = path.join(repo, meta.path);
+          const onRemote = (args) => git(["--git-dir", remote, ...args], root);
+          const own = {
+            branch: git(["symbolic-ref", "--short", "HEAD"], repo),
+            head: git(["rev-parse", "HEAD"], repo),
+            status: git(["status", "--porcelain"], repo),
+          };
           checks.push(
             assert(
-              fs.existsSync(onDisk) && fs.statSync(onDisk).size > 0,
-              "image bytes are written inside the bound repo",
-              { onDisk, exists: fs.existsSync(onDisk) },
+              own.branch === "main" && own.head === ownHead && own.status === "",
+              "the owner's branch, commit and files are left alone",
+              own,
             ),
           );
-          const branch = git(["symbolic-ref", "--short", "HEAD"], repo);
+          const remoteFiles = onRemote([
+            "ls-tree", "-r", "--name-only", "refs/heads/crew-images",
+          ]).split("\n");
           checks.push(
             assert(
-              branch === "crew-images",
-              "repo automatically switches off main onto crew-images branch",
-              { branch },
+              remoteFiles.includes(meta.path) &&
+                !remoteFiles.includes("private.txt"),
+              "the remote gets the image but no unpushed work",
+              { remoteFiles },
             ),
           );
-          const committedWelcome = git(
-            ["show", "--pretty=format:", "--name-only", "HEAD"],
-            repo,
+          const committedWelcome = onRemote(
+            ["show", "--pretty=format:", "--name-only", "refs/heads/crew-images"],
           );
           checks.push(
             assert(
@@ -161,19 +173,12 @@ export default [
               { committedWelcome, path: meta.path },
             ),
           );
-          const head = git(["rev-parse", "HEAD"], repo);
-          let remoteHead = "";
-          try {
-            remoteHead = git(
-              ["--git-dir", remote, "rev-parse", "refs/heads/crew-images"],
-              root,
-            );
-          } catch {}
+          const remoteHead = onRemote(["rev-parse", "refs/heads/crew-images"]);
           checks.push(
             assert(
-              remoteHead && remoteHead === head,
-              "crew-images branch and commit are pushed to the remote",
-              { head, remoteHead },
+              remoteHead.startsWith(meta.commit),
+              "the stored commit is the one on the remote crew-images branch",
+              { commit: meta.commit, remoteHead },
             ),
           );
           const uiText = await ctx.evaluate(
