@@ -5,12 +5,18 @@ import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import welcomeCard from "../assets/brand/welcome-card.webp";
 import {
   buildTileUrl,
+  stackLayout,
   tileShouldMount,
   type TileSlot,
 } from "../lib/viewTiles";
 import { isScreenShareLabel } from "../lib/vdo";
 import { peerVolumeKey } from "../lib/peerVolumes";
 import { CrowBadge } from "./CrowBadge";
+import {
+  PeerMuteButton,
+  SelfMicButton,
+  type SelfMic,
+} from "./PersonMuteButton";
 
 const CROWS_BG_REMOTE =
   "https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp";
@@ -38,11 +44,15 @@ type Props = {
    */
   tilesMode?: boolean;
   tileSlots?: TileSlot[];
+  /** Stack places the pictures by `stackLayout`, so buttons can sit on them. */
+  stackOverlay?: boolean;
   tileRoom?: string;
   tilePassword?: string;
   /** Lowercased display names muted for this device (show an icon). */
   mutedPeerLabels?: string[];
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
+  onTogglePeerMute?: (name: string) => void;
+  selfMic?: SelfMic;
 };
 
 /**
@@ -100,10 +110,13 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
     frameKey,
     tilesMode = false,
     tileSlots = [],
+    stackOverlay = false,
     tileRoom,
     tilePassword,
     mutedPeerLabels,
     onOpenPeerVolume,
+    onTogglePeerMute,
+    selfMic = null,
   },
   ref,
 ) {
@@ -124,6 +137,20 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
   const mutedNameSet = new Set(
     (mutedPeerLabels ?? []).map((name) => peerVolumeKey(name)),
   );
+  const muteButtonFor = (slot: TileSlot) => {
+    if (!tileShouldMount(slot) || isScreenShareLabel(slot.label)) return null;
+    if (slot.isSelf) return selfMic ? <SelfMicButton mic={selfMic} /> : null;
+    if (!slot.label || !onTogglePeerMute) return null;
+    return (
+      <PeerMuteButton
+        name={slot.label}
+        muted={mutedNameSet.has(peerVolumeKey(slot.label))}
+        onToggle={onTogglePeerMute}
+        onOpenVolume={onOpenPeerVolume}
+      />
+    );
+  };
+  const stackSpots = (stackOverlay && stackLayout(tileSlots)) || {};
   // Stack draws the artwork inside the mixer as soon as a camera is live.
   const liveVideoCount = tileSlots.filter(
     (slot) => slot.videoOn && slot.present,
@@ -198,6 +225,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
               const label = slot.label || slot.streamID;
               const mutedForMe =
                 !slot.isSelf && mutedNameSet.has(peerVolumeKey(label));
+              const muteButton = muteButtonFor(slot);
               return (
               <div
                 key={slot.streamID}
@@ -217,17 +245,10 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
                     : undefined
                 }
               >
-                {!slot.isSelf && onOpenPeerVolume ? (
-                  <div
-                    className="stage__tile-hit"
-                    aria-hidden="true"
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      onOpenPeerVolume(label, e.clientX, e.clientY);
-                    }}
-                  />
-                ) : null}
-                {mutedForMe ? (
+                {/* The video is another page: this layer lets the app see
+                    the mouse. Right-clicks bubble up to the tile. */}
+                <div className="stage__tile-hit" aria-hidden="true" />
+                {muteButton ?? (mutedForMe ? (
                   <span
                     className="stage__tile-muted"
                     title="Muted for you"
@@ -235,7 +256,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
                   >
                     <CrowBadge kind="silent" size={16} />
                   </span>
-                ) : null}
+                ) : null)}
                 {tileShouldMount(slot) ? (
                   <TileViewFrame
                     key={slot.streamID}
@@ -288,6 +309,27 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
               ))}
             </div>
           ) : null}
+          {/* Lets every click through to the video, except on the buttons. */}
+          <div className="stage__stack-overlay">
+            {tileSlots.map((slot) => {
+              const spot = stackSpots[slot.streamID];
+              const muteButton = spot ? muteButtonFor(slot) : null;
+              return muteButton ? (
+                <div
+                  key={slot.streamID}
+                  className="stage__stack-slot"
+                  style={{
+                    left: `${spot.x}%`,
+                    top: `${spot.y}%`,
+                    width: `${spot.w}%`,
+                    height: `${spot.h}%`,
+                  }}
+                >
+                  {muteButton}
+                </div>
+              ) : null;
+            })}
+          </div>
         </>
       )}
     </section>

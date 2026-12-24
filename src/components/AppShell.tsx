@@ -579,6 +579,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     openPeerVolumeMenu,
     closePeerVolumeMenu,
     updatePeerVolume,
+    togglePeerMute,
     reapplyPeerVolumes,
   } = usePeerVolumes({
     bridgeRef,
@@ -3065,6 +3066,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
     applyMicMuted(!micMuted);
   };
+  // The same mic button on your own row and picture.
+  const selfMic =
+    channel && channel.mode !== "idle"
+      ? { muted: !micEnabled || micMuted, onToggle: toggleMic }
+      : null;
   const holdTalkRef = useRef({
     active: false,
     prevEnabled: false,
@@ -3514,6 +3520,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         levels={levels}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={openPeerVolumeMenu}
+        onTogglePeerMute={togglePeerMute}
+        selfMic={selfMic}
         selfLevel={selfLevel}
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
@@ -3787,6 +3795,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 tilePassword={crew.password}
                 mutedPeerLabels={mutedPeerLabels}
                 onOpenPeerVolume={openPeerVolumeMenu}
+                onTogglePeerMute={togglePeerMute}
+                selfMic={selfMic}
+                stackOverlay={cameraStack && !legacyScreenShareActive}
                 showSlotsBg={Boolean(
                   channel &&
                     !camEnabled &&

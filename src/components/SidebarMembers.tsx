@@ -1,5 +1,9 @@
 import { CrowAvatar } from "./CrowAvatar";
-import { CrowBadge } from "./CrowBadge";
+import {
+  PeerMuteButton,
+  SelfMicButton,
+  type SelfMic,
+} from "./PersonMuteButton";
 import { useSpeakingHold } from "../hooks/useSpeakingHold";
 import type { VdoPeer } from "../lib/vdo";
 import {
@@ -48,6 +52,8 @@ type Props = {
   /** Device-local per-person volume/mute preferences keyed by name. */
   peerVolumes?: PeerVolumesMap;
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
+  onTogglePeerMute?: (name: string) => void;
+  selfMic?: SelfMic;
 };
 
 export function SidebarMembers({
@@ -61,6 +67,8 @@ export function SidebarMembers({
   agentStatusByFrom,
   peerVolumes = {},
   onOpenPeerVolume,
+  onTogglePeerMute,
+  selfMic = null,
 }: Props) {
   return (
     <div className="sidebar__section sidebar__section--grow">
@@ -79,6 +87,7 @@ export function SidebarMembers({
                 you
               </span>
             </span>
+            {selfMic ? <SelfMicButton mic={selfMic} /> : null}
             <LevelMeter level={selfLevel} />
           </li>
           {peers.map((peer) => {
@@ -104,15 +113,6 @@ export function SidebarMembers({
                 <span className="member__who">
                   <CrowAvatar name={peerName} size={26} />
                   <span className="member__name">{peerName}</span>
-                  {mutedForMe ? (
-                    <span
-                      className="member__muted"
-                      title="Muted for you"
-                      aria-label="Muted for you"
-                    >
-                      <CrowBadge kind="silent" size={16} />
-                    </span>
-                  ) : null}
                   {versionMarks[peer.uuid] ? (
                     <span
                       className="member__agent member__agent--outdated"
@@ -131,6 +131,15 @@ export function SidebarMembers({
                     </span>
                   ) : null}
                 </span>
+                {/* A mute is stored by name, so a nameless peer has no button. */}
+                {peer.label && onTogglePeerMute ? (
+                  <PeerMuteButton
+                    name={peer.label}
+                    muted={mutedForMe}
+                    onToggle={onTogglePeerMute}
+                    onOpenVolume={onOpenPeerVolume}
+                  />
+                ) : null}
                 <LevelMeter
                   level={
                     peer.streamID || peer.label

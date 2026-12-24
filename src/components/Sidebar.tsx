@@ -27,6 +27,7 @@ import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJ
 import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
 import type { MuteHotkeySettings } from "../lib/muteHotkey";
 import type { PeerVolumesMap } from "../lib/peerVolumes";
+import type { SelfMic } from "./PersonMuteButton";
 import type {
   AudioFilters,
   VdoDevice,
@@ -61,6 +62,9 @@ type Props = {
   /** Device-local per-person volume/mute preferences. */
   peerVolumes?: PeerVolumesMap;
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
+  onTogglePeerMute?: (name: string) => void;
+  /** Own mic for the button on your own row; null in idle rooms. */
+  selfMic?: SelfMic;
   /** Own mic level when unambiguous, else null. */
   selfLevel: number | null;
   micDevices: VdoDevice[];
@@ -142,6 +146,8 @@ export function Sidebar({
   levels,
   peerVolumes,
   onOpenPeerVolume,
+  onTogglePeerMute,
+  selfMic,
   selfLevel,
   micDevices,
   selectedMicId,
@@ -562,6 +568,8 @@ export function Sidebar({
         levels={levels}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={onOpenPeerVolume}
+        onTogglePeerMute={onTogglePeerMute}
+        selfMic={selfMic}
         agents={agents}
         agentStatusByFrom={agentStatusByFrom}
       />

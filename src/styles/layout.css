@@ -1009,7 +1009,6 @@
   background: color-mix(in srgb, var(--danger, #e07a6a) 10%, transparent);
   color: var(--text-dim);
 }
-.member__muted,
 .stage__tile-muted {
   display: inline-flex;
   align-items: center;
@@ -1021,6 +1020,82 @@
   position: absolute;
   inset: 0;
   z-index: 2;
+  /* The grid around it ignores the mouse, and that is inherited. */
+  pointer-events: auto;
+}
+/* Shows when you point at the row or tile; stays while muted. */
+.person-mute {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.member:hover .person-mute,
+.stage__tile:hover .person-mute,
+.person-mute:focus-visible,
+.person-mute--on {
+  opacity: 1;
+}
+.person-mute:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.person-mute--on,
+.person-mute--on:hover {
+  color: var(--danger, #e06c75);
+}
+/* The Stack video is another page, so the app can't see the mouse on it. */
+.stage__stack-slot .person-mute {
+  opacity: 0.55;
+}
+.stage__stack-slot .person-mute:hover,
+.stage__stack-slot .person-mute:focus-visible,
+.stage__stack-slot .person-mute--on {
+  opacity: 1;
+}
+@media (hover: none) {
+  .person-mute {
+    opacity: 1;
+  }
+}
+.member > .person-mute {
+  margin: -0.2rem 0 -0.2rem auto;
+}
+.stage__stack-overlay {
+  position: absolute;
+  inset: var(--stage-pad);
+  z-index: 1;
+  pointer-events: none;
+}
+.stage__stack-slot {
+  position: absolute;
+}
+.stage__tile > .person-mute,
+.stage__stack-slot > .person-mute {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 3;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-color: var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 86%, transparent);
+  pointer-events: auto;
+}
+.stage__tile > .person-mute:hover,
+.stage__stack-slot > .person-mute:hover {
+  background: var(--bg-elevated);
 }
 .stage__tile-muted {
   position: absolute;
