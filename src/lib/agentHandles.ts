@@ -13,6 +13,7 @@ import {
 } from "./agentJobs";
 import { isClaudeCode } from "./claudeCode";
 import type { ConnectionKind } from "./connections";
+import { hasPictureTwin } from "./pictureBots";
 
 export type HandleSource = {
   id: string;
@@ -21,6 +22,10 @@ export type HandleSource = {
   agentHandle?: string;
   kind?: ConnectionKind;
   templateId?: string;
+  url?: string;
+  imageModel?: string;
+  /** The picture bot of the text connection with the same id. */
+  twin?: true;
 };
 
 export type AgentKindWord = "text" | "pictures" | "code";
@@ -67,8 +72,20 @@ function automaticHandle(conn: HandleSource, number: number): string {
   return stem.slice(0, room).replace(/-+$/, "") + ending + count;
 }
 
+/** A connection's picture bot shares its id, not its name. */
+function botKey(conn: { id: string; twin?: true }): string {
+  return conn.twin ? `${conn.id}#img` : conn.id;
+}
+
+/** The text bot's name with `-img`, cut and numbered like the others. */
+function twinHandle(textName: string, number: number): string {
+  const ending = `-img${number > 1 ? `-${number}` : ""}`;
+  const room = AGENT_HANDLE_MAX_LENGTH - ending.length;
+  return textName.slice(0, room).replace(/-+$/, "") + ending;
+}
+
 type Names = {
-  /** Current short name by connection id. */
+  /** Current short name by bot. */
   current: Map<string, string>;
   /** Whether no other bot goes by `name`. */
   free: (name: string, id: string) => boolean;
@@ -105,6 +122,17 @@ function assignNames(connections: readonly HandleSource[]): Names {
     current.set(c.id, name);
     used.add(name);
   }
+  // After all others, so that no existing bot loses its name to a new one.
+  for (const c of bots.filter((b) => !b.twin && hasPictureTwin(b))) {
+    const textName = current.get(c.id) ?? "";
+    let number = 1;
+    let name = twinHandle(textName, number);
+    while (typed.has(name) || used.has(name) || fullNames.has(name)) {
+      name = twinHandle(textName, (number += 1));
+    }
+    current.set(botKey({ id: c.id, twin: true }), name);
+    used.add(name);
+  }
   return { current, free };
 }
 
@@ -114,7 +142,7 @@ export function agentHandleFor(
   connections: readonly HandleSource[],
 ): string {
   return (
-    assignNames(connections).current.get(conn.id) ??
+    assignNames(connections).current.get(botKey(conn)) ??
     (normalizeAgentHandle(conn.agentHandle) || automaticHandle(conn, 1))
   );
 }

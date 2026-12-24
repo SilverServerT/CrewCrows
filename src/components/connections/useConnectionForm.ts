@@ -70,6 +70,7 @@ export function useConnectionForm() {
   const [allowRemoteTools, setAllowRemoteTools] = useState(false);
   const [agentHandle, setAgentHandle] = useState("");
   const [agentName, setAgentName] = useState("");
+  const [imageModel, setImageModel] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
   const secretInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
@@ -161,6 +162,7 @@ export function useConnectionForm() {
     setAllowRemoteTools(false);
     setAgentHandle("");
     setAgentName("");
+    setImageModel("");
     setError(null);
     setTemplateId(CUSTOM_TEMPLATE_ID);
     setSecretInput("");
@@ -252,6 +254,7 @@ export function useConnectionForm() {
       ...(existingConn?.shared === true ? { shared: true } : {}),
       agentHandle: agentHandle.trim() || undefined,
       agentName: agentName.trim() || undefined,
+      imageModel: imageModel.trim() || undefined,
       url: resolveFormUrl(template, url),
       note: note || undefined,
       crewId: crewId || undefined,
@@ -312,6 +315,7 @@ export function useConnectionForm() {
     setAllowRemoteTools(conn.allowRemoteTools === true);
     setAgentHandle(conn.agentHandle ?? "");
     setAgentName(conn.agentName ?? "");
+    setImageModel(conn.imageModel ?? "");
     setError(null);
     setConfirmDeleteId(null);
     setOpenActionsId(null);
@@ -624,6 +628,8 @@ export function useConnectionForm() {
     allowRemoteTools,
     agentHandle,
     agentName,
+    imageModel,
+    setImageModel,
     nameInputRef,
     secretInputRef,
     urlInputRef,

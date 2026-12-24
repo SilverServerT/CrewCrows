@@ -80,7 +80,8 @@ describe("who may start a picture", () => {
         channelId: "general",
         consent: async () => true,
         generate,
-        queue,
+        queueFor: () => queue,
+        setModel: () => {},
         work,
         notice: (n) => notices.push(n),
       });

@@ -1,5 +1,6 @@
 import { connectionAvailability, knownPeerAgents } from "./agentAvailability";
 import { templateById } from "./connectionTemplates";
+import { pictureConnections } from "./pictureBots";
 import { isOwnerOnlyConnection } from "./claudeCode";
 import { agentHandleFor, agentKindWord } from "./agentHandles";
 import {
@@ -94,9 +95,8 @@ export function buildAgentRoster({
     (c) => c.kind === "llm" || c.kind === "agent",
   );
   // Picture bots are suggested to their owner only, never listed for the room.
-  const pictureBots = connections.filter(
+  const pictureBots = pictureConnections(connections).filter(
     (c) =>
-      c.kind === "image" &&
       (templateById(c.templateId ?? undefined)?.auth.type === "none" ||
         idsWithSecret.has(c.id)),
   );

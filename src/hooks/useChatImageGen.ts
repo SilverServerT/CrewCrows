@@ -7,6 +7,7 @@ import {
   type ConnectionEntry,
 } from "../lib/connections";
 import { templateById } from "../lib/connectionTemplates";
+import { pictureConnections } from "../lib/pictureBots";
 import { prepareLocalGpuFor } from "../lib/localGpu";
 import { dataUrlToChatImage } from "../lib/image";
 import {
@@ -105,9 +106,10 @@ export function useChatImageGen(sendChatImage: SendChatImage) {
       signal?: AbortSignal,
     ): Promise<{ ok: boolean; error?: string }> => {
       const all = loadConnections();
+      const pictures = pictureConnections(all);
       const conn = connectionId
-        ? all.find((c) => c.id === connectionId && c.kind === "image")
-        : all.find(isImageConnectionReady);
+        ? pictures.find((c) => c.id === connectionId)
+        : pictures.find(isImageConnectionReady);
       if (!conn || !isConnectionEnabled(conn)) {
         return {
           ok: false,

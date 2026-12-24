@@ -214,6 +214,7 @@ export function useAgentChat({
         agentName: conn.agentName,
         publicSpeech: conn.publicSpeech,
         shared: conn.shared,
+        imageModel: conn.imageModel,
       });
       if (!updated.ok) {
         appendLocalAgentReply(

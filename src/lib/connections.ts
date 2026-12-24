@@ -16,6 +16,7 @@ import {
   type ModelOption,
 } from "./modelPrefs";
 export type { ModelFreeClass, ModelOption };
+import { offersPictureModel } from "./pictureBots";
 import { version as CREW_VERSION } from "../../package.json";
 
 export { connectionAuthHeaders };
@@ -62,6 +63,8 @@ export type ConnectionEntry = {
   agentName?: string;
   /** Opt-in to per-connection group sharing (llm/agent only; absent = off). */
   shared?: boolean;
+  /** Picture model of a second, owner-only bot on this text connection. */
+  imageModel?: string;
   /** Agent replies spoken publicly into the active VDO room (absent = owner-only whisper). */
   publicSpeech?: boolean;
   /**
@@ -84,6 +87,7 @@ export type ConnectionInput = {
   enabled?: boolean;
   agentHandle?: string;
   agentName?: string;
+  imageModel?: string;
   shared?: boolean;
   publicSpeech?: boolean;
   allowRemoteTools?: boolean;
@@ -295,6 +299,8 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     return { ok: false, error: "Remote MCP sharing flag is invalid." };
   }
   const allowRemoteToolsOn = input.allowRemoteTools === true;
+  const picture = cleanOptional(input.imageModel, MODEL_MAX_LENGTH, "Picture model");
+  if ("error" in picture) return { ok: false, error: picture.error };
   let agentHandle: string | undefined;
   if (input.agentHandle !== undefined) {
     if (typeof input.agentHandle !== "string") {
@@ -376,6 +382,10 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(sharedOn && !claudeCode ? { shared: true } : {}),
       ...(publicSpeechOn ? { publicSpeech: true } : {}),
       ...(allowRemoteToolsOn ? { allowRemoteTools: true } : {}),
+      // Other providers have no picture bot, so nothing is kept for them.
+      ...(picture.value && offersPictureModel(templateId)
+        ? { imageModel: picture.value }
+        : {}),
     },
   };
 }
@@ -464,6 +474,12 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
     // A malformed agentName is dropped, never grounds to lose the entry.
     agentName: normalizeAgentName(c.agentName) || undefined,
     shared: typeof c.shared === "boolean" ? c.shared : undefined,
+    // A malformed picture model is dropped like a malformed agent name.
+    imageModel:
+      typeof c.imageModel === "string" &&
+      c.imageModel.length <= MODEL_MAX_LENGTH
+        ? c.imageModel
+        : undefined,
     publicSpeech:
       typeof c.publicSpeech === "boolean" ? c.publicSpeech : undefined,
     allowRemoteTools:

@@ -1,6 +1,12 @@
 import { agentWork } from "../lib/agentWork";
 import { parseImageMention, startImageMention } from "../lib/imageMention";
 import {
+  pictureConnections,
+  pictureQueue,
+  setPictureModel,
+} from "../lib/pictureBots";
+import { localGpuBackend } from "../lib/localGpu";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -80,6 +86,7 @@ import {
 import { mergeLevels } from "../lib/levels";
 import {
   loadConnections,
+  saveConnections,
 } from "../lib/connections";
 import type { CrewRoomCatalog } from "../lib/roomCatalog";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
@@ -1437,6 +1444,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // Pending in-chat model picker + local model-admin commands are
       // handled locally (not broadcast).
       if (handleLocalModelChat(channel.id, trimmed)) return;
+      // A picture bot is asked for here and nowhere else: the owner typed it.
+      const picture = desktop
+        ? parseImageMention(
+            trimmed,
+            loadConnections(),
+            from,
+            sharedAgentsRef.current.flatMap((a) => [a.agent, a.handle]),
+          )
+        : null;
       // crewChat pipe carries the stable uid to CrewCrows peers; the legacy
       // {action:"sendChat", value} still delivers to VDO-native/standalone
       // guests (the receiver dedupes the native echo against the pipe copy).
@@ -1448,15 +1464,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       } catch {
         // Transport not ready; local history still has the message.
       }
-      // A picture bot is asked for here and nowhere else: the owner typed it.
-      const picture = desktop
-        ? parseImageMention(
-            trimmed,
-            loadConnections(),
-            from,
-            sharedAgentsRef.current.flatMap((a) => [a.agent, a.handle]),
-          )
-        : null;
       const taken = startImageMention(LOCAL_LINEAGE, picture, {
         selfName: from,
         channelId: channel.id,
@@ -1469,7 +1476,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           return false;
         },
         generate: generateChatImage,
-        queue: agentQueueRef.current,
+        // A local GPU is shared with the text bots, so those wait for it.
+        queueFor: (conn) =>
+          localGpuBackend(conn)
+            ? agentQueueRef.current
+            : pictureQueue(conn.id),
+        setModel: (id, handle, model) => {
+          const next = setPictureModel(loadConnections(), id, model);
+          if (next) saveConnections(next);
+          if (next) refreshConnections();
+          setMediaNotice(
+            next
+              ? `@${handle} now uses ${model}.`
+              : "Couldn't change the picture model.",
+          );
+        },
         work: agentWork,
         notice: setMediaNotice,
       });
@@ -1486,6 +1507,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       generateChatImage,
       agentQueueRef,
       sharedAgentsRef,
+      refreshConnections,
     ],
   );
 
@@ -3518,7 +3540,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             getImageConnections={
               desktop
                 ? () =>
-                    loadConnections()
+                    pictureConnections(loadConnections())
                     .filter(isImageConnectionReady)
                     .map((c) => ({ id: c.id, name: c.name }))
                 : undefined

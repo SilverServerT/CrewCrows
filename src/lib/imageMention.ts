@@ -11,15 +11,20 @@ import type { createJobQueue } from "./agentJobLimits";
 import { agentDisplayName, buildCrewAgentJob, newAgentJobId } from "./agentJobs";
 import type { createAgentWork } from "./agentWork";
 import type { ConnectionEntry } from "./connections";
+import { pictureConnections } from "./pictureBots";
 
 export type ImageMention =
   | { kind: "picture"; conn: ConnectionEntry; handle: string; prompt: string }
+  /** `@name use <model>`: changes the picture bot's model only. */
+  | { kind: "model"; conn: ConnectionEntry; handle: string; model: string }
   /** Nothing to make yet; `message` says what is missing. */
   | { kind: "hint"; message: string }
   /** Named mid-message: nothing is made, the rest is routed as usual. */
   | { kind: "elsewhere"; message: string };
 
 const AFTER_NAME = /^(?=$|[\s,.;:!?])/;
+const MODEL_CHANGE =
+  /^(?:please\s+)?(?:use|load|model|switch(?:\s+model)?\s+to)\s+([\w@./:-]+)$/i;
 
 /**
  * The picture bot a typed line names, if any. `otherNames` are the other
@@ -34,11 +39,14 @@ export function parseImageMention(
   const line = text.trim();
   const lower = line.toLowerCase();
   const self = selfName.trim().toLowerCase();
-  const aliases = connections
-    .filter((c) => c.kind === "image")
+  const aliases = pictureConnections(connections)
     .flatMap((conn) => {
       const handle = agentHandleFor(conn, connections);
-      return [handle, conn.name, agentDisplayName(conn)].flatMap((name) => {
+      // A second bot's connection name belongs to the text bot.
+      const names = conn.twin
+        ? [handle]
+        : [handle, conn.name, agentDisplayName(conn)];
+      return names.flatMap((name) => {
         const alias = `@${name.trim().toLowerCase()}`;
         return [alias, `${alias}@${self}`].map((a) => ({ alias: a, conn, handle }));
       });
@@ -60,6 +68,11 @@ export function parseImageMention(
         kind: "hint",
         message: `Describe the picture after @${hit.handle}, for example @${hit.handle} a crow on a branch.`,
       };
+    }
+    // Only something shaped like a model id: "switch to night" is a picture.
+    const model = MODEL_CHANGE.exec(prompt)?.[1] ?? "";
+    if (/[/\d]/.test(model) && /[-/]/.test(model)) {
+      return { kind: "model", conn: hit.conn, handle: hit.handle, model };
     }
     return { kind: "picture", conn: hit.conn, handle: hit.handle, prompt };
   }
@@ -88,7 +101,8 @@ export type ImageMentionDeps = {
     connectionId: string,
     signal: AbortSignal,
   ) => Promise<{ ok: boolean; error?: string }>;
-  queue: ReturnType<typeof createJobQueue>;
+  queueFor: (conn: ConnectionEntry) => ReturnType<typeof createJobQueue>;
+  setModel: (connectionId: string, handle: string, model: string) => void;
   work: ReturnType<typeof createAgentWork>;
   notice: (message: string) => void;
 };
@@ -107,6 +121,10 @@ export function startImageMention(
   if (!isOwnerTyped(lineage)) return false;
   if (mention.kind === "hint") {
     deps.notice(mention.message);
+    return true;
+  }
+  if (mention.kind === "model") {
+    deps.setModel(mention.conn.id, mention.handle, mention.model);
     return true;
   }
   const { conn, prompt } = mention;
@@ -133,7 +151,7 @@ export function startImageMention(
       work.signal,
     ).catch(() => false);
     if (!agreed) return work.done();
-    deps.queue.add(true, async () => {
+    deps.queueFor(conn).add(true, async () => {
       // Ended while it waited.
       if (!work.start()) return;
       try {

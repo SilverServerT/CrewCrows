@@ -1,9 +1,75 @@
+import { templateById } from "../../lib/connectionTemplates";
+import { hasPictureTwin, offersPictureModel } from "../../lib/pictureBots";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { resolveFormUrl } from "./connectionUtils";
 
 type Props = {
   controller: ConnectionFormController;
 };
+
+const PICTURE_MODEL_ID = /image|flux|stable-diffusion|dreamshaper|lucid|phoenix/i;
+
+/** Turns on this connection's picture bot and picks its model. */
+function PictureModelFields({
+  templateId,
+  url,
+  fetched,
+  imageModel,
+  onChange,
+}: {
+  templateId: string;
+  url: string;
+  fetched: string[];
+  imageModel: string;
+  onChange: (model: string) => void;
+}) {
+  const fallback =
+    templateById(
+      templateId === "gemini" ? "gemini-image" : "cloudflare-image",
+    )?.defaultModel ?? "";
+  const possible = hasPictureTwin({ templateId, url, imageModel: fallback });
+  const suggestions = [
+    ...new Set([fallback, ...fetched.filter((m) => PICTURE_MODEL_ID.test(m))]),
+  ].slice(0, 100);
+  return (
+    <>
+      <label className="audio-filter">
+        <input
+          type="checkbox"
+          checked={imageModel !== ""}
+          disabled={!possible && imageModel === ""}
+          onChange={(e) => onChange(e.target.checked ? fallback : "")}
+        />
+        <span>
+          Also make pictures: a second bot, named with -img, only you can ask
+        </span>
+      </label>
+      {possible ? null : (
+        <p className="connections__note">
+          Pictures need the provider’s own address above.
+        </p>
+      )}
+      {imageModel !== "" ? (
+        <label className="field">
+          <span>Picture model</span>
+          <input
+            aria-label="Picture model"
+            value={imageModel}
+            onChange={(e) => onChange(e.target.value)}
+            list="connection-picture-models"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <datalist id="connection-picture-models">
+            {suggestions.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </label>
+      ) : null}
+    </>
+  );
+}
 
 export function ConnectionModelStep({ controller }: Props) {
   const {
@@ -18,6 +84,8 @@ export function ConnectionModelStep({ controller }: Props) {
     modelsTone,
     handleFetchModels,
     url,
+    imageModel,
+    setImageModel,
   } = controller;
 
   return (
@@ -124,6 +192,15 @@ export function ConnectionModelStep({ controller }: Props) {
                 : "This provider doesn't publish a model list — type a model name only if you need one."}
           </p>
         )}
+        {offersPictureModel(template.id) ? (
+          <PictureModelFields
+            templateId={template.id}
+            url={resolveFormUrl(template, url)}
+            fetched={fetchedModels}
+            imageModel={imageModel}
+            onChange={setImageModel}
+          />
+        ) : null}
       </div>
     </section>
   );

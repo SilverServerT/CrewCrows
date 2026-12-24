@@ -121,6 +121,8 @@ function connectionToInput(
     agentName: conn.agentName || undefined,
     publicSpeech: conn.publicSpeech === true ? true : undefined,
     shared: (conn as LooseConn).shared === true ? true : undefined,
+    allowRemoteTools: conn.allowRemoteTools,
+    imageModel: conn.imageModel,
     ...overrides,
   };
   return input as ConnectionInput;
