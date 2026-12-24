@@ -119,6 +119,41 @@ export default [
         );
       }
 
+      for (const accent of ["amber", "violet-deep"]) {
+        await ctx.seed(
+          { ...seedState({ layout: "stack", lastChannel: "general" }), "crew.accent.v1": accent },
+          { width: 1440, height: 900 },
+        );
+        await ctx.waitForSelector(".sidebar__scene", 3000);
+        const look = await ctx.evaluate(`(() => {
+          const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const rgb = (color) => {
+            probe.fillStyle = color;
+            probe.fillRect(0, 0, 1, 1);
+            return [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          };
+          const accent = rgb(getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
+          const buttons = [...document.querySelectorAll(".sidebar__header button")].map((el) => ({
+            size: el.getBoundingClientRect().width,
+            color: rgb(getComputedStyle(el).color),
+          }));
+          return { accent, buttons };
+        })()`);
+        const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3);
+        const bright = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 110;
+        checks.push(
+          assert(
+            look.buttons.length === 3 &&
+              look.buttons.every(
+                (b) => b.size >= 32 && bright(b.color) && (accent !== "amber" || near(b.color, look.accent)),
+              ),
+            `the header buttons are large and readable in the ${accent} accent`,
+            look,
+          ),
+        );
+        await ctx.artifact(`sidebar-header-${accent}`, ".sidebar");
+      }
+
       const seed = seedState({ layout: "stack", lastChannel: "general" });
       const crews = JSON.parse(seed["crew.crews.v1"]);
       const name = "The Extraordinary Midnight Crows";

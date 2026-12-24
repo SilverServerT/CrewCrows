@@ -24,7 +24,8 @@
 .sidebar__header {
   --text: #f4f1ea;
   --text-dim: #ddd8cc;
-  --accent-text: #a9e4cb;
+  /* The accent the owner picked, lightened only where it's too dark here. */
+  --accent-text: oklch(from var(--accent) max(l, 0.74) c h);
   --bg-hover: rgba(255, 255, 255, 0.16);
   position: relative;
   isolation: isolate;
@@ -69,6 +70,30 @@
   position: absolute;
   top: 0.55rem;
   right: 0.8rem;
+}
+
+/* Header buttons follow the picked accent, like the app's other buttons. The
+   dark backing keeps them readable on every picture. */
+.sidebar__header .rail-btn--small,
+.sidebar__header .sidebar__you-btn {
+  width: 32px;
+  height: 32px;
+  background: rgba(14, 16, 14, 0.5);
+  color: var(--accent-text);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+/* Bigger to click, without making the header higher. */
+.sidebar__header .sidebar__you-btn {
+  margin-block: -2px;
+}
+
+.sidebar__header .rail-btn--small:hover,
+.sidebar__header .sidebar__you-btn:hover {
+  background: var(--accent);
+  color: var(--btn-text);
+  text-shadow: none;
 }
 
 .sidebar__scene {
