@@ -113,7 +113,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem;
-  margin: 0.35rem 0 0;
+  margin: 0.35rem 0 0 0.15rem;
   color: var(--text-dim);
   font-size: 0.85rem;
 }
@@ -141,6 +141,10 @@
   color: var(--text-dim);
   font-size: 0.85rem;
   cursor: pointer;
+}
+
+.sidebar__you-btn > span {
+  line-height: 1;
 }
 
 .sidebar__you-btn:hover {
@@ -176,6 +180,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+  padding-left: 0.65rem;
 }
 
 .crew-tile {
@@ -229,6 +234,9 @@
 .sidebar__section--grow .member-list {
   min-height: 0;
   overflow-y: auto;
+  /* A row that does not fit fades out; the padding keeps the last one clear. */
+  padding-bottom: 1rem;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1rem), transparent);
 }
 
 .sidebar__label {
@@ -263,7 +271,8 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0 0.15rem;
+  /* The card's border and padding already bring it on the line. */
+  padding: 0;
 }
 
 .controls-card__title {
@@ -315,10 +324,12 @@
 .channel {
   width: 100%;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  /* One icon width, so all room names start on the same line. */
+  grid-template-columns: 1.4rem 1fr auto;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.34rem 0.6rem;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.65rem;
   border: 0;
   border-radius: 10px;
   background: transparent;

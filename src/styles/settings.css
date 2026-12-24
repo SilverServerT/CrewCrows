@@ -311,7 +311,12 @@
 }
 
 .channel__glyph {
+  display: grid;
+  place-items: center;
+  height: 1.4rem;
   color: var(--accent-text, var(--accent));
+  line-height: 1;
+  white-space: nowrap;
   opacity: 0.9;
 }
 
