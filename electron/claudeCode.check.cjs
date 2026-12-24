@@ -136,6 +136,51 @@ test("refuses folders that are too broad or private, also through links", option
   assert.equal(r.cc.folder("conn-1").name, null);
 });
 
+test("refuses folders holding other logins and keys", options, async () => {
+  const elsewhere = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-data-")));
+  const r = rig({}, { userDataDir: elsewhere });
+  const at = (...parts) => {
+    const dir = path.join(r.home, ...parts);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  for (const bad of [at(".config"), at(".config", "gh"), at(".aws"), at(".aws", "sso"), at(".gnupg")]) {
+    assert.equal((await r.choose(bad)).code, "folder-refused", bad);
+  }
+  assert.equal((await r.choose(at(".config", "myproject"))).ok, true);
+});
+
+test("drops a PATH entry that only leads into the project", options, async () => {
+  const r = rig();
+  const tools = path.join(r.project, "tools");
+  fs.mkdirSync(tools);
+  const link = path.join(r.root, "innocent");
+  fs.symlinkSync(tools, link);
+  const cc = createClaudeCode({
+    userDataDir: r.userData, homeDir: r.home, systemDirs: [],
+    env: { HOME: r.home, PATH: `${link}:${r.bin}` },
+    pickDirectory: () => r.project,
+  });
+  await cc.pickFolder("conn-1");
+  assert.equal((await cc.run({ connectionId: "conn-1", jobId: "j", prompt: "p" })).ok, true);
+  assert.equal(r.record().env.PATH, r.bin);
+});
+
+test("denies the wider list of secret files", options, async () => {
+  const r = rig();
+  await r.choose(r.project);
+  await r.ask();
+  const args = r.record().args;
+  const { deny } = JSON.parse(args[args.indexOf("--settings") + 1]).permissions;
+  for (const file of [
+    ".git-credentials", ".aws/**", ".git/modules/**/config", ".pypirc", "id_ecdsa*",
+    "id_dsa*", "*.pfx", "*.jks", "*.tfvars", "*.tfstate*", ".claude/settings.local.json",
+  ]) {
+    assert.ok(deny.includes(`Read(./${file})`), file);
+    assert.ok(deny.includes(`Read(./**/${file})`), file);
+  }
+});
+
 test("checks the folder again at each run", options, async () => {
   const r = rig();
   await r.choose(r.project);

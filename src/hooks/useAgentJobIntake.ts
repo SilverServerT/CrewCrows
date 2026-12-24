@@ -16,7 +16,6 @@ import {
 } from "../lib/agentJobs";
 import { agentResultKey, placePeerAgentResult } from "../lib/agentResults";
 import { agentWork } from "../lib/agentWork";
-import { isOwnerOnlyConnection } from "../lib/claudeCode";
 import type { ChatEntry } from "../lib/chatHistory";
 import type { ConnectionEntry } from "../lib/connections";
 import type { Session } from "../lib/invite";
@@ -156,10 +155,7 @@ export function useAgentJobIntake({
         conn,
         askedBy: local ? null : job.origin,
         rootId,
-        // Leaving the crew also ends a run of an owner-only connection.
-        gone: isOwnerOnlyConnection(conn)
-          ? () => !inCrewRef.current
-          : abandoned,
+        gone: abandoned,
         onDropped: () => jobDropped(lineage),
         onEnded: (at) => {
           if (!local) {

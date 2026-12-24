@@ -78,8 +78,12 @@ function createClaudeCode({
     if (dir === path.parse(dir).root) return true;
     // The home folder, Crew's data folder and everything above them.
     if (within(dir, home) || within(dir, data)) return true;
-    // Inside Crew's data, the Claude login or the SSH keys.
-    return [data, path.join(home, ".claude"), path.join(home, ".ssh")].some(
+    // All of ~/.config: it holds many logins. One project inside it is fine.
+    const config = path.join(home, ".config");
+    if (within(dir, realpath(config) ?? config)) return true;
+    // Inside Crew's data or a folder of logins and keys.
+    const logins = [".claude", ".ssh", ".aws", ".gnupg", ".config/gh"];
+    return [data, ...logins.map((name) => path.join(home, name))].some(
       (secret) => within(realpath(secret) ?? secret, dir),
     );
   }
@@ -145,7 +149,11 @@ function createClaudeCode({
     }
     const dirs = String(out.PATH ?? "")
       .split(path.delimiter)
-      .filter((d) => path.isAbsolute(d) && !within(folder, d));
+      .filter((d) => {
+        if (!path.isAbsolute(d) || within(folder, d)) return false;
+        const real = realpath(d); // a link may lead into the project
+        return real !== null && !within(folder, real);
+      });
     out.PATH = [...new Set([path.dirname(program), ...dirs])].join(path.delimiter);
     return out;
   }

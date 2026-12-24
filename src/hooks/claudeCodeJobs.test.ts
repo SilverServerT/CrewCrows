@@ -11,6 +11,9 @@ import {
   settle,
 } from "./agentJobRig";
 import { LOCAL_LINEAGE } from "../lib/agentJobAuth";
+import { parseSharedAgentDetail } from "../lib/sharedAgents";
+import { AgentExecError } from "../lib/agentExec";
+import { runAgentJobForConnection } from "../lib/agentRunner";
 import { agentWork } from "../lib/agentWork";
 
 vi.mock("../lib/agentRunner", async (original) =>
@@ -71,16 +74,68 @@ describe("Claude Code jobs", () => {
     expect(prompts()).toEqual(["j3"]);
   });
 
-  it("ends the run when the owner leaves the crew", async () => {
+  it("keeps the owner's run when the crew is left, like any own job", async () => {
     const release = holdModel();
     const { receiveAgentJob, leaveCrew, results } = claudeRig();
     receiveAgentJob(job("j4", "Claude Code"), LOCAL_LINEAGE, "run");
     await settle();
     leaveCrew();
     agentWork.sweep();
-    expect(runs[0].deps.signal?.aborted).toBe(true);
+    expect(runs[0].deps.signal?.aborted).toBe(false);
     release();
     await settle();
-    expect(results()).toEqual([]);
+    expect(results()).toHaveLength(1);
+  });
+
+  it("is never announced to peers as a shared agent", async () => {
+    const { receiveAgentJob, statuses } = claudeRig();
+    receiveAgentJob(job("j5", "Claude Code"), LOCAL_LINEAGE, "run");
+    await settle();
+    const details = statuses().map(
+      (d) => (d.crewAgentStatus as { detail: string }).detail,
+    );
+    expect(details.length).toBeGreaterThan(0);
+    for (const detail of details) {
+      expect(parseSharedAgentDetail(detail)).toBeNull();
+    }
+  });
+
+  it("tells only the owner why it failed", async () => {
+    const why = "Claude Code reached your plan's usage limit.";
+    vi.mocked(runAgentJobForConnection).mockRejectedValueOnce(
+      new AgentExecError("config", why),
+    );
+    const { receiveAgentJob, results, statuses, notices, chat } = claudeRig();
+    receiveAgentJob(job("j6", "Claude Code"), LOCAL_LINEAGE, "run");
+    await settle();
+    expect(notices).toContain(why);
+    expect(results()).toHaveLength(1);
+    expect(results()[0].crewAgentResult).toMatchObject({
+      error: "The agent couldn't answer.",
+    });
+    expect(JSON.stringify([results(), statuses(), chat])).not.toContain("limit");
+  });
+
+  it("tells the owner that a chain step aimed at it was skipped", async () => {
+    const { receiveAgentJob, notices } = claudeRig();
+    receiveAgentJob(
+      job("j7", "Private", { chain: [{ agent: "Claude Code", prompt: "then" }] }),
+      LOCAL_LINEAGE,
+      "run",
+    );
+    await settle();
+    expect(notices).toEqual([expect.stringMatching(/Claude Code.*skipped/)]);
+  });
+
+  it("says nothing to the owner about a peer's chain step", async () => {
+    const { receiveAgentJob, notices } = claudeRig();
+    receiveAgentJob(
+      job("j8", "Open", { chain: [{ agent: "Claude Code", prompt: "then" }] }),
+      remote(),
+      "run",
+    );
+    await settle();
+    expect(prompts()).toEqual(["j8"]);
+    expect(notices).toEqual([]);
   });
 });

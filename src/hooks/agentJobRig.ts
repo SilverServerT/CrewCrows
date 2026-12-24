@@ -121,6 +121,10 @@ export function rig() {
   });
   const sent: Array<Record<string, unknown>> = [];
   const chat: string[] = [];
+  const notices: unknown[] = [];
+  const setMediaNotice = (notice: unknown) => {
+    notices.push(notice);
+  };
   const bridgeRef = {
     current: {
       send: (message: { sendData: Record<string, unknown> }) =>
@@ -151,7 +155,7 @@ export function rig() {
       agentShareRef,
       appendChat,
       playSound: () => {},
-      setMediaNotice: () => {},
+      setMediaNotice,
     });
     inCrewRef = desk.inCrewRef;
     const { executeAgentJob } = useAgentExecutor({
@@ -169,7 +173,7 @@ export function rig() {
       },
       agentShareRef,
       appendChat,
-      setMediaNotice: () => {},
+      setMediaNotice,
     });
     return useAgentJobIntake({
       ...desk,
@@ -190,6 +194,7 @@ export function rig() {
     desktop,
     sent,
     chat,
+    notices,
     results,
     statuses,
     channelIdRef,

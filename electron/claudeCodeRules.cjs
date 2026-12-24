@@ -12,10 +12,16 @@ const PROBE_TIMEOUT_MS = 15_000;
 const KILL_GRACE_MS = 3000;
 const MAX_REMEMBERED_CANCELS = 200;
 
-/** Common secret files: not readable, at the top or in any subfolder. */
+/**
+ * Common secret files: not readable, at the top or in any subfolder. Claude
+ * Code (2.1.263) matches these without regard to letter case, for Read and
+ * for folder Grep, so lower case is enough.
+ */
 const DENY_FILES = [
   ".env*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", ".npmrc", ".netrc",
   "credentials*.json", ".credentials.json", ".git/config", "*.p12", "*.keystore",
+  ".git-credentials", ".aws/**", ".git/modules/**/config", ".pypirc", "id_ecdsa*",
+  "id_dsa*", "*.pfx", "*.jks", "*.tfvars", "*.tfstate*", ".claude/settings.local.json",
 ];
 const SETTINGS = JSON.stringify({
   permissions: {

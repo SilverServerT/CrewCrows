@@ -8,6 +8,7 @@ import type { Channel } from "../config";
 import type { useAgentJobDesk } from "./useAgentJobDesk";
 import { abortable } from "../lib/abortable";
 import { AgentExecError } from "../lib/agentExec";
+import { AGENT_STATUS_DETAIL_MAX_LENGTH } from "../lib/agentStatus";
 import {
   agentChatPeers,
   followUpLineage,
@@ -19,6 +20,7 @@ import {
 import {
   agentDisplayName,
   agentHandleFor,
+  agentMatchesLabel,
   buildCrewAgentResult,
   nextJobAfterResult,
   type AgentShareSettings,
@@ -58,6 +60,14 @@ import { buildSkillCatalogPrompt } from "../lib/skillPrompt";
 import type { VdoBridge } from "../lib/vdo";
 
 type Desk = ReturnType<typeof useAgentJobDesk>;
+
+/** Whether a chain step is aimed at an owner-only connection of this device. */
+function isOwnersOwnStep(step: CrewAgentJob, selfName: string): boolean {
+  if (step.targetOwner && step.targetOwner !== selfName) return false;
+  return loadConnections().some(
+    (c) => isOwnerOnlyConnection(c) && agentMatchesLabel(c, step.agent),
+  );
+}
 
 /**
  * Run one accepted agent job with this device's keys, files and tools, send
@@ -127,18 +137,23 @@ export function useAgentExecutor({
       const local = isLocalLineage(lineage);
       const conn = resolveJobConnection(job, lineage, selfName);
       if (!conn || !lineageMayRun(conn, lineage)) return;
-      // A peer's job ends with the owner's stay in the crew, and so does a
-      // run of an owner-only connection (it is a program on this computer).
+      // A peer's job ends with the owner's stay in the crew.
+      const abandoned = () => !local && !inCrewRef.current;
       const ownerOnly = isOwnerOnlyConnection(conn);
-      const abandoned = () => (!local || ownerOnly) && !inCrewRef.current;
-      const sharedDetail = buildSharedAgentDetail({
-        name: agentDisplayName(conn),
-        handle: agentHandleFor(conn),
-        model: conn.model,
-        agentId: conn.id,
-      });
+      // Peers list whoever sends a "shared:" detail as a shared agent.
+      const statusDetail = ownerOnly
+        ? `private agent ${agentDisplayName(conn)}`.slice(
+            0,
+            AGENT_STATUS_DETAIL_MAX_LENGTH,
+          )
+        : buildSharedAgentDetail({
+            name: agentDisplayName(conn),
+            handle: agentHandleFor(conn),
+            model: conn.model,
+            agentId: conn.id,
+          });
 
-      sendAgentStatus("thinking", sharedDetail);
+      sendAgentStatus("thinking", statusDetail);
       let text = "";
       let errorText: string | undefined;
       if (!conn.model && !connectionAllowsEmptyModel(conn)) {
@@ -297,8 +312,8 @@ export function useAgentExecutor({
       // Left during the run: no status, answer or chain step.
       if (abandoned()) return;
       // Ended by the owner: the answer is discarded and no chain step follows.
-      if (work.signal.aborted) return sendAgentStatus("done", sharedDetail);
-      sendAgentStatus(errorText ? "error" : "done", sharedDetail);
+      if (work.signal.aborted) return sendAgentStatus("done", statusDetail);
+      sendAgentStatus(errorText ? "error" : "done", statusDetail);
       // Errors never enter chat, so the owner is told why here.
       if (ownerOnly && errorText) setMediaNotice(errorText);
       const result = buildCrewAgentResult({
@@ -310,7 +325,8 @@ export function useAgentExecutor({
         channelId: job.channelId,
         public: conn.publicSpeech === true,
         text: errorText ? undefined : text,
-        error: errorText,
+        // Why (login, plan limit) is for the owner alone.
+        error: ownerOnly && errorText ? "The agent couldn't answer." : errorText,
         hops: job.hops,
       });
       if (!result) return;
@@ -336,6 +352,11 @@ export function useAgentExecutor({
           const stepLineage = followUpLineage(lineage);
           const nextConn = resolveJobConnection(next, stepLineage, selfName);
           if (nextConn && !admitJob(lineage)) return;
+          if (!nextConn && local && isOwnersOwnStep(next, selfName)) {
+            setMediaNotice(
+              `${next.agent} only answers messages you type, so that follow-up step was skipped.`,
+            );
+          }
           agentJobLedgerRef.current.rememberOwn(next, stepLineage.provenance);
           if (nextConn) {
             agentJobLedgerRef.current.markRunHere(next.jobId, selfName);
