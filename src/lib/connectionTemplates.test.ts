@@ -42,6 +42,9 @@ describe("connection template catalog", () => {
     expect(byId.get("together")?.defaultUrl).toBe(
       "https://api.together.xyz/v1",
     );
+    expect(byId.get("nvidia")?.defaultUrl).toBe(
+      "https://integrate.api.nvidia.com/v1",
+    );
     expect(byId.get("gemini")?.defaultUrl).toBe(
       "https://generativelanguage.googleapis.com/v1beta/openai",
     );
@@ -119,6 +122,16 @@ describe("connection template catalog", () => {
       exec: "openai-compat",
       modelsPath: "/v1/models",
     });
+    expect(templateById("nvidia")).toMatchObject({
+      auth: { type: "bearer" },
+      exec: "openai-compat",
+      modelsPath: "/v1/models",
+      probe: { method: "GET", path: "/v1/models" },
+    });
+    expect(templateById("nvidia")?.defaultModel).toBe(
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+    );
+    expect(templateById("nvidia")?.freeNote).toBeTruthy();
     expect(templateById("cloudflare-ai")).toMatchObject({
       auth: { type: "bearer" },
       exec: "openai-compat",
@@ -187,6 +200,7 @@ describe("connection template catalog", () => {
       groq: "https://console.groq.com/keys",
       openrouter: "https://openrouter.ai/keys",
       together: "https://api.together.xyz/settings/api-keys",
+      nvidia: "https://build.nvidia.com/settings/api-keys",
       gemini: "https://aistudio.google.com/apikey",
       mistral: "https://console.mistral.ai/api-keys",
       "cloudflare-ai": "https://dash.cloudflare.com/profile/api-tokens",

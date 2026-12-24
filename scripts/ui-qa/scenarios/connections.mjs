@@ -350,6 +350,32 @@ export default [
         ),
       );
 
+      // --- NVIDIA API Catalog / NIM: hosted OpenAI-compatible provider ---
+      await selectProvider(ctx, "NVIDIA (API Catalog / NIM)");
+      const nvidia = await readFormSnapshot(ctx);
+      const nvidiaLink = nvidia.links.find(
+        (l) => l.href === "https://build.nvidia.com/settings/api-keys",
+      );
+      checks.push(
+        assert(
+          nvidia.provider === "nvidia" &&
+            nvidia.url === "https://integrate.api.nvidia.com/v1" &&
+            nvidia.name === "NVIDIA (API Catalog / NIM)" &&
+            Boolean(nvidiaLink) &&
+            nvidiaLink.target === "_blank" &&
+            relHasNoopenerNoreferrer(nvidiaLink.rel) &&
+            nvidiaLink.text === "Open NVIDIA API keys page ↗" &&
+            !nvidia.authText.includes("github.com"),
+          "NVIDIA provider prefills integrate.api.nvidia.com/v1 with Bearer auth and key page link",
+          {
+            provider: nvidia.provider,
+            url: nvidia.url,
+            name: nvidia.name,
+            links: nvidia.links,
+          },
+        ),
+      );
+
       // --- Ollama: local provider shows no key link ---
       await selectProvider(ctx, "Ollama");
       const ollama = await readFormSnapshot(ctx);

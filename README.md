@@ -247,7 +247,8 @@ Working camera-stage architecture + QA pipeline write-up: [`docs/camera-stage-an
   independent of the connection label, external key-page links per template
   (GitHub MCP steers to a repo-scoped fine-grained token with the classic token
   as a warned secondary link; OpenAI, Gemini, Anthropic, Groq, OpenRouter,
-  Together, Mistral, Cloudflare and ElevenLabs too), manual Test / Fetch
+  Together, NVIDIA API Catalog / NIM, Mistral, Cloudflare and ElevenLabs too),
+  manual Test / Fetch
   models / probe, and JSON export for your own tooling
 - **Welcome tour** — first entry into each crew walks through the welcome,
   crew basics, optional AI connections (with live status + Open Connections),

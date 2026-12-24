@@ -104,6 +104,12 @@ describe("adapter URL builders", () => {
     expect(
       openAiCompatChatUrl("https://example.test/api", null),
     ).toBe("https://example.test/api/v1/chat/completions");
+    expect(
+      openAiCompatChatUrl(
+        "https://integrate.api.nvidia.com/v1",
+        templateById("nvidia"),
+      ),
+    ).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
   });
 
   it("honours template.execPath for bases without a /v1 segment", () => {
