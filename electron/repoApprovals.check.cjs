@@ -300,6 +300,15 @@ describe("repo handlers of the main process", () => {
     // Beyond literal registrations: each definition, the hand-over to ipc/, and
     // ipcRepoChange's own call to ipcHandle.
     assert.deepEqual(extra(main), [3, 2, 2]);
+    // Only main.cjs and ipc/ may know the helpers at all, and never rename them.
+    const everything = fs.readdirSync(__dirname, { recursive: true }).filter(isCode);
+    const strangers = everything
+      .map((name) => name.replaceAll("\\", "/"))
+      .filter((name) => !files.some((file) => file.name === name))
+      .filter((name) => /\bipc(Handle|On|RepoChange)\b/.test(read(name)));
+    assert.deepEqual(strangers, []);
+    const renamed = files.filter((file) => /\bipc(Handle|On|RepoChange)\s*:/.test(file.source));
+    assert.deepEqual(renamed.map((file) => file.name), []);
     // An area names a helper only to register, or to take it or hand it on whole.
     for (const area of areas) {
       const source = area.source.replace(/\bregister\w+\(\{[^{}]*\}\)/g, "");
@@ -325,6 +334,8 @@ describe("repo handlers of the main process", () => {
       .filter((file) => file.name !== "main.cjs" && CHANGES_REPO.test(file.beforeHandlers))
       .map((file) => file.name);
     assert.deepEqual(hidden, []);
+    // The one place that owns saveBinds only defines it.
+    assert.doesNotMatch(read("projectBinds.cjs"), /\bsaveBinds\(/);
   });
 
   it("every project channel resets approvals or is listed as read-only", () => {
@@ -346,9 +357,13 @@ describe("repo handlers of the main process", () => {
     const unguarded = handlers
       .filter((h) => /buildRoom\.runBuild\(|\bapproveAndVerify\(|gitRunner\.runVerify\(/.test(h.body))
       .filter((h) => !h.body.includes("repoGuard.runCommand("))
-      .map((h) => h.channel)
-      // Only defines approveAndVerify, right before project:run-verify.
-      .filter((channel) => channel !== "project:merge-tree-check");
+      .map((h) => h.channel);
     assert.deepEqual(unguarded, []);
+    const helpers = files
+      .filter((file) => file.name !== "main.cjs")
+      .filter((file) => /buildRoom\.runBuild\(|gitRunner\.runVerify\(/.test(file.beforeHandlers))
+      .filter((file) => !file.beforeHandlers.includes("repoGuard.runCommand("))
+      .map((file) => file.name);
+    assert.deepEqual(helpers, []);
   });
 });
