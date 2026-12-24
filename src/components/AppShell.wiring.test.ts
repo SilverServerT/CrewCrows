@@ -4,6 +4,8 @@ import controlBar from "./ControlBar.tsx?raw";
 import sidebarMembers from "./SidebarMembers.tsx?raw";
 import chatStore from "../hooks/useChatStore.ts?raw";
 import chatSync from "../hooks/useChatSync.ts?raw";
+import hotSessions from "../hooks/useHotSessions.ts?raw";
+import ownHotBuild from "../hooks/useOwnHotBuild.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -563,5 +565,31 @@ describe("work repeated on every render", () => {
 
   it("re-checks the age of peer agents in a quiet room", () => {
     expect(only("window.setInterval(() => setFreshnessTick(")).toBe("((n)=>n+1)");
+  });
+});
+
+describe("live build callbacks", () => {
+  /** The dependency list of one useCallback, as written. */
+  function deps(text: string, name: string): string[] {
+    const block = only(`const ${name} = useCallback(`, flat(text));
+    const list = block.match(/\[([^[\]]*)\]\)$/);
+    expect(list, `${name} dependency list`).not.toBeNull();
+    return (list?.[1] ?? "").split(",").filter(Boolean);
+  }
+
+  // The bridge effect depends on announceOwnHot, so it and everything it is
+  // built from must keep its identity across ordinary renders.
+  it.each([
+    ["announceOwnHot", ownHotBuild, ["sendHotBuild", "sessionRef"]],
+    ["sendHotBuild", ownHotBuild, ["bridgeRef"]],
+    ["roomOutputDirFor", hotSessions, ["crewRef", "customChannelsRef"]],
+  ])("keeps %s stable", (name, text, stable) => {
+    expect(deps(text, name).filter((d) => !stable.includes(d))).toEqual([]);
+  });
+
+  it("takes the hook results apart instead of depending on them", () => {
+    for (const hook of ["useHotSessions", "useOwnHotBuild"]) {
+      expect(count(source, `} = ${hook}({`), hook).toBe(1);
+    }
   });
 });
