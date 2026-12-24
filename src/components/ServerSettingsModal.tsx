@@ -41,9 +41,13 @@ export function ServerSettingsModal({
 
   const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
 
+  // Only on open: a redraw must not pull the cursor out of a field.
+  useEffect(() => {
+    if (open) popupRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
-    popupRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) =>
       handleDialogKey(e, popupRef.current, onClose);
     window.addEventListener("keydown", onKey);

@@ -68,6 +68,13 @@ export default [
 
       // Join validation error stays inside the window.
       await ctx.fill('textarea[aria-label="Server invite code or link"]', "not-a-valid-invite");
+      // The app redraws often, for example on chat or sound levels.
+      await ctx.evaluate(`(() => {
+        document.querySelector('.server-settings-popup input[aria-label="New server name"]').focus();
+        window.dispatchEvent(new Event("crew-connections-changed"));
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const focused = await ctx.evaluate(`document.activeElement?.getAttribute("aria-label")`);
       await ctx.clickByText(".server-settings-popup button", "Join server", { exact: true });
       const joinError = await ctx.waitFor(
         `Boolean(document.querySelector("#server-join-error"))`,
@@ -120,6 +127,11 @@ export default [
 
       return {
         checks: [
+          assert(
+            focused === "New server name",
+            "A redraw does not pull the cursor out of a field",
+            focused,
+          ),
           assert(
             rail.tileCount >= 1 && rail.allImages && rail.noLetterFallback,
             "Crews rail tiles use crow image icons",
