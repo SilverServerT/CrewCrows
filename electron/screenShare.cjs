@@ -1,0 +1,96 @@
+/**
+ * Screen sharing gate. Electron refuses getDisplayMedia unless the app names
+ * the source. A page can ask without a user click, so a request only passes
+ * right after the owner clicked a share button in Crew: one click, one request.
+ */
+const ARM_MS = 30_000;
+const PICK_MS = 120_000;
+const MAX_CHOICES = 12;
+const PURPOSES = new Set(["share", "still"]);
+
+/** Wayland shows its own chooser inside getSources; elsewhere Crew must ask. */
+function systemPicksSource({ platform, env }) {
+  return (
+    platform === "linux" &&
+    env.CREW_OZONE !== "x11" &&
+    (env.XDG_SESSION_TYPE === "wayland" || Boolean(env.WAYLAND_DISPLAY))
+  );
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const late = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Choosing took too long")), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+function createScreenShare({
+  getSources,
+  chooseSource,
+  systemPicks,
+  isAllowedFrame,
+  onResult,
+  armMs = ARM_MS,
+  pickMs = PICK_MS,
+}) {
+  let armed = null;
+
+  function disarm() {
+    if (armed) clearTimeout(armed.timer);
+    armed = null;
+  }
+
+  function arm(purpose) {
+    disarm();
+    if (!PURPOSES.has(purpose)) return false;
+    const timer = setTimeout(() => {
+      armed = null;
+      onResult({ purpose, status: "timeout" });
+    }, armMs);
+    armed = { purpose, timer };
+    return true;
+  }
+
+  async function pick() {
+    const sources = await withTimeout(
+      getSources({
+        types: ["screen", "window"],
+        thumbnailSize: { width: 0, height: 0 },
+      }),
+      pickMs,
+    );
+    if (systemPicks) return sources[0] ?? null;
+    if (sources.length === 0) throw new Error("Nothing to share was found");
+    return chooseSource(sources.slice(0, MAX_CHOICES));
+  }
+
+  async function handle(request, callback) {
+    if (!armed || !isAllowedFrame(request, armed.purpose)) {
+      callback(null);
+      return;
+    }
+    const { purpose } = armed;
+    disarm();
+    let source = null;
+    let status = "cancelled";
+    try {
+      source = await pick();
+      if (source) status = "started";
+    } catch (err) {
+      console.error("[crew] screen share failed:", err?.message ?? err);
+      status = "failed";
+    }
+    try {
+      callback(source ? { video: source } : null);
+    } catch {
+      // The page went away while the owner was choosing.
+      status = "failed";
+    }
+    onResult({ purpose, status });
+  }
+
+  return { arm, disarm, handle };
+}
+
+module.exports = { createScreenShare, systemPicksSource };
