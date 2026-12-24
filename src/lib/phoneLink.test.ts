@@ -9,7 +9,7 @@ const guestLink = buildStandaloneVdoLink({
   accent: "green",
   layout: "stack",
 });
-const link = buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" });
+const link = buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" }, 1);
 const phone = new URL(link);
 /** VDO.Ninja reads the part after `#` the same way as normal parameters. */
 const params = new URLSearchParams(phone.hash.slice(1));
@@ -24,7 +24,13 @@ describe("buildPhoneLink", () => {
   });
 
   it("keeps the room and password away from the web server", () => {
-    expect(phone.origin + phone.pathname + phone.search).toBe("https://vdo.ninja/");
+    expect(phone.origin + phone.pathname + phone.search).toBe("https://vdo.ninja/?crew=1");
+  });
+
+  it("differs before the # per code, so a page that is still open loads again", () => {
+    const before = (visit: number) =>
+      buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" }, visit).split("#")[0];
+    expect(before(1)).not.toBe(before(2));
   });
 
   it("joins under the owner's name, but not exactly, or Crew takes it for the desktop app", () => {
@@ -66,14 +72,14 @@ describe("buildPhoneLink", () => {
     const odd = new URL(guestLink);
     odd.searchParams.set("room", "a+b c&d");
     odd.searchParams.set("password", "p#1?%=é");
-    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href, "Zoë & co", { accent: "green", theme: "dark" })).hash.slice(1));
+    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href, "Zoë & co", { accent: "green", theme: "dark" }, 1)).hash.slice(1));
     expect(read.get("r")).toBe("a+b c&d");
     expect(read.get("p")).toBe("p#1?%=é");
     expect(read.get("l")).toBe("Zoë & co (phone)");
   });
 
   it("uses only characters every phone camera accepts in a link", () => {
-    expect(link).toMatch(/^https:\/\/vdo\.ninja\/#[A-Za-z0-9\-._~!$&'()*+,;=:@/%]+$/);
+    expect(link).toMatch(/^https:\/\/vdo\.ninja\/\?crew=1#[A-Za-z0-9\-._~!$&'()*+,;=:@/%]+$/);
   });
 
   it("fits a small QR code, also with a long room and password", () => {
@@ -83,7 +89,7 @@ describe("buildPhoneLink", () => {
 
   it("uses Crew's own colours, dark or light", () => {
     const css = (accent: string, theme: "dark" | "light") =>
-      new URLSearchParams(new URL(buildPhoneLink(guestLink, "Alex", { accent, theme })).hash.slice(1)).get("css");
+      new URLSearchParams(new URL(buildPhoneLink(guestLink, "Alex", { accent, theme }, 1)).hash.slice(1)).get("css");
     expect(css("ocean", "dark")).toContain("#2f7fc4");
     expect(css("green", "dark")).toContain("#2f9a74");
     expect(css("green", "light")).not.toBe(css("green", "dark"));

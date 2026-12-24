@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { handleDialogKey } from "../lib/dialogKeys";
 import { buildPhoneLink, phoneQr } from "../lib/phoneLink";
@@ -26,7 +26,8 @@ export function PhoneJoinModal({
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const qr = useMemo(() => phoneQr(buildPhoneLink(guestLink, displayName, { accent, theme })), [guestLink, displayName, accent, theme]);
+  const [visit] = useState(() => Math.floor(Math.random() * 1e6));
+  const qr = useMemo(() => phoneQr(buildPhoneLink(guestLink, displayName, { accent, theme }, visit)), [guestLink, displayName, accent, theme, visit]);
 
   useEffect(() => {
     const opener = document.activeElement;

@@ -63,8 +63,12 @@ function encodeValue(value: string): string {
     .replace(/%(3A|3B|2C|40|2F)/g, (code) => decodeURIComponent(code));
 }
 
-/** The phone is the camera of `displayName`: their only one, or a second one. */
-export function buildPhoneLink(guestLink: string, displayName: string, look: PhoneLook): string {
+/**
+ * The phone is the camera of `displayName`: their only one, or a second one.
+ * `visit` differs per code: a phone that still has the page open would only
+ * see another part after the `#`, and then it doesn't load or join again.
+ */
+export function buildPhoneLink(guestLink: string, displayName: string, look: PhoneLook, visit: number): string {
   const url = new URL(guestLink);
   const small = videoQualityPreset("360p");
   const params = new Map([
@@ -91,7 +95,7 @@ export function buildPhoneLink(guestLink: string, displayName: string, look: Pho
     .map(([key, value]) => (SHORT_NAMES[key] ?? key) + (value ? `=${encodeValue(value)}` : ""))
     .join("&");
   // After the `#`, so the browser does not send the room and password to the web server.
-  return `${url.origin}${url.pathname}#${text}`;
+  return `${url.origin}${url.pathname}?crew=${visit}#${text}`;
 }
 
 /** The most bytes the largest QR code holds at its lowest error correction. */
