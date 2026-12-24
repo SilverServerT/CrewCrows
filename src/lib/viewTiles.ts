@@ -1,6 +1,6 @@
 import { config } from "../config";
 import { VIDEO_CAM_CAP } from "./mediaCaps";
-import { LOST_HOLD_MS } from "./linkHealth";
+import { LOST_HOLD_MS, replacedStreams } from "./linkHealth";
 import { isScreenShareLabel } from "./vdo";
 
 /**
@@ -46,7 +46,7 @@ export type TileSlot = {
   present: boolean;
   /** Last time the peer was seen present (grace-window bookkeeping). */
   lastSeenAt: number;
-  /** Their connection dropped: when their last bytes came in. */
+  /** Their connection dropped: when their last picture came in. */
   lostAt?: number;
 };
 
@@ -202,10 +202,19 @@ export function reconcileTileSlots(
   },
 ): TileSlot[] {
   const { now, videoByStream } = opts;
+  const lost = opts.lostSince ?? {};
   const seen = new Set<string>();
+  // Someone who joined again takes over from their own dropped page, also
+  // when VDO no longer reports the old one.
+  const replaced = replacedStreams(
+    [...prev.filter((s) => !s.isSelf && !opts.peers.some((p) => p.streamID === s.streamID)), ...opts.peers]
+      .filter((p) => p.label !== opts.selfLabel),
+    lost,
+  );
   const presentPeers: TilePeerInput[] = [];
   for (const p of opts.peers) {
     if (!p.streamID || p.label === "CrewPresence") continue;
+    if (replaced.has(p.streamID)) continue;
     if (seen.has(p.streamID)) continue;
     seen.add(p.streamID);
     presentPeers.push(p);
@@ -259,6 +268,7 @@ export function reconcileTileSlots(
 
   const result: TileSlot[] = [];
   for (const slot of slots) {
+    if (replaced.has(slot.streamID)) continue;
     const peer = presentPeers.find((p) => p.streamID === slot.streamID);
     const isPresent =
       Boolean(peer) ||

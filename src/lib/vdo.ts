@@ -1138,7 +1138,7 @@ export type VdoBridge = {
   setPeerVolume: (streamID: string, volume: number) => void;
   setCamera: (enabled: boolean) => void;
   hangup: () => void;
-  /** Ask for the bytes received per stream (answer: `onLinkStats`). */
+  /** Ask for the pictures received per stream (answer: `onLinkStats`). */
   requestLinkStats: () => void;
   /** The guest page reloads in place: forget the old page's connections. */
   resetPeers: () => void;
@@ -1150,7 +1150,7 @@ export type VdoBridgeHandlers = {
   onJoinedRoom?: () => void;
   /** Track local and remote camera events for the embedded video Stack. */
   onCameraStream?: (streamID: string) => void;
-  /** Bytes received per stream, after `requestLinkStats`. */
+  /** Pictures received per stream, after `requestLinkStats`. */
   onLinkStats?: (samples: Record<string, LinkSample>) => void;
   /** A peer switched their camera off or on again. */
   onPeerCameraOff?: (streamID: string, off: boolean) => void;
@@ -1210,7 +1210,7 @@ export function isListedPeer(peer: VdoPeer): boolean {
  * Shared by the inline iframe bridge and the popped-out stage window
  * (where events arrive over IPC instead of a same-page iframe).
  */
-/** Marks our own `getFreshStats` answers. */
+/** Marks our own `getStats` answers. */
 const LINK_STATS_CIB = "crew-links";
 
 export class VdoPeerTracker {
@@ -1596,7 +1596,7 @@ export function createVdoBridgeForTransport(
       send({ close: true });
     },
     requestLinkStats: () => {
-      send({ getFreshStats: true, cib: LINK_STATS_CIB });
+      send({ getStats: true, cib: LINK_STATS_CIB });
     },
     resetPeers: () => {
       tracker.reset();

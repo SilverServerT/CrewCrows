@@ -15,9 +15,11 @@ export function LostConnection({ name, since }: { name: string; since: number })
       <img src={crow} alt="" />
       <p>
         <strong>{name}</strong> lost connection
-        <span className="lost-connection__left" aria-hidden="true">
-          {left} s
-        </span>
+        {left > 0 ? (
+          <span className="lost-connection__left" aria-hidden="true">
+            {left} s
+          </span>
+        ) : null}
       </p>
     </div>
   );

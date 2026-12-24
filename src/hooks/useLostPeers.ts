@@ -7,7 +7,7 @@ import {
 } from "../lib/linkHealth";
 import type { VdoBridge } from "../lib/vdo";
 
-const POLL_MS = 2000;
+const POLL_MS = 1000;
 
 type Options = {
   bridgeRef: RefObject<VdoBridge | null>;
@@ -15,7 +15,7 @@ type Options = {
   active: boolean;
 };
 
-/** Streams that dropped, by ID, with the moment their last bytes came in. */
+/** Streams that dropped, by ID, with the moment their last picture came in. */
 export function useLostPeers({ bridgeRef, active }: Options) {
   const [lost, setLost] = useState<Record<string, number>>({});
   const linksRef = useRef<LinkMap>({});

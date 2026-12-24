@@ -63,6 +63,7 @@ import { usePeerHotBuilds } from "../hooks/usePeerHotBuilds";
 import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
 import { useLostPeers } from "../hooks/useLostPeers";
+import { replacedStreams } from "../lib/linkHealth";
 import { usePeerVolumes } from "../hooks/usePeerVolumes";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
@@ -598,6 +599,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         connected && !stagePopped && (cameraStack || layoutPreset === "tiles"),
     });
   const lostPeers = useMemo(() => tileSlots.filter(isLostSlot), [tileSlots]);
+  // Someone who joined again counts once.
+  const listedPeers = useMemo(() => {
+    const replaced = replacedStreams(visibleHumanPeers, lostStreams);
+    return visibleHumanPeers.filter((p) => !p.streamID || !replaced.has(p.streamID));
+  }, [visibleHumanPeers, lostStreams]);
 
   // Bumped to force a fresh inline iframe (join watchdog and Retry).
   const [inlineReloadNonce, setInlineReloadNonce] = useState(0);
@@ -3534,7 +3540,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onCreateRoom={createRoom}
         onDeleteRoom={deleteRoom}
         activeChannelId={channel?.id ?? null}
-        peers={visibleHumanPeers}
+        peers={listedPeers}
         versionMarks={versionMarks}
         agentStatusByFrom={agentStatusByFrom}
         agents={sidebarAgents}

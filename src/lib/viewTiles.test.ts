@@ -384,6 +384,24 @@ describe("a dropped connection", () => {
     expect(back.map(isLostSlot)).toEqual([false]);
   });
 
+  it("gives the seat to a phone that joined again while the old page hangs", () => {
+    const both = [...maya, peer("m2", "Maya")];
+    const first = reconcile(seated(), { peers: both, videoByStream: on, ...lost, now: 9000 });
+    expect(first.map((s) => s.streamID)).toEqual(["m2"]);
+    expect(first.map(isLostSlot)).toEqual([false]);
+  });
+
+  it("drops the old seat when the new page already has its own", () => {
+    const both = [...maya, peer("m2", "Maya")];
+    const live = { m1: true, m2: true };
+    const two = reconcile(seated(), { peers: both, videoByStream: live, now: 6000 });
+    expect(two).toHaveLength(2);
+    for (const peers of [both, [both[1]!]]) {
+      const slots = reconcile(two, { peers, videoByStream: live, ...lost, now: 10_000 });
+      expect(slots.map((s) => s.streamID)).toEqual(["m2"]);
+    }
+  });
+
   it("gives the same seat to a phone that reloaded its page", () => {
     const held = reconcile(seated(), { ...lost, now: 20_000 });
     const back = reconcile(held, { peers: [peer("m2", "Maya")], videoByStream: { m2: true }, ...lost, now: 21_000 });
