@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { canRotateCrewCredentials, encodeCrewInvite, type Crew } from "../lib/crews";
+import { handleDialogKey } from "../lib/dialogKeys";
 import crewLogo from "../assets/brand/crew-server-logo.webp";
 
 type Props = {
@@ -43,36 +44,8 @@ export function ServerSettingsModal({
   useEffect(() => {
     if (!open) return;
     popupRef.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const popup = popupRef.current;
-      if (!popup) return;
-      const focusable = Array.from(
-        popup.querySelectorAll<HTMLElement>(
-          "a[href]:not([tabindex='-1']), button:not(:disabled):not([tabindex='-1']), input:not(:disabled):not([tabindex='-1']), select:not(:disabled):not([tabindex='-1']), textarea:not(:disabled):not([tabindex='-1']), [tabindex]:not([tabindex='-1'])",
-        ),
-      );
-      if (focusable.length === 0) {
-        e.preventDefault();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey) {
-        if (active === popup || active === first || !popup.contains(active)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !popup.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
+    const onKey = (e: KeyboardEvent) =>
+      handleDialogKey(e, popupRef.current, onClose);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);

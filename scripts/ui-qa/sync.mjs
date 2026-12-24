@@ -1123,7 +1123,7 @@ const SCENARIOS = [
       await selectOption(ctx.cdpA, 'select[aria-label="Room type"]', "code");
       await clickElement(
         ctx.cdpA,
-        '.sidebar form.room-create button[type="submit"]',
+        'form.room-create button[type="submit"]',
       );
 
       const aRoomPersisted = await waitFor(

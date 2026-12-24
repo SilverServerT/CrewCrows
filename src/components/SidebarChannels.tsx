@@ -1,24 +1,9 @@
-import { useRef, type FormEvent } from "react";
-import type { Channel, ChannelMode } from "../config";
+import { useRef, useState } from "react";
+import type { Channel, ChannelMode, ChannelPreset } from "../config";
 import type { ChannelUnread } from "../lib/chatRead";
-import {
-  ROOM_PRESETS,
-  isChannelPreset,
-  presetById,
-  type RoomPresetId,
-} from "../lib/roomPresets";
+import { isChannelPreset, presetById } from "../lib/roomPresets";
+import { CreateRoomModal } from "./CreateRoomModal";
 import { CrowBadge } from "./CrowBadge";
-
-export type SidebarChannelsState = {
-  creatingRoom: boolean;
-  roomName: string;
-  roomMode: ChannelMode;
-  setCreatingRoom: (creating: boolean) => void;
-  setRoomName: (name: string) => void;
-  setRoomMode: (mode: ChannelMode) => void;
-  submitRoom: (e: FormEvent) => void;
-  createPresetRoom: (presetId: RoomPresetId) => void;
-};
 
 type Props = {
   channels: Channel[];
@@ -34,7 +19,7 @@ type Props = {
   onSelectChannel: (channel: Channel) => void;
   onDeleteRoom: (id: string) => void;
   onOpenAgentsRoom?: () => void;
-  state: SidebarChannelsState;
+  onCreateRoom: (name: string, mode: ChannelMode, preset?: ChannelPreset) => void;
 };
 
 export function SidebarChannels({
@@ -48,37 +33,29 @@ export function SidebarChannels({
   onSelectChannel,
   onDeleteRoom,
   onOpenAgentsRoom,
-  state,
+  onCreateRoom,
 }: Props) {
-  const {
-    creatingRoom,
-    roomName,
-    roomMode,
-    setCreatingRoom,
-    setRoomName,
-    setRoomMode,
-    submitRoom,
-    createPresetRoom,
-  } = state;
-  const roomNameRef = useRef<HTMLInputElement>(null);
+  const [creatingRoom, setCreatingRoom] = useState(false);
+  const addRoomRef = useRef<HTMLButtonElement>(null);
+
+  function closeCreateRoom() {
+    setCreatingRoom(false);
+    addRoomRef.current?.focus({ preventScroll: true });
+  }
 
   return (
     <div className="sidebar__section sidebar__section--channels">
       <div className="sidebar__section-head">
         <h2 className="sidebar__label">Channels</h2>
-        {!creatingRoom ? (
-          <button
-            type="button"
-            className="section-add-btn"
-            onClick={() => {
-              setRoomName("");
-              setRoomMode("video");
-              setCreatingRoom(true);
-            }}
-          >
-            + Room
-          </button>
-        ) : null}
+        <button
+          ref={addRoomRef}
+          type="button"
+          className="section-add-btn"
+          aria-haspopup="dialog"
+          onClick={() => setCreatingRoom(true)}
+        >
+          + Room
+        </button>
       </div>
       <ul className="channel-list">
         {channels.map((channel) => {
@@ -212,95 +189,11 @@ export function SidebarChannels({
         </button>
       ) : null}
       {creatingRoom ? (
-        <div className="room-presets" role="group" aria-label="Room presets">
-          {ROOM_PRESETS.map((preset) => {
-            const disabled = Boolean(preset.disabled);
-            const reasonId = `room-preset-reason-${preset.id}`;
-            const isCustom = preset.id === "custom";
-            const isWide = isCustom || disabled;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                data-preset={preset.id}
-                className={`room-preset${isWide ? " room-preset--wide" : ""}${
-                  disabled ? " room-preset--disabled" : ""
-                }${isCustom ? " room-preset--custom" : ""}`}
-                disabled={disabled}
-                aria-disabled={disabled || undefined}
-                aria-describedby={disabled ? reasonId : undefined}
-                title={disabled ? preset.disabledReason : preset.description}
-                onClick={() => {
-                  if (disabled) return;
-                  if (isCustom) {
-                    roomNameRef.current?.focus();
-                    return;
-                  }
-                  if (isChannelPreset(preset.id)) {
-                    createPresetRoom(preset.id);
-                  }
-                }}
-              >
-                <span className="room-preset__top">
-                  <span className="room-preset__icon" aria-hidden>
-                    {preset.icon}
-                  </span>
-                  <span className="room-preset__label">{preset.label}</span>
-                  {disabled ? (
-                    <span className="room-preset__soon">Soon</span>
-                  ) : null}
-                </span>
-                <span
-                  id={disabled ? reasonId : undefined}
-                  className={`room-preset__desc${disabled ? " room-preset__desc--reason" : ""}`}
-                >
-                  {disabled ? preset.disabledReason : preset.description}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      {creatingRoom ? (
-        <form className="room-create" onSubmit={submitRoom}>
-          <input
-            ref={roomNameRef}
-            className="mic-select"
-            value={roomName}
-            onChange={(e) => setRoomName(e.target.value)}
-            placeholder="Room name"
-            maxLength={40}
-            autoFocus
-            aria-label="Room name"
-          />
-          <div className="room-create__row">
-            <select
-              className="mic-select room-create__select"
-              value={roomMode}
-              onChange={(e) => setRoomMode(e.target.value as ChannelMode)}
-              aria-label="Room type"
-            >
-              <option value="video">Video</option>
-              <option value="voice">Voice</option>
-              <option value="idle">Idle (chat only)</option>
-              <option value="code">Code (live preview)</option>
-            </select>
-            <button
-              type="submit"
-              className="btn btn--primary room-create__btn"
-              disabled={!roomName.trim()}
-            >
-              Create
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost room-create__btn"
-              onClick={() => setCreatingRoom(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+        <CreateRoomModal
+          onClose={closeCreateRoom}
+          channels={channels}
+          onCreateRoom={onCreateRoom}
+        />
       ) : null}
     </div>
   );

@@ -741,33 +741,27 @@
 }
 
 
-/* One-click room presets shown above the custom create-room form. */
 .sidebar__section--channels {
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
+/* One-click room presets in the New room popup. */
 .room-presets {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-flow: dense;
-  gap: 0.35rem;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  margin-top: 0.4rem;
+  gap: 0.5rem;
 }
 
 .room-preset {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.2rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 0.2rem 0.65rem;
   min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 0.42rem 0.5rem;
+  padding: 0.7rem 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--bg-elevated);
   color: var(--text);
   font: inherit;
@@ -785,38 +779,36 @@
   outline-offset: 1px;
 }
 
-.room-preset--wide {
-  grid-column: 1 / -1;
-}
-
-.room-preset--disabled {
+.room-preset:disabled {
   opacity: 0.62;
   cursor: not-allowed;
   border-style: dashed;
 }
 
+.room-preset__icon {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 10px;
+  background: var(--bg-deep);
+  color: var(--accent-text, var(--accent));
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .room-preset__top {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
   min-width: 0;
-}
-
-.room-preset__icon {
-  flex: 0 0 auto;
-  width: 1.15rem;
-  text-align: center;
-  color: var(--accent-text, var(--accent));
-  font-size: 0.85rem;
-  line-height: 1;
 }
 
 .room-preset__label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 600;
 }
 
@@ -834,35 +826,27 @@
 }
 
 .room-preset__desc {
-  display: block;
-  min-width: 0;
-  width: 100%;
   color: var(--text-dim);
-  font-size: 0.66rem;
-  line-height: 1.25;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.76rem;
+  line-height: 1.35;
 }
 
-.room-preset__desc--reason {
-  white-space: normal;
-  overflow: visible;
+.create-room-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 0.5rem;
 }
 
-.room-preset--custom {
-  grid-template-columns: 1fr;
-  background: transparent;
-  border-style: dashed;
-  padding: 0.32rem 0.5rem;
+/* Keep both buttons their natural size, as in Server settings. */
+.create-room-popup .room-create__btn {
+  width: auto;
 }
 
-.room-preset--custom .room-preset__desc {
-  display: none;
-}
-
-.room-preset--custom .room-preset__top {
-  gap: 0.4rem;
+@media (max-width: 520px) {
+  .room-presets,
+  .create-room-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Per-person volume context menu + muted-for-me indicators */

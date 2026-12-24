@@ -881,7 +881,7 @@ export default [
       await ctx.waitForSelector('input[aria-label="Room name"]', 3000);
       await ctx.fill('input[aria-label="Room name"]', "QA Code");
       await ctx.select('select[aria-label="Room type"]', "code");
-      await ctx.click('.sidebar form.room-create button[type="submit"]');
+      await ctx.click('form.room-create button[type="submit"]');
       await ctx.waitFor(
         `(() => {
           try {

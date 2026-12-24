@@ -1,8 +1,8 @@
 import type { Channel, ChannelMode, ChannelPreset } from "../config";
 
 /**
- * UI-only preset selector: `custom` reveals the existing name/type form and
- * is never stored on a channel. The stored ids are `ChannelPreset`.
+ * UI-only preset selector: `custom` stands for the name/type form (no card)
+ * and is never stored on a channel. The stored ids are `ChannelPreset`.
  */
 export type RoomPresetId = ChannelPreset | "custom";
 

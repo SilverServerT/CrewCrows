@@ -43,7 +43,160 @@ async function sidebarChannelsSnapshot(ctx) {
   );
 }
 
+const POPUP = '.create-room-popup[role="dialog"][aria-label="New room"]';
+
+async function openRoomPopup(ctx) {
+  await ctx.clickByText(".section-add-btn", "+ Room");
+  return ctx.waitForSelector(POPUP, 3000);
+}
+
+function popupGone(ctx) {
+  return ctx.waitFor(`!document.querySelector(".create-room-popup")`, 3000);
+}
+
+async function popupState(ctx) {
+  return JSON.parse(
+    await ctx.evaluate(`JSON.stringify((() => {
+      const popup = document.querySelector(".create-room-popup");
+      const active = document.activeElement;
+      const body = popup?.querySelector(".server-settings-body");
+      const r = popup?.getBoundingClientRect();
+      const inView = (el) => {
+        const b = el.getBoundingClientRect();
+        return b.top >= r.top - 1 && b.bottom <= r.bottom + 1 && b.left >= r.left - 1 && b.right <= r.right + 1;
+      };
+      const crews = JSON.parse(localStorage.getItem("crew.crews.v1") || "[]");
+      return {
+        open: Boolean(popup),
+        focusInside: Boolean(popup && popup.contains(active)),
+        focusLabel: active?.getAttribute("aria-label") || (active?.textContent || "").trim().slice(0, 40),
+        onAddButton: Boolean(active?.classList.contains("section-add-btn")) && (active.textContent || "").trim() === "+ Room",
+        portal: popup?.parentElement === document.body,
+        name: popup?.querySelector('input[aria-label="Room name"]')?.value ?? null,
+        type: popup?.querySelector('select[aria-label="Room type"]')?.value ?? null,
+        submitDisabled: popup?.querySelector('form.room-create button[type="submit"]')?.disabled ?? null,
+        fits: Boolean(r && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight),
+        overflowX: Boolean(body && body.scrollWidth > body.clientWidth + 1),
+        allVisible: Boolean(popup) && [...popup.querySelectorAll("button, input, select")].every(inView),
+        clippedText: popup ? [...popup.querySelectorAll(".room-preset__label, .room-preset__desc")].filter((el) => el.scrollWidth > el.clientWidth + 1).length : null,
+        inlineForm: Boolean(document.querySelector(".sidebar form.room-create, .sidebar .room-presets")),
+        roomCount: (crews.find((c) => c && c.id === "qa-crew")?.customChannels ?? []).length,
+      };
+    })())`),
+  );
+}
+
+async function pressShiftTab(ctx) {
+  const key = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 };
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  await ctx.sleep(100);
+}
+
+async function clickBackdrop(ctx) {
+  const at = { x: 8, y: 8, button: "left", clickCount: 1 };
+  await ctx.cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+  await ctx.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+  await ctx.sleep(150);
+}
+
+function roomPopupScenario(width, height) {
+  return {
+    id: `room-popup-${width}x${height}`,
+    title: `New room popup: focus, keyboard, close paths, create and fit at ${width}x${height}`,
+    async run(ctx) {
+      await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), { width, height });
+      const checks = [];
+
+      const opened = await openRoomPopup(ctx);
+      const start = await popupState(ctx);
+      checks.push(
+        assert(opened && start.portal && !start.inlineForm, "+ Room opens a New room dialog outside the sidebar", start),
+        assert(start.focusInside && start.focusLabel === "Room name", "focus moves to the room name", start),
+        assert(start.name === "" && start.type === "video" && start.submitDisabled, "form starts empty with Create disabled", start),
+        assert(start.fits && !start.overflowX && start.allVisible && start.clippedText === 0, "popup fits the window with nothing cut off", start),
+      );
+      await ctx.artifact(`room-popup-${width}x${height}-open`);
+
+      const trail = [];
+      for (let i = 0; i < 10; i++) {
+        await ctx.press("Tab");
+        trail.push(await popupState(ctx));
+      }
+      for (let i = 0; i < 10; i++) {
+        await pressShiftTab(ctx);
+        trail.push(await popupState(ctx));
+      }
+      checks.push(
+        assert(
+          trail.every((s) => s.focusInside) && new Set(trail.map((s) => s.focusLabel)).size > 3,
+          "Tab and Shift+Tab stay inside the popup",
+          trail.map((s) => s.focusLabel),
+        ),
+      );
+
+      await ctx.evaluate(`document.querySelector('button[data-preset="watch-party"]')?.click()`);
+      const afterDisabled = await popupState(ctx);
+      checks.push(
+        assert(afterDisabled.open && afterDisabled.roomCount === start.roomCount, "disabled Watch Party does nothing", afterDisabled),
+      );
+
+      // Each close path leaves no room behind, and the form is empty next time.
+      for (const [label, close] of [
+        ["Escape", () => ctx.press("Escape")],
+        ["Cancel", () => ctx.clickByText(".create-room-popup button", "Cancel", { exact: true })],
+        ["close button", () => ctx.click('.create-room-popup button[aria-label="Close new room"]')],
+        ["backdrop click", () => clickBackdrop(ctx)],
+      ]) {
+        await ctx.fill('input[aria-label="Room name"]', "Never made");
+        await ctx.select('select[aria-label="Room type"]', "code");
+        await close();
+        const gone = await popupGone(ctx);
+        const closed = await popupState(ctx);
+        await openRoomPopup(ctx);
+        const again = await popupState(ctx);
+        checks.push(
+          assert(gone && closed.onAddButton && closed.roomCount === start.roomCount, `${label} closes without creating and focus returns to + Room`, closed),
+          assert(again.name === "" && again.type === "video", `form is empty after ${label}`, again),
+        );
+      }
+
+      // A blank name must not create anything.
+      await ctx.fill('input[aria-label="Room name"]', "   ");
+      await ctx.press("Enter");
+      const blank = await popupState(ctx);
+      checks.push(
+        assert(blank.open && blank.submitDisabled && blank.roomCount === start.roomCount, "a blank name creates nothing", blank),
+      );
+
+      await ctx.click('button[data-preset="game-night"]');
+      const presetClosed = await popupGone(ctx);
+      const afterPreset = await popupState(ctx);
+      checks.push(
+        assert(presetClosed && afterPreset.onAddButton && afterPreset.roomCount === start.roomCount + 1, "a preset creates a room, closes and returns focus", afterPreset),
+      );
+
+      await openRoomPopup(ctx);
+      await ctx.fill('input[aria-label="Room name"]', "Popup Custom");
+      await ctx.select('select[aria-label="Room type"]', "voice");
+      await ctx.click('form.room-create button[type="submit"]');
+      const customClosed = await popupGone(ctx);
+      const afterCustom = await popupState(ctx);
+      const made = await ctx.evaluate(customChannelExistsExpression(`c.name === "Popup Custom" && c.mode === "voice" && !("preset" in c)`));
+      checks.push(
+        assert(customClosed && made && afterCustom.onAddButton && afterCustom.roomCount === start.roomCount + 2, "the custom form creates a room, closes and returns focus", afterCustom),
+      );
+
+      // Leave the popup open for the final screenshot.
+      await openRoomPopup(ctx);
+      return { checks };
+    },
+  };
+}
+
 export default [
+  roomPopupScenario(1440, 900),
+  roomPopupScenario(900, 600),
   {
     id: "default-rooms-1440x900",
     title:
@@ -177,15 +330,12 @@ export default [
       const presetsReady = await ctx.waitForSelector(".room-presets", 3000);
       const presetSnapshot = JSON.parse(
         await ctx.evaluate(`JSON.stringify((() => {
-          const sidebar = document.querySelector(".sidebar");
-          const sidebarRect = sidebar ? sidebar.getBoundingClientRect() : null;
-          const section = document.querySelector(".sidebar__section");
-          const sectionRect = section ? section.getBoundingClientRect() : null;
+          const popup = document.querySelector(".create-room-popup");
+          const popupRect = popup ? popup.getBoundingClientRect() : null;
           const grid = document.querySelector(".room-presets");
           const gridRect = grid ? grid.getBoundingClientRect() : null;
           return {
-            sidebarRect,
-            sectionRect,
+            popupRect,
             gridRect,
             presets: [...document.querySelectorAll(".room-presets button[data-preset]")].map((el) => {
               const r = el.getBoundingClientRect();
@@ -200,11 +350,11 @@ export default [
                 describedBy: desc ? (desc.textContent || "").replace(/\\s+/g, " ").trim() : "",
                 width: r.width,
                 height: r.height,
-                withinSidebar: Boolean(sidebarRect && r.left >= sidebarRect.left - 1 && r.right <= sidebarRect.right + 1),
+                withinPopup: Boolean(popupRect && r.left >= popupRect.left - 1 && r.right <= popupRect.right + 1),
               };
             }),
             overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-            customFormPresent: Boolean(document.querySelector('.sidebar form.room-create input[aria-label="Room name"]')),
+            customFormPresent: Boolean(document.querySelector('.create-room-popup form.room-create input[aria-label="Room name"]')),
           };
         })())`),
       );
@@ -213,15 +363,14 @@ export default [
       const watchPreset = byId("watch-party");
       const buildPreset = byId("build-room");
       const imagePreset = byId("image-gen");
-      const customPreset = byId("custom");
 
       const checks = [
-        assert(presetsReady, "+ Room opens the preset row above the form"),
+        assert(presetsReady, "+ Room opens the popup with the preset cards"),
         assert(
-          ["game-night", "watch-party", "build-room", "image-gen", "custom"].every((id) =>
+          ["game-night", "watch-party", "build-room", "image-gen"].every((id) =>
             Boolean(byId(id)),
-          ) && presetSnapshot.presets.length === 5,
-          "room preset cards render for Game Night, Watch Party, Build Room, ImageGen and Custom",
+          ) && presetSnapshot.presets.length === 4,
+          "room preset cards render for Game Night, Watch Party, Build Room and ImageGen",
           presetSnapshot.presets,
         ),
         assert(
@@ -262,17 +411,10 @@ export default [
           watchPreset,
         ),
         assert(
-          customPreset &&
-            !customPreset.disabled &&
-            /Custom/.test(customPreset.text),
-          "Custom preset is present and enabled",
-          customPreset,
-        ),
-        assert(
-          presetSnapshot.presets.every((p) => p.withinSidebar && p.width > 0 && p.height > 0) &&
+          presetSnapshot.presets.every((p) => p.withinPopup && p.width > 0 && p.height > 0) &&
             !presetSnapshot.overflow &&
             presetSnapshot.customFormPresent,
-          "preset cards fit inside the sidebar without overflow and custom form stays available",
+          "preset cards fit inside the popup without overflow and custom form stays available",
           presetSnapshot,
         ),
       ];
@@ -453,10 +595,9 @@ export default [
       // Existing custom form flow still works and stores no preset.
       await ctx.clickByText(".section-add-btn", "+ Room");
       await ctx.waitForSelector('input[aria-label="Room name"]', 3000);
-      await ctx.click('button[data-preset="custom"]');
       await ctx.fill('input[aria-label="Room name"]', "Custom Test");
       await ctx.select('select[aria-label="Room type"]', "idle");
-      await ctx.click('.sidebar form.room-create button[type="submit"]');
+      await ctx.click('form.room-create button[type="submit"]');
       const customCreated = await ctx.waitFor(
         customChannelExistsExpression(
           `c.name === "Custom Test" && c.mode === "idle" && !("preset" in c)`,

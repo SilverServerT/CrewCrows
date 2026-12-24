@@ -651,20 +651,9 @@
   background: var(--bg-hover);
 }
 
-.room-create {
-  display: grid;
-  gap: 0.4rem;
-  margin-top: 0.45rem;
-}
-
 .room-create__row {
   display: flex;
   gap: 0.4rem;
-}
-
-.room-create__select {
-  width: auto;
-  flex: 1;
 }
 
 .room-create__btn {

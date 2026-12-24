@@ -6,7 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import type { Channel, ChannelMode, ChannelPreset } from "../config";
-import { createRoomFromPreset, presetById, type RoomPresetId } from "../lib/roomPresets";
+import { presetById } from "../lib/roomPresets";
 import {
   encodeCrewInvite,
   type Crew,
@@ -201,7 +201,6 @@ export function Sidebar({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(selfName);
   const [copied, setCopied] = useState(false);
-  const [creatingRoom, setCreatingRoom] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -248,26 +247,6 @@ export function Sidebar({
     });
     return () => window.cancelAnimationFrame(raf);
   }, [settingsOpen, pendingScrollSection, handledSettingsRequest]);
-
-  const [roomName, setRoomName] = useState("");
-  const [roomMode, setRoomMode] = useState<ChannelMode>("video");
-
-  function submitRoom(e: FormEvent) {
-    e.preventDefault();
-    const name = roomName.trim();
-    if (!name) return;
-    onCreateRoom(name, roomMode);
-    setCreatingRoom(false);
-    setRoomName("");
-  }
-
-  function createPresetRoom(presetId: RoomPresetId) {
-    const draft = createRoomFromPreset(presetId, channels);
-    if (!draft) return;
-    onCreateRoom(draft.name, draft.mode, draft.preset);
-    setCreatingRoom(false);
-    setRoomName("");
-  }
 
   function startEditName() {
     setNameDraft(selfName);
@@ -523,16 +502,7 @@ export function Sidebar({
         onSelectChannel={onSelectChannel}
         onDeleteRoom={onDeleteRoom}
         onOpenAgentsRoom={onOpenAgentsRoom}
-        state={{
-          creatingRoom,
-          roomName,
-          roomMode,
-          setCreatingRoom,
-          setRoomName,
-          setRoomMode,
-          submitRoom,
-          createPresetRoom,
-        }}
+        onCreateRoom={onCreateRoom}
       />
 
       <div className="sidebar__section settings-zone">

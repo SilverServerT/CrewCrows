@@ -636,7 +636,8 @@
 }
 
 /* Server settings window (Crews section) */
-.server-settings-popup {
+.server-settings-popup,
+.create-room-popup {
   width: min(560px, calc(100vw - 2rem));
   height: auto;
   max-height: min(720px, calc(100vh - 2rem));
