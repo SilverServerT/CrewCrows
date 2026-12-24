@@ -45,6 +45,7 @@ import { useOwnHotBuild } from "../hooks/useOwnHotBuild";
 import { usePeerHotBuilds } from "../hooks/usePeerHotBuilds";
 import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
+import { usePeerVolumes } from "../hooks/usePeerVolumes";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
 import {
@@ -164,16 +165,6 @@ import {
 } from "../lib/muteHotkey";
 import { playMicMuteCue } from "../lib/micCue";
 import {
-  effectivePeerVolume,
-  loadPeerVolumes,
-  peerVolumeKey,
-  peerVolumePrefFor,
-  savePeerVolumes,
-  setPeerVolumePref,
-  type PeerVolumePref,
-  type PeerVolumesMap,
-} from "../lib/peerVolumes";
-import {
   reconcileTileSlots,
   stackLayout,
   TILE_ABSENT_GRACE_MS,
@@ -213,6 +204,7 @@ import { ConfirmModal } from "./ConfirmModal";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
+import { PeerVolumeMenu } from "./PeerVolumeMenu";
 import {
   loadMediaPromptState,
   markMediaPromptAnswered,
@@ -430,16 +422,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [micMuted, setMicMuted] = useState(true);
   // Incoming call audio (speaker/headphones) mute preference, persisted.
   const [speakerMuted, setSpeakerMuted] = useState(loadSpeakerMuted);
-  const [peerVolumes, setPeerVolumes] = useState<PeerVolumesMap>(() =>
-    loadPeerVolumes(),
-  );
-  const peerVolumesRef = useRef(peerVolumes);
-  const appliedPeerVolumesRef = useRef<Map<string, number>>(new Map());
-  const [peerVolumeMenu, setPeerVolumeMenu] = useState<{
-    name: string;
-    x: number;
-    y: number;
-  } | null>(null);
   // One-time per-device join prompt asking whether to turn on mic/camera.
   const [mediaPromptState, setMediaPromptState] = useState<MediaPromptState>(
     () => loadMediaPromptState(),
@@ -508,100 +490,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     visibleHumanPeersRef.current = visibleHumanPeers;
   }, [visibleHumanPeers]);
-  useEffect(() => {
-    peerVolumesRef.current = peerVolumes;
-  }, [peerVolumes]);
-  const applyPeerVolumes = useCallback(
-    (peerList: VdoPeer[], map: PeerVolumesMap, force = false) => {
-      const bridge = bridgeRef.current;
-      if (!bridge) return;
-      const seen = new Set<string>();
-      for (const peer of peerList) {
-        if (!peer.streamID) continue;
-        const key = peerVolumeKey(peer.label ?? "");
-        if (!key) continue;
-        const pref = map[key];
-        if (!pref) continue;
-        seen.add(peer.streamID);
-        const volume = effectivePeerVolume(pref);
-        if (
-          !force &&
-          appliedPeerVolumesRef.current.get(peer.streamID) === volume
-        ) {
-          continue;
-        }
-        bridge.setPeerVolume(peer.streamID, volume);
-        appliedPeerVolumesRef.current.set(peer.streamID, volume);
-      }
-      if (force) {
-        for (const id of [...appliedPeerVolumesRef.current.keys()]) {
-          if (!seen.has(id)) appliedPeerVolumesRef.current.delete(id);
-        }
-      }
-    },
-    [],
-  );
-  const updatePeerVolume = useCallback(
-    (name: string, patch: Partial<PeerVolumePref>) => {
-      const next = savePeerVolumes(
-        setPeerVolumePref(peerVolumesRef.current, name, patch),
-      );
-      peerVolumesRef.current = next;
-      setPeerVolumes(next);
-      const key = peerVolumeKey(name);
-      const pref = peerVolumePrefFor(next, name);
-      const volume = effectivePeerVolume(pref);
-      const bridge = bridgeRef.current;
-      for (const peer of visibleHumanPeersRef.current) {
-        if (!peer.streamID) continue;
-        if (peerVolumeKey(peer.label ?? "") !== key) continue;
-        if (bridge) {
-          bridge.setPeerVolume(peer.streamID, volume);
-          appliedPeerVolumesRef.current.set(peer.streamID, volume);
-        }
-      }
-    },
-    [],
-  );
-  const openPeerVolumeMenu = useCallback(
-    (name: string, x: number, y: number) => {
-      if (!peerVolumeKey(name)) return;
-      const width = 248;
-      const height = 178;
-      const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
-      const vh = typeof window !== "undefined" ? window.innerHeight : 768;
-      setPeerVolumeMenu({
-        name,
-        x: Math.max(8, Math.min(x, Math.max(8, vw - width - 8))),
-        y: Math.max(8, Math.min(y, Math.max(8, vh - height - 8))),
-      });
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!peerVolumeMenu) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPeerVolumeMenu(null);
-    };
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.(".peer-volume-menu")) return;
-      setPeerVolumeMenu(null);
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onDown);
-    };
-  }, [peerVolumeMenu]);
-  const mutedPeerLabels = useMemo(
-    () =>
-      Object.entries(peerVolumes)
-        .filter(([, pref]) => pref.muted)
-        .map(([key]) => key),
-    [peerVolumes],
-  );
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
@@ -678,10 +566,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   });
   const [pinned, setPinned] = useState(false);
   const [stagePopped, setStagePopped] = useState(false);
-  useEffect(() => {
-    if (!connected) return;
-    applyPeerVolumes(visibleHumanPeers, peerVolumes);
-  }, [connected, stagePopped, visibleHumanPeers, peerVolumes, applyPeerVolumes]);
+  const {
+    peerVolumes,
+    mutedPeerLabels,
+    peerVolumeMenu,
+    openPeerVolumeMenu,
+    closePeerVolumeMenu,
+    updatePeerVolume,
+    reapplyPeerVolumes,
+  } = usePeerVolumes({
+    bridgeRef,
+    visibleHumanPeers,
+    visibleHumanPeersRef,
+    connected,
+    stagePopped,
+  });
 
   // Bumped when a pop-out fails after the inline guest was hung up, to
   // force a fresh inline iframe (see toggleStage).
@@ -3248,12 +3147,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Re-apply preferences in case the connection reloaded internally.
         applyMicState();
         bridgeRef.current?.setSpeakerMuted(prefsRef.current.speakerMuted);
-        appliedPeerVolumesRef.current.clear();
-        applyPeerVolumes(
-          visibleHumanPeersRef.current,
-          peerVolumesRef.current,
-          true,
-        );
+        reapplyPeerVolumes();
         // Main guest is always a normal camera/chat guest now; the
         // dedicated screen guest has no bridge and never receives this.
         if (channel.mode === "video" && !prefsRef.current.camEnabled) {
@@ -3324,7 +3218,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ownHotRef,
     sendAgentStatus,
     screenSharingRef,
-    applyPeerVolumes,
+    reapplyPeerVolumes,
     versionTracker,
     agentJobLedgerRef,
     agentShareRef,
@@ -4236,82 +4130,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onOpenConnections={handleOpenConnectionsFromWizard}
         />
       ) : null}
-      {peerVolumeMenu
-        ? (() => {
-            const pref = peerVolumePrefFor(peerVolumes, peerVolumeMenu.name);
-            const pct = Math.round(effectivePeerVolume(pref) * 100);
-            return (
-              <div
-                className="peer-volume-menu"
-                role="dialog"
-                aria-label={`Volume for ${peerVolumeMenu.name}`}
-                style={{ left: peerVolumeMenu.x, top: peerVolumeMenu.y }}
-                onPointerDown={(e) => e.stopPropagation()}
-                onContextMenu={(e) => e.preventDefault()}
-              >
-                <div className="peer-volume-menu__head">
-                  <strong>{peerVolumeMenu.name}</strong>
-                  <button
-                    type="button"
-                    className="peer-volume-menu__close"
-                    aria-label="Close volume menu"
-                    onClick={() => setPeerVolumeMenu(null)}
-                  >
-                    ×
-                  </button>
-                </div>
-                <label className="peer-volume-menu__slider">
-                  <span>Volume</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={pct}
-                    aria-label={`Volume for ${peerVolumeMenu.name}`}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (val === 0) {
-                        updatePeerVolume(peerVolumeMenu.name, { muted: true });
-                      } else {
-                        updatePeerVolume(peerVolumeMenu.name, {
-                          volume: val / 100,
-                          muted: false,
-                        });
-                      }
-                    }}
-                  />
-                  <span>{pct}%</span>
-                </label>
-                <div className="peer-volume-menu__actions">
-                  <button
-                    type="button"
-                    className="btn btn--ghost"
-                    onClick={() =>
-                      updatePeerVolume(peerVolumeMenu.name, {
-                        muted: !pref.muted,
-                      })
-                    }
-                  >
-                    {pref.muted ? "Unmute for me" : "Mute for me"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--ghost"
-                    onClick={() =>
-                      updatePeerVolume(peerVolumeMenu.name, {
-                        volume: 1,
-                        muted: false,
-                      })
-                    }
-                  >
-                    Reset
-                  </button>
-                </div>
-              </div>
-            );
-          })()
-        : null}
+      {peerVolumeMenu ? (
+        <PeerVolumeMenu
+          menu={peerVolumeMenu}
+          peerVolumes={peerVolumes}
+          onChange={updatePeerVolume}
+          onClose={closePeerVolumeMenu}
+        />
+      ) : null}
     </div>
   );
 }

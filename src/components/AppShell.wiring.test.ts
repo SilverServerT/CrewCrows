@@ -20,6 +20,7 @@ import agentPresenceLib from "../lib/agentPresence.ts?raw";
 import agentRosterLib from "../lib/agentRoster.ts?raw";
 import agentRoster from "../hooks/useAgentRoster.ts?raw";
 import agentWorkLine from "./AgentWorkLine.tsx?raw";
+import peerVolumes from "../hooks/usePeerVolumes.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -374,6 +375,25 @@ describe("chat callbacks", () => {
     const deps = lists.at(-1)?.[1] ?? inline?.[1];
     expect(deps).toBeDefined();
     const names = (deps ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+    expect(names.filter((d) => !stable.includes(d))).toEqual([]);
+  });
+});
+
+describe("callbacks of the moved hooks", () => {
+  // Also bridge effect dependencies. These stay the same for the whole shell.
+  const stable = [
+    "applyPeerVolumes",
+    "bridgeRef",
+    "visibleHumanPeersRef",
+  ];
+  it.each([
+    ["usePeerVolumes", "applyPeerVolumes", peerVolumes],
+    ["usePeerVolumes", "reapplyPeerVolumes", peerVolumes],
+  ])("%s keeps %s stable", (_file, name, text) => {
+    const block = only(`const ${name} = useCallback(`, flat(text));
+    const deps = block.match(/,\[([^[\]]*)\]\)$/);
+    expect(deps).not.toBeNull();
+    const names = (deps?.[1] ?? "").split(",").filter(Boolean);
     expect(names.filter((d) => !stable.includes(d))).toEqual([]);
   });
 });
