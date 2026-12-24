@@ -4,7 +4,13 @@ import {
   agentHandleFor,
   agentMatchesLabel,
   defaultAgentHandle,
+  type AgentShareSettings,
 } from "../lib/agentJobs";
+import {
+  isConnectionSharedWithRoom,
+  type AgentJobProvenance,
+  type RouteAgentChatOptions,
+} from "../lib/agentJobAuth";
 import { connectionAvailability } from "../lib/agentAvailability";
 import {
   parseModelChatCommand,
@@ -56,6 +62,7 @@ type Args = {
   appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
   refreshConnections: () => void;
   dispatchAgentJob: (
+    provenance: AgentJobProvenance,
     agent: string,
     prompt: string,
     chainStep?: { agent: string; prompt: string },
@@ -74,6 +81,8 @@ type Args = {
   lastAgentAnswerRef: {
     current: Record<string, { agent: string; owner?: string; ts: number }>;
   };
+  crewRef: { current: { id: string } };
+  agentShareRef: { current: AgentShareSettings };
 };
 
 export type PendingModelPickerInputDecision =
@@ -119,6 +128,8 @@ export function useAgentChat({
   sessionRef,
   sharedAgentsRef,
   lastAgentAnswerRef,
+  crewRef,
+  agentShareRef,
 }: Args) {
   const modelPickerRef = useRef<{
     channelId: string;
@@ -522,12 +533,23 @@ export function useAgentChat({
     [handleModelPickerReply, runModelChatCommand],
   );
 
+  // Own agents a message may address: all of them for this device's user,
+  // only the ones shared with the room when a remote job is behind it.
   const localAgentConnections = useCallback(
-    () => loadConnections().filter((c) => c.kind === "llm" || c.kind === "agent"),
-    [],
+    (provenance: AgentJobProvenance) =>
+      loadConnections().filter(
+        (c) =>
+          (c.kind === "llm" || c.kind === "agent") &&
+          (provenance === "local" ||
+            isConnectionSharedWithRoom(c, {
+              crewId: crewRef.current.id,
+              agentShare: agentShareRef.current,
+            })),
+      ),
+    [agentShareRef, crewRef],
   );
 
-  const buildAgentDirectory = useCallback(() => {
+  const buildAgentDirectory = useCallback((provenance: AgentJobProvenance) => {
     const directory: Array<{
       agent: string;
       handle: string;
@@ -548,7 +570,7 @@ export function useAgentChat({
       seenAgents.add(key);
       directory.push(entry);
     };
-    for (const c of localAgentConnections()) {
+    for (const c of localAgentConnections(provenance)) {
       const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
       const displayName = agentDisplayName(c);
       const handle = agentHandleFor(c);
@@ -576,6 +598,10 @@ export function useAgentChat({
       }
     }
     for (const s of sharedAgentsRef.current) {
+      // Own agents for remote jobs come only from the filtered list above.
+      if (provenance !== "local" && s.owner === sessionRef.current.displayName) {
+        continue;
+      }
       addDirectoryAgent({
         agent: s.agent,
         handle: s.handle,
@@ -592,8 +618,8 @@ export function useAgentChat({
   const routeChat = useCallback(
     (trimmed: string) => {
       const channelId = channelIdRef.current;
-      const directory = buildAgentDirectory();
-      const localConnections = localAgentConnections();
+      const directory = buildAgentDirectory("local");
+      const localConnections = localAgentConnections("local");
       const broadcast = parseCrowsBroadcast(trimmed);
       if (broadcast.broadcast) {
         const online = directory.filter((a) => a.online !== false);
@@ -622,7 +648,7 @@ export function useAgentChat({
           const key = `${(target.owner ?? "").trim().toLowerCase()}\u0000${agent.toLowerCase()}`;
           if (dispatched.has(key)) continue;
           dispatched.add(key);
-          dispatchAgentJob(agent, prompt, undefined, false, target.owner);
+          dispatchAgentJob("local", agent, prompt, undefined, false, target.owner);
         }
         return;
       }
@@ -660,7 +686,14 @@ export function useAgentChat({
           );
           if (local) agent = agentDisplayName(local);
         }
-        dispatchAgentJob(agent, route.prompt, undefined, false, target.owner);
+        dispatchAgentJob(
+          "local",
+          agent,
+          route.prompt,
+          undefined,
+          false,
+          target.owner,
+        );
       }
     },
     [
@@ -677,18 +710,14 @@ export function useAgentChat({
   /**
    * Agent-authored chat relay: only explicit @mentions of known agents
    * dispatch a job (never follow-ups or defaults), never relays to self,
-   * and the caller enforces the hop limit before calling this. Returns a
+   * and the caller enforces the hop limit before calling this. Dispatched
+   * jobs keep the provenance of the job that wrote the message. Returns a
    * short plain-text note for the tool result.
    */
   const routeAgentChat = useCallback(
     (
       text: string,
-      opts: {
-        hops?: number;
-        origin?: string;
-        channelId?: string;
-        fromAgent?: { name: string; owner: string; handle?: string };
-      } = {},
+      opts: RouteAgentChatOptions,
     ): { relayed: string[]; note: string } => {
       const trimmed = (text ?? "").trim();
       if (!trimmed) return { relayed: [], note: "" };
@@ -699,8 +728,8 @@ export function useAgentChat({
           note: "Message saved to the origin channel; mention relay skipped because the active room changed.",
         };
       }
-      const directory = buildAgentDirectory();
-      const localConnections = localAgentConnections();
+      const directory = buildAgentDirectory(opts.provenance);
+      const localConnections = localAgentConnections(opts.provenance);
       const route = routeChatMessage({
         text: trimmed,
         agents: directory,
@@ -747,11 +776,19 @@ export function useAgentChat({
         const relayPrompt = fromLabel
           ? `${fromLabel} ${route.prompt}`
           : route.prompt;
-        dispatchAgentJob(agent, relayPrompt, undefined, false, target.owner, {
-          ...(typeof opts.hops === "number" ? { hops: opts.hops } : {}),
-          ...(opts.origin ? { origin: opts.origin } : {}),
-          ...(opts.fromAgent?.name ? { from: opts.fromAgent.name } : {}),
-        });
+        dispatchAgentJob(
+          opts.provenance,
+          agent,
+          relayPrompt,
+          undefined,
+          false,
+          target.owner,
+          {
+            ...(typeof opts.hops === "number" ? { hops: opts.hops } : {}),
+            ...(opts.origin ? { origin: opts.origin } : {}),
+            ...(opts.fromAgent?.name ? { from: opts.fromAgent.name } : {}),
+          },
+        );
       }
       let note = "";
       if (relayed.length > 0) {

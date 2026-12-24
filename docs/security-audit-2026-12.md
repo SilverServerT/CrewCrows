@@ -15,10 +15,11 @@ the next validation step.
 
 | Area | Risk | Root cause | Fix / tests |
 | --- | --- | --- | --- |
-| Agent-job identity spoofing | Critical | `executeAgentJob` decided “local” from `job.from`/`job.origin`, both peer-controlled | Call-site provenance only: `resolveAgentJobConnection` receives `local: true` only from AppShell’s own dispatch path; `onAgentJob` is always remote; locally started job IDs remembered; chains inherit provenance. `agentJobAuth.test.ts` includes forged `from`/`origin` equal to the owner |
+| Agent-job identity spoofing | Critical | `executeAgentJob` decided “local” from `job.from`/`job.origin`, both peer-controlled | Call-site provenance only: jobs are local only when a user action on this device started them; `onAgentJob` is always remote; job IDs dispatched here are remembered to drop echoes; chain steps and `crew_chat` relays inherit provenance. `agentJobAuth.test.ts` includes forged `from`/`origin` equal to the owner |
+| Agent-to-agent relay scope | High | `crew_chat` relays did not carry the provenance of the job that wrote the message | `AgentJobProvenance` is a required argument on the relay path (`relayAgentChat` → `routeAgentChat` → `dispatchAgentJob` → `receiveAgentJob`); a remote job stays remote at every hop, and only sees and reaches own agents shared with the room. `agentRelay.test.ts` runs the relay path |
 | Peer-changed build/verify command | High | LWW room catalog replaced local project commands; agent `runBuild` and Build & publish then ran them | Peer commands are suggestions (Accept/Dismiss UI), never auto-applied; `project:run-build` requires native main-process approval showing full text; keys are repo-scoped; cached approvals clear after agent writes, pulls, and branch switches. `roomCatalog.test.ts`, `commandApproval.check.cjs` |
 | Symlink into `.git` | Medium-high | Path guard checked literal path segments but not `realpath` after symlinks (e.g. `meta -> .git`) | `assertNotGitPath` rejects real paths resolving inside/equal to `.git` for reads and writes; chat-image push validates `.crewcrows/images/...` through `resolveSafePath({forWrite:true})` before and after `mkdir`. Regression tests include `meta -> .git` and `.crewcrows -> .git` |
-| Remote agent write/tool scope | High | Build-room access and all enabled MCP connections applied to remote shared-agent jobs too | Remote jobs are read-only for repo tools by default (`allowRemoteWrite` separate per-room opt-in); remote jobs get **no MCP tools or saved keys** unless a specific connection has `allowRemoteTools` (“The room can use this”); chain follow-ups inherit `local=false`. `buildRoomAccess.test.ts`, `connections.test.ts` |
+| Remote agent write/tool scope | High | Build-room access and all enabled MCP connections applied to remote shared-agent jobs too | Remote jobs are read-only for repo tools by default (`allowRemoteWrite` separate per-room opt-in); remote jobs get **no MCP tools or saved keys** unless a specific connection has `allowRemoteTools` (“The room can use this”); chain follow-ups and `crew_chat` relays inherit remote provenance. `buildRoomAccess.test.ts`, `connections.test.ts` |
 | Worker socket survived token change | Medium | Admin POST saved rotated token/reduced permissions without closing open `/crew` WebSocket | `closeOwnerSocket` removes and closes that owner’s socket (`4003 updated`) after saving; rotation test checks old socket closes, new whispers queue, new token reconnects and replays |
 | Landing without proof/confirmation | Medium | `project:land` trusted renderer state and had no confirmation; pushes to trunk | `project:run-verify` records a main-side proof token only after a passing scratch-worktree verify on a 40-hex head; `project:land` requires matching unexpired proof + native confirmation showing remote/topic/trunk/head, then fast-forward-only no-force push. `landingGate.check.cjs` |
 | Credentials followed redirects | Medium | Main `net:fetch` resent the same headers after redirects, even cross-origin | `netHeaders.cjs` strips `Authorization`, API-key/token headers on any origin change and never re-adds them on later hops; 3 node tests |
@@ -32,9 +33,10 @@ the next validation step.
 
 1. **Provenance comes from the call site, never the payload.**  
    Peer-controlled `from`, `origin`, display names, tool descriptions, and
-   file contents are claims, not authority. Pass an internal `local` flag or
-   equivalent from the trusted entry point; remote input never earns local
-   privileges by matching a string.
+   file contents are claims, not authority. Pass an internal provenance
+   value from the trusted entry point through every relay and follow-up, as a
+   required argument; remote input never earns local privileges by matching a
+   string.
 
 2. **Security gates belong in the main process, not only React state.**  
    UI disabling is usability, not enforcement. Landing proof, native
@@ -51,7 +53,7 @@ the next validation step.
 4. **Default-deny remote tool and secret exposure.**  
    Remote jobs should start read-only and with no MCP connections. Opt in per
    capability/connection, with labels that say the room can use it, and make
-   chain steps inherit the original job’s provenance.
+   chain steps and agent-to-agent relays inherit the original job’s provenance.
 
 5. **Path checks need the real filesystem view.**  
    Lexical checks miss symlinks. Validate after `realpath`/nearest existing

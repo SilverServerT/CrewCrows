@@ -1,7 +1,21 @@
-import { agentMatchesLabel, type CrewAgentJob } from "./agentJobs";
+import {
+  AGENT_JOB_MAX_HOPS,
+  agentDisplayName,
+  agentHandleFor,
+  agentMatchesLabel,
+  type CrewAgentJob,
+} from "./agentJobs";
 import { isConnectionEnabled, type ConnectionEntry } from "./connections";
 import { isConnectionRunnable } from "./agentRunner";
 import type { AgentShareSettings } from "./agentJobs";
+
+/**
+ * Who started the work a job belongs to: "local" for this device's user,
+ * "remote" for any peer. Set at the entry point, then passed along
+ * unchanged through chain steps and crew_chat relays; never read from the
+ * job payload. Anything other than "local" is treated as remote.
+ */
+export type AgentJobProvenance = "local" | "remote";
 
 export type AgentJobAuthInput = {
   /** Provenance from the CALL SITE, never derived from the job payload. */
@@ -15,12 +29,27 @@ export type AgentJobAuthInput = {
 const runnable = (c: ConnectionEntry) =>
   (c.kind === "llm" || c.kind === "agent") && isConnectionRunnable(c);
 
+/** Whether the owner shared this connection with the room's current crew. */
+export function isConnectionSharedWithRoom(
+  conn: ConnectionEntry,
+  input: Pick<AgentJobAuthInput, "crewId" | "agentShare">,
+): boolean {
+  if (!runnable(conn) || !isConnectionEnabled(conn)) return false;
+  const { agentShare, crewId } = input;
+  return (
+    (agentShare.enabled &&
+      conn.id === agentShare.connectionId &&
+      (!agentShare.crewId || agentShare.crewId === crewId)) ||
+    (conn.shared === true && (!conn.crewId || conn.crewId === crewId))
+  );
+}
+
 /**
  * Pick the connection that may execute an incoming agent job.
  *
- * SECURITY: `local` comes only from the local dispatch path (or an
- * inherited local chain step). Remote jobs arrive through onAgentJob and
- * must NEVER use `job.from`/`job.origin` to impersonate the owner and reach
+ * SECURITY: `local` comes only from a user action on this device, or is
+ * inherited from such a job by a chain step or crew_chat relay. Remote
+ * jobs arrive through onAgentJob, stay remote at every hop, and must NEVER use `job.from`/`job.origin` to impersonate the owner and reach
  * unshared connections. Remote jobs can only run connections explicitly
  * shared via per-connection `shared: true` or legacy Agent share.
  */
@@ -70,4 +99,89 @@ export function resolveAgentJobConnection(
     );
   }
   return conn;
+}
+
+/** Start a job built on this device: send it to the room and queue it here. */
+export function startAgentJob(
+  job: CrewAgentJob,
+  provenance: AgentJobProvenance,
+  deps: {
+    broadcast: (job: CrewAgentJob) => void;
+    receive: (job: CrewAgentJob, provenance: AgentJobProvenance) => void;
+  },
+): void {
+  deps.broadcast(job);
+  deps.receive(job, provenance);
+}
+
+export type RouteAgentChatOptions = {
+  /** Provenance of the job whose agent wrote the message. */
+  provenance: AgentJobProvenance;
+  hops?: number;
+  origin?: string;
+  channelId?: string;
+  fromAgent?: { name: string; owner: string; handle?: string };
+};
+
+export type RouteAgentChat = (
+  text: string,
+  opts: RouteAgentChatOptions,
+) => { relayed: string[]; note: string };
+
+/**
+ * Relay the @mentions in a crew_chat message written by a running job.
+ * Returns the tool result text for the model.
+ */
+export function relayAgentChat(
+  input: {
+    job: CrewAgentJob;
+    provenance: AgentJobProvenance;
+    message: string;
+    channelId: string;
+    fromAgent: { name: string; owner: string; handle?: string };
+  },
+  route: RouteAgentChat | null,
+): string {
+  const { job, provenance } = input;
+  if (job.hops >= AGENT_JOB_MAX_HOPS) {
+    return "Message posted. Mention relay skipped: hop limit reached.";
+  }
+  const routed = route?.(input.message, {
+    provenance,
+    hops: job.hops + 1,
+    origin: job.origin,
+    channelId: input.channelId,
+    fromAgent: input.fromAgent,
+  });
+  return routed?.note ? `Message posted. ${routed.note}` : "Message posted.";
+}
+
+/**
+ * `@handle (Owner)` names a running agent is told it can mention. A remote
+ * job only learns about own agents that are shared with the room.
+ */
+export function agentChatPeers(
+  self: ConnectionEntry,
+  roster: Array<{ agent: string; owner: string; handle: string }>,
+  input: AgentJobAuthInput,
+): string[] {
+  const selfAgent = agentDisplayName(self);
+  const peers = roster
+    .filter((s) =>
+      s.owner === input.selfName
+        ? input.local && s.agent !== selfAgent
+        : true,
+    )
+    .map((s) => `@${s.handle} (${s.owner})`);
+  const own = input.connections
+    .filter(
+      (c) =>
+        c.id !== self.id &&
+        runnable(c) &&
+        isConnectionEnabled(c) &&
+        (input.local || isConnectionSharedWithRoom(c, input)) &&
+        agentDisplayName(c) !== selfAgent,
+    )
+    .map((c) => `@${agentHandleFor(c)} (${input.selfName})`);
+  return [...new Set([...peers, ...own])].slice(0, 12);
 }

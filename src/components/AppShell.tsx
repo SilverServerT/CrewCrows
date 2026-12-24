@@ -64,7 +64,6 @@ import {
 } from "../lib/buildRoomAccess";
 import { isVirtualCamera } from "../lib/obsCamera";
 import {
-  AGENT_JOB_MAX_HOPS,
   agentDisplayName,
   agentHandleFor,
   agentMatchesLabel,
@@ -246,7 +245,14 @@ import {
 } from "../lib/chatRead";
 import { isChatImageRef, persistChatImage } from "../lib/chatImageStore";
 import { buildPushedImagesPrompt } from "../lib/pushedImages";
-import { resolveAgentJobConnection } from "../lib/agentJobAuth";
+import {
+  agentChatPeers,
+  relayAgentChat,
+  resolveAgentJobConnection,
+  startAgentJob,
+  type AgentJobProvenance,
+  type RouteAgentChat,
+} from "../lib/agentJobAuth";
 import { summarizeForSpeech } from "../lib/tts";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
@@ -2134,17 +2140,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
     null,
   );
-  const routeAgentChatRef = useRef<
-    (
-      text: string,
-      opts?: {
-        hops?: number;
-        origin?: string;
-        channelId?: string;
-        fromAgent?: { name: string; owner: string; handle?: string };
-      },
-    ) => { relayed: string[]; note: string }
-  >(null);
+  const routeAgentChatRef = useRef<RouteAgentChat>(null);
   const whisperSeenRef = useRef<Set<string>>(new Set());
   const whisperQueueRef = useRef<Promise<void>>(Promise.resolve());
   // Burst protection for external/agent whisper sounds: at most one chime
@@ -2215,10 +2211,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const executeAgentJob = useCallback(
-    async function executeAgentJobSelf(job: CrewAgentJob, local = false) {
+    async function executeAgentJobSelf(
+      job: CrewAgentJob,
+      provenance: AgentJobProvenance,
+    ) {
       const allConns = loadConnections();
       // Provenance comes ONLY from the call site (local send path/chain) —
       // never from job.from/job.origin, which remote peers control.
+      const local = provenance === "local";
       const conn = resolveAgentJobConnection(job, {
         local,
         selfName: sessionRef.current.displayName,
@@ -2310,36 +2310,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               const agentNameNow = agentDisplayName(conn);
               const agentHandleNow = agentHandleFor(conn);
               const agentModelNow = conn.model?.trim() || undefined;
-              const chatPeers: string[] = [];
-              for (const s of sharedAgentsRef.current) {
-                if (
-                  s.owner === sessionRef.current.displayName &&
-                  s.agent === agentNameNow
-                ) {
-                  continue;
-                }
-                chatPeers.push(`@${s.handle} (${s.owner})`);
-              }
-              for (const c of loadConnections()) {
-                if (c.id === conn.id) continue;
-                if (
-                  (c.kind !== "llm" && c.kind !== "agent") ||
-                  !isConnectionEnabled(c) ||
-                  !isConnectionRunnable(c)
-                ) {
-                  continue;
-                }
-                const peerName = agentDisplayName(c);
-                if (peerName === agentNameNow) continue;
-                chatPeers.push(
-                  `@${agentHandleFor(c)} (${sessionRef.current.displayName})`,
-                );
-              }
-              const uniqueChatPeers = [...new Set(chatPeers)].slice(0, 12);
+              const chatPeers = agentChatPeers(conn, sharedAgentsRef.current, {
+                local,
+                selfName: sessionRef.current.displayName,
+                crewId: crewIdNow,
+                agentShare: agentShareRef.current,
+                connections: loadConnections(),
+              });
               const canWriteTools = allowsAgentWriteTools(access, local);
               builtinTools = buildCrewRepoToolset({
                 allowWrite: canWriteTools,
-                chatPeers: uniqueChatPeers,
+                chatPeers,
                 callbacks: {
                   status: async () => {
                     const r = await desktop.getProjectStatus(
@@ -2422,30 +2403,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                         // Saved locally; live broadcast is best-effort.
                       }
                     }
-                    if (job.hops >= AGENT_JOB_MAX_HOPS) {
-                      return {
-                        ok: true as const,
-                        text: "Message posted. Mention relay skipped: hop limit reached.",
-                      };
-                    }
-                    const routed = routeAgentChatRef.current?.(message, {
-                      hops: job.hops + 1,
-                      origin: job.origin,
-                      channelId: jobChannelId,
-                      fromAgent: {
-                        name: agentNameNow,
-                        owner: from,
-                        handle: agentHandleNow,
-                      },
-                    });
-                    if (!routed) {
-                      return { ok: true as const, text: "Message posted." };
-                    }
                     return {
                       ok: true as const,
-                      text: routed.note
-                        ? `Message posted. ${routed.note}`
-                        : "Message posted.",
+                      text: relayAgentChat(
+                        {
+                          job,
+                          provenance,
+                          message,
+                          channelId: jobChannelId,
+                          fromAgent: {
+                            name: agentNameNow,
+                            owner: from,
+                            handle: agentHandleNow,
+                          },
+                        },
+                        routeAgentChatRef.current,
+                      ),
                     };
                   },
                   ...(skillLibraryOn
@@ -2665,7 +2638,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             // Local/eligible shared chain: execute inline instead of relying
             // on VDO loopback delivery of our own job envelope back to this
             // client (rig-verified lossy). Dedupe first so loopback is ignored.
-            await executeAgentJobSelf(next, local);
+            await executeAgentJobSelf(next, provenance);
           }
         }
       }
@@ -2736,10 +2709,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, [sharedConnectionsSig, channel, sendAgentStatus]);
 
   const receiveAgentJob = useCallback(
-    (job: CrewAgentJob, local = false) => {
+    (job: CrewAgentJob, provenance: AgentJobProvenance) => {
       if (!agentJobDedupeRef.current.add(job.jobId)) return;
       agentChainRef.current = agentChainRef.current
-        .then(() => executeAgentJob(job, local))
+        .then(() => executeAgentJob(job, provenance))
         .catch(() => undefined);
     },
     [executeAgentJob],
@@ -3563,6 +3536,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const dispatchAgentJob = useCallback(
     (
+      provenance: AgentJobProvenance,
       agent: string,
       prompt: string,
       chainStep?: { agent: string; prompt: string; targetOwner?: string },
@@ -3595,16 +3569,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         );
       }
       localJobIdsRef.current.add(job.jobId);
-      try {
-        bridgeRef.current?.send({ sendData: { crewAgentJob: job } });
-      } catch {
-        setMediaNotice("Couldn't reach the shared agent right now.");
-      }
-      // Run locally too when this device owns the shared agent: dedupe
-      // by jobId makes a room-echoed copy harmless, and own agents work
-      // even if VDO doesn't loop sendData back to self. This is the ONLY
-      // local provenance path (never derived from from/origin fields).
-      receiveAgentJob(job, true);
+      // Run here too when this device owns the shared agent: dedupe by
+      // jobId makes a room-echoed copy harmless, and own agents work even
+      // if VDO doesn't loop sendData back to self.
+      startAgentJob(job, provenance, {
+        broadcast: (started) => {
+          try {
+            bridgeRef.current?.send({ sendData: { crewAgentJob: started } });
+          } catch {
+            setMediaNotice("Couldn't reach the shared agent right now.");
+          }
+        },
+        receive: receiveAgentJob,
+      });
     },
     [appendChat, receiveAgentJob],
   );
@@ -3619,6 +3596,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sessionRef,
     sharedAgentsRef,
     lastAgentAnswerRef,
+    crewRef,
+    agentShareRef,
   });
 
   useEffect(() => {
@@ -3631,7 +3610,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       prompt: string,
       chainStep?: { agent: string; prompt: string; targetOwner?: string },
       targetOwner?: string,
-    ) => dispatchAgentJob(agent, prompt, chainStep, true, targetOwner),
+    ) =>
+      dispatchAgentJob("local", agent, prompt, chainStep, true, targetOwner),
     [dispatchAgentJob],
   );
 
@@ -4960,7 +4940,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Drop echoes of jobs this device started itself; never trust the
         // payload's from/origin label.
         if (localJobIdsRef.current.has(job.jobId)) return;
-        receiveAgentJob(job, false);
+        receiveAgentJob(job, "remote");
       },
       onAgentResult: (result: CrewAgentResult) => {
         receiveAgentResult(result);
@@ -6187,7 +6167,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         open={agentsRoomOpen}
         onClose={closeAgentsRoom}
         onAsk={(agent, prompt) =>
-          dispatchAgentJob(agent, prompt, undefined, false)
+          dispatchAgentJob("local", agent, prompt, undefined, false)
         }
         connected={connected}
         selfName={session.displayName}

@@ -232,7 +232,10 @@ exactly matches the shared connection's name, and crew restriction
 (if set) matches. Prompts/results are channel-visible (caps: prompt
 ≤8192, result ≤16384), deduped by job id, one job at a time (queued),
 with agent-to-agent chaining (`chain` steps, max 3 hops, previous
-output embedded) for dev handoffs like coder → reviewer. The
+output embedded) for dev handoffs like coder → reviewer. A job that
+came from a peer keeps remote rights through every chain step and
+`crew_chat` relay: only shared agents, MCP connections opened to the
+room, and write tools with the owner's remote-write opt-in. The
 bridge-shaped endpoint below remains the proposed alternative when a
 bridge-hosted variant is wanted; the client-relay variant needs no
 server and works wherever VDO signalling works.
