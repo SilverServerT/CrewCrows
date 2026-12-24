@@ -23,6 +23,8 @@ import {
 } from "../hooks/useChatImageGen";
 import { useChatTts } from "../hooks/useChatTts";
 import { useAgentVoice } from "../hooks/useAgentVoice";
+import { remoteJobLimiter, useAgentJobDesk } from "../hooks/useAgentJobDesk";
+import { useAgentShare } from "../hooks/useAgentShare";
 import { useChatStore } from "../hooks/useChatStore";
 import { useChatSync } from "../hooks/useChatSync";
 import { useCloudWhisper } from "../hooks/useCloudWhisper";
@@ -80,12 +82,8 @@ import {
   agentMatchesLabel,
   buildCrewAgentJob,
   buildCrewAgentResult,
-  IdDedupe,
-  loadAgentShareSettings,
   newAgentJobId,
   nextJobAfterResult,
-  saveAgentShareSettings,
-  type AgentShareSettings,
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
@@ -172,12 +170,7 @@ import {
   mediaNoticeFor,
 } from "../lib/mediaCaps";
 import {
-  createJobQueue,
   createKeyedThrottle,
-  createThrottle,
-  LIMIT_NOTICE_GAP_MS,
-  LIMIT_STATUS_GAP_MS,
-  RemoteJobLimiter,
 } from "../lib/agentJobLimits";
 import {
   AGENT_REFUSAL_TEXT,
@@ -259,20 +252,16 @@ import { buildPushedImagesPrompt } from "../lib/pushedImages";
 import {
   agentChatPeers,
   relayAgentChat,
-  resolveAgentJobConnection,
   startAgentJob,
   acceptAgentJob,
   LOCAL_LINEAGE,
   isLocalLineage,
   type AgentJobLineage,
-  type RouteAgentChat,
 } from "../lib/agentJobAuth";
 import {
-  AgentJobLedger,
   agentResultKey,
   placeOwnAgentResult,
   placePeerAgentResult,
-  type AgentResultPlacement,
 } from "../lib/agentResults";
 import { summarizeForSpeech } from "../lib/tts";
 import { ControlBar } from "./ControlBar";
@@ -431,13 +420,6 @@ function loadSpeakerMuted(): boolean {
 }
 
 
-/**
- * Per device and app run, not per shell: switching crews must not reset what
- * others have used up.
- */
-const remoteJobLimiter = new RemoteJobLimiter();
-const allowLimitNotice = createThrottle(LIMIT_NOTICE_GAP_MS);
-const allowLimitStatus = createThrottle(LIMIT_STATUS_GAP_MS);
 const allowVersionRefusal = createKeyedThrottle(REFUSAL_LIMITS);
 
 /** Shared by all shells of this run: a crew switch mounts a new one. */
@@ -1320,9 +1302,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sessionRef.current = session;
   }, [session]);
   const channelIdRef = useRef<string | null>(null);
-  const lastAgentAnswerRef = useRef<
-    Record<string, { agent: string; owner?: string; ts: number }>
-  >({});
   useEffect(() => {
     channelIdRef.current = channel?.id ?? null;
   }, [channel]);
@@ -1698,162 +1677,40 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // This device executes jobs addressed to its shared connection only
   // (opt-in settings, exact label match). Results broadcast as
   // crewAgentResult and render as chat rows attributed to the agent.
-  const [agentShare, setAgentShare] = useState<AgentShareSettings>(() =>
-    loadAgentShareSettings(),
-  );
-  const agentShareRef = useRef(agentShare);
-  useEffect(() => {
-    agentShareRef.current = agentShare;
-  }, [agentShare]);
-  const ownSharedLabel = (() => {
-    if (!agentShare.enabled) return null;
-    const conn = loadConnections().find(
-      (c) => c.id === agentShare.connectionId,
-    );
-    return conn ? agentDisplayName(conn) : null;
-  })();
-  const ownSharedLabelRef = useRef(ownSharedLabel);
-  useEffect(() => {
-    ownSharedLabelRef.current = ownSharedLabel;
-  }, [ownSharedLabel]);
-  const sharedAgentsRef = useRef<
-    Array<{ agent: string; owner: string; handle: string }>
-  >([]);
-
-  const saveAgentShare = useCallback(
-    (settings: AgentShareSettings): string | null => {
-      const saved = saveAgentShareSettings(settings);
-      if (!saved.ok) return saved.error;
-      setAgentShare(saved.value);
-      return null;
-    },
-    [],
-  );
-
-  const agentJobDedupeRef = useRef(new IdDedupe());
-  const agentResultDedupeRef = useRef(new IdDedupe());
-  // Jobs sent by THIS device (their room echoes must not be re-evaluated as
-  // remote jobs) and jobs received from peers. Decides what a result may do.
-  const agentJobLedgerRef = useRef(new AgentJobLedger());
-  const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
-    null,
-  );
-  const routeAgentChatRef = useRef<RouteAgentChat>(null);
+  const {
+    agentShare,
+    agentShareRef,
+    ownSharedLabel,
+    ownSharedLabelRef,
+    saveAgentShare,
+  } = useAgentShare();
+  const {
+    lastAgentAnswerRef,
+    sharedAgentsRef,
+    agentJobDedupeRef,
+    agentResultDedupeRef,
+    agentJobLedgerRef,
+    agentSpeechRef,
+    routeAgentChatRef,
+    agentQueueRef,
+    sendAgentStatus,
+    appendAgentResult,
+    resolveJobConnection,
+    admitJob,
+    jobStarted,
+    takeFollowUp,
+  } = useAgentJobDesk({
+    bridgeRef,
+    sessionRef,
+    crewRef,
+    agentShareRef,
+    appendChat,
+    playSound,
+    setMediaNotice,
+  });
   // Burst protection for external/agent whisper sounds: at most one chime
   // every few seconds so image bursts don't overlap dozens of chimes.
   const intakeChimeLastRef = useRef<number | null>(null);
-  // One job runs at a time; the owner's jobs go before waiting jobs of others.
-  const agentQueueRef = useRef(createJobQueue());
-
-  const sendAgentStatus = useCallback(
-    (kind: "thinking" | "working" | "done" | "error", detail: string) => {
-      try {
-        bridgeRef.current?.send({
-          sendData: {
-            crewAgentStatus: {
-              from: sessionRef.current.displayName,
-              kind,
-              detail,
-              ts: Date.now(),
-            },
-          },
-        });
-      } catch {
-        // Transport not ready; status is best-effort presence.
-      }
-    },
-    [],
-  );
-
-  const appendAgentResult = useCallback(
-    (result: CrewAgentResult, placement: AgentResultPlacement) => {
-      const { channelId, executedHere, followUp } = placement;
-      // Follow-up window: remember which agent last answered this user here.
-      if (followUp) {
-        lastAgentAnswerRef.current[channelId] = {
-          agent: result.from,
-          owner: result.owner,
-          ts: Date.now(),
-        };
-      }
-      appendChat(
-        {
-          text: result.text,
-          // Owner name with an AI badge in chat; the speaking agent/model
-          // rides along as metadata so we still know which one answered.
-          from: result.owner || result.from,
-          agent: {
-            name: result.from,
-            ...(result.handle ? { handle: result.handle } : {}),
-            ...(result.model ? { model: result.model } : {}),
-          },
-          self: false,
-          time: result.ts,
-        },
-        channelId,
-      );
-      if (executedHere) {
-        playSound("whisper");
-        agentSpeechRef.current?.(result);
-      }
-    },
-    [appendChat, playSound],
-  );
-
-  /** The connection that runs this job here, if any. */
-  const resolveJobConnection = useCallback(
-    (job: CrewAgentJob, lineage: AgentJobLineage, selfName: string) =>
-      resolveAgentJobConnection(job, {
-        local: isLocalLineage(lineage),
-        selfName,
-        crewId: crewRef.current.id,
-        agentShare: agentShareRef.current,
-        connections: loadConnections(),
-      }),
-    [],
-  );
-
-  /** Tell the owner and the room, both rarely: peers decide how often. */
-  const reportJobLimit = useCallback(
-    (what: string) => {
-      if (allowLimitNotice()) setMediaNotice(`Agent requests from others: ${what}`);
-      if (allowLimitStatus()) {
-        sendAgentStatus("error", "Agent request limit reached. Try again later.");
-      }
-    },
-    [sendAgentStatus],
-  );
-
-  /** Reserve a run on this device. The owner's own jobs are never limited. */
-  const admitJob = useCallback(
-    (lineage: AgentJobLineage): boolean => {
-      if (isLocalLineage(lineage)) return true;
-      const answer = remoteJobLimiter.admit(lineage.rootId);
-      if (answer === "queue-full") {
-        reportJobLimit("too many are waiting, new ones are refused.");
-      } else if (answer === "hourly-limit") {
-        reportJobLimit("the hourly limit is reached, new ones are refused.");
-      }
-      return answer === "ok";
-    },
-    [reportJobLimit],
-  );
-
-  const jobStarted = useCallback((lineage: AgentJobLineage) => {
-    if (!isLocalLineage(lineage)) remoteJobLimiter.started();
-  }, []);
-
-  /** Charge a relay or chain step to the request that caused it. */
-  const takeFollowUp = useCallback(
-    (lineage: AgentJobLineage): boolean => {
-      if (isLocalLineage(lineage)) return true;
-      if (remoteJobLimiter.takeFollowUp(lineage.rootId)) return true;
-      reportJobLimit("one request used up its follow-ups and was stopped.");
-      return false;
-    },
-    [reportJobLimit],
-  );
-
   const executeAgentJob = useCallback(
     async function executeAgentJobSelf(
       job: CrewAgentJob,
@@ -2315,6 +2172,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       resolveJobConnection,
       sendAgentStatus,
       takeFollowUp,
+      agentJobDedupeRef,
+      agentJobLedgerRef,
+      agentResultDedupeRef,
+      agentShareRef,
+      routeAgentChatRef,
+      sharedAgentsRef,
     ],
   );
 
@@ -2340,7 +2203,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       sendAgentStatus("thinking", detail);
     }, 15_000);
     return () => window.clearInterval(interval);
-  }, [ownSharedLabel, channel, sendAgentStatus]);
+  }, [ownSharedLabel, channel, sendAgentStatus, agentShareRef]);
 
   // Ancestor of per-agent sharing: announce every connection with the
   // share flag set (multiple shared agents per device supported).
@@ -2420,7 +2283,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         channelId,
       );
     },
-    [appendChat],
+    [appendChat, agentResultDedupeRef],
   );
 
   /**
@@ -2451,7 +2314,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       });
       return true;
     },
-    [admitJob, executeAgentJob, jobStarted, refuseAgentJob, resolveJobConnection],
+    [
+      admitJob,
+      executeAgentJob,
+      jobStarted,
+      refuseAgentJob,
+      resolveJobConnection,
+      agentJobDedupeRef,
+      agentJobLedgerRef,
+      agentQueueRef,
+    ],
   );
 
   const receiveAgentResult = useCallback(
@@ -2467,7 +2339,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (!agentResultDedupeRef.current.add(agentResultKey(result))) return;
       appendAgentResult(result, placement);
     },
-    [appendAgentResult],
+    [appendAgentResult, agentJobLedgerRef, agentResultDedupeRef],
   );
 
   const {
@@ -2606,7 +2478,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         receive: receiveAgentJob,
       });
     },
-    [appendChat, receiveAgentJob],
+    [appendChat, receiveAgentJob, agentJobLedgerRef],
   );
 
   const { handleLocalModelChat, routeChat, routeAgentChat } = useAgentChat({
@@ -2626,7 +2498,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   useEffect(() => {
     routeAgentChatRef.current = routeAgentChat;
-  }, [routeAgentChat]);
+  }, [routeAgentChat, routeAgentChatRef]);
 
   const sendAgentJob = useCallback(
     (
@@ -2807,7 +2679,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return () => {
       agentSpeechRef.current = null;
     };
-  }, [handleAgentSpeech]);
+  }, [handleAgentSpeech, agentSpeechRef]);
 
   const playWhisper: WhisperPlay = async (
     job,
@@ -4216,6 +4088,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     screenSharingRef,
     applyPeerVolumes,
     versionTracker,
+    agentJobLedgerRef,
+    agentShareRef,
+    ownSharedLabelRef,
   ]);
 
   const answerMediaPrompt = useCallback(() => {

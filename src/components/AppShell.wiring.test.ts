@@ -7,6 +7,8 @@ import chatSync from "../hooks/useChatSync.ts?raw";
 import hotSessions from "../hooks/useHotSessions.ts?raw";
 import ownHotBuild from "../hooks/useOwnHotBuild.ts?raw";
 import peerHotBuilds from "../hooks/usePeerHotBuilds.ts?raw";
+import agentShare from "../hooks/useAgentShare.ts?raw";
+import agentJobDesk from "../hooks/useAgentJobDesk.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -22,7 +24,9 @@ function flat(code: string): string {
     .replace(/,([)\]}])/g, "$1");
 }
 
-const source = flat(raw);
+// The shared-agent code is checked as one text with AppShell, so a call added
+// in any of these files is counted.
+const source = [raw, agentShare, agentJobDesk].map(flat).join("");
 
 /** Bracketed text that follows each occurrence of `marker` in `text`. */
 function blocksAfter(marker: string, text = source): string[] {
@@ -645,6 +649,83 @@ describe("live build callbacks", () => {
       "useOwnHotBuild",
     ]) {
       expect(count(source, `} = ${hook}({`), hook).toBe(1);
+    }
+  });
+});
+
+describe("agent callbacks", () => {
+  // The bridge effect depends on receiveAgentJob, receiveAgentResult and
+  // sendAgentStatus, so they and everything they are built from must keep
+  // their identity across ordinary renders.
+  it.each([
+    ["sendAgentStatus", ["bridgeRef", "sessionRef"]],
+    ["appendAgentResult", ["appendChat", "playSound"]],
+    ["resolveJobConnection", ["agentShareRef", "crewRef"]],
+    ["reportJobLimit", ["sendAgentStatus", "setMediaNotice"]],
+    ["admitJob", ["reportJobLimit"]],
+    ["jobStarted", []],
+    ["takeFollowUp", ["reportJobLimit"]],
+    [
+      "executeAgentJob",
+      [
+        "admitJob",
+        "agentJobDedupeRef",
+        "agentJobLedgerRef",
+        "agentResultDedupeRef",
+        "agentShareRef",
+        "appendAgentResult",
+        "appendChat",
+        "bridgeRef",
+        "buildRoomAccessRef",
+        "channelIdRef",
+        "crewRef",
+        "customChannelsRef",
+        "desktop",
+        "jobStarted",
+        "resolveJobConnection",
+        "routeAgentChatRef",
+        "sendAgentStatus",
+        "sessionRef",
+        "setMediaNotice",
+        "sharedAgentsRef",
+        "takeFollowUp",
+      ],
+    ],
+    ["refuseAgentJob", ["agentResultDedupeRef", "appendChat", "bridgeRef"]],
+    [
+      "receiveAgentJob",
+      [
+        "admitJob",
+        "agentJobDedupeRef",
+        "agentJobLedgerRef",
+        "agentQueueRef",
+        "executeAgentJob",
+        "jobStarted",
+        "refuseAgentJob",
+        "resolveJobConnection",
+        "sessionRef",
+      ],
+    ],
+    [
+      "receiveAgentResult",
+      [
+        "agentJobLedgerRef",
+        "agentResultDedupeRef",
+        "appendAgentResult",
+        "sessionRef",
+      ],
+    ],
+  ])("keeps %s stable", (name, stable) => {
+    const block = only(`const ${name} = useCallback(`);
+    const list = block.match(/\[([^[\]]*)\]\)$/);
+    expect(list, `${name} dependency list`).not.toBeNull();
+    const deps = (list?.[1] ?? "").split(",").filter(Boolean);
+    expect(deps.filter((d) => !stable.includes(d))).toEqual([]);
+  });
+
+  it("takes the hook results apart instead of depending on them", () => {
+    for (const hook of ["useAgentShare();", "useAgentJobDesk({"]) {
+      expect(count(source, `} = ${hook}`), hook).toBe(1);
     }
   });
 });
