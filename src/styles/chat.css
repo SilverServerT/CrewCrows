@@ -47,7 +47,7 @@
   }
 
   .stage {
-    padding: 0.6rem;
+    --stage-pad: 0.6rem;
   }
 
   .controls {

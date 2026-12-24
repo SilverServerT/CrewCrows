@@ -7,6 +7,53 @@ import { assert, seedState } from "../lib.mjs";
 
 const SMALL = { width: 1020, height: 520 };
 
+/** Frame against footer, and whether clicks on the two buttons reach them. */
+const fit = (ctx) =>
+  ctx.evaluate(`(() => {
+    const rect = (s) => document.querySelector(s)?.getBoundingClientRect();
+    const frame = rect(".stage .stage__frame:not(.stage__frame--transport)") ?? rect(".stage__tiles");
+    const overlay = rect(".stage__slots-bg") ?? rect(".stage__row-backdrop") ?? rect(".stage__tiles");
+    const buttons = ["Share via OBS", "Pin"].map((name) => {
+      const el = [...document.querySelectorAll(".controls button")].find((b) => b.textContent.trim() === name);
+      if (!el) return { name, found: false };
+      const r = el.getBoundingClientRect();
+      const points = [[0.5, 0.5], [0.5, 0.12], [0.5, 0.88], [0.15, 0.5], [0.85, 0.5]];
+      const covered = points.filter(([x, y]) => {
+        const hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+        return !(hit && el.contains(hit));
+      }).length;
+      return { name, found: true, covered };
+    });
+    return {
+      frame: frame && { top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right },
+      overlay: overlay && { top: overlay.top, bottom: overlay.bottom, left: overlay.left, right: overlay.right },
+      controlsTop: rect(".controls")?.top,
+      buttons,
+    };
+  })()`);
+
+const smallWindow = (layout) => ({
+  id: `stage-small-window-${layout}-1020x520`,
+  title: `Small window (${layout}): the stage ends above the controls`,
+  async run(ctx) {
+    await ctx.seed(seedState({ layout, lastChannel: "general" }), SMALL);
+    await ctx.waitForSelector(".stage__frame", 4000);
+    await ctx.sleep(600);
+    const m = await fit(ctx);
+    const aligned =
+      m.overlay &&
+      m.frame &&
+      ["top", "bottom", "left", "right"].every((k) => Math.abs(m.overlay[k] - m.frame[k]) <= 1.5);
+    return {
+      checks: [
+        assert(m.frame && m.frame.bottom <= m.controlsTop + 0.5, "stage ends above the controls", m),
+        assert(m.buttons.every((b) => b.found && b.covered === 0), "Share via OBS and Pin are fully clickable", m.buttons),
+        assert(!m.overlay || aligned, "backdrop or tiles line up with the frame", m),
+      ],
+    };
+  },
+});
+
 const afk = {
   id: "stage-afk-no-sharing-1440x900",
   title: "AFK: share buttons disabled, no media limit warning, devices off",
@@ -90,4 +137,4 @@ const failedReload = {
   },
 };
 
-export default [afk, failedReload];
+export default [...["stack", "grid", "tiles"].map(smallWindow), afk, failedReload];
