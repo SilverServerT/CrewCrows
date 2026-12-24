@@ -10,6 +10,7 @@ const {
   systemPicksSource,
 } = require("./screenShare.cjs");
 const { createClaudeCode } = require("./claudeCode.cjs");
+const { createDownloadHandler } = require("./downloads.cjs");
 const { createPermissionRules } = require("./mediaPermissions.cjs");
 const { createDirectoryPicker } = require("./directoryPicker.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
@@ -232,39 +233,19 @@ function installDownloadHandler() {
   // listener would stack a second save dialog on every download.
   if (downloadHandlerInstalled) return;
   downloadHandlerInstalled = true;
-  session.defaultSession.on("will-download", (event, item) => {
-    try {
-      const itemUrl = item.getURL();
-      if (
-        !isVdoOriginUrl(itemUrl) &&
-        !itemUrl.startsWith("blob:") &&
-        !itemUrl.startsWith("data:") &&
-        !itemUrl.startsWith(`${chatImageStore.SCHEME}://local/`) &&
-        !isAppFileUrl(itemUrl)
-      ) {
-        event.preventDefault();
-        return;
-      }
-      const filename = item.getFilename();
-      console.log(`[crew] download requested: ${filename}`);
-      const result = dialog.showSaveDialogSync({
-        defaultPath: filename,
-        filters: [
-          { name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] },
-          { name: "All Files", extensions: ["*"] },
-        ],
-      });
-      if (!result || !result.filePath) {
-        event.preventDefault();
-        return;
-      }
-      item.setSavePath(result.filePath);
-    } catch {
-      // A throwing download handler would surface as an uncaught
-      // exception in the main process; cancel the download instead.
-      event.preventDefault();
-    }
-  });
+  session.defaultSession.on(
+    "will-download",
+    createDownloadHandler({
+      isAllowedUrl: (url) =>
+        isVdoOriginUrl(url) ||
+        url.startsWith("blob:") ||
+        url.startsWith("data:") ||
+        url.startsWith(`${chatImageStore.SCHEME}://local/`) ||
+        isAppFileUrl(url),
+      showSaveDialogSync: (options) => dialog.showSaveDialogSync(options),
+      log: (line) => console.log(line),
+    }),
+  );
 }
 
 function installPermissionHandlers() {
