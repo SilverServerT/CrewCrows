@@ -6,15 +6,18 @@
 
 import { abortable } from "./abortable";
 import { agentHandleFor } from "./agentHandles";
+import { ANY_PICTURE_NAME, startAnyPicture } from "./anyPicture";
 import { isOwnerTyped, type AgentJobLineage } from "./agentJobAuth";
 import type { createJobQueue } from "./agentJobLimits";
-import { agentDisplayName, buildCrewAgentJob, newAgentJobId } from "./agentJobs";
+import { agentDisplayName, buildCrewAgentJob, newAgentJobId, normalizeAgentHandle } from "./agentJobs";
 import type { createAgentWork } from "./agentWork";
 import type { ConnectionEntry } from "./connections";
 import { effectivePictureModel, pictureConnections } from "./pictureBots";
 
 export type ImageMention =
   | { kind: "picture"; conn: ConnectionEntry; handle: string; prompt: string }
+  /** `@img`: any picture bot. */
+  | { kind: "any"; prompt: string }
   /** `@name use <model>`: changes the picture bot's model only. */
   | { kind: "model"; conn: ConnectionEntry; handle: string; model: string }
   /** Nothing to make yet; `message` says what is missing. */
@@ -25,6 +28,9 @@ export type ImageMention =
 const AFTER_NAME = /^(?=$|[\s,.;:!?])/;
 const MODEL_CHANGE =
   /^(?:please\s+)?(?:use|load|model|switch(?:\s+model)?\s+to)\s+([\w@./:-]+)$/i;
+
+const askForPrompt = (handle: string) =>
+  `Describe the picture after @${handle}, for example @${handle} a crow on a branch.`;
 
 /**
  * The picture bot a typed line names, if any. `otherNames` are the other
@@ -55,6 +61,25 @@ export function parseImageMention(
   const named = (at: string, alias: string) =>
     at.startsWith(alias) && AFTER_NAME.test(at.slice(alias.length));
 
+  // The owner's own "img" wins over the reserved name; a peer's does not.
+  const taken = connections.some(
+    (c) =>
+      normalizeAgentHandle(c.agentHandle) === ANY_PICTURE_NAME ||
+      [c.name, agentDisplayName(c)].some(
+        (n) => n.trim().toLowerCase() === ANY_PICTURE_NAME,
+      ),
+  );
+  const any = taken
+    ? []
+    : [`@${ANY_PICTURE_NAME}@${self}`, `@${ANY_PICTURE_NAME}`];
+  const anyHit = any.find((a) => named(lower, a));
+  if (anyHit) {
+    const prompt = line.slice(anyHit.length).replace(/^[\s,.;:!?]+/, "").trim();
+    return prompt
+      ? { kind: "any", prompt }
+      : { kind: "hint", message: askForPrompt(ANY_PICTURE_NAME) };
+  }
+
   const hit = aliases.find((a) => named(lower, a.alias));
   if (hit) {
     const longer = otherNames.some((name) => {
@@ -64,10 +89,7 @@ export function parseImageMention(
     if (longer) return null;
     const prompt = line.slice(hit.alias.length).replace(/^[\s,.;:!?]+/, "").trim();
     if (!prompt) {
-      return {
-        kind: "hint",
-        message: `Describe the picture after @${hit.handle}, for example @${hit.handle} a crow on a branch.`,
-      };
+      return { kind: "hint", message: askForPrompt(hit.handle) };
     }
     // Only something shaped like a model id: "switch to night" is a picture.
     const model = MODEL_CHANGE.exec(prompt)?.[1] ?? "";
@@ -81,10 +103,11 @@ export function parseImageMention(
       named(lower.slice((m.index ?? 0) + 1), a.alias),
     ),
   );
-  return later
+  const elsewhere = later?.handle ?? (any.some((a) => lower.includes(` ${a} `)) ? ANY_PICTURE_NAME : "");
+  return elsewhere
     ? {
         kind: "elsewhere",
-        message: `Start your message with @${later.handle} to make a picture.`,
+        message: `Start your message with @${elsewhere} to make a picture.`,
       }
     : null;
 }
@@ -93,6 +116,11 @@ export type ImageMentionDeps = {
   selfName: string;
   /** The room that asked. */
   channelId: string;
+  /** Every picture bot that could be used now, for `@img`. */
+  usable: () => ConnectionEntry[];
+  handleOf: (conn: ConnectionEntry) => string;
+  /** A quick check that a ComfyUI server answers. */
+  reachable: (conn: ConnectionEntry) => Promise<boolean>;
   /** Whether this picture may be made now; `signal` closes an open question. */
   consent: (
     conn: ConnectionEntry,
@@ -126,6 +154,10 @@ export function startImageMention(
   if (!isOwnerTyped(lineage)) return false;
   if (mention.kind === "hint") {
     deps.notice(mention.message);
+    return true;
+  }
+  if (mention.kind === "any") {
+    startAnyPicture(mention.prompt, deps);
     return true;
   }
   if (mention.kind === "model") {

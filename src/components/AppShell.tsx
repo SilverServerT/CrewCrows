@@ -3,6 +3,8 @@ import { parseImageMention, startImageMention } from "../lib/imageMention";
 import { agentHandleFor } from "../lib/agentHandles";
 import { pictureCost } from "../lib/pictureCost";
 import { usePictureQuestions } from "../hooks/usePictureQuestions";
+import { probeComfyServer } from "../lib/imageGen";
+import { getSecret } from "../lib/connectionSecrets";
 import {
   effectivePictureModel,
   pictureConnections,
@@ -1493,6 +1495,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const taken = startImageMention(LOCAL_LINEAGE, picture, {
         selfName: from,
         channelId: channel.id,
+        usable: () =>
+          pictureConnections(loadConnections()).filter(isImageConnectionReady),
+        handleOf: (conn) => agentHandleFor(conn, loadConnections()),
+        reachable: async (conn) =>
+          (
+            await probeComfyServer({
+              baseUrl: conn.url,
+              apiKey: getSecret(conn.id)?.secret,
+            })
+          ).ok,
         consent: (conn, handle, signal) =>
           askPicture(conn, handle, signal),
         generate: generateChatImage,

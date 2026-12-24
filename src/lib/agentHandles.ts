@@ -105,7 +105,9 @@ function assignNames(connections: readonly HandleSource[]): Names {
   }
   const current = new Map<string, string>();
   const used = new Set<string>();
+  // "img" is reserved for `@img`; only a typed short name may take it.
   const free = (name: string, id: string) =>
+    name !== "img" &&
     !typed.has(name) &&
     !used.has(name) &&
     [...(fullNames.get(name) ?? [])].every((owner) => owner === id);

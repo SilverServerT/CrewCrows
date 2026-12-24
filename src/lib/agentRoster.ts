@@ -100,6 +100,10 @@ export function buildAgentRoster({
       (templateById(c.templateId ?? undefined)?.auth.type === "none" ||
         idsWithSecret.has(c.id)),
   );
+  // `@img` is offered once some picture bot can be used.
+  const anyPicture = pictureBots.some(isConnectionEnabled)
+    ? [{ name: "img", handle: "img", kind: "pictures" as const }]
+    : [];
   const localMentionAgents = [
     ...localAgentConnections.filter((c) => isConnectionRunnable(c)),
     ...pictureBots,
@@ -109,7 +113,8 @@ export function buildAgentRoster({
       name: agentDisplayName(c),
       handle: agentHandleFor(c, connections),
       kind: agentKindWord(c),
-    }));
+    }))
+    .concat(anyPicture);
   // Agents shown as channel members: own llm/agent connections (even
   // when offline, with an honest reason) plus shared agents from peers
   // (fresh or stale, deduped by owner+name; local wins same identity).

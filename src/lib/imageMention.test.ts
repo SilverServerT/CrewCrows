@@ -78,7 +78,10 @@ describe("who may start a picture", () => {
       startImageMention(lineage, parse(line), {
         selfName: "Me",
         channelId: "general",
-        consent: async () => true,
+        usable: () => all,
+      handleOf: () => "",
+      reachable: async () => true,
+      consent: async () => true,
         generate,
         queueFor: () => queue,
         setModel: () => {},
@@ -213,6 +216,9 @@ describe("no request before yes", () => {
     startImageMention(LOCAL_LINEAGE, parse("@gemini-free-img a crow"), {
       selfName: "Me",
       channelId: "general",
+      usable: () => all,
+      handleOf: () => "",
+      reachable: async () => true,
       consent: () => new Promise((r) => (answer = r)),
       generate,
       queueFor: () => queue,
