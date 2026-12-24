@@ -382,7 +382,9 @@ test("GET /crew hello, ready, pending replay, ack, replacement, unauthorized, de
 
     // Whispers queued for Bob while offline
     const w1 = await (await hub.fetch(whisperPost(BOB_TOKEN, { text: "first", to: "Bob" }))).json();
-    await tick();
+    // Same-millisecond whispers are ordered by their random id: wait for a later one.
+    const sentAt = Date.now();
+    while (Date.now() <= sentAt) await tick();
     const w2 = await (await hub.fetch(whisperPost(BOB_TOKEN, { text: "second" }))).json();
     assert.equal(w1.queued, true);
     assert.equal(w2.queued, true);
