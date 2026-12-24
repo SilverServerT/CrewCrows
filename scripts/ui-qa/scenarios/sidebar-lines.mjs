@@ -119,6 +119,36 @@ export default [
         );
       }
 
+      for (const crewName of ["Crew Crows", "Crew Hangout", "Midnight Game Crows", "Extraordinary Crows"]) {
+        const base = seedState({ layout: "stack", lastChannel: "general" });
+        const list = JSON.parse(base["crew.crews.v1"]).map((c, i) => (i ? c : { ...c, name: crewName }));
+        await ctx.seed({ ...base, "crew.crews.v1": JSON.stringify(list) }, { width: 1440, height: 900 });
+        await ctx.waitForSelector(".sidebar__brand-first", 3000);
+        const place = await ctx.evaluate(`(() => {
+          const box = (s) => document.querySelector(s).getBoundingClientRect();
+          const first = box(".sidebar__brand-first");
+          const version = box(".sidebar__header .sidebar__version");
+          const button = box('[aria-label="Collapse sidebar"]');
+          const rest = document.querySelector(".sidebar__brand-rest")?.getBoundingClientRect();
+          return {
+            name: document.querySelector(".sidebar__brand").textContent,
+            gap: Math.round(version.left - first.right),
+            sameLine: Math.abs(version.top + version.bottom - first.top - first.bottom) <= 6,
+            free: version.right <= button.left && (!rest || version.bottom <= rest.top + 4),
+            height: Math.round(box(".sidebar__header").height),
+            boxes: [first.width, version.top, version.bottom, first.top, first.bottom, version.right, button.left],
+          };
+        })()`);
+        checks.push(
+          assert(
+            place.name === crewName && place.gap >= 4 && place.gap <= 10 && place.sameLine && place.free && place.height <= 133,
+            `the version follows the first line of "${crewName}"`,
+            place,
+          ),
+        );
+        await ctx.artifact(`sidebar-name-${crewName.replaceAll(" ", "-")}`, ".sidebar");
+      }
+
       for (const accent of ["amber", "violet-deep"]) {
         await ctx.seed(
           { ...seedState({ layout: "stack", lastChannel: "general" }), "crew.accent.v1": accent },

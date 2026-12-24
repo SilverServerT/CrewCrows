@@ -66,6 +66,30 @@
   line-height: 32px;
 }
 
+/* In a room the version follows the first line of the crew name. */
+.sidebar__brand-first {
+  display: inline-block;
+  max-width: calc(100% - 78px);
+  anchor-name: --crew-name-first;
+}
+
+/* One long word: smaller, so it stays on one line beside the version. */
+.sidebar__header .sidebar__brand--long {
+  font-size: 1.3rem;
+  line-height: 1.65rem;
+}
+
+.sidebar__brand-rest {
+  display: block;
+}
+
+.sidebar__header .sidebar__brand ~ .sidebar__version {
+  top: calc(anchor(--crew-name-first center) - 0.85rem);
+  right: auto;
+  left: calc(anchor(--crew-name-first right) + 0.4rem);
+  line-height: 1.8rem;
+}
+
 .sidebar__header-row > .rail-btn {
   position: absolute;
   top: 0.55rem;
