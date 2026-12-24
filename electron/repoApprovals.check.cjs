@@ -226,8 +226,8 @@ describe("repo guard", () => {
   });
 });
 
-// Reads the registrations in main.cjs as text; mainRepoHandlers.check.cjs runs them.
-describe("main.cjs repo handlers", () => {
+// Reads the registrations in main.cjs and ipc/ as text; mainRepoHandlers.check.cjs runs them.
+describe("repo handlers of the main process", () => {
   // Channels that never change the working tree, HEAD or the bound repo.
   // Anything else on project:* must be registered with ipcRepoChange.
   const READ_ONLY = new Set([
@@ -253,18 +253,30 @@ describe("main.cjs repo handlers", () => {
     /gitRunner\.(syncRepo|switchBranch|createOrSwitchBranch|pullCurrentBranch|commitAll|commitPaths)\(|buildRoom\.writeFile\(|imagePush\.pushChatImage\(|projectSetup\.runGitClone\(|saveBinds\(/;
 
   const read = (name) => fs.readFileSync(path.join(__dirname, name), "utf8");
-  const source = read("main.cjs").replace(/^\s*\/\/.*$/gm, "");
   const WRAPPERS = ["ipcHandle", "ipcOn", "ipcRepoChange"];
-  const starts = [
-    ...source.matchAll(
-      /\b(ipcHandle|ipcOn|ipcRepoChange)\s*\(\s*(["'`])([^"'`]+)\2/g,
-    ),
-  ];
-  const handlers = starts.map((match, i) => ({
-    wrapper: match[1],
-    channel: match[3],
-    body: source.slice(match.index, starts[i + 1]?.index),
-  }));
+  const isCode = (name) => /\.c?js$/.test(name) && !name.endsWith(".check.cjs");
+  const files = [
+    "main.cjs",
+    ...fs.readdirSync(path.join(__dirname, "ipc")).filter(isCode).map((name) => `ipc/${name}`),
+  ].map((name) => {
+    const source = read(name).replace(/^\s*\/\/.*$/gm, "");
+    const starts = [
+      ...source.matchAll(
+        /\b(ipcHandle|ipcOn|ipcRepoChange)\s*\(\s*(["'`])([^"'`]+)\2/g,
+      ),
+    ];
+    return {
+      name,
+      source,
+      beforeHandlers: source.slice(0, starts[0]?.index),
+      handlers: starts.map((match, i) => ({
+        wrapper: match[1],
+        channel: match[3],
+        body: source.slice(match.index, starts[i + 1]?.index),
+      })),
+    };
+  });
+  const handlers = files.flatMap((file) => file.handlers);
 
   it("finds every project channel the preload bridge can call", () => {
     const bridged = [...read("preload.cjs").matchAll(/["'`](project:[^"'`]+)["'`]/g)];
@@ -277,22 +289,42 @@ describe("main.cjs repo handlers", () => {
   });
 
   it("registers channels only by literal name through the helpers", () => {
-    const uses = (name) => source.match(new RegExp(`\\b${name}\\b`, "g")).length;
-    const literal = (name) => handlers.filter((h) => h.wrapper === name).length;
-    // Beyond literal registrations: each definition, and ipcRepoChange's own
-    // call to ipcHandle.
-    assert.deepEqual(
-      WRAPPERS.map((name) => uses(name) - literal(name)),
-      [2, 1, 1],
-    );
+    const uses = (file, name) =>
+      file.source.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;
+    const extra = (file) =>
+      WRAPPERS.map(
+        (name) =>
+          uses(file, name) - file.handlers.filter((h) => h.wrapper === name).length,
+      );
+    const [main, ...areas] = files;
+    // Beyond literal registrations: each definition, the hand-over to ipc/, and
+    // ipcRepoChange's own call to ipcHandle.
+    assert.deepEqual(extra(main), [3, 2, 2]);
+    // An area names a helper only to register, or to take it or hand it on whole.
+    for (const area of areas) {
+      const source = area.source.replace(/\bregister\w+\(\{[^{}]*\}\)/g, "");
+      assert.deepEqual(extra({ ...area, source }), [0, 0, 0], area.name);
+    }
     // The import, ipcHandle's .handle and ipcOn's .on.
-    assert.equal(uses("ipcMain"), 3);
-    assert.equal(source.match(/\bipcMain\.handle\(channel,/g).length, 1);
+    assert.equal(uses(main, "ipcMain"), 3);
+    assert.equal(main.source.match(/\bipcMain\.handle\(channel,/g).length, 1);
     const others = fs
-      .readdirSync(__dirname)
-      .filter((name) => /\.c?js$/.test(name) && !name.endsWith(".check.cjs"))
+      .readdirSync(__dirname, { recursive: true })
+      .filter(isCode)
       .filter((name) => name !== "main.cjs" && /\bipcMain\b/.test(read(name)));
     assert.deepEqual(others, []);
+  });
+
+  it("registers every channel once", () => {
+    const names = handlers.map((h) => h.channel);
+    assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
+  });
+
+  it("no area changes a repo outside its registrations", () => {
+    const hidden = files
+      .filter((file) => file.name !== "main.cjs" && CHANGES_REPO.test(file.beforeHandlers))
+      .map((file) => file.name);
+    assert.deepEqual(hidden, []);
   });
 
   it("every project channel resets approvals or is listed as read-only", () => {
