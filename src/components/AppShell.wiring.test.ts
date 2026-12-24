@@ -939,6 +939,13 @@ describe("stage call safety", () => {
     ).not.toMatch(micWrites);
   });
 
+  it("the call is hung up only after the pop-out was accepted", () => {
+    const code = between("const toggleStage =", "const rearmMicStateRef");
+    expect(code.indexOf("openStage(")).toBeGreaterThan(-1);
+    expect(code.indexOf("hangup()")).toBeGreaterThan(code.indexOf("if(!opened)"));
+    expect(code).toContain(flat("Couldn't open the pop-out."));
+  });
+
   it("an AFK room's bridge refuses capture commands, inline and popped", () => {
     const code = flat(raw);
     expect(code).toContain(flat('const capture = { noCapture: channel.mode === "idle" }'));

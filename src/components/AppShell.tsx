@@ -588,8 +588,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     stagePopped,
   });
 
-  // Bumped when a pop-out fails after the inline guest was hung up, to
-  // force a fresh inline iframe (see toggleStage).
+  // Bumped to force a fresh inline iframe (join watchdog and Retry).
   const [inlineReloadNonce, setInlineReloadNonce] = useState(0);
   // A guest reloaded in place: connected again only once the new page says so.
   // The counter restarts the two timers below for every new page.
@@ -2158,8 +2157,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       void desktop.closeStage();
       return;
     }
-    // Hang up the inline connection so the pop-out is the only guest.
-    bridgeRef.current?.hangup();
+    const inline = bridgeRef.current;
     const url = buildVdoUrl({
       displayName: session.displayName,
       channel,
@@ -2180,8 +2178,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       quality: videoQuality,
       receiverScale: 100,
     });
-    void desktop.openStage({ url, title: channel.name }).then((opened) => {
-      if (opened) {
+    // Main answers first: a refused pop-out leaves the call as it is.
+    void desktop
+      .openStage({ url, title: channel.name })
+      .catch(() => false)
+      .then((opened) => {
+        if (!opened) {
+          setMediaNotice("Couldn't open the pop-out.");
+          return;
+        }
+        // Hang up the inline connection so the pop-out is the only guest.
+        inline?.hangup();
         setConnected(false);
         setPeers([]);
         setLevels({});
@@ -2189,13 +2196,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         selfLevelStreamIdRef.current = null;
         setSelfLevelId(null);
         setStagePopped(true);
-      } else {
-        // The inline guest was already hung up above; without a pop-out
-        // the user would be stranded on a dead page. Force a fresh inline
-        // iframe (frameKey bump) so the guest rejoins inline.
-        setInlineReloadNonce((n) => n + 1);
-      }
-    });
+      });
   }, [accent, audioFilters, camEnabled, cameraStack, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, mainCamDeviceId, stagePopped, videoAspect, videoQuality]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
@@ -2246,6 +2247,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         selfLevelStreamIdRef.current = null;
         setSelfLevelId(null);
         setStagePopped(true);
+      } else {
+        setMediaNotice("Couldn't open the pop-out.");
       }
     },
     [accent,
@@ -2951,7 +2954,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         bridgeRef.current = null;
       }
     };
-    // inlineReloadNonce: a forced iframe remount (pop-out failure recovery)
+    // inlineReloadNonce: a forced iframe remount (watchdog, Retry)
     // must rebind the bridge to the new iframe element.
   }, [
     appendChat,

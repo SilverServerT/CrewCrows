@@ -21,9 +21,8 @@ type Props = {
   popped?: boolean;
   /**
    * Bump to force a fresh iframe element (full page reload) for the same
-   * channel/src — recovery when the inline guest was hung up but a pop-out
-   * failed to open, so the dead page is replaced instead of leaving a
-   * stranded session. The element is also remounted per channel id.
+   * channel/src (join watchdog and Retry). The element is also remounted
+   * per channel id.
    */
   frameKey?: string | number;
   /** No cameras connected: show the 4callers stack as the stage background. */
