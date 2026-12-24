@@ -1,0 +1,155 @@
+/**
+ * `@name-img <prompt>`: a picture asked for in chat. Picture bots are owner
+ * only. They are not agents: no job is sent, shared or relayed for them, and
+ * only a message typed on this device (`isOwnerTyped`) starts one.
+ */
+
+import { abortable } from "./abortable";
+import { agentHandleFor } from "./agentHandles";
+import { isOwnerTyped, type AgentJobLineage } from "./agentJobAuth";
+import type { createJobQueue } from "./agentJobLimits";
+import { agentDisplayName, buildCrewAgentJob, newAgentJobId } from "./agentJobs";
+import type { createAgentWork } from "./agentWork";
+import type { ConnectionEntry } from "./connections";
+
+export type ImageMention =
+  | { kind: "picture"; conn: ConnectionEntry; handle: string; prompt: string }
+  /** Nothing to make yet; `message` says what is missing. */
+  | { kind: "hint"; message: string }
+  /** Named mid-message: nothing is made, the rest is routed as usual. */
+  | { kind: "elsewhere"; message: string };
+
+const AFTER_NAME = /^(?=$|[\s,.;:!?])/;
+
+/**
+ * The picture bot a typed line names, if any. `otherNames` are the other
+ * bots' names, so that a longer one is not mistaken for a picture bot.
+ */
+export function parseImageMention(
+  text: string,
+  connections: ConnectionEntry[],
+  selfName: string,
+  otherNames: readonly string[] = [],
+): ImageMention | null {
+  const line = text.trim();
+  const lower = line.toLowerCase();
+  const self = selfName.trim().toLowerCase();
+  const aliases = connections
+    .filter((c) => c.kind === "image")
+    .flatMap((conn) => {
+      const handle = agentHandleFor(conn, connections);
+      return [handle, conn.name, agentDisplayName(conn)].flatMap((name) => {
+        const alias = `@${name.trim().toLowerCase()}`;
+        return [alias, `${alias}@${self}`].map((a) => ({ alias: a, conn, handle }));
+      });
+    })
+    .sort((a, b) => b.alias.length - a.alias.length);
+  const named = (at: string, alias: string) =>
+    at.startsWith(alias) && AFTER_NAME.test(at.slice(alias.length));
+
+  const hit = aliases.find((a) => named(lower, a.alias));
+  if (hit) {
+    const longer = otherNames.some((name) => {
+      const alias = `@${name.trim().toLowerCase()}`;
+      return alias.length > hit.alias.length && named(lower, alias);
+    });
+    if (longer) return null;
+    const prompt = line.slice(hit.alias.length).replace(/^[\s,.;:!?]+/, "").trim();
+    if (!prompt) {
+      return {
+        kind: "hint",
+        message: `Describe the picture after @${hit.handle}, for example @${hit.handle} a crow on a branch.`,
+      };
+    }
+    return { kind: "picture", conn: hit.conn, handle: hit.handle, prompt };
+  }
+  const later = aliases.find((a) =>
+    [...lower.matchAll(/\s@/g)].some((m) =>
+      named(lower.slice((m.index ?? 0) + 1), a.alias),
+    ),
+  );
+  return later
+    ? {
+        kind: "elsewhere",
+        message: `Start your message with @${later.handle} to make a picture.`,
+      }
+    : null;
+}
+
+export type ImageMentionDeps = {
+  selfName: string;
+  /** The room that asked. */
+  channelId: string;
+  /** Whether this picture may be made now; `signal` closes an open question. */
+  consent: (conn: ConnectionEntry, signal: AbortSignal) => Promise<boolean>;
+  /** Makes the picture and posts it in the room that asked. */
+  generate: (
+    prompt: string,
+    connectionId: string,
+    signal: AbortSignal,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  queue: ReturnType<typeof createJobQueue>;
+  work: ReturnType<typeof createAgentWork>;
+  notice: (message: string) => void;
+};
+
+/**
+ * Make the picture as agent work of the owner: one at a time, stopped by End
+ * now, kept when the owner switches rooms or crews. True when the line was
+ * for a picture bot and must go nowhere else.
+ */
+export function startImageMention(
+  lineage: AgentJobLineage,
+  mention: ImageMention | null,
+  deps: ImageMentionDeps,
+): boolean {
+  if (!mention || mention.kind === "elsewhere") return false;
+  if (!isOwnerTyped(lineage)) return false;
+  if (mention.kind === "hint") {
+    deps.notice(mention.message);
+    return true;
+  }
+  const { conn, prompt } = mention;
+  const job = buildCrewAgentJob({
+    jobId: newAgentJobId(),
+    from: deps.selfName,
+    agent: agentDisplayName(conn),
+    channelId: deps.channelId,
+    prompt,
+  });
+  if (!job) return true;
+  const work = deps.work.add({
+    job,
+    conn,
+    askedBy: null,
+    rootId: null,
+    gone: () => false,
+    onDropped: () => {},
+    onEnded: () => {},
+  });
+  void (async () => {
+    const agreed = await abortable(
+      deps.consent(conn, work.signal),
+      work.signal,
+    ).catch(() => false);
+    if (!agreed) return work.done();
+    deps.queue.add(true, async () => {
+      // Ended while it waited.
+      if (!work.start()) return;
+      try {
+        const result = await abortable(
+          deps.generate(job.prompt, conn.id, work.signal),
+          work.signal,
+        );
+        if (!result.ok && !work.signal.aborted) {
+          deps.notice(result.error || "Image generation failed.");
+        }
+      } catch {
+        if (!work.signal.aborted) deps.notice("Image generation failed.");
+      } finally {
+        work.done();
+      }
+    });
+  })();
+  return true;
+}

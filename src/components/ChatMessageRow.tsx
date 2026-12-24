@@ -130,7 +130,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                     : {}),
                   ...(message.aiImage
                     ? {
-                        meta: `${message.aiImage.connection || "AI image"}${message.aiImage.model ? ` · ${message.aiImage.model}` : ""}`,
+                        meta: `${message.aiImage.handle ? `@${message.aiImage.handle} · ` : ""}${message.aiImage.connection || "AI image"}${message.aiImage.model ? ` · ${message.aiImage.model}` : ""}`,
                       }
                     : {}),
                 })
@@ -162,6 +162,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                 }
               >
                 <span aria-hidden="true">✦</span>{" "}
+                {message.aiImage.handle ? `@${message.aiImage.handle} · ` : ""}
                 {message.aiImage.connection || "AI image"}
                 {message.aiImage.model
                   ? ` · ${message.aiImage.model}`

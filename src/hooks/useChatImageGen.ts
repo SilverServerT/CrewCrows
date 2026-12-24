@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { agentHandleFor } from "../lib/agentHandles";
 import { getSecret } from "../lib/connectionSecrets";
 import {
   isConnectionEnabled,
@@ -100,6 +101,8 @@ export function useChatImageGen(sendChatImage: SendChatImage) {
     async (
       prompt: string,
       connectionId?: string,
+      // Ended agent work: nothing is requested or posted any more.
+      signal?: AbortSignal,
     ): Promise<{ ok: boolean; error?: string }> => {
       const all = loadConnections();
       const conn = connectionId
@@ -138,6 +141,7 @@ export function useChatImageGen(sendChatImage: SendChatImage) {
         // Same-GPU coordination: unload local Ollama models before ComfyUI runs.
         await prepareLocalGpuFor(conn, all);
       }
+      signal?.throwIfAborted();
       const model = isComfy
         ? conn.model || ""
         : isCloudflare
@@ -176,6 +180,7 @@ export function useChatImageGen(sendChatImage: SendChatImage) {
       }
       try {
         const dataUrl = await dataUrlToChatImage(result.dataUrl);
+        if (signal?.aborted) return { ok: false, error: "Ended." };
         const stamp = new Date()
           .toISOString()
           .replace(/[:.]/g, "-")
@@ -183,7 +188,12 @@ export function useChatImageGen(sendChatImage: SendChatImage) {
         sendChatImage(
           dataUrl,
           `${isComfy ? "comfyui" : isCloudflare ? "cloudflare" : "gemini"}-${stamp}.jpg`,
-          { prompt: prompt.trim(), connection: conn.name, model: metaModel },
+          {
+            prompt: prompt.trim(),
+            connection: conn.name,
+            model: metaModel,
+            handle: agentHandleFor(conn, all),
+          },
         );
         return { ok: true };
       } catch {

@@ -15,6 +15,8 @@ export type ChatAiImageMeta = {
   prompt?: string;
   connection?: string;
   model?: string;
+  /** The picture bot's short @name. */
+  handle?: string;
 };
 
 /** Where a chat image was pushed in a Build Room's git repo. */
@@ -135,7 +137,7 @@ function isBaseEntryValid(value: unknown): value is ChatEntry {
     (e.aiImage === undefined ||
       (Boolean(e.aiImage) &&
         typeof e.aiImage === "object" &&
-        (["prompt", "connection", "model"] as const).every((k) => {
+        (["prompt", "connection", "model", "handle"] as const).every((k) => {
           const v = (e.aiImage as Record<string, unknown>)[k];
           return v === undefined || typeof v === "string";
         }))) &&

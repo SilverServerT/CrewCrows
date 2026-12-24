@@ -1,3 +1,5 @@
+import { agentWork } from "../lib/agentWork";
+import { parseImageMention, startImageMention } from "../lib/imageMention";
 import {
   useCallback,
   useEffect,
@@ -1347,72 +1349,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     routeAgentChatRef.current = routeAgentChat;
   }, [routeAgentChat, routeAgentChatRef]);
 
-  const sendChat = useCallback(
-    (text: string) => {
-      const trimmed = text.trim();
-      if (!trimmed || !channel) return;
-      const from = sessionRef.current.displayName;
-      const uid = newChatUid();
-      const sentAt = Date.now();
-      appendChat(
-        {
-          text: trimmed,
-          from,
-          self: true,
-          time: sentAt,
-          uid,
-        },
-        channel.id,
-      );
-      lastSentChatRef.current = { text: trimmed, ts: sentAt };
-      // Pending in-chat model picker + local model-admin commands are
-      // handled locally (not broadcast).
-      if (handleLocalModelChat(channel.id, trimmed)) return;
-      // crewChat pipe carries the stable uid to CrewCrows peers; the legacy
-      // {action:"sendChat", value} still delivers to VDO-native/standalone
-      // guests (the receiver dedupes the native echo against the pipe copy).
-      try {
-        bridgeRef.current?.send({
-          sendData: { crewChat: { text: trimmed, from, uid } },
-        });
-        bridgeRef.current?.send({ action: "sendChat", value: trimmed });
-      } catch {
-        // Transport not ready; local history still has the message.
-      }
-      routeChat(trimmed);
-    },
-    [appendChat, channel, handleLocalModelChat, routeChat],
-  );
-
-  // Opt-in test injection: routes through the same sendChat path as the
-  // composer (persists history, broadcasts over VDO, runs @mentions/@crows).
-  // Exposed only when Electron was launched with --test-hook / CREW_TEST_HOOK=1.
-  useEffect(() => {
-    type TestChatHook = {
-      injectChat: (text: string) => {
-        ok: boolean;
-        channelId?: string | null;
-        reason?: string;
-      };
-      activeChannelId: () => string | null;
-    };
-    const w = window as unknown as { __crewTest?: TestChatHook };
-    if (!desktop?.testHook) return;
-    w.__crewTest = {
-      injectChat: (text: string) => {
-        const trimmed = String(text ?? "").trim();
-        if (!trimmed) return { ok: false, reason: "empty" };
-        if (!channel) return { ok: false, reason: "no-channel" };
-        sendChat(trimmed);
-        return { ok: true, channelId: channel.id };
-      },
-      activeChannelId: () => channel?.id ?? null,
-    };
-    return () => {
-      delete w.__crewTest;
-    };
-  }, [channel, desktop, sendChat]);
-
   const sendChatImage = useCallback(
     (
       dataUrl: string,
@@ -1428,6 +1364,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               ? { connection: aiImage.connection }
               : {}),
             ...(aiImage.model ? { model: aiImage.model } : {}),
+            ...(aiImage.handle ? { handle: aiImage.handle } : {}),
           }
         : undefined;
       const hasMeta = Boolean(meta && Object.keys(meta).length > 0);
@@ -1479,6 +1416,108 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
+  const sendChat = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || !channel) return;
+      const from = sessionRef.current.displayName;
+      const uid = newChatUid();
+      const sentAt = Date.now();
+      appendChat(
+        {
+          text: trimmed,
+          from,
+          self: true,
+          time: sentAt,
+          uid,
+        },
+        channel.id,
+      );
+      lastSentChatRef.current = { text: trimmed, ts: sentAt };
+      // Pending in-chat model picker + local model-admin commands are
+      // handled locally (not broadcast).
+      if (handleLocalModelChat(channel.id, trimmed)) return;
+      // crewChat pipe carries the stable uid to CrewCrows peers; the legacy
+      // {action:"sendChat", value} still delivers to VDO-native/standalone
+      // guests (the receiver dedupes the native echo against the pipe copy).
+      try {
+        bridgeRef.current?.send({
+          sendData: { crewChat: { text: trimmed, from, uid } },
+        });
+        bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+      } catch {
+        // Transport not ready; local history still has the message.
+      }
+      // A picture bot is asked for here and nowhere else: the owner typed it.
+      const picture = desktop
+        ? parseImageMention(
+            trimmed,
+            loadConnections(),
+            from,
+            sharedAgentsRef.current.flatMap((a) => [a.agent, a.handle]),
+          )
+        : null;
+      const taken = startImageMention(LOCAL_LINEAGE, picture, {
+        selfName: from,
+        channelId: channel.id,
+        // Until there is a question to ask, only free pictures run from chat.
+        consent: async (conn) => {
+          if (conn.templateId === "comfyui-image") return true;
+          setMediaNotice(
+            "A picture that may cost money can't be asked for from chat yet. Use the Generate an AI image button.",
+          );
+          return false;
+        },
+        generate: generateChatImage,
+        queue: agentQueueRef.current,
+        work: agentWork,
+        notice: setMediaNotice,
+      });
+      if (taken) return;
+      routeChat(trimmed);
+      if (picture?.kind === "elsewhere") setMediaNotice(picture.message);
+    },
+    [
+      appendChat,
+      channel,
+      desktop,
+      handleLocalModelChat,
+      routeChat,
+      generateChatImage,
+      agentQueueRef,
+      sharedAgentsRef,
+    ],
+  );
+
+  // Opt-in test injection: routes through the same sendChat path as the
+  // composer (persists history, broadcasts over VDO, runs @mentions/@crows).
+  // Exposed only when Electron was launched with --test-hook / CREW_TEST_HOOK=1.
+  useEffect(() => {
+    type TestChatHook = {
+      injectChat: (text: string) => {
+        ok: boolean;
+        channelId?: string | null;
+        reason?: string;
+      };
+      activeChannelId: () => string | null;
+    };
+    const w = window as unknown as { __crewTest?: TestChatHook };
+    if (!desktop?.testHook) return;
+    w.__crewTest = {
+      injectChat: (text: string) => {
+        const trimmed = String(text ?? "").trim();
+        if (!trimmed) return { ok: false, reason: "empty" };
+        if (!channel) return { ok: false, reason: "no-channel" };
+        sendChat(trimmed);
+        return { ok: true, channelId: channel.id };
+      },
+      activeChannelId: () => channel?.id ?? null,
+    };
+    return () => {
+      delete w.__crewTest;
+    };
+  }, [channel, desktop, sendChat]);
+
   const { speakMessage, speakAuto, stopSpeaking, speakingMessageId, ttsError } =
     useChatTts();
   const { speakPublic, stopVoice, voiceError } = useAgentVoice(

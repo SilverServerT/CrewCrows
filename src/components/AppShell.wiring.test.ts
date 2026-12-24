@@ -201,7 +201,9 @@ describe("agent job provenance wiring", () => {
     ]);
     // One import in each of the two files that call, then only these calls;
     // no hand-written "local" anywhere.
-    expect(count(source, "LOCAL_LINEAGE")).toBe(2 + localCalls.length);
+    // The one other user action: a picture bot named in a typed message.
+    expect(count(source, "startImageMention(LOCAL_LINEAGE,")).toBe(1);
+    expect(count(source, "LOCAL_LINEAGE")).toBe(3 + localCalls.length);
     expect(count(source, '"local"')).toBe(0);
   });
 });

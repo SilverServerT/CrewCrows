@@ -1,4 +1,5 @@
 import { connectionAvailability, knownPeerAgents } from "./agentAvailability";
+import { templateById } from "./connectionTemplates";
 import { isOwnerOnlyConnection } from "./claudeCode";
 import { agentHandleFor, agentKindWord } from "./agentHandles";
 import {
@@ -92,8 +93,18 @@ export function buildAgentRoster({
   const localAgentConnections = connections.filter(
     (c) => c.kind === "llm" || c.kind === "agent",
   );
-  const localMentionAgents = localAgentConnections
-    .filter((c) => isConnectionEnabled(c) && isConnectionRunnable(c))
+  // Picture bots are suggested to their owner only, never listed for the room.
+  const pictureBots = connections.filter(
+    (c) =>
+      c.kind === "image" &&
+      (templateById(c.templateId ?? undefined)?.auth.type === "none" ||
+        idsWithSecret.has(c.id)),
+  );
+  const localMentionAgents = [
+    ...localAgentConnections.filter((c) => isConnectionRunnable(c)),
+    ...pictureBots,
+  ]
+    .filter(isConnectionEnabled)
     .map((c) => ({
       name: agentDisplayName(c),
       handle: agentHandleFor(c, connections),

@@ -63,6 +63,7 @@ export type VdoChatImageMeta = {
   prompt?: string;
   connection?: string;
   model?: string;
+  handle?: string;
 };
 
 export type VdoChatMessage = {
@@ -117,10 +118,12 @@ function parseChatImageMeta(value: unknown): VdoChatImageMeta | undefined {
   const prompt = clean(rec.prompt, 600);
   const connection = clean(rec.connection, 120);
   const model = clean(rec.model, 120);
+  const handle = clean(rec.handle, 24);
   if (!prompt && !connection && !model) return undefined;
   return {
     ...(prompt ? { prompt } : {}),
     ...(connection ? { connection } : {}),
+    ...(handle ? { handle } : {}),
     ...(model ? { model } : {}),
   };
 }

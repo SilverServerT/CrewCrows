@@ -124,6 +124,15 @@ export function useChatStore({
   }, [crews, activeCrewId, channels, chatReadState, unreadVersion, displayName]);
 
   const chatIdRef = useRef(0);
+  // After leaving the crew there is no list to update, but a late result of
+  // the owner's still belongs in storage.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const appendChat = useCallback(
     (
@@ -133,7 +142,9 @@ export function useChatStore({
     ) => {
       const storageKey = `${crewId}:${channelId}`;
       const visible =
-        crewRef.current.id === crewId && channelId === channelIdRef.current;
+        mountedRef.current &&
+        crewRef.current.id === crewId &&
+        channelId === channelIdRef.current;
       // chatIdRef already covers the open channel's history (openChannelHistory).
       const existing = visible ? [] : loadChatHistory(storageKey);
       chatIdRef.current = nextChatEntryId(chatIdRef.current, existing);
@@ -197,7 +208,9 @@ export function useChatStore({
         image: imageRef,
       };
       const visible =
-        crewRef.current.id === crewId && channelId === channelIdRef.current;
+        mountedRef.current &&
+        crewRef.current.id === crewId &&
+        channelId === channelIdRef.current;
       if (visible) {
         setChatMessages((prev) => {
           const next = setEntryImage(prev, messageId, imageRef) ?? [
@@ -231,7 +244,9 @@ export function useChatStore({
       const apply = (entries: ChatEntry[]) =>
         patchEntry(entries, messageId, patch);
       const visible =
-        crewRef.current.id === crewId && channelId === channelIdRef.current;
+        mountedRef.current &&
+        crewRef.current.id === crewId &&
+        channelId === channelIdRef.current;
       if (visible) {
         setChatMessages((prev) => {
           const next = apply(prev);
@@ -257,7 +272,9 @@ export function useChatStore({
       const applyUid = (entries: ChatEntry[]) =>
         upgradeEntryUid(entries, messageId, uid);
       const visible =
-        crewRef.current.id === crewId && channelId === channelIdRef.current;
+        mountedRef.current &&
+        crewRef.current.id === crewId &&
+        channelId === channelIdRef.current;
       if (visible) {
         setChatMessages((prev) => {
           const next = applyUid(prev);
