@@ -230,17 +230,17 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
 
 The owner wants hardening and clean-up before new features. Next, in order:
 
-1. **Last step of the `AppShell.tsx` split:** room catalog, project status and volume per
-   person. After that, stop: mic, join/leave and the bridge effect depend on each other's
-   timing and stay together.
-2. **Real two-computer test** of a room: voice, cameras, chat, shared agents, landing.
+1. **Real two-computer test** of a room: voice, cameras, chat, shared agents, landing.
    All automated two-peer QA so far runs on one machine.
-3. **Safe agent collaboration** (`docs/security-audit-2026-12.md` §5): user asks → agent
+2. **Safe agent collaboration** (`docs/security-audit-2026-12.md` §5): user asks → agent
    A writes in its own worktree → agent B reviews → sandbox runs tests → human lands.
-4. **Agent health checks** (`docs/agent-health-polling-idea.md`): skip unreachable
+3. **Agent health checks** (`docs/agent-health-polling-idea.md`): skip unreachable
    local/LAN agents, cooldown after failures.
-5. **Dependency bump:** `electron-updater`/`semver` (moderate) and build-time `tar`
+4. **Dependency bump:** `electron-updater`/`semver` (moderate) and build-time `tar`
    (high). Controlled bump, not `npm audit fix --force`.
+
+The `AppShell.tsx` split is finished. Mic, join/leave and the bridge effect depend on each
+other's timing and stay together there.
 
 Parked by the owner: a large high-quality view of one person (three mockups shown, none
 chosen), and more work on the mute hotkey.
@@ -282,8 +282,10 @@ URLs and events), `electron/main.cjs` (windows and IPC).
 
 ## 10. Recent changes (newest first)
 
-- **2026-12-24, after v1.25.0, local only:** `AppShell.tsx` split in three steps (chat store,
-  live builds, agent jobs), 6,583 to about 4,280 lines; popups for new room, delete room and
+- **2026-12-24, after v1.25.0, local only:** `AppShell.tsx` split in four steps (chat store,
+  live builds, agent jobs, then rooms, project status and volume per person), 6,583 to
+  about 3,770 lines; Claude Code connection, read-only and for its owner alone; leaving a
+  channel asks about your live build; sidebar lined up; popups for new room, delete room and
   leave server; a build tab only shows the build of the person it names; End now / End after
   queue / Open again for agent work; one chat row per agent answer; the older Agent share is
   announced only in its chosen crew.
@@ -311,17 +313,17 @@ Known loose ends:
 
 ## 11. Verification status (2026-12-24)
 
-Owner's machine, on the End buttons batch:
+Owner's machine, on the Claude Code connection (`75b350c`):
 
 | Check | Result |
 |---|---|
-| Unit | 1165 passed, 92 files |
-| Electron / worker | 247 / 32 passed |
+| Unit, Electron, scripts, worker, build (`verify`) | passed |
 | Lint | 2 baseline warnings |
-| UI QA (strict) | 51 of 51 |
-| Two-peer sync QA | 10 of 10; the second round (Tiles layout) was stopped after 7 passes |
-| Mic check (`mute-check.mjs`) | passed |
+| UI QA | 55 of 55 |
+| Two-peer sync QA | 10 of 10 |
+| Mic check (`mute-check.mjs`) | passed on `dff2acd`, the commit before this connection |
 
-The last small fix (`f07568e`) came after the UI, sync and mic runs; unit, build and the End
-button scenarios were run again on it. Not covered: two real computers, real AI services, a
-real OpenCode server, Windows, Wayland.
+On `dff2acd` one UI run froze at `sidebar-unread-badges` and `sync-agent-one-answer` failed
+once. Both passed on every repeat; the cause is unknown. Not run: the Tiles round. Not
+covered: two real computers, real AI services through the app, a real OpenCode server,
+Windows, Wayland.
