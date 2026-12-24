@@ -6,7 +6,7 @@
  *
  * Usage:
  *   node scripts/verify.mjs                 # lint + unit + electron + worker + build
- *   node scripts/verify.mjs --ui            # + isolated UI QA (40 scenarios)
+ *   node scripts/verify.mjs --ui            # + isolated UI QA (45 scenarios)
  *   node scripts/verify.mjs --sync          # + two-peer sync QA (5/5 + 7/7)
  *   node scripts/verify.mjs --no-build      # skip build step
  */

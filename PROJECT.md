@@ -1,6 +1,6 @@
 # CrewCrows / Crew — Project Handoff
 
-_Last updated: 2026-12-22 (evening). Read this first if you are a new model/session picking this project up cold._
+_Last updated: 2026-12-24, at v1.24.0 plus unreleased work on `main`. Read this first if you are a new model/session picking this project up cold._
 
 ## 1. The goal (owner-stated, do not lose this)
 
@@ -16,11 +16,11 @@ tight-knit crew (~4 people) on desktop Linux first:
    device execution).
 3. **Hotload builds by AI** — an AI (or member) builds something runnable and
    it loads live in-app for the whole crew to see/use (Ship-inspired
-   browser fan-out), hot-swapping on rebuild. **Not built yet** — design
-   in flight (see §7).
+   browser fan-out), hot-swapping on rebuild. **Built (v1):** each device serves
+   its own copy, files travel through git.
 4. **Code together** — per-member changes (own topics/branches) that can be
-   merged if wanted, through a **verified gate**. Git bind/sync P1–P3 is
-   implemented; landing UX polish is next (see §7).
+   merged if wanted, through a **verified gate**. **Built:** bind, sync, build
+   rooms, and landing with a main-process proof plus native confirmation.
 5. **Community fun** — presence, the crow aesthetic, playfulness (card-pack
    pulls in chat already happen via bots).
 
@@ -33,22 +33,22 @@ git/jj-style stacked topics instead of depending on Ship itself.
 
 | Repo | Path | Remote | Branch | Role |
 |---|---|---|---|---|
-| **Crew** (product) | `~/Projects/crew` | `SilverServerT/CrewCrows` | `crew-whisper-playback` | The shipping app. Canonical tech doc: `docs/TECHNICAL.md`. |
-| **CrewCrows** (fork) | `~/Projects/CrewCrows` | *none* (removed) | `crew-crows` | Prototype lab. Features land here first, get rig-proven, then mirrored to Crew. Identity deliberately diverged (`app.crewcrows.desktop`, userData `crewcrows`, no updater feed) so both apps coexist — **never merge identity hunks back**. |
+| **CrewCrows** (product) | `~/Projects/CrewCrows` | `SilverServerT/CrewCrows` | `main` | The shipping app and update feed. Everything lands here first. Canonical tech doc: `docs/TECHNICAL.md`. |
+| **Crew** (upstream) | `~/Projects/crew` | owner-managed | `crew-whisper-playback` | Original app; receives features separately, per feature. |
 
-Flow: prototype in fork → rig-verify → mirror to Crew (same behavior,
-adapted to file shapes) → commits in both repos, **push only on owner's
-explicit word** (see §8). Published so far: **v1.16.0** (pushed + tagged,
-predates many local commits below) and the **`assets` branch** (see §5).
-Local git backup bundles for both repos are created under
-`~/Projects/crew-backups/`; the final product remote is `SilverServerT/CrewCrows` (main).
+The two apps keep separate identities (`app.crewcrows.desktop`, userData
+`crewcrows`) so both can be installed — **never merge identity hunks either way**.
+Flow: build and rig-verify here → commit locally → **push, tag or publish only on
+the owner's explicit word** (see §8).
+Local git backup bundles for both repos live under `~/Projects/crew-backups/`.
 
 Design docs worth reading: `docs/TECHNICAL.md` (Crew §8 URL budget, §9
 cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
 `~/Projects/CrewCrows/docs/git-sync-design.md`,
 `~/Projects/CrewCrows/docs/agent-contract.md`,
 `~/Projects/CrewCrows/docs/view-tiles-design.md`,
-`~/Projects/CrewCrows/docs/spikes-2026-12-22.md`. Spike evidence lives in
+`~/Projects/CrewCrows/docs/spikes-2026-12-22.md`,
+`docs/camera-stage-and-qa.md`, `docs/security-audit-2026-12.md`. Spike evidence lives in
 `/tmp/opencode/*REPORT.md` — **/tmp is ephemeral**, so load-bearing design
 docs are copied into `docs/design/` in the repo:
 `connections-design.md` (provider catalog + phased plan),
@@ -62,8 +62,9 @@ docs are copied into `docs/design/` in the repo:
   main process (`electron/main.cjs`) owns windows, permissions, IPC.
 - **Media is VDO.Ninja guests in iframes** (stage mixer guest + hidden
   director/presence guest). Crew controls them via URL params, legacy
-  `{action:"sendChat"}`-style commands, and a **base64css theme** — the
-  *only* reliable styling channel into the cross-origin iframe.
+  `{action:"sendChat"}`-style commands, a **base64css theme** in the URL, and
+  iframe-API `postMessage({style})` / `postMessage({layout})`. Video Stack uses the
+  last two for the crow artwork and for camera rows keyed by VDO stream ID.
 - **URL budget is a hard constraint:** nginx returns 414 if the stage URL
   grows past ~8 KB. Guard test asserts the test URL < 7500 chars; live rig
   URLs measured 7729–7845 OK, 8205 failed. Every theme byte counts.
@@ -156,26 +157,25 @@ Done and committed (verify via `git log` in each repo; recent first):
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: **537 Vitest** (fork) / **523** (Crew) + 86 `node:test` checks
-(`electron/gitRunner.check.cjs`, `hotloadServer.check.cjs`,
-`mcpStdio.check.cjs`; `npm run test:electron`). Lint: 4 baseline warnings
-only (AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity) —
-don't add new ones. CI (`.github/workflows/ci.yml`) gates every push/PR
-on lint + tests + electron checks + generic build; `release.yml` runs the
-same gate before publishing a tag.
+Tests: current counts and status are in §11. Lint allows 4 baseline warnings only
+(AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity). CI gates every
+push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
+`release.yml` runs the same gate before publishing a tag.
 
 ## 5. Publishing state (read carefully)
 
-- **v1.16.0** pushed+tagged (GitHub Release verified). It **predates** all
-  the local commits since (mic tester, tiers, backdrop, caps, 24h, tiles,
-  connections…). Owner pushes only on explicit word — ask, don't assume.
+- **v1.24.0** is the latest release (tag `1226f05`). A `v*` tag triggers GitHub
+  Actions, which builds and publishes the Windows and Linux installers; packaged
+  apps update from that feed. Owner releases only on explicit word.
 - **`assets` branch on origin** (orphan, one commit `9a55018`): contains
   ONLY `src/assets/brand/cam-slots.webp`, served via
   `https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp`.
   App falls back to bundled copy offline/on error. To update artwork:
   push a new commit on `assets` only (raw branch URL revalidates ~5 min).
-- Everything else (both branches) is **local-only** until owner says go.
-  Next publish presumably bundles the post-1.16.0 work as v1.16.1+/v1.17.0.
+- **After v1.24.0, unreleased on `main`:** remote agent jobs read-only and without MCP
+  tools by default (`9bacab3`, `a8abd02`, pushed); security audit write-up (`1e7a706`)
+  and the mute hotkey / per-person volume / composer / Build Room batch (`95522d0`);
+  then the mute-hotkey fixes in §10. Run `git status -sb` for what is still local.
 
 ## 6. Hard-won constraints & hazards (the stuff that bites)
 
@@ -198,7 +198,7 @@ same gate before publishing a tag.
   white, so never judge transparency from CDP captures. Current model:
   opaque guest (bg matched to backdrop canvas `#101814`) + backdrop as
   **overlay on top** when no remote cam is live.
-- **Rigs:** never touch owner's live app (**CDP 9226**, profile/camera/mic)
+- **Rigs:** never touch owner's live app (**CDP 9321**, older notes say 9226; profile/camera/mic)
   or ports 5173/5519-adjacent owner stuff with tests. Owner's current
   window (when running): CDP **9321**, generic dist, real profile,
   `HOME=/home/silverserver ./node_modules/.bin/electron electron/main.cjs`.
@@ -227,25 +227,29 @@ same gate before publishing a tag.
   files; verify SHAs with `git cat-file -t` (one subagent once returned a
   fully fabricated completion report — always re-verify claims).
 
-## 7. Roadmap / in flight (2026-12-22 evening)
+## 7. Roadmap (2026-12-24)
 
-- **View-link tiles** (building): per-peer `&view=` iframes in a parent grid
-  → cam-off keeps slot (crow band), Leave vacates. Fork prototype → rig
-  proof → mirror Crew. Default stays `stack` until owner compares.
-- **Connections P2–P4** (design: `/tmp/opencode/connections-design.md`):
-  P2 OpenAI-compatible exec (+Anthropic), P3 OpenCode exec (reused session
-  per connection, **ask-user permission approvals in chat**, HA LAN is the
-  first target), P4 MCP streamable-HTTP **and stdio**.
-- **Hotload builds by AI** (design subagent running): serve a member/agent
-  build dir from Crew main process (loopback + token), shared panel,
-  hot-swap on rebuild, Ship-style follow/switch builds.
-- **Git landing UX** (audit running): propose→verify→land screens,
-  refusal/conflict copy, presence of who's working on what.
-- **Five-person cap re-verify** script ready at
-  `/tmp/opencode/five-person-reverify.mjs` (relaunches G1–G4 rigs; proves
-  owner cam works with G4 audio-only present, G4 cam denied).
-- Then: owner compares tiles vs stack, picks default; publish next
-  version when owner says go.
+Next, in order:
+
+1. **Real two-computer test** of a room: voice, cameras, chat, shared agents, landing.
+   All automated two-peer QA so far runs on one machine.
+2. **Mute hotkey on the owner's Wayland desktop and on Windows** (§10).
+3. **Safe agent collaboration** (`docs/security-audit-2026-12.md` §5): user asks → agent
+   A writes in its own worktree → agent B reviews → sandbox runs tests → human lands.
+4. **Agent health checks** (`docs/agent-health-polling-idea.md`): skip unreachable
+   local/LAN agents, cooldown after failures.
+5. **Dependency bump:** `electron-updater`/`semver` (moderate) and build-time `tar`
+   (high). Controlled bump, not `npm audit fix --force`.
+
+Designed, not built: passkey lobby + guardian (`docs/passkey-lobby-plan.md`, owner
+questions Q1–Q12) and merge-master AI (`docs/design/merge-master-design.md` §8).
+
+Owner decisions open:
+
+- Sandbox for agent builds: container (safer, heavier for friends to install) or
+  approve-each-build.
+- Default for local/LAN agent polling: on (recommended) or opt-in.
+- Who may land, and topic clean-up after landing (merge-master design §8).
 
 ## 8. Working conventions (owner preferences)
 
@@ -281,99 +285,40 @@ same gate before publishing a tag.
 - Docs: `docs/TECHNICAL.md` (Crew, canonical), fork `docs/agent-contract.md`,
   `docs/git-sync-design.md`, `docs/view-tiles-design.md`, `docs/spikes-2026-12-22.md`.
 
-## 10. Status update — 2026-12-22 late (pre-model-switch)
+## 10. Recent changes (newest first)
 
-Landed & committed (both repos, local-only unless noted):
+- **2026-12-24, mute hotkey fixes:** hold-to-talk never worked while the app was focused
+  on X11, because the global shortcut swallowed the key; holding the shortcut from
+  another app flipped the mic ~25 times a second and could leave it live; the shortcut
+  also acted outside a channel. Fixed in `electron/micShortcut.cjs` and `AppShell.tsx`.
+  Verified on X11 with real key events. **Unverified: Wayland and Windows.**
+- **v1.24.0 + follow-ups:** security audit fixes, Gitea support, remote agent jobs
+  read-only by default.
+- **v1.21–1.23:** single-iframe video Stack (PR #1 by VDO.Ninja's author), Server
+  settings window, Build Room image push.
+- **v1.17–1.20:** connections, shared agents, landing, hotload, build rooms, skill
+  library, onboarding, UI QA pipeline.
 
-- **View-link tiles** (crew `7204ae1`, fork `b30706b`): per-peer `&view=` tiles in
-  a parent grid; cam-off keeps the slot (crow band), Leave vacates, rejoin
-  appends; self loopback works; transport guest stays sole audio path.
-  **Default preset still `stack`** — owner to try `tiles` (Settings →
-  Appearance) and decide the default.
-- **Connections P1** (crew `3bcb8ff`, fork `3299b32`): 14 provider templates
-  with prefilled forms, secrets in a separate localStorage key (never
-  exported; later sealed at rest with Electron `safeStorage`), template-aware
-  probe + fetch-models, main-process `net:fetch` proxy (CORS-proof;
-  smoke-verified against the local Ollama).
-- **Camera cap counts cameras** (`602041a`): director `videoVisible` counts
-  instead of raw streams; audio-only seat (mic live) on deny at toggle and
-  join. Arm-fix (`f028ef7`): deferred seat arms only at join — stale counts
-  after a cam toggle can no longer live-mic anyone.
-- **Backdrop gate** (`907b540`): overlay keyed on video counts (≤1 incl. own
-  disabled preview) + connecting state. Bundled-first paint → GitHub swap.
-- **Transparency reverted** (`78ef36a`): native `&transparent` paints WHITE on
-  the real display (OOPIF) — opaque guest + overlay stands. Remote backdrop
-  serving + `assets` branch push KEPT.
-- Tests: see current verification in §11. Owner window (9321) runs the final dist
-  (arm-fix build): alone in General, mic muted, cam off, guest rigs killed.
-
-Running at handoff (check these first on pickup):
-
-- **HotloadBuild — LANDED IN BOTH** (fork `6837a38` + post-rig fixes in
-  `a81eafa`; Crew mirror `b51906e`): replica-per-device hotload (design:
-  `docs/design/hotload-design.md`; owner chose option 1 — bytes via git
-  sync, loopback token serving, CodePanel preview, chat cards). Rig-proven
-  in fork (publish/open, local hot-swap, sync-needed divergence, follow
-  pill; CSP `frame-ancestors 'self'` removed as a doc defect) and smoke
-  verified in Crew. Every commit green: 537 Vitest (fork) / 523 (Crew) +
-  86 node:test checks, build OK, 4 lint warnings baseline. Evidence:
-  `/tmp/opencode/hotload-evidence/` (copy to repo if load-bearing).
-  **Note: `main.cjs` hotload IPC needs the owner's window to relaunch
-  before hotload works there.**
-- **MergeMasterDesign — DONE** (`ses_d6076290dffe3hvRV6VyJ2aphj`): design at
-  `docs/design/merge-master-design.md` (655 lines): landing protocol
-  (proposed→queued→verifying→ready→landing→landed, plus bounced/escalated),
-  10-op gitRunner delta, LLM-reviewer-first brain (OpenCode hands only after
-  P3), safety rails (never land unverified, never force-push, dry-run card,
-  audit ledger). Owner decisions with recommended defaults in its §8 — fold
-  into the git-landing decisions below.
-
-Pending owner decisions:
-
-- Git landing loop (audit: `/tmp/opencode/git-landing-ux.md`): who may land ·
-  verify = auto tests vs manual vs both (whose verdict counts) · app pushes
-  topic branches or terminal-only · ff-only vs merge vs squash + delete-after ·
-  topic GC/stale rules.
-- Tiles vs stack as default (owner tries the preset).
-- Publishing the post-v1.16.0 work (push branches) — owner word required.
+Older detail: `git log` and `docs/LESSONS.md`.
 
 Known loose ends:
 
-- Owner cam-on once produced no track within 8s under heavy parallel load
-  (UI allowed it; counting was correct) — recheck when the machine is quiet;
-  most likely slow acquire under load, not a cap bug.
-- Presence roster duplicates after rejoin cycles (presence envelope v1 gap,
-  git-landing audit #4).
-- Per-tile placeholder crows are tiny 96px images upscaled (blurry in-tile);
-  full-res GitHub placeholders need a guest-CSP check — deferred.
-- C920 is dying (§6); OBS Virtual Camera is the reliable fallback input and
-  currently works as Guest 1's feed in rigs (single-reader exclusive).
+- OpenCode permission prompts are not interactive yet; blocked jobs report an error.
+- A peer that leaves can show as a stale shared agent for up to 5 minutes.
+- Live 3- and 4-camera calls and the packaged pop-out stage are not covered by QA.
+- The owner's C920 webcam is failing (§6); OBS Virtual Camera is the fallback.
 
-## 11. Next-level batch — 2026-12-22 (post-1.17.0, local-only)
+## 11. Verification status (2026-12-24)
 
-- **MCP tool-use loop**: enabled MCP connections become tools for shared
-  agents (OpenAI-compatible + Anthropic; capped iterations/calls/result size,
-  failures returned to model; AppShell passes `mcpConnections`). `agentTools.ts`.
-- **Cloudflare Workers AI image generation** (`cloudflare-image` template,
-  flux-1-schnell, free neuron pool; `generateCloudflareImage`; wired into chat
-  AI image selector alongside Gemini).
-- **Agent availability avatars**: dimmed avatar + dot + reason for paused /
-  not runnable / missing key / no model (OpenCode allows empty); peer shared
-  agents offline when announcement older than 5 min (still visible in roster/
-  room, excluded from Ask). `agentAvailability.ts`.
-- **Git landing loop (L0)**: backend ops + IPC (`listRemoteBranches`,
-  `fetchRef`, `pushTopic`, `diffStat`, `commitRange`, `mergeTreeCheck`,
-  `runVerify`, `landTopic` ff-only, `deleteRemoteBranch` ancestor-guarded) +
-  pure `decideLand` protocol (`gitLanding.ts`), plus `LandingPanel` in code
-  channels (trunk/topic, verify command, push/preview/conflicts/verify/land/
-  delete with two-click confirms; gate bound to remote shas).
-- **Model picker**: persisted Free-only filter, favourites (★ + quick chips),
-  24h model list cache.
-- **Secrets at rest**: connection secrets sealed with Electron `safeStorage`
-  (`secret:seal`/`secret:unseal` sync IPC via narrow preload
-  `sealSecret`/`unsealSecret`); legacy plaintext migrates on read when
-  available, plaintext fallback otherwise.
-- **Tooling**: read-only URL-redacted UI smoke (`npm run smoke:ui -- --port <cdp-port>`);
-  local backup bundles in `~/Projects/crew-backups/`.
-- Tests: 537 Vitest (fork) / 523 (Crew) + 86 node:test checks, lint 4 baseline
-  warnings, generic build green. Still local-only (publish on owner word).
+Run on `main` (`95522d0`) plus the hotkey fixes, in a clean Linux container:
+
+| Check | Result |
+|---|---|
+| Unit (`npm test`) | 772 passed, 67 files |
+| Electron (`npm run test:electron`) | 178 passed |
+| Worker checks, build | passed |
+| Lint | 4 baseline warnings |
+| UI QA (strict) | 42 of 45. The 3 misses are pixel baselines (chat cards, settings, code panel) that differ by font rendering in that container |
+| Two-peer sync QA | not run there (no VDO.Ninja access); last recorded 5/5 and 7/7 |
+
+Re-run `npm run verify -- --ui --sync` on the owner's machine before a release.

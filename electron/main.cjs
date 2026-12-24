@@ -4,6 +4,7 @@ const path = require("node:path");
 const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
+const { createMicShortcut } = require("./micShortcut.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
@@ -280,7 +281,19 @@ let screenWindow = null;
 let tray = null;
 let mainPinned = false;
 let stagePinned = true;
-let registeredMicShortcut = null;
+const micShortcut = createMicShortcut({
+  globalShortcut,
+  isFocused: () =>
+    Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()),
+  onToggle: ({ muteOnly }) =>
+    sendToWindow(mainWindow, "shortcut:mic-toggle", { muteOnly }),
+  onStatus: (error) => sendToWindow(mainWindow, "shortcut:mic-status", error),
+  releaseOnFocus: !(
+    process.platform === "linux" &&
+    process.env.CREW_OZONE !== "x11" &&
+    process.env.XDG_SESSION_TYPE === "wayland"
+  ),
+});
 
 // IPC sender validation: only the main renderer may call app channels;
 // stage-page channels are accepted only from the current stage window.
@@ -472,6 +485,8 @@ function createMainWindow(pinned) {
     },
   });
   mainWindow = win;
+  win.on("focus", () => micShortcut.onFocus());
+  win.on("blur", () => micShortcut.onBlur());
 
   applyAlwaysOnTop(win, mainPinned);
   installExternalLinkHandler(win);
@@ -672,53 +687,10 @@ function registerIpc() {
   ipcHandle("window:focus", () => {
     focusMainWindow();
   });
-  // Mute hotkey: one global shortcut. While the main window is focused the
-  // renderer handles the same accelerator as hold-to-talk (keydown/keyup),
-  // so main only fires the toggle when another app has focus.
-  ipcHandle("shortcut:set-mic", (_event, args) => {
-    if (registeredMicShortcut) {
-      try {
-        globalShortcut.unregister(registeredMicShortcut);
-      } catch {
-        // Already unregistered.
-      }
-      registeredMicShortcut = null;
-    }
-    const enabled = Boolean(args && args.enabled === true);
-    const accelerator =
-      args && typeof args.accelerator === "string" ? args.accelerator.trim() : "";
-    if (!enabled) return { ok: true, registered: false };
-    if (
-      !accelerator ||
-      accelerator.length > 80 ||
-      !/^[A-Za-z0-9+_-]+$/.test(accelerator)
-    ) {
-      return { ok: false, error: "Enter a valid shortcut (e.g. Ctrl+Shift+M)." };
-    }
-    try {
-      const ok = globalShortcut.register(accelerator, () => {
-        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) {
-          return;
-        }
-        sendToWindow(mainWindow, "shortcut:mic-toggle");
-      });
-      if (!ok) {
-        return {
-          ok: false,
-          error:
-            "Couldn't register that shortcut — it may be in use by another app or unsupported on this system.",
-        };
-      }
-      registeredMicShortcut = accelerator;
-      return { ok: true, registered: true };
-    } catch {
-      return {
-        ok: false,
-        error:
-          "Couldn't register that shortcut — it may be invalid or unsupported on this system.",
-      };
-    }
-  });
+  // Mute hotkey: the OS grab is held only while the main window is not
+  // focused, because it would otherwise swallow the renderer's
+  // hold-to-talk keydown/keyup (see micShortcut.cjs).
+  ipcHandle("shortcut:set-mic", (_event, args) => micShortcut.set(args));
   // Owner-only LAN whisper intake (external agents -> ElevenLabs speech).
   ipcHandle("whisper:intake:get", () => {
     if (!whisperIntake) {

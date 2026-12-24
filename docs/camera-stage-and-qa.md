@@ -113,7 +113,7 @@ Camera-specific coverage:
   - existing slot lifecycle (grace period, self seat, audio-only excluded)
     remains covered.
 
-### 2. Electron helper checks — `npm run test:electron` (169 checks)
+### 2. Electron helper checks — `npm run test:electron` (178 checks)
 
 Node-side `node:test` checks for main-process helpers (git runner, build
 room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud
@@ -121,7 +121,7 @@ whisper config, chat image store, skill library). Camera UI logic is
 renderer-side, so the directed coverage lives in units + UI/sync QA.
 
 ### 3. Isolated single-instance UI QA — `CI=true node scripts/ui-qa.mjs`
-(40 scenarios, strict visual baselines)
+(45 scenarios, strict visual baselines)
 
 - Private Xvfb display, throwaway `HOME`, random CDP port — never the live
   profile. App-origin console errors fail the run.

@@ -163,9 +163,11 @@ import {
 } from "../lib/uiSounds";
 import {
   isAcceleratorReleaseKey,
+  HOLD_INTERRUPT_GUARD_MS,
   loadMuteHotkeySettings,
   matchesAccelerator,
   saveMuteHotkeySettings,
+  shouldApplyHotkeyToggle,
   type MuteHotkeySettings,
 } from "../lib/muteHotkey";
 import { playMicMuteCue } from "../lib/micCue";
@@ -5207,6 +5209,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return true;
   };
   const toggleMic = () => {
+    // The global hotkey bypasses the disabled mic button: same rule here.
+    if (!channel || channel.mode === "idle") return;
     if (!micEnabled) {
       enableMicForTalk();
       return;
@@ -5219,6 +5223,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     prevMuted: true,
     changed: false,
   });
+  // Losing focus mid-hold hands the shortcut back to the OS while the keys
+  // are still down; key auto-repeat must not re-open the mic we just closed.
+  const hotkeyGuardUntilRef = useRef(0);
   const toggleMicRef = useRef<() => void>(() => {});
   const startHoldTalkRef = useRef<() => void>(() => {});
   const endHoldTalkRef = useRef<() => void>(() => {});
@@ -5261,9 +5268,27 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   });
   useEffect(() => {
     if (!desktop?.onMicShortcutToggle) return;
-    return desktop.onMicShortcutToggle(() => {
+    return desktop.onMicShortcutToggle((opts) => {
       if (holdTalkRef.current.active) return;
-      toggleMicRef.current();
+      const mic = micStateRef.current;
+      const apply = shouldApplyHotkeyToggle({
+        now: Date.now(),
+        guardUntil: hotkeyGuardUntilRef.current,
+        micLive: mic.micEnabled && !mic.micMuted,
+        muteOnly: opts?.muteOnly === true,
+      });
+      if (apply) toggleMicRef.current();
+    });
+  }, [desktop]);
+  useEffect(() => {
+    if (!desktop?.onMicShortcutStatus) return;
+    return desktop.onMicShortcutStatus((error) => {
+      setMuteHotkeyError(error);
+      if (!error) return;
+      // The user is in another app, so the settings error alone is invisible.
+      void desktop
+        .notify("Mute hotkey isn't working", `${error} Use the mic button to mute.`)
+        .catch(() => {});
     });
   }, [desktop]);
   useEffect(() => {
@@ -5282,7 +5307,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       e.preventDefault();
       endHoldTalkRef.current();
     };
-    const onBlur = () => endHoldTalkRef.current();
+    const onBlur = () => {
+      if (!holdTalkRef.current.active) return;
+      hotkeyGuardUntilRef.current = Date.now() + HOLD_INTERRUPT_GUARD_MS;
+      endHoldTalkRef.current();
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -5290,6 +5319,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      // Without these listeners nothing else would end a hold in progress.
+      endHoldTalkRef.current();
     };
   }, [muteHotkey.enabled, muteHotkey.accelerator]);
   useEffect(() => {

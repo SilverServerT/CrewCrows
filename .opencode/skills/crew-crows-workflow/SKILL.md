@@ -28,7 +28,10 @@ Read-first pointers by task:
 - Code channels, shared agents, git bind → §18
 - URL builder / theme CSS → `src/lib/vdo.ts`
 - Media caps → `src/lib/mediaCaps.ts`
-- Connections / whisper → `src/lib/connections.ts`, `src/lib/connectionSecrets.ts`, `src/lib/whisper.ts`
+- Connections → `src/lib/connections.ts`, `src/lib/connectionSecrets.ts`
+- Whisper → `src/lib/cloudWhisper.ts`, `electron/whisperIntake.cjs`, `cloudflare/whisper-worker/`
+- Mute hotkey / hold-to-talk → `src/lib/muteHotkey.ts`, `electron/micShortcut.cjs`
+- Trust boundaries (agents, peers, commands) → `docs/security-audit-2026-12.md`
 - Screenshare hook/UI → `src/hooks/useScreenShare.ts`, `src/components/ScreenShareGuest.tsx`, `ScreenSharePreview.tsx`
 - Agent chat / image-gen hooks → `src/hooks/useAgentChat.ts`, `src/hooks/useChatImageGen.ts`
 - Read-only UI smoke → `scripts/ui-smoke.mjs` (`npm run smoke:ui -- --port <cdp-port>`; required port, URL-redacted)
@@ -55,7 +58,8 @@ Read-first pointers by task:
 - Prove generic with count-only secret scans of `dist/` and the packed `app.asar` (§9).
 - Never print `.env.local` values; scans count occurrences only (§14).
 - Generic verification depends on process env overriding `.env.local` at build time (§14).
-- Cooks (installers/releases) are PAUSED: do not cook until the owner says so (§9).
+- No local installer cooks and no release tags until the owner says so (§9). Releases are
+  built by GitHub Actions from a `v*` tag.
 - No push, tag, or publish in either repo without the owner's explicit word.
 - Never rebuild `dist/` while `electron-builder` is packaging it (mixed assets / secret
   leakage) (§9).
@@ -69,8 +73,11 @@ Read-first pointers by task:
 
 Theme channel:
 
-- `&base64css=` is the ONLY proven theme channel into the cross-origin (OOPIF) VDO iframe
-  (§8).
+- Two proven theme channels reach the cross-origin (OOPIF) VDO iframe: `&base64css=` in the
+  URL, and iframe-API `postMessage({ style })` after join (§8). Video Stack uses both:
+  compact CSS in the URL, the crow artwork via `postMessage`.
+- Video Stack positions cameras with `postMessage({ layout })` keyed by VDO **stream ID**;
+  label keys hide every tile (`docs/camera-stage-and-qa.md`).
 - Session preloads do not reach the OOPIF (§8).
 - `insertCSS` does not reach the OOPIF (§8).
 - Protocol-rewrite (`protocol.handle('https')` + `net.fetch`) broke document loads in rigs
@@ -90,7 +97,8 @@ Theme channel:
 - Never embed font files in the URL (Fredoka data-URI alone is ~22k chars) (§8).
 - Tile labels use `Fredoka, system-ui…` and fall back gracefully (§8).
 
-Placeholders (settled 2026-12-22, `4callers.png` only):
+Placeholders (`4callers.png` only; Grid / Row / Tiles / voice rooms — video Stack uses the
+in-iframe backdrop above):
 
 - Under each camera tile: 96px `slot-1..4.webp` embed as `.holder` backgrounds (~2.3k
   total) (§8).
@@ -177,10 +185,12 @@ Screenshare (§18):
   base64, and caps (plaintext ≤2048, ciphertext ≤8192), returns fixed `null` when
   `safeStorage` is unavailable or on failure, and never logs secrets/ciphertext.
   `contextIsolation`/`sandbox`/`nodeIntegration:false` stay unchanged (§17).
-- This fork ships NO publish feed: no `build.publish`, `UPDATE_RELEASES_URL` is null, updater
-  handlers no-op by design (contract §0).
-- Never point this fork at the upstream releases feed and never bake a token (§9, §14).
-- Do not copy upstream `setupAutoUpdates` feed wiring here; the null-URL guard stays (§3, §9).
+- Updates come from `SilverServerT/CrewCrows` GitHub Releases: `build.publish` and
+  `UPDATE_RELEASES_URL` must keep pointing at the same repo (§9).
+- Never point it at upstream Crew's releases feed and never bake a token (§9, §14).
+- Keep the null-URL guard in `setupAutoUpdates` (§9).
+- A `globalShortcut` grab swallows the key before the focused page sees it: hold it only
+  while the window is unfocused, and collapse key auto-repeat (`electron/micShortcut.cjs`).
 - Screenshots are desktop-only renderer `getDisplayMedia` (Chromium picker = consent) →
   one frame grab (`grabStreamFrame`, 5s frame timeout) → bounded JPEG; no Electron
   `desktopCapturer` IPC exists (removed; enumeration hangs on Linux) (§18).
@@ -191,6 +201,8 @@ Screenshare (§18):
 
 Run in order — do not stop at rung one:
 
+- One command: `npm run verify` (lint, unit, Electron, worker, build); add `--ui` for
+  isolated UI QA and `--sync` for two-peer QA.
 - Unit: `npm test` (Vitest).
 - Lint: `npm run lint` (oxlint).
 - Build: `npm run build` (`tsc -b && vite build`).
@@ -215,7 +227,12 @@ Rules:
 - Commit working states immediately; temp screenshots do not survive (§16 lesson 6).
 - Git engine: `node --test electron/gitRunner.check.cjs` (temp-repo integration) for sync
   changes (§18).
-- Whisper logic is unit-tested with fake fetch/audio (`src/lib/whisper.test.ts`) (§17).
+- Whisper logic: `src/lib/cloudWhisper.test.ts`, `electron/whisperIntake.check.cjs`, worker
+  checks (§17).
+- OS-level input (global shortcuts) needs real key events (XTEST under Xvfb); CDP key events
+  skip the OS grab and will pass on broken code.
+- Visual baselines depend on installed fonts: compare on the owner's machine or CI before
+  refreshing one.
 - Grep-audit for hardcoded endpoints/tokens before any merge-back (contract §6 pattern).
 
 ## 5. Rig discipline (§10)
@@ -225,8 +242,9 @@ Rules:
 - Never the owner's live profile, camera, or mic.
 - Vite dev on port 5199 with generic env (`VITE_VDO_ROOM=` etc. + `--bypass-lock`) (§10).
 - Electron CDP on 9231+ (9231/9234/9236) (§10).
-- Never ports 9226/5173 (owner's live app) (§10).
-- Never reload/restart the live instance (CDP 9226) without checking it is idle / not in a
+- Never the owner's live app: CDP **9321** (current, `scripts/live-app.mjs`), or the older
+  9226/5173 (§10).
+- Never reload/restart the live instance without checking it is idle / not in a
   call (§10).
 - Fake media flags on rigs: `--use-fake-device-for-media-stream` +
   `--use-fake-ui-for-media-stream` (§10).
@@ -246,7 +264,7 @@ Rules:
 - Every `localStorage` key in §3 is compat surface: never rename/remove without a
   migration (§3).
 - Keys include: session, displayName, crews, activeCrew, lastChannel, connections,
-  connections secrets, whisper settings/token, livepreview, agentshare, hotbuild,
+  connections secrets, livepreview, agentshare, hotbuild,
   chatHistory, chatWidth, sidebar/audio/mic/cam/aspect/faceCrop, accent, themeMode
   (full contents in §3 table).
 - `crew.chatHistory.v1` persists last 100/channel; bare legacy keys migrated to
@@ -256,8 +274,7 @@ Rules:
 - Agent-status + live-presence envelopes are ephemeral UI state only: invalid shapes
   dropped silently, cleared on join/leave (§18).
 - Never persist whisper/agent/presence signals via `saveChatHistory` (§17, §18).
-- Whisper token only in `crew.whisper.token.v1`; settings only in
-  `crew.whisper.settings.v1` (§3).
+- Whisper tokens live in main-process config files, never in localStorage (§17).
 - Tokens never in: Connections exports, invites, VDO URLs, envelopes, or log lines (§3,
   §17).
 - `crew.connections.secrets.v1` values: Electron `safeStorage`-sealed record
@@ -343,12 +360,12 @@ Git / agents / code channels (§18):
 
 ## 8. Fork delta (this repo IS the fork)
 
-- Upstream Crew is `~/Projects/crew` on branch `crew-whisper-playback`; this repo is the
+- CrewCrows is the shipping product (`SilverServerT/CrewCrows`). Upstream Crew is `~/Projects/crew` on branch `crew-whisper-playback`; this repo is the
   CrewCrows fork (§3 fork identity).
 - Fork identity here: `app.crewcrows.desktop` / `crew-crows` / `<appData>/crewcrows`,
-  product `CrewCrows`, artifacts `CrewCrows-*`, no publish feed (contract §0).
+  product `CrewCrows`, artifacts `CrewCrows-*`, own releases feed (contract §0).
 - Never port identity/package hunks either way: appId, desktopName, package name,
-  productName, artifact names, userData pin, publish removal, null-URL updater guard stay
+  productName, artifact names, userData pin, and releases feed stay
   divergent (upstream keeps `app.crew.desktop`/`crew`/`<appData>/crew` + feed) (§3).
 - Both apps share `crew://` + `crew1.…` formats; whichever the OS opens still imports
   correctly — last installer wins the scheme, cost is UX confusion only (§5; contract §0).

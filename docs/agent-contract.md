@@ -27,7 +27,7 @@ side:
 | Electron `userData` pin (`electron/main.cjs`) | `<appData>/crew` | `<appData>/crewcrows` |
 | `build.productName` | `Crew Crows` | `CrewCrows` |
 | Artifact names | `Crew-Crows-*` | `CrewCrows-*` |
-| `build.publish` / auto-update feed | GitHub Releases of upstream | **none** — no `build.publish`; `UPDATE_RELEASES_URL` is `null`, the updater setup returns early, and `update:download` / `update:openReleases` never open an upstream releases page (they report failure / no-op) |
+| `build.publish` / auto-update feed | GitHub Releases of upstream | its own GitHub Releases (`SilverServerT/CrewCrows`, via `build.publish` + `UPDATE_RELEASES_URL`); never upstream's |
 | Package `name` | `crew` | `crew-crows` |
 | `build.protocols` scheme | `crew` | `crew` — **unchanged in Phase 0** (see caveat) |
 

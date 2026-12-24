@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld("crewDesktop", {
         opts && typeof opts.accelerator === "string" ? opts.accelerator : "",
     }),
   onMicShortcutToggle: (handler) => on("shortcut:mic-toggle", handler),
+  /** Error text when the hotkey is lost to another app, null once it is back. */
+  onMicShortcutStatus: (handler) => on("shortcut:mic-status", handler),
   openStage: (opts) => ipcRenderer.invoke("stage:open", opts),
   closeStage: () => ipcRenderer.invoke("stage:close"),
   isStageOpen: () => ipcRenderer.invoke("stage:isOpen"),

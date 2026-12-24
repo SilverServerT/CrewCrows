@@ -18,6 +18,22 @@ export type MuteHotkeyStorage = {
   setItem: (key: string, value: string) => void;
 };
 
+/**
+ * After losing focus mid-hold the keys may still be down, and the first
+ * auto-repeat can take over a second to reach the global shortcut.
+ */
+export const HOLD_INTERRUPT_GUARD_MS = 1500;
+
+/** Whether a global hotkey trigger acts. Doubtful ones may mute, never unmute. */
+export function shouldApplyHotkeyToggle(opts: {
+  now: number;
+  guardUntil: number;
+  micLive: boolean;
+  muteOnly: boolean;
+}): boolean {
+  return opts.micLive || !(opts.muteOnly || opts.now < opts.guardUntil);
+}
+
 type KeyboardLike = {
   key: string;
   ctrlKey: boolean;

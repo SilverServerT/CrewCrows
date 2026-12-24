@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MUTE_ACCELERATOR,
+  HOLD_INTERRUPT_GUARD_MS,
   MUTE_HOTKEY_STORAGE_KEY,
   formatAccelerator,
   keyEventToAccelerator,
@@ -8,6 +9,7 @@ import {
   matchesAccelerator,
   normalizeAccelerator,
   sanitizeMuteHotkeySettings,
+  shouldApplyHotkeyToggle,
   saveMuteHotkeySettings,
 } from "./muteHotkey";
 
@@ -79,5 +81,34 @@ describe("muteHotkey settings", () => {
         shiftKey: false,
       }),
     ).toBeNull();
+  });
+});
+
+describe("global toggle after an interrupted hold", () => {
+  const at = (now: number, micLive: boolean, muteOnly = false) =>
+    shouldApplyHotkeyToggle({
+      now,
+      guardUntil: HOLD_INTERRUPT_GUARD_MS,
+      micLive,
+      muteOnly,
+    });
+
+  it("cannot re-open the mic for the longest usual repeat delay", () => {
+    expect(at(701, false)).toBe(false);
+    expect(at(1200, false)).toBe(false);
+  });
+
+  it("still lets a deliberate press mute during the guard", () => {
+    expect(at(100, true)).toBe(true);
+  });
+
+  it("toggles normally once the guard has passed", () => {
+    expect(at(HOLD_INTERRUPT_GUARD_MS, false)).toBe(true);
+    expect(at(HOLD_INTERRUPT_GUARD_MS, true)).toBe(true);
+  });
+
+  it("a mute-only trigger never unmutes", () => {
+    expect(at(9999, false, true)).toBe(false);
+    expect(at(9999, true, true)).toBe(true);
   });
 });
