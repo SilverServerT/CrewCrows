@@ -1033,8 +1033,17 @@ export function parsePresenceCounts(
 }
 
 /**
+ * A live picture in a director reply. Audio-only guests report
+ * `videoVisible: true` with `videoMuted: true`.
+ */
+function hasLiveVideo(detail: object): boolean {
+  const d = detail as { videoVisible?: unknown; videoMuted?: unknown };
+  return d.videoVisible === true && d.videoMuted !== true;
+}
+
+/**
  * Per-group count of streams with a visible video track (director
- * `videoVisible`). Used for the camera cap so audio-only seats don't
+ * `videoVisible`, not `videoMuted`). Used for the camera cap so audio-only seats don't
  * consume camera slots (see mediaCaps). Streams in multiple groups
  * count once per group, like parsePresenceCounts.
  */
@@ -1045,7 +1054,7 @@ export function parsePresenceVideoCounts(
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
     if (isAgentGuestDetail(streamID, detail)) continue;
-    if ((detail as { videoVisible?: unknown }).videoVisible !== true) continue;
+    if (!hasLiveVideo(detail)) continue;
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
     for (const g of groups) {
@@ -1068,7 +1077,7 @@ export function parsePresenceCameraVideoCounts(
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
     if (isAgentGuestDetail(streamID, detail)) continue;
     if (isScreenStreamDetail(streamID, detail)) continue;
-    if ((detail as { videoVisible?: unknown }).videoVisible !== true) continue;
+    if (!hasLiveVideo(detail)) continue;
     const groups = (detail as { group?: unknown }).group;
     if (!Array.isArray(groups)) continue;
     for (const g of groups) {
@@ -1080,7 +1089,7 @@ export function parsePresenceCameraVideoCounts(
 
 /**
  * Per-stream video presence from a getDetails reply: streamID ->
- * `videoVisible === true`. Unlike the per-group counts above this
+ * visible and not video-muted. Unlike the per-group counts above this
  * keeps every stream (group filtering is the caller's job via
  * parsePresenceStreamGroups). Source of truth for remote tile
  * on/off in the `tiles` layout (see src/lib/viewTiles.ts); the self
@@ -1094,7 +1103,7 @@ export function parsePresenceStreamVideo(
   for (const [streamID, detail] of Object.entries(details)) {
     if (streamID === "cib" || !detail || typeof detail !== "object") continue;
     if (isAgentGuestDetail(streamID, detail)) continue;
-    video[streamID] = (detail as { videoVisible?: unknown }).videoVisible === true;
+    video[streamID] = hasLiveVideo(detail);
   }
   return video;
 }

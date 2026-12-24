@@ -920,3 +920,22 @@ describe("ending work and closed agents", () => {
     expect(count(source, "useEffect(() => () => sweepWhenLeft(inCrewRef), []);")).toBe(1);
   });
 });
+
+describe("stage call safety", () => {
+  const between = (start: string, end: string) => {
+    const code = flat(raw);
+    const from = code.indexOf(flat(start));
+    const to = code.indexOf(flat(end), from);
+    expect(from).toBeGreaterThan(-1);
+    expect(to).toBeGreaterThan(from);
+    return code.slice(from, to);
+  };
+  const micWrites = /setMic|applyMicMuted|enableMicForTalk|micEnabled=|micMuted=/;
+
+  it("a refused camera and late camera counts leave the mic alone", () => {
+    expect(between("const toggleCam = () =>", "const renameName")).not.toMatch(micWrites);
+    expect(
+      between("capNoticeArmedForRef.current !== channel.id", "const stopUnprotectedMicRef"),
+    ).not.toMatch(micWrites);
+  });
+});

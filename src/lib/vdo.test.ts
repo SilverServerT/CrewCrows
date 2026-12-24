@@ -1279,6 +1279,22 @@ describe("peer-feature and URL-budget hardening", () => {
   });
 });
 
+describe("audio-only guests are not cameras", () => {
+  // VDO.Ninja's director reports audio-only guests as visible with video muted.
+  const details = {
+    a: { group: ["general"], label: "A", videoVisible: true, videoMuted: true },
+    b: { group: ["general"], label: "B", videoVisible: true, videoMuted: false },
+    c: { group: ["general"], label: "C", videoVisible: true },
+    d: { group: ["general"], label: "D", videoVisible: false, videoMuted: false },
+  };
+
+  it("leaves them out of every camera count and tile flag", () => {
+    expect(parsePresenceVideoCounts(details)).toEqual({ general: 2 });
+    expect(parsePresenceCameraVideoCounts(details)).toEqual({ general: 2 });
+    expect(parsePresenceStreamVideo(details)).toEqual({ a: false, b: true, c: true, d: false });
+  });
+});
+
 describe("createVdoBridgeForTransport (pop-out stage path)", () => {
   it("sends current-API mic/volume/camera/close commands", () => {
     const sent: Record<string, unknown>[] = [];
