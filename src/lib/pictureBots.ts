@@ -80,6 +80,13 @@ export function pictureConnections(
   ];
 }
 
+/** The model a picture request would really use ("" for ComfyUI's own). */
+export function effectivePictureModel(conn: ConnectionEntry): string {
+  const model = conn.model?.trim();
+  if (model || conn.templateId === "comfyui-image") return model ?? "";
+  return templateById(conn.templateId ?? "")?.defaultModel ?? "";
+}
+
 /** The list with one picture bot's model changed; null when refused. */
 export function setPictureModel(
   connections: ConnectionEntry[],

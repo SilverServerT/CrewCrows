@@ -203,3 +203,28 @@ describe("the card on other app versions", () => {
     expect(loadChatHistory("c:g", storage)[0]?.aiImage).toEqual(aiImage);
   });
 });
+
+describe("no request before yes", () => {
+  it("holds the request until the question is answered", async () => {
+    const generate = vi.fn(async () => ({ ok: true }));
+    let answer: (ok: boolean) => void = () => {};
+    const work = createAgentWork();
+    const queue = createJobQueue();
+    startImageMention(LOCAL_LINEAGE, parse("@gemini-free-img a crow"), {
+      selfName: "Me",
+      channelId: "general",
+      consent: () => new Promise((r) => (answer = r)),
+      generate,
+      queueFor: () => queue,
+      setModel: () => {},
+      work,
+      notice: () => {},
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(generate).not.toHaveBeenCalled();
+    answer(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(generate).not.toHaveBeenCalled();
+    expect(work.snapshot().running).toBeNull();
+  });
+});

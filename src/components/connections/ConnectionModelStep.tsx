@@ -1,3 +1,10 @@
+import { useState } from "react";
+import {
+  clearPictureConsent,
+  hasPictureConsent,
+  needsPictureConsent,
+  pictureCost,
+} from "../../lib/pictureCost";
 import { templateById } from "../../lib/connectionTemplates";
 import { hasPictureTwin, offersPictureModel } from "../../lib/pictureBots";
 import type { ConnectionFormController } from "./useConnectionForm";
@@ -10,13 +17,51 @@ type Props = {
 const PICTURE_MODEL_ID = /image|flux|stable-diffusion|dreamshaper|lucid|phoenix/i;
 
 /** Turns on this connection's picture bot and picks its model. */
+/** What a picture costs here, and the way to be asked again. */
+function PictureCostNote({
+  templateId,
+  model,
+  connectionId,
+}: {
+  templateId: string;
+  model: string;
+  connectionId: string | null;
+}) {
+  const [, setCleared] = useState(0);
+  const cost = pictureCost(templateId, model);
+  const remembered =
+    connectionId !== null &&
+    needsPictureConsent(cost) &&
+    hasPictureConsent(connectionId, model);
+  return (
+    <>
+      <p className="connections__note">Pictures: {cost.label}.</p>
+      {remembered ? (
+        <label className="audio-filter">
+          <input
+            type="checkbox"
+            checked
+            onChange={() => {
+              clearPictureConsent(connectionId);
+              setCleared((n) => n + 1);
+            }}
+          />
+          <span>Always OK for this bot (untick to be asked again)</span>
+        </label>
+      ) : null}
+    </>
+  );
+}
+
 function PictureModelFields({
   templateId,
   url,
   fetched,
   imageModel,
   onChange,
+  connectionId,
 }: {
+  connectionId: string | null;
   templateId: string;
   url: string;
   fetched: string[];
@@ -62,10 +107,21 @@ function PictureModelFields({
           />
           <datalist id="connection-picture-models">
             {suggestions.map((m) => (
-              <option key={m} value={m} />
+              <option
+                key={m}
+                value={m}
+                label={pictureCost(templateId, m).label}
+              />
             ))}
           </datalist>
         </label>
+      ) : null}
+      {imageModel !== "" ? (
+        <PictureCostNote
+          templateId={templateId}
+          model={imageModel}
+          connectionId={connectionId}
+        />
       ) : null}
     </>
   );
@@ -86,6 +142,7 @@ export function ConnectionModelStep({ controller }: Props) {
     url,
     imageModel,
     setImageModel,
+    editingId,
   } = controller;
 
   return (
@@ -148,6 +205,13 @@ export function ConnectionModelStep({ controller }: Props) {
             spellCheck={false}
           />
         </label>
+        {template.kind === "image" ? (
+          <PictureCostNote
+            templateId={template.id}
+            model={model || template.defaultModel || ""}
+            connectionId={editingId}
+          />
+        ) : null}
         <datalist id="connection-models">
           {fetchedModels.slice(0, 200).map((m) => (
             <option key={m} value={m} />
@@ -199,6 +263,7 @@ export function ConnectionModelStep({ controller }: Props) {
             fetched={fetchedModels}
             imageModel={imageModel}
             onChange={setImageModel}
+            connectionId={editingId}
           />
         ) : null}
       </div>

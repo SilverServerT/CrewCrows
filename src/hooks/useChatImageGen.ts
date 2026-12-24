@@ -7,7 +7,7 @@ import {
   type ConnectionEntry,
 } from "../lib/connections";
 import { templateById } from "../lib/connectionTemplates";
-import { pictureConnections } from "../lib/pictureBots";
+import { effectivePictureModel, pictureConnections } from "../lib/pictureBots";
 import { prepareLocalGpuFor } from "../lib/localGpu";
 import { dataUrlToChatImage } from "../lib/image";
 import {
@@ -104,6 +104,8 @@ export function useChatImageGen(sendChatImage: SendChatImage) {
       connectionId?: string,
       // Ended agent work: nothing is requested or posted any more.
       signal?: AbortSignal,
+      // The model the owner was asked about; a change since then stops it.
+      approvedModel?: string,
     ): Promise<{ ok: boolean; error?: string }> => {
       const all = loadConnections();
       const pictures = pictureConnections(all);
@@ -136,6 +138,12 @@ export function useChatImageGen(sendChatImage: SendChatImage) {
           error:
             "That image connection has no API key saved — edit it in Settings → Connections.",
         };
+      }
+      if (
+        approvedModel !== undefined &&
+        approvedModel !== effectivePictureModel(conn)
+      ) {
+        return { ok: false, error: "The picture model changed. Ask again." };
       }
       const isCloudflare = conn.templateId === "cloudflare-image";
       const isComfy = conn.templateId === "comfyui-image";

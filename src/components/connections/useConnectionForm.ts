@@ -1,3 +1,4 @@
+import { clearPictureConsent } from "../../lib/pictureCost";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   addConnection,
@@ -594,6 +595,7 @@ export function useConnectionForm() {
   }
 
   function deleteConnection(conn: ConnectionEntry) {
+    clearPictureConsent(conn.id);
     deleteSecret(conn.id);
     if (isClaudeCode(conn)) forgetClaudeCodeFolder(conn.id);
     persist(removeConnection(connections, conn.id));

@@ -11,7 +11,7 @@ import type { createJobQueue } from "./agentJobLimits";
 import { agentDisplayName, buildCrewAgentJob, newAgentJobId } from "./agentJobs";
 import type { createAgentWork } from "./agentWork";
 import type { ConnectionEntry } from "./connections";
-import { pictureConnections } from "./pictureBots";
+import { effectivePictureModel, pictureConnections } from "./pictureBots";
 
 export type ImageMention =
   | { kind: "picture"; conn: ConnectionEntry; handle: string; prompt: string }
@@ -94,12 +94,17 @@ export type ImageMentionDeps = {
   /** The room that asked. */
   channelId: string;
   /** Whether this picture may be made now; `signal` closes an open question. */
-  consent: (conn: ConnectionEntry, signal: AbortSignal) => Promise<boolean>;
+  consent: (
+    conn: ConnectionEntry,
+    handle: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   /** Makes the picture and posts it in the room that asked. */
   generate: (
     prompt: string,
     connectionId: string,
     signal: AbortSignal,
+    approvedModel: string,
   ) => Promise<{ ok: boolean; error?: string }>;
   queueFor: (conn: ConnectionEntry) => ReturnType<typeof createJobQueue>;
   setModel: (connectionId: string, handle: string, model: string) => void;
@@ -145,9 +150,11 @@ export function startImageMention(
     onDropped: () => {},
     onEnded: () => {},
   });
+  // What the question names is what gets made.
+  const model = effectivePictureModel(conn);
   void (async () => {
     const agreed = await abortable(
-      deps.consent(conn, work.signal),
+      deps.consent(conn, mention.handle, work.signal),
       work.signal,
     ).catch(() => false);
     if (!agreed) return work.done();
@@ -156,7 +163,7 @@ export function startImageMention(
       if (!work.start()) return;
       try {
         const result = await abortable(
-          deps.generate(job.prompt, conn.id, work.signal),
+          deps.generate(job.prompt, conn.id, work.signal, model),
           work.signal,
         );
         if (!result.ok && !work.signal.aborted) {

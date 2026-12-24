@@ -9,6 +9,8 @@ type Props = {
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** The confirm button destroys nothing, so it is not red. */
+  safe?: boolean;
   /** A second, harmless way to go on, for example "Keep it running". */
   alternative?: { label: string; onChoose: () => void };
 };
@@ -24,6 +26,7 @@ export function ConfirmModal({
   onConfirm,
   onCancel,
   alternative,
+  safe = false,
 }: Props) {
   const popupRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -93,7 +96,7 @@ export function ConfirmModal({
             ) : null}
             <button
               type="button"
-              className="btn btn--danger"
+              className={`btn ${safe ? "btn--primary" : "btn--danger"}`}
               onClick={onConfirm}
             >
               {confirmLabel}

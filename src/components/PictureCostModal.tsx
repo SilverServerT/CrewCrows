@@ -24,6 +24,7 @@ export function PictureCostModal({ botName, model, cost, onConfirm, onCancel }: 
     <ConfirmModal
       title="Make this picture?"
       confirmLabel="Make it"
+      safe
       onConfirm={() => onConfirm(alwaysOk.current)}
       onCancel={onCancel}
     >

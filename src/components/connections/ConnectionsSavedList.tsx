@@ -1,6 +1,7 @@
 import type { Crew } from "../../lib/crews";
 import { agentHandleFor, agentKindWord } from "../../lib/agentHandles";
-import { pictureTwin } from "../../lib/pictureBots";
+import { pictureCost } from "../../lib/pictureCost";
+import { effectivePictureModel, pictureTwin } from "../../lib/pictureBots";
 import {
   connectionScheme,
   connectionToBridgeJson,
@@ -87,12 +88,16 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                     <span className="connections__binding">
                       @{agentHandleFor(conn, connections)} ·{" "}
                       {agentKindWord(conn)}
+                      {conn.kind === "image"
+                        ? ` · ${pictureCost(conn.templateId, effectivePictureModel(conn)).label}`
+                        : ""}
                     </span>
                   ) : null}
                   {pictureTwin(conn) ? (
                     <span className="connections__binding">
                       @{agentHandleFor(pictureTwin(conn)!, connections)} ·
-                      pictures · {conn.imageModel}
+                      pictures · {conn.imageModel} ·{" "}
+                      {pictureCost(pictureTwin(conn)!.templateId, conn.imageModel!).label}
                     </span>
                   ) : null}
                 </div>

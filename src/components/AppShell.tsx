@@ -1,6 +1,10 @@
 import { agentWork } from "../lib/agentWork";
 import { parseImageMention, startImageMention } from "../lib/imageMention";
+import { agentHandleFor } from "../lib/agentHandles";
+import { pictureCost } from "../lib/pictureCost";
+import { usePictureQuestions } from "../hooks/usePictureQuestions";
 import {
+  effectivePictureModel,
   pictureConnections,
   pictureQueue,
   setPictureModel,
@@ -1423,6 +1427,28 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
+  const { ask: askPicture, dialog: pictureDialog } = usePictureQuestions();
+  // The AI image button asks the same question before a paid picture.
+  const generateAskedImage = useCallback(
+    async (prompt: string, connectionId?: string) => {
+      const all = loadConnections();
+      const list = pictureConnections(all);
+      const conn = connectionId
+        ? list.find((c) => c.id === connectionId)
+        : list.find(isImageConnectionReady);
+      if (!conn) return generateChatImage(prompt, connectionId);
+      if (!(await askPicture(conn, agentHandleFor(conn, all)))) {
+        return { ok: false, error: "No picture was made." };
+      }
+      return generateChatImage(
+        prompt,
+        conn.id,
+        undefined,
+        effectivePictureModel(conn),
+      );
+    },
+    [generateChatImage, askPicture],
+  );
   const sendChat = useCallback(
     (text: string) => {
       const trimmed = text.trim();
@@ -1467,14 +1493,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const taken = startImageMention(LOCAL_LINEAGE, picture, {
         selfName: from,
         channelId: channel.id,
-        // Until there is a question to ask, only free pictures run from chat.
-        consent: async (conn) => {
-          if (conn.templateId === "comfyui-image") return true;
-          setMediaNotice(
-            "A picture that may cost money can't be asked for from chat yet. Use the Generate an AI image button.",
-          );
-          return false;
-        },
+        consent: (conn, handle, signal) =>
+          askPicture(conn, handle, signal),
         generate: generateChatImage,
         // A local GPU is shared with the text bots, so those wait for it.
         queueFor: (conn) =>
@@ -1508,6 +1528,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       agentQueueRef,
       sharedAgentsRef,
       refreshConnections,
+      askPicture,
     ],
   );
 
@@ -3311,6 +3332,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         screenSession={screenSession}
         onStopped={resetScreenShare}
       />
+      {pictureDialog}
       {updateInfo ? (
         <div className="update-banner" role="status">
           <span>
@@ -3532,7 +3554,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             onChatWidthCommit={handleChatWidthCommit}
             onSend={sendChat}
             onSendImage={sendChatImage}
-            onGenerateImage={desktop ? generateChatImage : undefined}
+            onGenerateImage={desktop ? generateAskedImage : undefined}
             onWarmImageConnections={desktop ? warmImageConnection : undefined}
             onSpeakMessage={desktop ? speakMessage : undefined}
             speakingMessageId={speakingMessageId}
@@ -3542,7 +3564,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 ? () =>
                     pictureConnections(loadConnections())
                     .filter(isImageConnectionReady)
-                    .map((c) => ({ id: c.id, name: c.name }))
+                    .map((c) => ({
+                      id: c.id,
+                      name: `${c.name} · ${pictureCost(c.templateId, effectivePictureModel(c)).label}`,
+                    }))
                 : undefined
             }
             time24h={time24h}
