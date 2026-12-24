@@ -219,6 +219,9 @@ test("runs with fixed arguments, a clean environment and the prompt on stdin", o
   assert.equal(after("--output-format"), "json");
   assert.equal(after("--model"), "sonnet");
   assert.match(after("--append-system-prompt"), /Crew chat/);
+  assert.match(after("--append-system-prompt"), /cannot make or post pictures/);
+  assert.match(after("--append-system-prompt"), /"Generate an AI image"/);
+  assert.ok(after("--append-system-prompt").length < 900);
   const settings = JSON.parse(after("--settings"));
   assert.equal(settings.disableAllHooks, true);
   for (const file of [".env*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", ".npmrc", ".netrc", "credentials*.json", ".git/config", "*.p12", "*.keystore"]) {

@@ -16,7 +16,15 @@ export type AgentIdentityInput = {
 
 export type ComposeAgentSystemPromptInput = AgentIdentityInput & {
   extra?: string;
+  /** False only for a program whose own fixed prompt says the same. */
+  chatRules?: boolean;
 };
+
+/** What every chat agent must know about itself. Keep it short. */
+export const CHAT_AGENT_RULES =
+  "You cannot make or post pictures: never claim you did and never write picture links. " +
+  'If asked for one, say so in one sentence and point to the "Generate an AI image" button in the chat. ' +
+  "Reply only in your answer; never act in the Crew app any other way, except with Crew tools offered to you.";
 
 function stripControlChars(value: string): string {
   let out = "";
@@ -68,9 +76,9 @@ export function buildAgentIdentityPrompt(
 }
 
 /**
- * Compose an optional system prompt: identity (when a name or crew is
- * provided) plus optional extra system text, separated by a blank line.
- * Returns undefined when neither is present.
+ * Compose a chat agent's system prompt: identity (when a name or crew is
+ * provided), the chat rules and optional extra text, separated by blank lines.
+ * Returns undefined only when all three are absent.
  */
 export function composeAgentSystemPrompt(
   input: ComposeAgentSystemPromptInput = {},
@@ -79,6 +87,7 @@ export function composeAgentSystemPrompt(
   if (hasIdentity(input ?? {})) {
     parts.push(buildAgentIdentityPrompt(input ?? {}));
   }
+  if (input?.chatRules !== false) parts.push(CHAT_AGENT_RULES);
   const extra = typeof input?.extra === "string" ? input.extra.trim() : "";
   if (extra) parts.push(extra);
   return parts.length > 0 ? parts.join("\n\n") : undefined;

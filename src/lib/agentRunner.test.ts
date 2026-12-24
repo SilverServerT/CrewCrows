@@ -7,6 +7,7 @@ import {
   runAgentJobForConnection,
   type AgentToolset,
 } from "./agentRunner";
+import { CHAT_AGENT_RULES } from "./agentIdentity";
 import { templateById, type ConnectionTemplate } from "./connectionTemplates";
 import type { ConnectionEntry } from "./connections";
 import { clearOpenCodeSessionCache } from "./opencodeExec";
@@ -157,7 +158,7 @@ describe("runAgentJobForConnection: OpenAI-compatible", () => {
     expect(calls[0]?.credentials).toBe("omit");
     expect(JSON.parse(String(calls[0]?.body))).toEqual({
       model: "gpt-4o-mini",
-      messages: [{ role: "user", content: "say hi" }],
+      messages: [{ role: "system", content: CHAT_AGENT_RULES }, { role: "user", content: "say hi" }],
       stream: false,
     });
   });
@@ -415,6 +416,7 @@ describe("runAgentJobForConnection: Anthropic", () => {
     expect(JSON.parse(String(calls[0]?.body))).toEqual({
       model: "claude-3-5-sonnet",
       max_tokens: 2048,
+      system: CHAT_AGENT_RULES,
       messages: [{ role: "user", content: "say hi" }],
     });
   });
@@ -480,7 +482,7 @@ describe("runAgentJobForConnection: legacy Ollama", () => {
       model: "qwen3:8b",
       stream: false,
       think: false,
-      messages: [{ role: "user", content: "hello?" }],
+      messages: [{ role: "system", content: CHAT_AGENT_RULES }, { role: "user", content: "hello?" }],
     });
   });
 
@@ -948,7 +950,7 @@ describe("runAgentJobForConnection: MCP tool-use loop (OpenAI-compatible)", () =
     expect(text).toBe("plain");
     expect(JSON.parse(String(calls[0]?.body))).toEqual({
       model: "m",
-      messages: [{ role: "user", content: "hi" }],
+      messages: [{ role: "system", content: CHAT_AGENT_RULES }, { role: "user", content: "hi" }],
       stream: false,
     });
   });
@@ -1102,7 +1104,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
       model: "qwen3:8b",
       stream: false,
       think: false,
-      messages: [{ role: "user", content: "hi" }],
+      messages: [{ role: "system", content: CHAT_AGENT_RULES }, { role: "user", content: "hi" }],
     });
   });
 
@@ -1457,6 +1459,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
 describe("runAgentJobForConnection: agent identity prompt", () => {
   const identity =
     'You are a Crow named Crowly and are part of the Crow Crew "Night Watch".';
+  const prompt = `${identity}\n\n${CHAT_AGENT_RULES}`;
 
   it("sends identity as a single system message for OpenAI-compatible, with optional tools", async () => {
     const { fetchFn, calls } = makeFetch(() =>
@@ -1483,7 +1486,7 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
       messages: Array<Record<string, unknown>>;
     };
     expect(body.messages).toEqual([
-      { role: "system", content: identity },
+      { role: "system", content: prompt },
       { role: "user", content: "say hi" },
     ]);
 
@@ -1547,7 +1550,7 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
         messages: Array<Record<string, unknown>>;
       };
       expect(body.messages).toEqual([
-        { role: "system", content: identity },
+        { role: "system", content: prompt },
         { role: "user", content: "hello" },
       ]);
     }
@@ -1577,7 +1580,7 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
       system?: string;
       messages: Array<Record<string, unknown>>;
     };
-    expect(body.system).toBe(identity);
+    expect(body.system).toBe(prompt);
     expect(body.messages).toEqual([{ role: "user", content: "say hi" }]);
 
     const toolsFetch = makeFetch(() =>
@@ -1726,7 +1729,7 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
     expect(text).toBe("identity answer");
     const promptCall = calls.find((c) => c.url.endsWith("/prompt"));
     expect(JSON.parse(String(promptCall?.body))).toEqual({
-      text: `${identity}\n\nhello opencode`,
+      text: `${prompt}\n\nhello opencode`,
     });
   });
 });

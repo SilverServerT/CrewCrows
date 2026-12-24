@@ -4,6 +4,7 @@ import {
   AGENT_IDENTITY_NAME_MAX_LENGTH,
   buildAgentIdentityPrompt,
   composeAgentSystemPrompt,
+  CHAT_AGENT_RULES,
 } from "./agentIdentity";
 
 describe("buildAgentIdentityPrompt", () => {
@@ -51,36 +52,41 @@ describe("buildAgentIdentityPrompt", () => {
 });
 
 describe("composeAgentSystemPrompt", () => {
-  it("returns undefined when there is neither identity nor extra", () => {
-    expect(composeAgentSystemPrompt({})).toBeUndefined();
+  const identity =
+    'You are a Crow named Crowly and are part of the Crow Crew "Night Watch".';
+
+  it("tells every chat agent it cannot make pictures, in few words", () => {
+    expect(CHAT_AGENT_RULES).toContain("cannot make or post pictures");
+    expect(CHAT_AGENT_RULES).toContain("never claim you did");
+    expect(CHAT_AGENT_RULES).toContain("never write picture links");
+    expect(CHAT_AGENT_RULES).toContain("one sentence");
+    expect(CHAT_AGENT_RULES).toContain('"Generate an AI image"');
+    expect(CHAT_AGENT_RULES).toContain("only in your answer");
+    expect(CHAT_AGENT_RULES.length).toBeLessThan(420);
+    expect(composeAgentSystemPrompt({})).toBe(CHAT_AGENT_RULES);
     expect(
       composeAgentSystemPrompt({ agentName: "  ", crewName: "  ", extra: "  " }),
-    ).toBeUndefined();
+    ).toBe(CHAT_AGENT_RULES);
   });
 
-  it("returns only identity when no extra is provided", () => {
-    expect(
-      composeAgentSystemPrompt({ agentName: "Crowly", crewName: "Night Watch" }),
-    ).toBe(
-      'You are a Crow named Crowly and are part of the Crow Crew "Night Watch".',
-    );
-  });
-
-  it("returns only trimmed extra when no identity is present", () => {
-    expect(composeAgentSystemPrompt({ extra: "  Be concise.  " })).toBe(
-      "Be concise.",
-    );
-  });
-
-  it("joins identity and extra with a blank line", () => {
+  it("joins identity, rules and extra with a blank line", () => {
     expect(
       composeAgentSystemPrompt({
         agentName: "Crowly",
         crewName: "Night Watch",
-        extra: "Use tools when helpful.",
+        extra: "  Use tools when helpful.  ",
       }),
-    ).toBe(
-      'You are a Crow named Crowly and are part of the Crow Crew "Night Watch".\n\nUse tools when helpful.',
-    );
+    ).toBe(`${identity}\n\n${CHAT_AGENT_RULES}\n\nUse tools when helpful.`);
+  });
+
+  it("leaves the rules out for a program that carries its own", () => {
+    expect(
+      composeAgentSystemPrompt({
+        agentName: "Crowly",
+        crewName: "Night Watch",
+        chatRules: false,
+      }),
+    ).toBe(identity);
+    expect(composeAgentSystemPrompt({ chatRules: false })).toBeUndefined();
   });
 });

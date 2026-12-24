@@ -886,6 +886,8 @@ export async function runAgentJobForConnection(
       const identityPrompt = composeAgentSystemPrompt({
         agentName: input.agentName,
         crewName: input.crewName,
+        // electron/claudeCodeRules.cjs says it in its own prompt.
+        chatRules: false,
       });
       return runClaudeCodeJob(
         {

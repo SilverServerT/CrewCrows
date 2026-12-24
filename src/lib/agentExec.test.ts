@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CHAT_AGENT_RULES } from "./agentIdentity";
 import { AgentExecError, runAgentJob } from "./agentExec";
 
 describe("runAgentJob", () => {
@@ -103,7 +104,7 @@ describe("runAgentJob", () => {
 });
 
 describe("runAgentJob identity", () => {
-  it("includes the identity system message only when a name or crew is provided", async () => {
+  it("always sends the chat rules, with the identity when a name or crew is provided", async () => {
     const withIdentity = async (input: {
       agentName?: string;
       crewName?: string;
@@ -136,7 +137,10 @@ describe("runAgentJob identity", () => {
       model: "qwen3",
       stream: false,
       think: false,
-      messages: [{ role: "user", content: "hello" }],
+      messages: [
+        { role: "system", content: CHAT_AGENT_RULES },
+        { role: "user", content: "hello" },
+      ],
     });
 
     const identified = await withIdentity({
@@ -146,8 +150,7 @@ describe("runAgentJob identity", () => {
     expect(identified?.messages).toEqual([
       {
         role: "system",
-        content:
-          'You are a Crow named Crowly and are part of the Crow Crew "Night Watch".',
+        content: `You are a Crow named Crowly and are part of the Crow Crew "Night Watch".\n\n${CHAT_AGENT_RULES}`,
       },
       { role: "user", content: "hello" },
     ]);
