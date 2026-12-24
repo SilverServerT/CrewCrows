@@ -50,4 +50,92 @@ export default [
       };
     },
   },
+  {
+    id: "sidebar-header-scenes",
+    title: "The picture behind the crew name follows the clock",
+    async run(ctx) {
+      const checks = [];
+      const times = [
+        ["dawn", "2026-12-07T06:00:00", "dark"],
+        ["sunrise", "2026-12-07T08:00:00", "dark"],
+        ["day", "2026-12-07T12:00:00", "light"],
+        ["evening", "2026-12-07T19:00:00", "dark"],
+        ["night", "2026-12-07T23:30:00", "light"],
+        ["christmas", "2026-12-25T20:00:00", "dark"],
+      ];
+      for (const [scene, time, theme] of times) {
+        const { identifier } = await ctx.cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+          source: `(() => {
+            const Real = Date;
+            const shift = new Real(${JSON.stringify(time)}).getTime() - Real.now();
+            window.Date = class extends Real {
+              constructor(...args) { super(...(args.length ? args : [Real.now() + shift])); }
+              static now() { return Real.now() + shift; }
+            };
+          })()`,
+        });
+        try {
+          await ctx.seed(
+            { ...seedState({ layout: "stack", lastChannel: "general" }), "crew.themeMode.v1": theme },
+            { width: 1440, height: 900 },
+          );
+          await ctx.waitFor(`document.querySelector(".sidebar__scene")?.naturalWidth > 0`, 4000);
+          const m = await ctx.evaluate(`(() => {
+            const header = document.querySelector(".sidebar__header");
+            const box = header.getBoundingClientRect();
+            const side = document.querySelector(".sidebar").getBoundingClientRect();
+            const image = header.querySelector(".sidebar__scene");
+            return {
+              scene: header.dataset.scene,
+              src: image.src.split("/").pop(),
+              loaded: image.naturalWidth,
+              fills: Math.abs(box.left - side.left) <= 1 && box.top === side.top && side.right - box.right <= 2,
+              overflow: header.scrollWidth - header.clientWidth,
+            };
+          })()`);
+          checks.push(
+            assert(
+              m.scene === scene && m.src.startsWith(scene) && m.loaded === 840 && m.fills && m.overflow <= 0,
+              `${time.slice(11, 16)} shows ${scene} across the top of the sidebar`,
+              m,
+            ),
+          );
+          await ctx.artifact(`sidebar-header-${scene}`, ".sidebar");
+        } finally {
+          await ctx.cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+        }
+      }
+      const seed = seedState({ layout: "stack", lastChannel: "general" });
+      const crews = JSON.parse(seed["crew.crews.v1"]);
+      const name = "The Extraordinary Midnight Crows";
+      await ctx.seed(
+        { ...seed, "crew.crews.v1": JSON.stringify(crews.map((c, i) => (i ? c : { ...c, name }))) },
+        { width: 1440, height: 900 },
+      );
+      await ctx.click('[aria-label="Change display name"]');
+      await ctx.waitForSelector(".sidebar .name-edit input", 2000);
+      const long = await ctx.evaluate(`(() => {
+        const header = document.querySelector(".sidebar__header");
+        const box = header.getBoundingClientRect();
+        const button = header.querySelector('[aria-label="Collapse sidebar"]').getBoundingClientRect();
+        const brand = header.querySelector(".sidebar__brand");
+        return {
+          name: brand.textContent,
+          overflow: header.scrollWidth - header.clientWidth,
+          nameFits: brand.scrollWidth <= brand.clientWidth,
+          buttonInside: button.right <= box.right && button.top >= box.top,
+          scrolled: header.scrollLeft,
+        };
+      })()`);
+      checks.push(
+        assert(
+          long.name === name && long.overflow <= 0 && long.nameFits && long.buttonInside && long.scrolled === 0,
+          "a long crew name keeps the header and its button in place while editing your name",
+          long,
+        ),
+      );
+      await ctx.artifact("sidebar-header-long-name", ".sidebar");
+      return { checks };
+    },
+  },
 ];

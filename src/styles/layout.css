@@ -18,9 +18,77 @@
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
 }
 
+/* The pictures are dark in every theme, so the text on them stays light. */
 .sidebar__header {
-  padding: 0.35rem 0.5rem 0.75rem;
+  --text: #f4f1ea;
+  --text-dim: #ddd8cc;
+  --accent-text: #a9e4cb;
+  --bg-hover: rgba(255, 255, 255, 0.16);
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.35rem;
+  min-height: 140px;
+  /* Fill the sidebar's padding; the text keeps its place. */
+  margin: -0.9rem -0.9rem 0;
+  padding: 1.25rem 1.4rem 0.75rem;
+  overflow: clip;
   border-bottom: 1px solid var(--line);
+  color: var(--text);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+
+/* Version and collapse button sit in the top corner, clear of the crows.
+   The crew name flows around them, so a long name keeps its full width. */
+.sidebar__header .sidebar__header-row {
+  display: block;
+}
+
+.sidebar__header .sidebar__header-row::before {
+  content: "";
+  float: right;
+  width: 84px;
+  height: 24px;
+}
+
+.sidebar__header .sidebar__brand {
+  overflow-wrap: break-word;
+}
+
+.sidebar__header .sidebar__version {
+  position: absolute;
+  top: 0.55rem;
+  right: 3.4rem;
+  line-height: 32px;
+}
+
+.sidebar__header-row > .rail-btn {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.8rem;
+}
+
+.sidebar__scene {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right 60%;
+}
+
+.sidebar__header::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(14, 16, 14, 0.62), rgba(14, 16, 14, 0.12) 75%),
+    linear-gradient(0deg, rgba(14, 16, 14, 0.45), transparent 45%);
 }
 
 .sidebar__header-row {
