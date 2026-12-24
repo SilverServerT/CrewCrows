@@ -27,8 +27,8 @@ describe("connection template catalog", () => {
     }
   });
 
-  it("covers the catalog (23 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(23);
+  it("covers the catalog (24 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(24);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");
@@ -132,6 +132,8 @@ describe("connection template catalog", () => {
       "nvidia/nemotron-3.5-lightning-30b-a3b",
     );
     expect(templateById("nvidia")?.freeNote).toBeTruthy();
+    // The model list answers without a key, so Test alone proves nothing.
+    expect(templateById("nvidia")?.hint).toContain("Test can't check the key");
     expect(templateById("cloudflare-ai")).toMatchObject({
       auth: { type: "bearer" },
       exec: "openai-compat",
