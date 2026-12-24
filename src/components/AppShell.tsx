@@ -42,6 +42,7 @@ import { useCloudWhisper } from "../hooks/useCloudWhisper";
 import { useHotBuildActions } from "../hooks/useHotBuildActions";
 import { useHotSessions } from "../hooks/useHotSessions";
 import { useOwnHotBuild } from "../hooks/useOwnHotBuild";
+import { useProjectRepo } from "../hooks/useProjectRepo";
 import { usePeerHotBuilds } from "../hooks/usePeerHotBuilds";
 import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
@@ -59,8 +60,6 @@ import {
 import {
   getDesktop,
   type CrewUpdateInfo,
-  type ProjectBranch,
-  type ProjectStatus,
   type WhisperIntakeJob,
 } from "../lib/desktop";
 import { loadTime24h, saveTime24h } from "../lib/timeFormat";
@@ -937,146 +936,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }, [tileSlots]);
   const [watchSharedScreen, setWatchSharedScreen] = useState(false);
 
-  // Bound local repo (desktop only, read-only P1): main process holds
-  // the path; renderer sees display status. Bound HEAD wins over the
-  // manual head label in presence announcements.
-  const [projectStatusState, setProjectStatusState] = useState<{
-    channelId: string;
-    status: ProjectStatus | null;
-  } | null>(null);
-  const activeProjectChannelId = channel?.id ?? "";
-  const projectStatus =
-    projectStatusState && projectStatusState.channelId === activeProjectChannelId
-      ? projectStatusState.status
-      : null;
-  const [projectBranches, setProjectBranches] = useState<
-    ProjectBranch[] | null
-  >(null);
-  const [switchingBranch, setSwitchingBranch] = useState<string | null>(null);
-  const projectStatusRef = useRef<ProjectStatus | null>(null);
-  useEffect(() => {
-    projectStatusRef.current = projectStatus;
-  }, [projectStatus]);
-
-  const refreshProjectStatus = useCallback(() => {
-    if (!desktop) return;
-    const channelId = channel?.id ?? "";
-    if (!channelId) return;
-    void desktop
-      .getProjectStatus(crew.id, channelId)
-      .then((result) => {
-        if (result.ok) {
-          setProjectStatusState({ channelId, status: result.status });
-        } else setMediaNotice(result.error);
-      })
-      .catch(() => setMediaNotice("Couldn't read the bound repo."));
-  }, [crew.id, channel?.id, desktop]);
-
-  useEffect(() => {
-    if (!desktop || channel?.mode !== "code") return;
-    refreshProjectStatus();
-  }, [desktop, channel?.id, channel?.mode, refreshProjectStatus]);
-
-  const loadProjectBranches = useCallback(() => {
-    if (!desktop) return;
-    const channelId = channel?.id ?? "";
-    if (!channelId) return;
-    void desktop
-      .listProjectBranches(crew.id, channelId)
-      .then((result) => {
-        if (result.ok) setProjectBranches(result.branches);
-        else {
-          setMediaNotice(result.error);
-          setProjectBranches([]);
-        }
-      })
-      .catch(() => {
-        setMediaNotice("Couldn't list branches.");
-        setProjectBranches([]);
-      });
-  }, [crew.id, channel?.id, desktop]);
-
-  const pickProjectRepo = useCallback(() => {
-    if (!desktop) return;
-    const channelId = channel?.id ?? "";
-    if (!channelId) return;
-    void desktop
-      .pickProjectRepo(crew.id, channelId)
-      .then((result) => {
-        if (result.ok) {
-          setProjectStatusState({ channelId, status: result.status });
-          setProjectBranches(null);
-          loadProjectBranches();
-        } else setMediaNotice(result.error);
-      })
-      .catch(() => setMediaNotice("Couldn't open the repo picker."));
-  }, [crew.id, channel?.id, desktop, loadProjectBranches]);
-
-  const [syncingRepo, setSyncingRepo] = useState(false);
-  const syncProjectRepo = useCallback(() => {
-    if (!desktop || syncingRepo) return;
-    const channelId = channel?.id ?? "";
-    if (!channelId) return;
-    setSyncingRepo(true);
-    void desktop
-      .syncProject(crew.id, channelId)
-      .then((result) => {
-        if (!result.ok) {
-          setMediaNotice(result.error);
-          return;
-        }
-        if (result.status) {
-          setProjectStatusState({ channelId, status: result.status });
-        }
-        if (result.outcome === "conflict") {
-          setMediaNotice(
-            "Sync stopped on a conflict and was rolled back — resolve it in your clone, then sync again.",
-          );
-        }
-      })
-      .catch(() => setMediaNotice("Sync failed — nothing was overwritten."))
-      .finally(() => setSyncingRepo(false));
-  }, [crew.id, channel?.id, desktop, syncingRepo]);
-
-  const switchProjectBranch = useCallback(
-    (branch: string) => {
-      if (!desktop || switchingBranch !== null) return;
-      const channelId = channel?.id ?? "";
-      if (!channelId) return;
-      setSwitchingBranch(branch);
-      void desktop
-        .switchProjectBranch(crew.id, channelId, branch)
-        .then((result) => {
-          if (result.ok) {
-            setProjectStatusState({ channelId, status: result.status });
-            loadProjectBranches();
-          } else {
-            setMediaNotice(result.error);
-          }
-        })
-        .catch(() => setMediaNotice("Switching branches failed."))
-        .finally(() => setSwitchingBranch(null));
-    },
-    [crew.id, channel?.id, desktop, switchingBranch, loadProjectBranches],
-  );
-
-  const unbindProjectRepo = useCallback(() => {
-    if (!desktop) return;
-    const channelId = channel?.id ?? "";
-    if (!channelId) return;
-    void desktop
-      .unbindProject(crew.id, channelId)
-      .then((result) => {
-        if (result.ok) {
-          setProjectStatusState({ channelId, status: null });
-          setProjectBranches(null);
-        }
-        else setMediaNotice(result.error);
-      })
-      .catch(() => setMediaNotice("Couldn't unbind the repo."));
-  }, [crew.id, channel?.id, desktop]);
-
-
+  const {
+    projectStatus,
+    projectStatusRef,
+    projectBranches,
+    setProjectBranches,
+    switchingBranch,
+    syncingRepo,
+    refreshProjectStatus,
+    loadProjectBranches,
+    pickProjectRepo,
+    syncProjectRepo,
+    switchProjectBranch,
+    unbindProjectRepo,
+  } = useProjectRepo({ desktop, crewId: crew.id, channel, setMediaNotice });
 
   const savePreview = useCallback(
     (url: string, topic: string, head: string): string | null => {
@@ -2194,7 +2067,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom]);
+  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches]);
 
   // AppShell unmounts when the active crew changes (create/join/leave/switch
   // or a crew:// deep link). Run the full leave cleanup so the call, stage
@@ -3219,6 +3092,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sendAgentStatus,
     screenSharingRef,
     reapplyPeerVolumes,
+    projectStatusRef,
     versionTracker,
     agentJobLedgerRef,
     agentShareRef,
