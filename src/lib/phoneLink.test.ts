@@ -19,8 +19,9 @@ describe("buildPhoneLink", () => {
     }
   });
 
-  it("starts with the mic muted", () => {
+  it("starts with the mic and camera off", () => {
     expect(phone.searchParams.has("mute")).toBe(true);
+    expect(phone.searchParams.has("videomute")).toBe(true);
   });
 
   it("shows VDO's buttons and chat, which the desktop link hides", () => {

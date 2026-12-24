@@ -73,7 +73,7 @@ export function PhoneJoinModal({
           ) : null}
           <p id="phone-join-text">
             {qr
-              ? "Scan it with your phone’s camera. Your mic starts muted; in a video room your camera starts on. The code contains the room password, so only show it to people you would invite."
+              ? "Scan it with your phone’s camera. Your mic and camera start off. The code contains the room password, so only show it to people you would invite."
               : "This room’s link is too long for a QR code. Use the copy link button and send the link to your phone instead."}
           </p>
           <div className="confirm-actions">
