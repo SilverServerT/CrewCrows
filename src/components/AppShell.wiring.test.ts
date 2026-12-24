@@ -607,6 +607,26 @@ describe("live build callbacks", () => {
       peerHotBuilds,
       ["channelIdRef", "crewRef", "desktop", "roomOutputDirFor"],
     ],
+    // Joining and leaving, and the changed-files watcher, depend on these.
+    ["clearPeerHotBuilds", peerHotBuilds, []],
+    [
+      "applyPeerHotChange",
+      peerHotBuilds,
+      ["activeHotTabRef", "hotSessionsRef", "setHotSessions"],
+    ],
+    [
+      "stopAllHotSessions",
+      ownHotBuild,
+      [
+        "clearPeerHotBuilds",
+        "crewRef",
+        "desktop",
+        "hotSessionsRef",
+        "ownHotRef",
+        "setActiveHotTab",
+        "setHotSessions",
+      ],
+    ],
   ])("keeps %s stable", (name, text, stable) => {
     expect(deps(text, name).filter((d) => !stable.includes(d))).toEqual([]);
   });
