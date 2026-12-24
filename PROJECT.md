@@ -264,7 +264,7 @@ Owner decisions open:
   the one requested exception). Local commits are free and expected.
 - **Work follows the crew, not the room:** agent jobs keep running while the owner
   switches or leaves rooms. Leaving the crew drops other people's jobs. A live build survives a
-  room switch; "Leave channel" still stops it. **End now** and
+  room switch; "Leave channel" asks whether to keep or end it. **End now** and
   **End after queue** are the owner's way to stop work on their device.
 - Explain things in plain words; the owner is not reading code.
 - Test what a change touches. The full check runs once per batch, and only before a release,
