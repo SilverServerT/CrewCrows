@@ -72,6 +72,10 @@ export function buildTileUrl(opts: {
   url.searchParams.set("volume", "0");
   url.searchParams.set("videoonly", "");
   url.searchParams.set("scale", "60");
+  // No embedded peer websites or file offers in a view tile (short
+  // aliases of noiframe/nofileshare; saves URL characters).
+  url.searchParams.set("nif", "");
+  url.searchParams.set("nofiles", "");
   return url.toString();
 }
 
@@ -95,6 +99,9 @@ export function buildScreenFeedUrl(opts: {
   url.searchParams.set("volume", "0");
   url.searchParams.set("videoonly", "");
   if (opts.scale !== undefined) url.searchParams.set("scale", String(opts.scale));
+  // No embedded peer websites or file offers in a screen feed.
+  url.searchParams.set("nif", "");
+  url.searchParams.set("nofiles", "");
   return url.toString();
 }
 

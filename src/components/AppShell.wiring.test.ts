@@ -303,9 +303,12 @@ describe("agent result wiring", () => {
 
 describe("microphone privacy", () => {
   it("turns the mic on only from the talk action", () => {
+    // Every setMicEnabled turns the mic off (leave, join, guard-fallback)
+    // except the single one in the explicit talk action.
     expect(blocksAfter("setMicEnabled(")).toEqual([
       "(false)", // leave
       "(false)", // join
+      "(false)", // stopUnprotectedMic
       "(true)", // enableMicForTalk
     ]);
     const enable = only("const enableMicForTalk = (): boolean => {");
@@ -364,17 +367,85 @@ describe("microphone privacy", () => {
 
   it("restores the mute state again after the guest is reloaded in place", () => {
     const wired = [
-      "const rearmMicState = () => { micStateApplied = false; };",
-      'addEventListener("load", rearmMicState)',
+      `const rearmMicState = () => {
+        micStateApplied = false;
+        micGuardRef.current?.pageChanging();
+      };`,
+      'addEventListener("load", onGuestLoad)',
       "useEffect(() => { rearmMicStateRef.current?.(); }, [iframeSrc]);",
     ];
     expect(wired.map((part) => count(source, part))).toEqual([1, 1, 1]);
+  });
+
+  it("limits the wait for a popped guest, which has no load event", () => {
+    expect(source).toContain(
+      flat("if (opened) { micGuardRef.current?.pageLoaded();"),
+    );
+    expect(source).toContain(
+      flat("if (stagePopped) guard.pageLoaded(); else guard.pageChanging();"),
+    );
+  });
+
+  it("tells the user again when a mic turned back on loses its guard", () => {
+    expect(only("const enableMicForTalk = (): boolean => {")).toContain(
+      flat("micGuardWarnedRef.current = false;"),
+    );
+  });
+
+  it("guards every page of the guest and stops a mic it cannot guard", () => {
+    expect(only("const onGuestLoad = () => {")).toContain(
+      flat("micStateApplied = false; micGuardRef.current?.pageLoaded();"),
+    );
+    expect(only("const applyMicState = () => {")).toContain(
+      "micGuardRef.current?.pageJoined();",
+    );
+    // The guard learns the new state before the guest's own mute command.
+    expectOrder(only("const applyMicMuted = (next: boolean) => {"), [
+      "prefsRef.current.micMuted = next;",
+      "micGuardRef.current?.sync();",
+      "bridgeRef.current?.setMicMuted(next);",
+    ]);
+    expectOrder(only("const stopUnprotectedMic = () => {"), [
+      "setMicEnabled(false);",
+      "repopStage({ micEnabled: false })",
+      "setMediaNotice(",
+    ]);
   });
 
   it("starts every join with mic and camera off", () => {
     const body = only("const joinChannel = useCallback(");
     expect(body).toContain(flat("setMicEnabled(false); setCamEnabled(false);"));
     expect(body).toContain("setMicMuted(true);");
+  });
+});
+
+describe("device switching", () => {
+  it("sends VDO a list position, never a raw deviceId", () => {
+    // Every live-switch resolves the position with vdoDeviceIndex and sends
+    // the number; no changeAudioDevice/changeVideoDevice ever carries a
+    // deviceId string.
+    // selectMic, selectCam, onDevices (applySelection + camera effective +
+    // camera preferred).
+    expect(count(source, "vdoDeviceIndex(")).toBe(5);
+    expect(count(source, "[command]: index")).toBe(1); // mic re-apply
+    expect(count(source, "changeVideoDevice: index")).toBe(3); // selectCam + 2 reconnect
+    expect(count(source, "changeAudioDevice: index")).toBe(1); // selectMic
+    // No command ever carries a raw deviceId.
+    expect(count(source, "changeAudioDevice: deviceId")).toBe(0);
+    expect(count(source, "changeVideoDevice: deviceId")).toBe(0);
+    expect(count(source, "changeVideoDevice: effective.deviceId")).toBe(0);
+    expect(count(source, "changeVideoDevice: preferred.deviceId")).toBe(0);
+  });
+
+  it("never turns an off mic or camera on when switching device", () => {
+    const selectMic = only("const selectMic = useCallback(");
+    expect(selectMic).toContain("prefsRef.current.micEnabled");
+    const selectCam = only("const selectCam = useCallback(");
+    expect(selectCam).toContain("prefsRef.current.camEnabled");
+    // The reconnect re-apply is gated on the device actually being on.
+    expect(only("onDevices: (all: VdoDevice[]) => {")).toContain(
+      flat("deviceIsOn &&"),
+    );
   });
 });
 

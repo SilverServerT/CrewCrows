@@ -429,6 +429,62 @@ function base64Encode(ascii: string): string {
   return btoa(ascii);
 }
 
+/**
+ * Close the two VDO.Ninja peer-to-peer features the app never uses:
+ *  - stops a peer's shared website being embedded in our stage (base64css
+ *    does not block this when embedded);
+ *  - stops a peer offering files/drawings in our UI.
+ * Added to every guest and view URL we build. The short aliases `nif` and
+ * `nofiles` are exact synonyms of `noiframe` / `nofileshare` in the live
+ * source (main.js), and save ~9 characters against the ~8 KB stage-URL
+ * limit. Safety parameters: never drop them to shorten a URL.
+ */
+function closePeerExtras(url: URL): void {
+  url.searchParams.set("nif", "");
+  url.searchParams.set("nofiles", "");
+}
+
+/** The VDO.Ninja server rejects longer addresses (414 from about 8195). */
+const MAX_VDO_URL_LENGTH = 8192;
+
+/**
+ * Long names or device ids can push a guest URL over the server limit. Drop
+ * the pictures behind empty tiles first, then the theme, so the page still
+ * loads. Every other parameter stays: some of them keep the guest safe.
+ */
+function fitVdoUrl(url: URL): string {
+  if (url.href.length > MAX_VDO_URL_LENGTH) {
+    const css = atob(url.searchParams.get("base64css") ?? "");
+    const plain = css.replace(/url\("data:[^"]*"\)/g, "none");
+    url.searchParams.set("base64css", base64Encode(plain));
+  }
+  if (url.href.length > MAX_VDO_URL_LENGTH) url.searchParams.delete("base64css");
+  return url.toString();
+}
+
+/**
+ * Resolve a WebRTC `deviceId` to the list position VDO.Ninja's
+ * `changeVideoDevice` / `changeAudioDevice` iframe commands expect. Both
+ * read a position in the page's own device `<select>`, built from
+ * `enumerateDevices()` in order, not a deviceId (sending a deviceId picks
+ * the wrong device or throws). `devices` must be the list VDO reported to
+ * us (its `getDeviceList` reply), so the order matches.
+ *   - camera: 0-based index among `videoinput`.
+ *   - microphone: 1-based index among `audioinput`.
+ * Returns null when the id is empty/default or not present.
+ */
+export function vdoDeviceIndex(
+  devices: readonly VdoDevice[],
+  deviceId: string | null | undefined,
+  kind: "audioinput" | "videoinput",
+): number | null {
+  if (!deviceId || deviceId === "default") return null;
+  const ofKind = devices.filter((d) => d.kind === kind);
+  const pos = ofKind.findIndex((d) => d.deviceId === deviceId);
+  if (pos < 0) return null;
+  return kind === "videoinput" ? pos : pos + 1;
+}
+
 export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   const url = new URL(config.vdoOrigin + "/");
   url.searchParams.set("room", opts.room ?? config.vdoRoom);
@@ -440,6 +496,9 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");
   url.searchParams.set("hidechat", "");
+  // The app never embeds a peer's shared website or accepts a peer's files,
+  // so close both peer features on every guest (see closePeerExtras).
+  closePeerExtras(url);
   // Right-size publish/receive for small tiles (docs: bitrate params):
   // capture tier per VIDEO_QUALITIES (default 720p30), per-feed outbound
   // target/caps, total receive budget split across visible feeds.
@@ -558,7 +617,7 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   }
   if (opts.startMuted) url.searchParams.set("mute", "");
 
-  return url.toString();
+  return fitVdoUrl(url);
 }
 
 /**
@@ -651,6 +710,7 @@ export function buildObsShareUrl(opts: {
   url.searchParams.set("hidechat", "");
   url.searchParams.set("push", "");
   url.searchParams.set("webcam", "");
+  closePeerExtras(url);
   if (opts.deviceId) url.searchParams.set("videodevice", opts.deviceId);
   url.searchParams.set("audiodevice", "0");
   url.searchParams.set("quality", "0");
@@ -690,6 +750,7 @@ export function buildScreenShareUrl(opts: {
   url.searchParams.set("hidechat", "");
   url.searchParams.set("push", "");
   url.searchParams.set("screenshare", "");
+  closePeerExtras(url);
   url.searchParams.set("audiodevice", "0");
   url.searchParams.set("screensharevideoonly", "");
   url.searchParams.set("trb", "3000");
@@ -707,6 +768,8 @@ export function buildScreenShareUrl(opts: {
  * receives getDetails with per-stream `group` fields for every guest in
  * the room (all Crew channels), which a normal group member cannot see.
  * `pauseinvisible` keeps the hidden director page from decoding media.
+ *
+ * Keep its claim on the room: do not add `noclaim`.
  */
 export function buildPresenceUrl(opts?: { room?: string; password?: string }): string {
   const url = new URL(config.vdoOrigin + "/");
@@ -718,7 +781,13 @@ export function buildPresenceUrl(opts?: { room?: string; password?: string }): s
   url.searchParams.set("pauseinvisible", "");
   // Pin the room budget to the same value guest links use, so a
   // connected director can't drag everyone to the 500 kbps default.
+  // Known limit: guests take this over their own quality preset's budget.
   url.searchParams.set("trb", "3000");
+  // Presence only reads getDetails; it never needs to hear anyone. `noaudio`
+  // stops this hidden page pulling ~131 kbps of audio from every guest.
+  // (Not `novideo`: that would break per-group camera counts.)
+  url.searchParams.set("noaudio", "");
+  closePeerExtras(url);
   return url.toString();
 }
 
@@ -1080,6 +1149,8 @@ export type VdoBridgeHandlers = {
   onChatSync?: (sync: CrewChatSync) => void;
   /** VDO screen-share-state event (active + streamID). */
   onScreenShareState?: (active: boolean, streamID?: string) => void;
+  /** The guest page's mute guard confirmed itself (see micGuard.ts). */
+  onMicGuardReady?: (load: unknown) => void;
 };
 
 export function parseChatLabel(label: unknown): string | undefined {
@@ -1105,6 +1176,11 @@ export class VdoPeerTracker {
   }
 
   handle(payload: Record<string, unknown>): void {
+    // Ack from our in-frame mute guard (not a VDO.Ninja event).
+    if (payload.__crewMic === "ready") {
+      this.handlers.onMicGuardReady?.(payload.load);
+      return;
+    }
     // getDeviceList replies have no `action`: { deviceList: [...], cib }
     if (Array.isArray(payload.deviceList)) {
       const devices: VdoDevice[] = [];

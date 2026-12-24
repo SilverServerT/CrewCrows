@@ -24,7 +24,9 @@ import {
   parsePresenceStreamVideo,
   parsePresenceVideoCounts,
   createVdoBridgeForTransport,
+  vdoDeviceIndex,
   type VdoPeer,
+  type VdoDevice,
 } from "./vdo";
 
 const video: Channel = { id: "general", name: "General", mode: "video" };
@@ -508,6 +510,12 @@ describe("lobby joins", () => {
     expect(url.searchParams.has("cleanoutput")).toBe(true);
     expect(url.searchParams.has("pauseinvisible")).toBe(true);
     expect(url.searchParams.get("trb")).toBe("3000");
+    // The presence page keeps its claim on the room.
+    expect(url.searchParams.has("noclaim")).toBe(false);
+    // Reads getDetails only — never needs to pull anyone's audio.
+    expect(url.searchParams.has("noaudio")).toBe(true);
+    // Camera counts need the video state.
+    expect(url.searchParams.has("novideo")).toBe(false);
     expect(url.searchParams.has("group")).toBe(false);
   });
 
@@ -1106,6 +1114,74 @@ describe("VdoPeerTracker", () => {
     tracker.handle({});
     tracker.handle({ action: "view-connection", value: true });
     expect(seen).toEqual([]);
+  });
+});
+
+describe("vdoDeviceIndex (list position, not deviceId)", () => {
+  const devices: VdoDevice[] = [
+    { deviceId: "cam-a", label: "Cam A", kind: "videoinput" },
+    { deviceId: "cam-b", label: "Cam B", kind: "videoinput" },
+    { deviceId: "mic-a", label: "Mic A", kind: "audioinput" },
+    { deviceId: "mic-b", label: "Mic B", kind: "audioinput" },
+    { deviceId: "mic-c", label: "Mic C", kind: "audioinput" },
+  ];
+
+  it("gives a camera its 0-based position among videoinput", () => {
+    expect(vdoDeviceIndex(devices, "cam-a", "videoinput")).toBe(0);
+    expect(vdoDeviceIndex(devices, "cam-b", "videoinput")).toBe(1);
+  });
+
+  it("gives a mic its 1-based position among audioinput", () => {
+    expect(vdoDeviceIndex(devices, "mic-a", "audioinput")).toBe(1);
+    expect(vdoDeviceIndex(devices, "mic-c", "audioinput")).toBe(3);
+  });
+
+  it("returns null for default, empty or a device that is gone", () => {
+    expect(vdoDeviceIndex(devices, "default", "audioinput")).toBeNull();
+    expect(vdoDeviceIndex(devices, "", "videoinput")).toBeNull();
+    expect(vdoDeviceIndex(devices, null, "audioinput")).toBeNull();
+    // A removed device never resolves to another one's position.
+    expect(vdoDeviceIndex(devices, "mic-gone", "audioinput")).toBeNull();
+  });
+});
+
+describe("peer-feature and URL-budget hardening", () => {
+  const base = { channel: video, displayName: "Dev" };
+
+  it("closes website embedding and file sharing on every guest", () => {
+    const url = new URL(buildVdoUrl(base));
+    // Short aliases of noiframe / nofileshare (save URL characters).
+    expect(url.searchParams.has("nif")).toBe(true);
+    expect(url.searchParams.has("nofiles")).toBe(true);
+    // The full-length forms must not also be present (that would waste bytes).
+    expect(url.searchParams.has("noiframe")).toBe(false);
+    expect(url.searchParams.has("nofileshare")).toBe(false);
+  });
+
+  it("drops only decoration when a long name would break the URL limit", () => {
+    const build = (displayName: string) =>
+      buildVdoUrl({
+        displayName,
+        channel: video,
+        layout: "tiles",
+        audioDevice: "a".repeat(64),
+        videoDevice: "b".repeat(64),
+        startMuted: true,
+      });
+    const css = (href: string) =>
+      atob(new URL(href).searchParams.get("base64css") ?? "");
+    const keys = (href: string) => [...new URL(href).searchParams.keys()];
+    const normal = build("Sam");
+    const long = build("\u6f22".repeat(60));
+    expect(css(normal)).toContain("url(\"data:");
+    expect(long.length).toBeLessThanOrEqual(8192);
+    expect(css(long)).not.toContain("url(\"data:");
+    expect(css(long)).toContain(".holder");
+    expect(keys(long)).toEqual(keys(normal));
+
+    const extreme = build("N".repeat(7000));
+    expect(extreme.length).toBeLessThanOrEqual(8192);
+    expect(keys(extreme)).toEqual(keys(normal).filter((k) => k !== "base64css"));
   });
 });
 

@@ -141,6 +141,7 @@ import {
   type VideoQualityId,
   createVdoBridge,
   createVdoBridgeForTransport,
+  vdoDeviceIndex,
   type AudioFilters,
   type VdoBridge,
   type VdoChatMessage,
@@ -149,6 +150,7 @@ import {
   type PresenceScreenStream,
   type PresenceStreamGroups,
 } from "../lib/vdo";
+import { createMicGuardWatch, type MicGuardWatch } from "../lib/micGuard";
 import type { Crew } from "../lib/crews";
 import {
   clearLastChannelId,
@@ -877,7 +879,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
-  const prefsRef = useRef({ micMuted: true, camEnabled: false, speakerMuted });
+  const prefsRef = useRef({
+    micMuted: true,
+    micEnabled: false,
+    camEnabled: false,
+    speakerMuted,
+  });
   const autoJoinedRef = useRef(false);
   const autoJoinScheduledRef = useRef(false);
   const crewRef = useRef(crew);
@@ -4112,6 +4119,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const selectedCamRef = useRef<MicSelection | null>(camSelection);
   const appliedCamRef = useRef<string | null>(null);
   const lastTypingSentRef = useRef(0);
+  // Latest device lists (as VDO.Ninja reported them) for resolving a chosen
+  // deviceId to the list position its changeAudioDevice/changeVideoDevice
+  // commands expect.
+  const micDevicesRef = useRef<VdoDevice[]>(micDevices);
+  const videoDevicesRef = useRef<VdoDevice[]>(videoDevices);
+  useEffect(() => {
+    micDevicesRef.current = micDevices;
+  }, [micDevices]);
+  useEffect(() => {
+    videoDevicesRef.current = videoDevices;
+  }, [videoDevices]);
 
   const selectMic = useCallback((deviceId: string | null, label: string | null) => {
     const sel: MicSelection | null = deviceId
@@ -4121,11 +4139,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     selectedMicRef.current = sel;
     appliedMicRef.current = null;
     persistMicSelection(sel);
-    // Live-switch attempt; the iframe URL also carries audiodevice= on
-    // (re)join, so the choice sticks either way.
-    if (deviceId && deviceId !== "default") {
-      bridgeRef.current?.send({ changeAudioDevice: deviceId });
-      appliedMicRef.current = deviceId;
+    // Only while the mic publishes: switching must never turn it on. The
+    // iframe URL also carries audiodevice= on (re)join, so the choice sticks
+    // either way.
+    if (deviceId && deviceId !== "default" && prefsRef.current.micEnabled) {
+      const index = vdoDeviceIndex(micDevicesRef.current, deviceId, "audioinput");
+      if (index !== null) {
+        bridgeRef.current?.send({ changeAudioDevice: index });
+        appliedMicRef.current = deviceId;
+      }
     }
   }, []);
 
@@ -4158,11 +4180,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     selectedCamRef.current = sel;
     appliedCamRef.current = null;
     persistCamSelection(sel);
-    if (deviceId && deviceId !== "default" && (!cameraStack || prefsRef.current.camEnabled)) {
-      bridgeRef.current?.send({ changeVideoDevice: deviceId });
-      appliedCamRef.current = deviceId;
+    // Only while the camera is on: switching must never turn it on.
+    if (deviceId && deviceId !== "default" && prefsRef.current.camEnabled) {
+      const index = vdoDeviceIndex(videoDevicesRef.current, deviceId, "videoinput");
+      if (index !== null) {
+        bridgeRef.current?.send({ changeVideoDevice: index });
+        appliedCamRef.current = deviceId;
+      }
     }
-  }, [cameraStack]);
+  }, []);
 
   const onTypingActivity = useCallback(() => {
     const now = Date.now();
@@ -4508,6 +4534,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
+  const rearmMicStateRef = useRef<(() => void) | null>(null);
+  const micGuardRef = useRef<MicGuardWatch | null>(null);
   const repopStage = useCallback(
     async (overrides: {
       micEnabled?: boolean;
@@ -4540,8 +4568,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         receiverScale: 100,
       });
       await desktop.closeStage();
+      // There is no load event for the popped guest: start guarding it now.
+      rearmMicStateRef.current?.();
       const opened = await desktop.openStage({ url, title: channel.name });
       if (opened) {
+        micGuardRef.current?.pageLoaded();
         setConnected(false);
         setPeers([]);
         setLevels({});
@@ -4696,7 +4727,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return () => window.clearInterval(iv);
   }, []);
 
-  const rearmMicStateRef = useRef<(() => void) | null>(null);
+  const stopUnprotectedMicRef = useRef<() => void>(() => {});
   // Attach bridge whenever the channel or stage location changes.
   useEffect(() => {
     if (!channel) return;
@@ -4711,14 +4742,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // arrive after the new URL was set.
     const rearmMicState = () => {
       micStateApplied = false;
+      micGuardRef.current?.pageChanging();
+    };
+    const onGuestLoad = () => {
+      micStateApplied = false;
+      micGuardRef.current?.pageLoaded();
     };
     rearmMicStateRef.current = rearmMicState;
     const applyMicState = () => {
       micStateApplied = true;
+      micGuardRef.current?.pageJoined();
       bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
     };
     const handlers = {
       onCameraStream: cameraStack ? setCameraStreamId : undefined,
+      onMicGuardReady: (load: unknown) => micGuardRef.current?.confirm(load),
       onPeers: (next: VdoPeer[]) => {
         if (next.length > 0) {
           setConnected(true);
@@ -4919,6 +4957,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           devices: VdoDevice[],
           applied: { current: string | null },
           command: "changeAudioDevice" | "changeVideoDevice",
+          kind: "audioinput" | "videoinput",
+          deviceIsOn: boolean,
           adopt: (s: MicSelection) => void,
           clear: () => void,
         ) => {
@@ -4938,9 +4978,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             // Same device, rotated deviceId: adopt the new id by label.
             adopt({ deviceId: effective.deviceId, label: effective.label });
           }
-          if (applied.current !== effective.deviceId) {
-            bridgeRef.current?.send({ [command]: effective.deviceId });
-            applied.current = effective.deviceId;
+          // Only switch a device that is already on — re-applying it must
+          // never open a mic/camera the user has off. Send the list position
+          // VDO expects, resolved from the list it just reported.
+          if (deviceIsOn && applied.current !== effective.deviceId) {
+            const index = vdoDeviceIndex(devices, effective.deviceId, kind);
+            if (index !== null) {
+              bridgeRef.current?.send({ [command]: index });
+              applied.current = effective.deviceId;
+            }
           }
         };
 
@@ -4957,6 +5003,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             mics,
             appliedMicRef,
             "changeAudioDevice",
+            "audioinput",
+            prefsRef.current.micEnabled,
             (adopted) => {
               selectedMicRef.current = adopted;
               setMicSelection(adopted);
@@ -4979,9 +5027,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             // Cache is best-effort.
           }
           const physical = cams.filter((d) => !isVirtualCamera(d.label));
-          // Changing devices starts a track. Keep camera-off joins audio-only
-          // and let the camera toggle load the selected device when enabled.
-          const applyCamera = !cameraStack || prefsRef.current.camEnabled;
+          // Changing devices starts a track. Only switch when the camera is
+          // actually on, so re-applying on reconnect never turns an off
+          // camera on (any layout, not just the Stack).
+          const applyCamera = prefsRef.current.camEnabled;
           const stored = selectedCamRef.current;
           if (stored && isVirtualCamera(stored.label)) {
             selectedCamRef.current = null;
@@ -5007,10 +5056,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               persistCamSelection(adopted);
             }
             if (applyCamera && appliedCamRef.current !== effective.deviceId) {
-              bridgeRef.current?.send({
-                changeVideoDevice: effective.deviceId,
-              });
-              appliedCamRef.current = effective.deviceId;
+              const index = vdoDeviceIndex(
+                cams,
+                effective.deviceId,
+                "videoinput",
+              );
+              if (index !== null) {
+                bridgeRef.current?.send({ changeVideoDevice: index });
+                appliedCamRef.current = effective.deviceId;
+              }
             }
           } else {
             // No valid physical selection: adopt the preferred physical camera
@@ -5027,10 +5081,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               setCamSelection(adopted);
               persistCamSelection(adopted);
               if (applyCamera && appliedCamRef.current !== preferred.deviceId) {
-                bridgeRef.current?.send({
-                  changeVideoDevice: preferred.deviceId,
-                });
-                appliedCamRef.current = preferred.deviceId;
+                const index = vdoDeviceIndex(
+                  cams,
+                  preferred.deviceId,
+                  "videoinput",
+                );
+                if (index !== null) {
+                  bridgeRef.current?.send({ changeVideoDevice: index });
+                  appliedCamRef.current = preferred.deviceId;
+                }
               }
             } else if (desired) {
               selectedCamRef.current = null;
@@ -5234,13 +5293,24 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (!iframe) return;
       bridge = createVdoBridge(iframe, handlers);
       inlineGuest = iframe;
-      inlineGuest.addEventListener("load", rearmMicState);
+      inlineGuest.addEventListener("load", onGuestLoad);
     }
     if (!bridge) return;
     bridgeRef.current = bridge;
+    const guard = createMicGuardWatch({
+      send: bridge.send,
+      isMuted: () => prefsRef.current.micMuted,
+      onUnprotected: () => stopUnprotectedMicRef.current(),
+    });
+    micGuardRef.current = guard;
+    // A popped guest has no load event to start the time limit.
+    if (stagePopped) guard.pageLoaded();
+    else guard.pageChanging();
 
     return () => {
-      inlineGuest?.removeEventListener("load", rearmMicState);
+      guard.dispose();
+      if (micGuardRef.current === guard) micGuardRef.current = null;
+      inlineGuest?.removeEventListener("load", onGuestLoad);
       bridge?.destroy();
       if (bridgeRef.current === bridge) {
         bridgeRef.current = null;
@@ -5281,11 +5351,32 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const micStateRef = useRef({ micEnabled, micMuted });
   useEffect(() => {
     micStateRef.current = { micEnabled, micMuted };
+    // Mirror onto the stable prefs ref so the device callbacks and bridge
+    // handlers can read "is the mic live" without reading micStateRef.
+    prefsRef.current.micEnabled = micEnabled;
   }, [micEnabled, micMuted]);
+  const micGuardWarnedRef = useRef(false);
+  // The guest page has no working mute guard: a muted mic must not stay
+  // published, so reload the guest without one.
+  const stopUnprotectedMic = () => {
+    if (!prefsRef.current.micEnabled) return;
+    prefsRef.current.micEnabled = false;
+    setMicEnabled(false);
+    if (stagePopped) void repopStage({ micEnabled: false });
+    if (micGuardWarnedRef.current) return;
+    micGuardWarnedRef.current = true;
+    setMediaNotice(
+      "Mute protection couldn't start, so your mic was turned off completely. Turn it on again to talk.",
+    );
+  };
+  useEffect(() => {
+    stopUnprotectedMicRef.current = stopUnprotectedMic;
+  });
   const applyMicMuted = (next: boolean) => {
     micStateRef.current = { ...micStateRef.current, micMuted: next };
     setMicMuted(next);
     prefsRef.current.micMuted = next;
+    micGuardRef.current?.sync();
     bridgeRef.current?.setMicMuted(next);
     playMicMuteCue(next);
   };
@@ -5307,6 +5398,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // First enable publishes the mic (iframe reloads via derived src,
     // or the popped stage is rebuilt with the new URL).
     answerMediaPrompt();
+    micGuardWarnedRef.current = false;
     micStateRef.current = { micEnabled: true, micMuted: false };
     setMicEnabled(true);
     setMicMuted(false);
