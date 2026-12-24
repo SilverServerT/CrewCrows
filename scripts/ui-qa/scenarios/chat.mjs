@@ -315,8 +315,8 @@ export default [
               plusMenu.items.length === 3 &&
               plusMenu.items.some((i) => i.text.includes("Image") && i.label === "Send an image") &&
               plusMenu.items.some((i) => i.text.includes("AI image") && i.label === "Generate an AI image") &&
-              plusMenu.items.some((i) => i.text.includes("Share window") && i.label === "Share window"),
-            "+ menu holds Image, AI image, and Share window",
+              plusMenu.items.some((i) => i.text.includes("Screenshot") && i.label === "Screenshot"),
+            "+ menu holds Image, AI image, and Screenshot",
             plusMenu,
           ),
           assert(

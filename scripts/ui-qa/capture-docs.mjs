@@ -10,7 +10,9 @@
  *
  * Usage:
  *   npm run build
- *   node scripts/ui-qa/capture-docs.mjs
+ *   node scripts/ui-qa/capture-docs.mjs [--only <name>]
+ *
+ * `--only` still walks through every screen but writes just that picture.
  *
  * Requires Linux with Xvfb, a built `dist/`, and Python + Pillow to
  * downscale `docs/images/flux-demo.jpg` to a storable chat-image data URL.
@@ -45,6 +47,9 @@ const OUT_DIR = path.join(ROOT, "docs", "images");
 const FLUX_SRC = path.join(OUT_DIR, "flux-demo.jpg");
 const FIXED_TIME = Date.UTC(2026, 11, 23, 17, 30);
 const CREW_ID = "qa-crew";
+const ONLY = process.argv.includes("--only")
+  ? process.argv[process.argv.indexOf("--only") + 1]
+  : null;
 const CONNECTIONS_KEY = "crew.connections.v1";
 
 const SEEDED_PROJECT = {
@@ -118,6 +123,59 @@ const GEMINI_CONNECTION = {
   model: "gemini-3.1-flash-image",
   enabled: true,
 };
+
+// Set up with a fake key, so shown as ready; never contacted.
+const SCOUT_CONNECTION = {
+  id: "conn-scout",
+  name: "NVIDIA",
+  kind: "llm",
+  url: "https://integrate.api.nvidia.com/v1",
+  templateId: "nvidia",
+  model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+  enabled: true,
+  agentName: "Scout",
+  agentHandle: "scout",
+  shared: true,
+};
+
+const REVIEWER_CONNECTION = {
+  id: "conn-reviewer",
+  name: "Anthropic",
+  kind: "llm",
+  url: "https://api.anthropic.com/v1",
+  templateId: "anthropic",
+  model: "claude-sonnet-5-6",
+  enabled: true,
+  agentName: "Reviewer",
+  agentHandle: "reviewer",
+};
+
+function agentsChat() {
+  const line = (n, from, self, text, agent) => ({
+    id: 400 + n,
+    uid: `docs-${400 + n}`,
+    text,
+    from,
+    self,
+    time: FIXED_TIME + n * 60000,
+    ...(agent ? { agent } : {}),
+  });
+  const builder = { name: "Builder", handle: "builder", model: "qwen3:8b" };
+  const scout = { name: "Scout", handle: "scout", model: "nvidia/nemotron-3.5-lightning-30b-a3b" };
+  const reviewer = { name: "Reviewer", handle: "reviewer", model: "claude-sonnet-5-6" };
+  return {
+    [`${CREW_ID}:general`]: [
+      line(1, "Maya", false, "Game night needs a sign-up page. Who's in?"),
+      line(2, "Alex", true, "@scout what should a good sign-up page have?"),
+      line(3, "Alex", false, "Keep it short: a name, which games you like, and what snack you'll bring. One button.", scout),
+      line(4, "Alex", true, "@builder how would you build that?"),
+      line(5, "Alex", false, "One small page with three fields and a list of who's coming. I'd start with the form, then the list.", builder),
+      line(6, "Alex", true, "@reviewer anything we're missing?"),
+      line(7, "Alex", false, "Yes: say what happens after you press the button, and let people change their answer.", reviewer),
+      line(8, "Maya", false, "Love it. I'm bringing popcorn 🍿"),
+    ],
+  };
+}
 
 function log(...args) {
   console.log(...args);
@@ -270,6 +328,7 @@ function mainChat(fluxDataUrl) {
 }
 
 async function captureScreenshot(cdp, name, selector) {
+  if (ONLY && ONLY !== name) return;
   let buf;
   if (selector) {
     const shot = await captureElement(cdp, selector);
@@ -488,6 +547,35 @@ async function main() {
     await imagesLoaded();
     await shot("picture-bots");
     await clickText(".confirm-popup button", "Cancel", { exact: true });
+
+    // 5b2) Three agents online in one room
+    log("▶ agents-online");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        connections: [BUILDER_CONNECTION, SCOUT_CONNECTION, REVIEWER_CONNECTION],
+        chatHistory: agentsChat(),
+        extra: {
+          "crew.connections.secrets.v1": JSON.stringify({
+            [SCOUT_CONNECTION.id]: { secret: "docs-fake-key" },
+            [REVIEWER_CONNECTION.id]: { secret: "docs-fake-key" },
+          }),
+        },
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".member--agent", 5000);
+    await imagesLoaded();
+    const agentsShown = JSON.parse(
+      await cdp.eval(`JSON.stringify([
+        document.querySelectorAll(".member--agent").length,
+        document.querySelectorAll(".member--agent--offline").length,
+      ])`),
+    );
+    if (agentsShown[0] !== 3 || agentsShown[1] !== 0) {
+      throw new Error(`expected 3 online agents, got ${agentsShown}`);
+    }
+    await shot("agents-online");
 
     // 5c) New project: a folder with git, from a build room without a repo
     log("▶ new-project");

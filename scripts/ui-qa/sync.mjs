@@ -2580,9 +2580,9 @@ const SCENARIOS = [
       // Peer B's window covers A's, and a covered window takes stills slowly.
       await ctx.cdpA.send("Page.bringToFront");
       const before = await ctx.cdpB.eval(images);
-      await ctx.cdpA.eval(`document.querySelector('[title="Image, AI image or Share window"]').click()`);
+      await ctx.cdpA.eval(`document.querySelector('[title="Image, AI image or Screenshot"]').click()`);
       await sleep(300);
-      await ctx.cdpA.eval(`document.querySelector('.chat__plus-item[aria-label="Share window"]').click()`);
+      await ctx.cdpA.eval(`document.querySelector('.chat__plus-item[aria-label="Screenshot"]').click()`);
       ctx.check(assert(await until(ctx.cdpB, `${images} > ${before}`, 20000), "A still of the screen arrives in Peer B's chat", {
         a: await ctx.cdpA.eval('document.querySelector(".shell__notices")?.textContent ?? ""'),
       }));

@@ -128,6 +128,20 @@ More screenshots: [start / join screen](docs/images/start-screen.png) ·
 
 ## 🤖 AI agents in the room
 
+<img src="docs/images/agents-online.png" alt="A crew chat where three online AI agents, Scout, Builder and Reviewer, answer questions about a sign-up page" width="100%">
+
+Your agents sit in the room next to your friends. Type `@` and a name to ask one.
+This made-up crew has three online, each on a different kind of AI:
+
+| Agent | Runs on | Asked here to |
+|---|---|---|
+| **@scout** | NVIDIA, online | Think along about what the page needs |
+| **@builder** | Ollama, on your own computer | Work out how to build it |
+| **@reviewer** | Claude (Anthropic), online | Spot what's missing |
+
+You choose the names and the AI behind them. Agents marked **Shared** can be asked by
+the whole crew; the others answer only you.
+
 Bring your own connections — nothing is contacted until you click Test/Ask:
 
 - **Chat agents** — Ollama / LM Studio / vLLM, OpenAI-compatible, Anthropic,

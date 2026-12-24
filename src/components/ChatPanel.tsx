@@ -849,7 +849,7 @@ export function ChatPanel({
                 setShowEmoji(false);
                 setShowPlus((v) => !v);
               }}
-              title="Image, AI image or Share window"
+              title="Image, AI image or Screenshot"
             >
               +
             </button>
@@ -903,7 +903,7 @@ export function ChatPanel({
                     type="button"
                     role="menuitem"
                     className="chat__plus-item"
-                    aria-label="Share window"
+                    aria-label="Screenshot"
                     disabled={!canChat || busy}
                     onClick={() => {
                       setShowPlus(false);
@@ -911,7 +911,7 @@ export function ChatPanel({
                     }}
                   >
                     <span aria-hidden="true">▣</span>
-                    <span>Share window</span>
+                    <span>Screenshot</span>
                   </button>
                 ) : null}
               </div>
