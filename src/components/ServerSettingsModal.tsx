@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { canRotateCrewCredentials, encodeCrewInvite, type Crew } from "../lib/crews";
 import { handleDialogKey } from "../lib/dialogKeys";
+import { ConfirmModal } from "./ConfirmModal";
 import crewLogo from "../assets/brand/crew-server-logo.webp";
 
 type Props = {
@@ -38,6 +39,7 @@ export function ServerSettingsModal({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [confirmingRotate, setConfirmingRotate] = useState(false);
   const [rotateAck, setRotateAck] = useState(false);
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
 
   const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
 
@@ -108,14 +110,8 @@ export function ServerSettingsModal({
 
   function leaveActiveCrew() {
     if (!activeCrew) return;
-    if (
-      window.confirm(
-        `Leave "${activeCrew.name}"? This device will forget it — rejoin anytime with an invite code.`,
-      )
-    ) {
-      onLeaveCrew(activeCrew.id);
-      onClose();
-    }
+    onLeaveCrew(activeCrew.id);
+    onClose();
   }
 
   if (!open) return null;
@@ -187,7 +183,7 @@ export function ServerSettingsModal({
                 <button
                   type="button"
                   className="btn btn--danger crew-rotate-btn"
-                  onClick={leaveActiveCrew}
+                  onClick={() => setConfirmingLeave(true)}
                 >
                   Leave server
                 </button>
@@ -304,6 +300,17 @@ export function ServerSettingsModal({
           </form>
         </div>
       </div>
+      {confirmingLeave && activeCrew ? (
+        <ConfirmModal
+          title="Leave server?"
+          confirmLabel="Leave server"
+          onCancel={() => setConfirmingLeave(false)}
+          onConfirm={leaveActiveCrew}
+        >
+          This device forgets <strong>{activeCrew.name}</strong>. You can
+          rejoin anytime with an invite code.
+        </ConfirmModal>
+      ) : null}
     </>,
     document.body,
   );

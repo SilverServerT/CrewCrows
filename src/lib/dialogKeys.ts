@@ -8,7 +8,8 @@ export function handleDialogKey(
   onClose: () => void,
 ): void {
   if (e.key === "Escape") {
-    onClose();
+    // Holding Escape closes one popup, not also the one behind it.
+    if (!e.repeat) onClose();
     return;
   }
   if (e.key !== "Tab" || !popup) return;

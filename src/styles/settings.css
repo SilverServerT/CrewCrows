@@ -643,6 +643,43 @@
   max-height: min(720px, calc(100vh - 2rem));
 }
 
+/* "Are you sure?" popup, also on top of another popup */
+.confirm-backdrop {
+  z-index: 42;
+}
+
+.confirm-popup {
+  z-index: 43;
+  width: min(400px, calc(100vw - 2rem));
+  height: auto;
+  max-height: calc(100vh - 2rem);
+}
+
+.confirm-body {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem 1.25rem 1.25rem;
+  overflow-y: auto;
+}
+
+.confirm-body p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* Ghost buttons fill their row by default. */
+.confirm-actions .btn {
+  width: auto;
+}
+
 .server-settings-body {
   display: grid;
   gap: 0.9rem;

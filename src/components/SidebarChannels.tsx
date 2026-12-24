@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { Channel, ChannelMode, ChannelPreset } from "../config";
 import type { ChannelUnread } from "../lib/chatRead";
 import { isChannelPreset, presetById } from "../lib/roomPresets";
+import { ConfirmModal } from "./ConfirmModal";
 import { CreateRoomModal } from "./CreateRoomModal";
 import { CrowBadge } from "./CrowBadge";
 
@@ -36,6 +37,7 @@ export function SidebarChannels({
   onCreateRoom,
 }: Props) {
   const [creatingRoom, setCreatingRoom] = useState(false);
+  const [deletingRoom, setDeletingRoom] = useState<Channel | null>(null);
   const addRoomRef = useRef<HTMLButtonElement>(null);
 
   function closeCreateRoom() {
@@ -159,15 +161,7 @@ export function SidebarChannels({
                   className="channel__del"
                   title={`Delete room ${channel.name}`}
                   aria-label={`Delete room ${channel.name}`}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Delete room "${channel.name}" and its chat history?`,
-                      )
-                    ) {
-                      onDeleteRoom(channel.id);
-                    }
-                  }}
+                  onClick={() => setDeletingRoom(channel)}
                 >
                   ×
                 </button>
@@ -194,6 +188,22 @@ export function SidebarChannels({
           channels={channels}
           onCreateRoom={onCreateRoom}
         />
+      ) : null}
+      {deletingRoom ? (
+        <ConfirmModal
+          title="Delete room?"
+          confirmLabel="Delete room"
+          onCancel={() => setDeletingRoom(null)}
+          onConfirm={() => {
+            onDeleteRoom(deletingRoom.id);
+            setDeletingRoom(null);
+            // The button that asked goes away with the room.
+            addRoomRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          This deletes <strong>{deletingRoom.name}</strong> and its chat
+          history.
+        </ConfirmModal>
       ) : null}
     </div>
   );
