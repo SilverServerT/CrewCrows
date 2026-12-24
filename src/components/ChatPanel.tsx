@@ -254,6 +254,8 @@ export function ChatPanel({
       if (atBottomRef.current) pinBottomNow(true);
     });
     observer.observe(inner);
+    // A lower window or a taller composer shrinks the list, not its content.
+    if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, []);
 

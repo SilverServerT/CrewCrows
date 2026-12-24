@@ -105,6 +105,19 @@ export default [
           await ctx.cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
         }
       }
+      for (const height of [520, 720, 721]) {
+        await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), { width: 1020, height });
+        await ctx.waitForSelector(".sidebar__scene", 3000);
+        const low = await ctx.evaluate(`(() => {
+          const side = document.querySelector(".sidebar");
+          const box = document.querySelector(".sidebar__header").getBoundingClientRect();
+          return { x: box.x, y: box.y, over: side.scrollWidth - side.clientWidth };
+        })()`);
+        checks.push(
+          assert(low.x === 0 && low.y === 0 && low.over <= 0, `the header fits a window ${height} high`, low),
+        );
+      }
+
       const seed = seedState({ layout: "stack", lastChannel: "general" });
       const crews = JSON.parse(seed["crew.crews.v1"]);
       const name = "The Extraordinary Midnight Crows";

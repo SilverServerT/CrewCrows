@@ -13,7 +13,9 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 0.9rem 0.9rem;
+  --side-pad-y: 0.9rem;
+  --side-pad-x: 0.9rem;
+  padding: var(--side-pad-y) var(--side-pad-x);
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
 }
@@ -33,8 +35,8 @@
   gap: 0.35rem;
   min-height: 140px;
   /* Fill the sidebar's padding; the text keeps its place. */
-  margin: -0.9rem -0.9rem 0;
-  padding: 1.25rem 1.4rem 0.75rem;
+  margin: calc(-1 * var(--side-pad-y)) calc(-1 * var(--side-pad-x)) 0;
+  padding: 1.25rem calc(var(--side-pad-x) + 0.5rem) 0.75rem;
   overflow: clip;
   border-bottom: 1px solid var(--line);
   color: var(--text);

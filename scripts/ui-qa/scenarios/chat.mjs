@@ -1001,4 +1001,50 @@ export default [
       };
     },
   },
+  {
+    id: "chat-resize-keeps-latest",
+    title: "A lower window keeps the newest message in view, and a scrolled-up chat where it was",
+    async run(ctx) {
+      const seed = seedState({ layout: "stack", lastChannel: "general" });
+      const key = Object.keys(JSON.parse(seed["crew.chatHistory.v1"]))[0];
+      const list = Array.from({ length: 60 }, (_, i) => ({
+        id: i + 1,
+        uid: `resize-${i}`,
+        from: "Maya",
+        self: false,
+        time: 1766500000000 + i * 60000,
+        text: `Resize line ${i}`,
+      }));
+      await ctx.seed(
+        { ...seed, "crew.chatHistory.v1": JSON.stringify({ [key]: list }) },
+        { width: 1180, height: 800 },
+      );
+      await ctx.waitForSelector(".chat__messages .chat__msg", 4000);
+      await ctx.sleep(500);
+      const resize = async (height) => {
+        await ctx.cdp.send("Emulation.setDeviceMetricsOverride", { width: 1180, height, deviceScaleFactor: 1, mobile: false });
+        await ctx.sleep(300);
+      };
+      const state = () =>
+        ctx.evaluate(`(() => {
+          const el = document.querySelector(".chat__messages");
+          return { below: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight), top: Math.round(el.scrollTop) };
+        })()`);
+      const gaps = [];
+      for (const height of [800, 700, 560, 760]) {
+        await resize(height);
+        gaps.push((await state()).below);
+      }
+      await ctx.evaluate(`document.querySelector(".chat__messages").scrollTop = 200`);
+      await ctx.sleep(200);
+      await resize(600);
+      const up = await state();
+      return {
+        checks: [
+          assert(gaps.every((g) => g <= 2), "the newest message stays in view at every height", gaps),
+          assert(up.top === 200, "a chat scrolled up doesn't jump", up),
+        ],
+      };
+    },
+  },
 ];

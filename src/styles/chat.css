@@ -39,7 +39,8 @@
 @media (max-height: 720px) {
   .sidebar {
     gap: 0.55rem;
-    padding: 0.85rem 0.8rem;
+    --side-pad-y: 0.85rem;
+    --side-pad-x: 0.8rem;
   }
 
   .channel {
