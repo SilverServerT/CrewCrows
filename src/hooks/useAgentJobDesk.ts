@@ -27,6 +27,7 @@ import {
 } from "../lib/agentJobs";
 import { AgentJobLedger, type AgentResultPlacement } from "../lib/agentResults";
 import type { ChatEntry } from "../lib/chatHistory";
+import { sweepWhenLeft } from "../lib/agentWork";
 import { loadConnections } from "../lib/connections";
 import type { Crew } from "../lib/crews";
 import type { Session } from "../lib/invite";
@@ -87,6 +88,8 @@ export function useAgentJobDesk({
       inCrewRef.current = false;
     };
   }, []);
+  // Leaving also stops what already runs for others, and drops what waits.
+  useEffect(() => () => sweepWhenLeft(inCrewRef), []);
   // One job runs at a time; the owner's jobs go before waiting jobs of others.
   const agentQueueRef = useRef(createJobQueue());
 

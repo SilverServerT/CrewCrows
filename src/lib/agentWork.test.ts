@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAgentWork, type AgentWorkEntry } from "./agentWork";
+import { createAgentWork, sweepWhenLeft, type AgentWorkEntry } from "./agentWork";
 import type { CrewAgentJob } from "./agentJobs";
 import type { ConnectionEntry } from "./connections";
 
@@ -70,6 +70,7 @@ describe("agent work board", () => {
     expect(b.start()).toBe(false);
     a.done();
     work.endNow();
+    work.sweep();
     expect(waiting.onDropped).toHaveBeenCalledTimes(1);
     expect(work.snapshot()).toEqual({ mode: "ended", running: null, waiting: 0 });
   });
@@ -97,5 +98,51 @@ describe("agent work board", () => {
     work.openAgain();
     expect(work.refuses("root-new")).toBe(false);
     expect(work.snapshot().mode).toBe("open");
+  });
+
+  it("sweeps silently what belongs to a crew the owner left", () => {
+    const work = createAgentWork();
+    let left = false;
+    const running = entry("Run", { gone: () => left });
+    const waiting = entry("Wait", { gone: () => left });
+    const own = entry("Own", { askedBy: null, rootId: null });
+    const a = work.add(running);
+    work.add(waiting);
+    const c = work.add(own);
+    a.start();
+    left = true;
+    work.sweep();
+    work.sweep();
+    expect(a.signal.aborted).toBe(true);
+    expect(running.onEnded).not.toHaveBeenCalled();
+    expect(waiting.onEnded).not.toHaveBeenCalled();
+    expect(waiting.onDropped).toHaveBeenCalledTimes(1);
+    expect(c.signal.aborted).toBe(false);
+    expect(own.onDropped).not.toHaveBeenCalled();
+    expect(work.snapshot()).toMatchObject({ mode: "open", running: { agent: "Own" } });
+  });
+});
+
+describe("sweeping on unmount", () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("sweeps once the shell is really gone", async () => {
+    const work = { sweep: vi.fn() };
+    const inCrew = { current: true };
+    inCrew.current = false;
+    sweepWhenLeft(inCrew, work);
+    await tick();
+    expect(work.sweep).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing on the StrictMode unmount of a live shell", async () => {
+    const work = { sweep: vi.fn() };
+    const inCrew = { current: true };
+    // Cleanup and setup run back to back.
+    inCrew.current = false;
+    sweepWhenLeft(inCrew, work);
+    inCrew.current = true;
+    await tick();
+    expect(work.sweep).not.toHaveBeenCalled();
   });
 });

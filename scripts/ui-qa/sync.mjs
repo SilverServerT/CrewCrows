@@ -2273,16 +2273,21 @@ const SCENARIOS = [
         };
         const running = await heldRuns(1);
         await type(ctx.cdpB, "@sharedbot qa-waiting");
-        await sleep(2000);
+        // Without this the check below would pass if it never got there.
+        const queued = await waitFor(
+          ctx.cdpA,
+          `(document.querySelector(".agent-work")?.textContent || "").includes("1 waiting")`,
+          10000,
+        );
         await clickElement(ctx.cdpA, '.crew-tile[aria-label^="QA Other"]');
         await sleep(1000);
         fake.release();
         await sleep(3000);
         ctx.check(
           assert(
-            running && runs("qa-waiting").length === 0,
+            running && queued && runs("qa-waiting").length === 0,
             "A request still waiting when Peer A switches crew never runs",
-            { running, waiting: runs("qa-waiting").length },
+            { running, queued, waiting: runs("qa-waiting").length },
           ),
         );
       } finally {

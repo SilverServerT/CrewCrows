@@ -134,6 +134,12 @@ export function createAgentWork() {
       emit();
     },
 
+    /** Silently stop what belongs to a crew the owner has left. */
+    sweep() {
+      stop(items.filter((t) => t.entry.gone()));
+      emit();
+    },
+
     /**
      * Whether a request is turned away. `rootId` is null for the owner's own.
      * While the queue finishes, work it already holds may still continue.
@@ -157,3 +163,16 @@ export function createAgentWork() {
 }
 
 export const agentWork = createAgentWork();
+
+/**
+ * Sweep after a shell unmounted. Deferred, because StrictMode unmounts a live
+ * shell and mounts it again at once.
+ */
+export function sweepWhenLeft(
+  inCrewRef: { readonly current: boolean },
+  work: { sweep: () => void } = agentWork,
+): void {
+  queueMicrotask(() => {
+    if (!inCrewRef.current) work.sweep();
+  });
+}

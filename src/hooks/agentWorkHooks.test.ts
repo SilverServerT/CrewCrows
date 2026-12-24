@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  connection,
   holdModel,
   job,
   remote,
@@ -131,4 +132,63 @@ describe("ending agent work", () => {
       next.receiveAgentJob(job("theirs", "Open"), remote(), "run", `p${uuid}`),
     ).toBe(false);
   });
+});
+
+describe("leaving the crew", () => {
+  it("stops a peer's running job and frees the waiting slots at once, silently", async () => {
+    const dropped = vi.spyOn(remoteJobLimiter, "dropped");
+    const r = rig();
+    const release = holdModel();
+    r.receiveAgentJob(job("running", "Open"), remote(), "run");
+    r.receiveAgentJob(job("waiting", "Open"), remote(), "run");
+    await settle();
+    const before = r.sent.length;
+    r.leaveCrew();
+    agentWork.sweep();
+    expect(dropped).toHaveBeenCalledTimes(1);
+    expect(runs[0].deps.signal?.aborted).toBe(true);
+    release();
+    await settle();
+    expect(dropped).toHaveBeenCalledTimes(1);
+    expect(runs).toHaveLength(1);
+    expect(r.sent).toHaveLength(before);
+    expect(r.chat).toEqual([]);
+  });
+
+  it("does not stop the owner's own running job", async () => {
+    const r = rig();
+    const release = holdModel();
+    r.receiveAgentJob(job("mine", "Open"), LOCAL_LINEAGE, "run");
+    await settle();
+    r.leaveCrew();
+    agentWork.sweep();
+    expect(runs[0].deps.signal?.aborted).toBe(false);
+    release();
+    await settle();
+    expect(r.results()).toHaveLength(1);
+  });
+
+  it.each(["readProjectFile", "getSkillLibrary"] as const)(
+    "calls no model when left while %s is pending",
+    async (slow) => {
+      const r = rig();
+      r.stored["crew.connections.v1"] = JSON.stringify([connection("Open", true)]);
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      const real = r.desktop[slow];
+      r.desktop[slow] = (async () => {
+        await held;
+        return real();
+      }) as never;
+      r.receiveAgentJob(job("theirs", "Open"), remote(), "run");
+      await settle();
+      expect(runs).toEqual([]);
+      r.leaveCrew();
+      agentWork.sweep();
+      answer();
+      await settle();
+      expect(runs).toEqual([]);
+      expect(r.results()).toEqual([]);
+    },
+  );
 });

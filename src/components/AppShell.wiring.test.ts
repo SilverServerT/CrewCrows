@@ -854,4 +854,8 @@ describe("ending work and closed agents", () => {
       "buildCrewAgentResult(",
     ]);
   });
+
+  it("stops peers' work when the shell unmounts, not on a remount", () => {
+    expect(count(source, "useEffect(() => () => sweepWhenLeft(inCrewRef), []);")).toBe(1);
+  });
 });
