@@ -119,5 +119,13 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/SilverServerT/CrewCrows.git"
+  },
+  "overrides": {
+    "semver@~7.7.3": "^7.8.6",
+    "electron-builder": {
+      "tar": "^8.2.0",
+      "minimatch@^9.0.3": "^11.0.22",
+      "minimatch@^10.2.5": "^11.0.22"
+    }
   }
 }
