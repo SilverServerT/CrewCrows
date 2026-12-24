@@ -152,7 +152,7 @@ async function main() {
     // Fallback for a window launched without --test-hook: use the real composer.
     await fillInput(
       cdp,
-      '.chat__form input[aria-label="Chat message"]',
+      '.chat__form textarea[aria-label="Chat message"]',
       opts.text,
     );
     await clickElement(cdp, ".chat__send");

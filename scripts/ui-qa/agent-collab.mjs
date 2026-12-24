@@ -600,7 +600,7 @@ async function main() {
       "Step 1 (yours): create greeting.js with exactly this ESM export: `export function greet(name) { const clean = String(name || \"\").trim() || \"friend\"; return `Hello, ${clean}!`; }` " +
       "Commit and push it, then call crew_chat to mention the Reviewer agent: ask them to pull, add greeting.test.mjs with node:test tests, run repo_build, commit and push, and reply with a crew_chat message that mentions your handle so you get notified. " +
       "After Reviewer replies, pull and run repo_build to verify. Use crew_chat for every handoff — a final answer alone does not notify the other agent.";
-    await fillInput(cdpA, '.chat__form input[aria-label="Chat message"]', task);
+    await fillInput(cdpA, '.chat__form textarea[aria-label="Chat message"]', task);
     const sendReady = await waitFor(
       cdpA,
       `Boolean(document.querySelector(".chat__send") && !document.querySelector(".chat__send").disabled)`,

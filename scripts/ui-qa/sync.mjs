@@ -1339,7 +1339,7 @@ const SCENARIOS = [
       const message = `Sync QA hello ${randomSuffix()} from Alex to Bella`;
       await fillInput(
         ctx.cdpA,
-        '.chat__form input[aria-label="Chat message"]',
+        '.chat__form textarea[aria-label="Chat message"]',
         message,
       );
       await waitFor(
@@ -1536,7 +1536,7 @@ const SCENARIOS = [
       for (const msg of messages) {
         await fillInput(
           ctx.cdpA,
-          '.chat__form input[aria-label="Chat message"]',
+          '.chat__form textarea[aria-label="Chat message"]',
           msg,
         );
         const ready = await waitFor(
