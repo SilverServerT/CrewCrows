@@ -675,6 +675,59 @@
   overflow-wrap: anywhere;
 }
 
+/* Trial: room for the phone button in the sidebar's bottom card. */
+.controls-card__actions {
+  gap: 0.3rem;
+}
+
+.controls-card__actions .controls-card__btn {
+  padding-inline: 0.3rem;
+}
+
+.controls-card__actions .controls-card__link {
+  width: 34px;
+  padding-inline: 0;
+}
+
+.phone-join__icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 0 auto;
+}
+
+.phone-join {
+  width: min(600px, calc(100vw - 2rem));
+}
+
+.phone-join .settings-title {
+  overflow-wrap: anywhere;
+}
+
+.phone-join__qr {
+  display: block;
+  width: min(100%, calc(100vh - 16rem));
+  margin: 0 auto;
+  border-radius: 8px;
+}
+
+/* A low window: the text goes beside the code, so the code stays large. */
+@media (max-height: 720px) {
+  .phone-join {
+    width: min(720px, calc(100vw - 2rem));
+  }
+
+  .phone-join .confirm-body:has(.phone-join__qr) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+  }
+
+  .phone-join__qr {
+    grid-row: 1 / 3;
+    width: min(calc(100vh - 9rem), calc(100vw - 18rem));
+  }
+}
+
 .confirm-actions {
   display: flex;
   flex-wrap: wrap;
