@@ -292,7 +292,8 @@ export default [
     async run(ctx) {
       await ctx.seed(
         seedCodeRoom({ layout: "stack", lastChannel: "dev" }),
-        { width: 1440, height: 900 },
+        // Taller, so the whole form fits above the control bar in any font.
+        { width: 1440, height: 1000 },
       );
 
       const panelPresent = await ctx.waitForSelector(".codepanel", 4000);
@@ -321,6 +322,11 @@ export default [
           const details = document.querySelector(".codepanel__project");
           if (details) {
             details.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+            // System fonts above the form differ per computer: start it on a
+            // whole pixel, or its text is drawn differently.
+            const top = details.getBoundingClientRect().top;
+            details.style.position = "relative";
+            details.style.top = (Math.round(top) - top) + "px";
           }
           const panel = r(panelEl);
           const detailsRect = r(details);
