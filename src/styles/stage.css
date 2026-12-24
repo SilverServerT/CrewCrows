@@ -168,6 +168,48 @@
   opacity: 1;
 }
 
+/* Sits under the mute button and over the frozen picture. */
+.lost-connection {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: #101f1b;
+  pointer-events: none;
+  animation: rise 0.35s ease both;
+}
+
+.lost-connection img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lost-connection p {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.2rem 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(12, 20, 18, 0.82);
+  color: #e8f0ec;
+  font-size: 0.82rem;
+}
+
+.lost-connection__left {
+  margin-left: 0.45rem;
+  color: #7fd6ae;
+  font-variant-numeric: tabular-nums;
+}
+
 .controls {
   display: flex;
   flex-wrap: wrap;

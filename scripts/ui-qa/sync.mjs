@@ -88,6 +88,7 @@ Scenarios:
                           opens its own matching copy, and sees A stop
   sync-two-camera-layout  Two camera rows over two crows in Stack, two equal
                           half-height tiles in Tiles, and tile CSS for 0-4 tiles
+  sync-lost-connection-*  A dropped camera shows the crow, returns or times out
   sync-peer-tiles         (optional, requires --peer-tiles) Remote camera tile
                           appears in Peer A's Tiles layout grid and its rows
                           adapt to the live tile count
@@ -1175,7 +1176,92 @@ async function until(check, timeoutMs = 10000) {
   return true;
 }
 
+/** Freeze or wake a whole app, like a phone that loses signal. */
+function signalApp(app, signal) {
+  const parents = fs
+    .readdirSync("/proc")
+    .filter((d) => /^\d+$/.test(d))
+    .flatMap((d) => {
+      try {
+        const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8");
+        return [[Number(d), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])]];
+      } catch {
+        return []; // Ended meanwhile.
+      }
+    });
+  const tree = [app.child.pid];
+  for (const pid of tree) {
+    for (const [child, parent] of parents) if (parent === pid) tree.push(child);
+  }
+  for (const pid of tree) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Ended meanwhile.
+    }
+  }
+}
+
+const CROW = `Boolean(document.querySelector(".stage .lost-connection"))`;
+const BELLA_ROWS = `[...document.querySelectorAll(".sidebar .member")].filter((m) => m.querySelector(".member__name")?.textContent === "Bella")`;
+const BELLA_RECONNECTING = `${BELLA_ROWS}.length === 1 && ${BELLA_ROWS}[0].textContent.includes("reconnecting")`;
+
+/** Pair up with B's camera on, and prove a healthy call shows no crow. */
+async function healthyCamera(ctx, layoutA) {
+  await pairFresh(ctx, { layoutA });
+  await enablePeerBCamera(ctx);
+  const picture = layoutA === "tiles" ? '.stage__tile[data-tile-video="on"]' : ".stage__stack-slot";
+  ctx.check(assert(await waitForSelector(ctx.cdpA, picture, 30000), "Peer A shows Bella's camera"));
+  ctx.check(assert(!(await waitFor(ctx.cdpA, CROW, 10000)), "no crow during a healthy call"));
+}
+
+async function dropBella(ctx, name) {
+  signalApp(ctx.appB, "SIGSTOP");
+  const at = Date.now();
+  const shown = await waitFor(ctx.cdpA, CROW, 11000);
+  ctx.check(assert(shown, "the crow covers Bella's picture after she drops", { afterMs: Date.now() - at }));
+  ctx.check(assert(await waitFor(ctx.cdpA, BELLA_RECONNECTING, 2000), "the member list says reconnecting"));
+  await sleep(600);
+  const shot = await captureElement(ctx.cdpA, ".stage");
+  if (shot) fs.writeFileSync(path.join(ctx.outDir, `${name}.png`), shot.buf);
+  return at;
+}
+
 const SCENARIOS = [
+  {
+    id: "sync-lost-connection-stack",
+    title: "A dropped camera shows the crow, survives VDO's hang-up, and clears on return or a real goodbye",
+    async run(ctx) {
+      await healthyCamera(ctx, "stack");
+      try {
+        const at = await dropBella(ctx, "sync-lost-connection-stack");
+        // VDO closes the connection itself after about 13 s.
+        await sleep(Math.max(0, at + 17000 - Date.now()));
+        ctx.check(assert(await ctx.cdpA.eval(`${CROW} && ${BELLA_RECONNECTING}`), "the crow and one member row are still there after VDO hung up"));
+      } finally {
+        signalApp(ctx.appB, "SIGCONT");
+      }
+      ctx.check(assert(await waitFor(ctx.cdpA, `!${CROW} && ${BELLA_ROWS}.length === 1`, 17000), "the crow leaves when Bella is back"));
+      await sleep(4000);
+      await clickByText(ctx.cdpB, "button", "Leave channel");
+      ctx.check(assert(!(await waitFor(ctx.cdpA, CROW, 9000)), "leaving on purpose shows no crow"));
+    },
+  },
+  {
+    id: "sync-lost-connection-tiles",
+    title: "Tiles shows the crow too, and gives the seat up after 34 seconds",
+    async run(ctx) {
+      await healthyCamera(ctx, "tiles");
+      try {
+        const at = await dropBella(ctx, "sync-lost-connection-tiles");
+        await sleep(Math.max(0, at + 28000 - Date.now()));
+        ctx.check(assert(await ctx.cdpA.eval(CROW), "the crow is still there after 28 s"));
+        ctx.check(assert(await waitFor(ctx.cdpA, `!${CROW} && ${BELLA_ROWS}.length === 0`, 11000), "then the seat and the member row are gone", { afterMs: Date.now() - at }));
+      } finally {
+        signalApp(ctx.appB, "SIGCONT");
+      }
+    },
+  },
   {
     id: "sync-invite-join-rooms",
     title:

@@ -104,3 +104,22 @@ describe("mute button on camera pictures", () => {
     expect(html).not.toContain("person-mute");
   });
 });
+
+describe("someone who lost connection", () => {
+  const lost = slot("Maya", { present: false, lostAt: Date.now() - 4000 });
+
+  it.each([{ tilesMode: true }, { stackOverlay: true }])("shows the crow with a countdown in %o", (mode) => {
+    const html = stage({ ...mode, tileSlots: [lost] });
+    expect(count(html, 'class="lost-connection"')).toBe(1);
+    expect(html).toMatch(/<strong>Maya<\/strong> lost connection/);
+    expect(html).toMatch(/>(29|30)(<!-- -->)? s</);
+  });
+
+  it("stays in the member list as reconnecting, listed once", () => {
+    for (const peers of [[], [peer("Maya", "maya")]]) {
+      const html = members({ peers, lostPeers: [lost] });
+      expect(count(html, "reconnecting")).toBe(1);
+      expect(count(html, ">Maya<")).toBe(1);
+    }
+  });
+});

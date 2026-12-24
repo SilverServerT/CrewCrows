@@ -1,3 +1,4 @@
+import { parseInboundLinks, type LinkSample } from "./linkHealth";
 import { config, type Channel } from "../config";
 import slot1 from "../assets/brand/slot-1.webp?inline";
 import slot2 from "../assets/brand/slot-2.webp?inline";
@@ -1137,6 +1138,8 @@ export type VdoBridge = {
   setPeerVolume: (streamID: string, volume: number) => void;
   setCamera: (enabled: boolean) => void;
   hangup: () => void;
+  /** Ask for the bytes received per stream (answer: `onLinkStats`). */
+  requestLinkStats: () => void;
   /** The guest page reloads in place: forget the old page's connections. */
   resetPeers: () => void;
   destroy: () => void;
@@ -1147,6 +1150,10 @@ export type VdoBridgeHandlers = {
   onJoinedRoom?: () => void;
   /** Track local and remote camera events for the embedded video Stack. */
   onCameraStream?: (streamID: string) => void;
+  /** Bytes received per stream, after `requestLinkStats`. */
+  onLinkStats?: (samples: Record<string, LinkSample>) => void;
+  /** A peer switched their camera off or on again. */
+  onPeerCameraOff?: (streamID: string, off: boolean) => void;
   /** Per-stream loudness levels (streamID -> 0..1), from `getLoudness` push. */
   onLevels?: (levels: Record<string, number>) => void;
   /** Media device list (from `getDeviceList` replies), unfiltered. */
@@ -1203,6 +1210,9 @@ export function isListedPeer(peer: VdoPeer): boolean {
  * Shared by the inline iframe bridge and the popped-out stage window
  * (where events arrive over IPC instead of a same-page iframe).
  */
+/** Marks our own `getFreshStats` answers. */
+const LINK_STATS_CIB = "crew-links";
+
 export class VdoPeerTracker {
   private peers = new Map<string, PeerState>();
   private handlers: VdoBridgeHandlers;
@@ -1225,6 +1235,10 @@ export class VdoPeerTracker {
     // Ack from our in-frame mute guard (not a VDO.Ninja event).
     if (payload.__crewMic === "ready") {
       this.handlers.onMicGuardReady?.(payload.load);
+      return;
+    }
+    if (payload.cib === LINK_STATS_CIB) {
+      this.handlers.onLinkStats?.(parseInboundLinks(payload));
       return;
     }
     // getDeviceList replies have no `action`: { deviceList: [...], cib }
@@ -1448,6 +1462,11 @@ export class VdoPeerTracker {
     const streamID =
       typeof payload.streamID === "string" ? payload.streamID : undefined;
 
+    if (action === "remote-video-mute-state") {
+      const id = streamID ?? this.peers.get(uuid)?.streamID;
+      if (id) this.handlers.onPeerCameraOff?.(id, payload.value === true);
+    }
+
     if (
       this.handlers.onCameraStream &&
       (action === "new-video-track-added" || action === "remote-video-mute-state")
@@ -1575,6 +1594,9 @@ export function createVdoBridgeForTransport(
     },
     hangup: () => {
       send({ close: true });
+    },
+    requestLinkStats: () => {
+      send({ getFreshStats: true, cib: LINK_STATS_CIB });
     },
     resetPeers: () => {
       tracker.reset();

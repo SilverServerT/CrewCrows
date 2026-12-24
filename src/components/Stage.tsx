@@ -5,6 +5,7 @@ import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import welcomeCard from "../assets/brand/welcome-card.webp";
 import {
   buildTileUrl,
+  isLostSlot,
   stackLayout,
   tileShouldMount,
   type TileSlot,
@@ -12,6 +13,7 @@ import {
 import { isScreenShareLabel } from "../lib/vdo";
 import { peerVolumeKey } from "../lib/peerVolumes";
 import { CrowBadge } from "./CrowBadge";
+import { LostConnection } from "./LostConnection";
 import {
   PeerMuteButton,
   SelfMicButton,
@@ -150,6 +152,10 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
       />
     );
   };
+  const lostFor = (slot: TileSlot) =>
+    isLostSlot(slot) ? (
+      <LostConnection name={slot.label || "Someone"} since={slot.lostAt} />
+    ) : null;
   const stackSpots = (stackOverlay && stackLayout(tileSlots)) || {};
   // Stack draws the artwork inside the mixer as soon as a camera is live.
   const liveVideoCount = tileSlots.filter(
@@ -248,6 +254,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
                 {/* The video is another page: this layer lets the app see
                     the mouse. Right-clicks bubble up to the tile. */}
                 <div className="stage__tile-hit" aria-hidden="true" />
+                {lostFor(slot)}
                 {muteButton ?? (mutedForMe ? (
                   <span
                     className="stage__tile-muted"
@@ -314,7 +321,8 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             {tileSlots.map((slot) => {
               const spot = stackSpots[slot.streamID];
               const muteButton = spot ? muteButtonFor(slot) : null;
-              return muteButton ? (
+              const lost = spot ? lostFor(slot) : null;
+              return muteButton || lost ? (
                 <div
                   key={slot.streamID}
                   className="stage__stack-slot"
@@ -325,6 +333,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
                     height: `${spot.h}%`,
                   }}
                 >
+                  {lost}
                   {muteButton}
                 </div>
               ) : null;

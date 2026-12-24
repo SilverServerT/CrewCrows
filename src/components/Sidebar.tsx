@@ -65,6 +65,7 @@ type Props = {
   onTogglePeerMute?: (name: string) => void;
   /** Own mic for the button on your own row; null in idle rooms. */
   selfMic?: SelfMic;
+  lostPeers?: Array<{ streamID: string; label?: string }>;
   /** Own mic level when unambiguous, else null. */
   selfLevel: number | null;
   micDevices: VdoDevice[];
@@ -148,6 +149,7 @@ export function Sidebar({
   onOpenPeerVolume,
   onTogglePeerMute,
   selfMic,
+  lostPeers,
   selfLevel,
   micDevices,
   selectedMicId,
@@ -570,6 +572,7 @@ export function Sidebar({
         onOpenPeerVolume={onOpenPeerVolume}
         onTogglePeerMute={onTogglePeerMute}
         selfMic={selfMic}
+        lostPeers={lostPeers}
         agents={agents}
         agentStatusByFrom={agentStatusByFrom}
       />

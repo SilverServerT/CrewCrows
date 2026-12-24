@@ -54,7 +54,15 @@ type Props = {
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
   onTogglePeerMute?: (name: string) => void;
   selfMic?: SelfMic;
+  /** People whose connection dropped and who still have time to return. */
+  lostPeers?: Array<{ streamID: string; label?: string }>;
 };
+
+const Reconnecting = () => (
+  <span className="member__agent member__agent--outdated" title="Lost connection">
+    reconnecting
+  </span>
+);
 
 export function SidebarMembers({
   activeChannelId,
@@ -69,6 +77,7 @@ export function SidebarMembers({
   onOpenPeerVolume,
   onTogglePeerMute,
   selfMic = null,
+  lostPeers = [],
 }: Props) {
   return (
     <div className="sidebar__section sidebar__section--grow">
@@ -113,6 +122,9 @@ export function SidebarMembers({
                 <span className="member__who">
                   <CrowAvatar name={peerName} size={26} />
                   <span className="member__name">{peerName}</span>
+                  {lostPeers.some((p) => p.streamID === peer.streamID) ? (
+                    <Reconnecting />
+                  ) : null}
                   {versionMarks[peer.uuid] ? (
                     <span
                       className="member__agent member__agent--outdated"
@@ -152,6 +164,17 @@ export function SidebarMembers({
               </li>
             );
           })}
+          {lostPeers
+            .filter((lost) => !peers.some((p) => p.streamID === lost.streamID))
+            .map((lost) => (
+              <li key={`lost:${lost.streamID}`} className="member">
+                <span className="member__who">
+                  <CrowAvatar name={lost.label || "Peer"} size={26} />
+                  <span className="member__name">{lost.label || "Peer"}</span>
+                  <Reconnecting />
+                </span>
+              </li>
+            ))}
           {agents.map((agent) => {
             const offline = agent.online === false;
             return (

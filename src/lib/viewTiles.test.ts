@@ -6,7 +6,7 @@ import {
   saveLayoutPreset,
   screenShareLabel,
 } from "./vdo";
-import { TILE_ABSENT_GRACE_MS, TILE_SLOT_CAP, buildTileUrl, reconcileTileSlots, stackLayout, tileShouldMount, type TileSlot, buildScreenFeedUrl } from "./viewTiles";
+import { TILE_ABSENT_GRACE_MS, TILE_SLOT_CAP, buildTileUrl, reconcileTileSlots, stackLayout, tileShouldMount, type TileSlot, buildScreenFeedUrl, isLostSlot } from "./viewTiles";
 
 const peer = (streamID: string, label?: string) => ({ streamID, label });
 
@@ -357,5 +357,43 @@ describe("buildScreenFeedUrl", () => {
     expect(url.searchParams.get("volume")).toBe("0");
     expect(url.searchParams.has("nif")).toBe(true);
     expect(url.searchParams.has("nofiles")).toBe(true);
+  });
+});
+
+describe("a dropped connection", () => {
+  const maya = [peer("m1", "Maya")];
+  const on = { m1: true };
+  const lost = { lostSince: { m1: 5000 } };
+  const seated = () => reconcile([], { peers: maya, videoByStream: on, now: 5000 });
+
+  it("marks the seat, also after VDO took the video track away", () => {
+    const slots = reconcile(seated(), { peers: maya, videoByStream: { m1: false }, ...lost, now: 9000 });
+    expect(slots.map(isLostSlot)).toEqual([true]);
+  });
+
+  it("holds the seat for 34 s and then gives it up", () => {
+    const held = reconcile(seated(), { ...lost, now: 5000 + 34_000 });
+    expect(held.map(isLostSlot)).toEqual([true]);
+    expect(reconcile(held, { ...lost, now: 5000 + 34_001 })).toEqual([]);
+  });
+
+  it("goes back to a normal picture when they return", () => {
+    const held = reconcile(seated(), { ...lost, now: 20_000 });
+    const back = reconcile(held, { peers: maya, videoByStream: on, now: 21_000 });
+    expect(back).toMatchObject([{ streamID: "m1", present: true, videoOn: true }]);
+    expect(back.map(isLostSlot)).toEqual([false]);
+  });
+
+  it("gives the same seat to a phone that reloaded its page", () => {
+    const held = reconcile(seated(), { ...lost, now: 20_000 });
+    const back = reconcile(held, { peers: [peer("m2", "Maya")], videoByStream: { m2: true }, ...lost, now: 21_000 });
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ streamID: "m2", videoOn: true });
+    expect(back.map(isLostSlot)).toEqual([false]);
+  });
+
+  it("shows nothing for a camera that was off", () => {
+    const off = reconcile(seated(), { peers: maya, videoByStream: { m1: false }, now: 6000 });
+    expect(reconcile(off, { peers: maya, ...lost, now: 9000 }).map(isLostSlot)).toEqual([false]);
   });
 });
