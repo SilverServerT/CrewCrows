@@ -1,6 +1,6 @@
 # CrewCrows / Crew — Project Handoff
 
-_Last updated: 2026-12-24, at v1.25.0. Read this first if you are a new model/session picking this project up cold._
+_Last updated: 2026-12-24, v1.25.0 plus local work that is not released (§10). Read this first if you are a new model/session picking this project up cold._
 
 ## 1. The goal (owner-stated, do not lose this)
 
@@ -72,8 +72,8 @@ docs are copied into `docs/design/` in the repo:
   per-group stream counts, per-stream `videoVisible`, stream→group map.
   Director/presence events are room-wide — always filter by group map.
 - **Agents:** group-shared Ask jobs (`agentJobs.ts` envelopes over the room
-  data pipe) execute **only on the owner's device** (`agentExec.ts`,
-  Ollama `POST /api/chat` today). Friends bring their own LLM/agent/MCP on
+  data pipe) execute **only on the owner's device** (`useAgentExecutor.ts` →
+  `agentRunner.ts`: Ollama, OpenAI-compatible, Anthropic, OpenCode). Friends bring their own LLM/agent/MCP on
   their own devices — endpoints are registered in Connections (see §5).
 - **Git sync:** stacked topics per member, fetch→rebase/ff-only, refusal
   matrix, landing only through the verified gate. Design+code in fork
@@ -117,7 +117,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   group (`<agent> (voice)`, hidden from people counts) so everyone hears it live.
   **External whisper intake** (`electron/whisperIntake.cjs` + Settings →
   Whisper): optional token-gated LAN `POST /whisper` endpoint for external
-  agents (e.g. Home Assistant OpenCode CLI) — text only, owner-private playback
+  agents (e.g. Home Assistant OpenCode CLI) — text or a small image, owner-private playback
   via ElevenLabs by default, `public: true` publishes to the active VDO channel.
   **Crew sounds** (`src/lib/uiSounds.ts` + `public/sounds/{whisper,startup}.mp3`):
   soft crow/woodland-themed ElevenLabs Sound Effects (whisper/agent-reply chime
@@ -156,8 +156,8 @@ Done and committed (verify via `git log` in each repo; recent first):
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
-Tests: current counts and status are in §11. Lint allows 4 baseline warnings only
-(AppShell refs/set-state-in-effect, ControlBar/SidebarMembers purity). CI gates every
+Tests: current counts and status are in §11. Lint allows 2 baseline warnings only
+(AppShell refs and set-state-in-effect). CI gates every
 push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
 `release.yml` runs the same gate before publishing a tag.
 
@@ -228,17 +228,22 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
 
 ## 7. Roadmap (2026-12-24)
 
-Next, in order:
+The owner wants hardening and clean-up before new features. Next, in order:
 
-1. **Real two-computer test** of a room: voice, cameras, chat, shared agents, landing.
+1. **Last step of the `AppShell.tsx` split:** room catalog, project status and volume per
+   person. After that, stop: mic, join/leave and the bridge effect depend on each other's
+   timing and stay together.
+2. **Real two-computer test** of a room: voice, cameras, chat, shared agents, landing.
    All automated two-peer QA so far runs on one machine.
-2. **Mute hotkey on the owner's Wayland desktop and on Windows** (§10).
 3. **Safe agent collaboration** (`docs/security-audit-2026-12.md` §5): user asks → agent
    A writes in its own worktree → agent B reviews → sandbox runs tests → human lands.
 4. **Agent health checks** (`docs/agent-health-polling-idea.md`): skip unreachable
    local/LAN agents, cooldown after failures.
 5. **Dependency bump:** `electron-updater`/`semver` (moderate) and build-time `tar`
    (high). Controlled bump, not `npm audit fix --force`.
+
+Parked by the owner: a large high-quality view of one person (three mockups shown, none
+chosen), and more work on the mute hotkey.
 
 Designed, not built: passkey lobby + guardian (`docs/passkey-lobby-plan.md`, owner
 questions Q1–Q12) and merge-master AI (`docs/design/merge-master-design.md` §8).
@@ -257,34 +262,31 @@ Owner decisions open:
   when needed). “Subagent?”/“go full ham” = delegate parallel work.
 - Nothing pushed/published without explicit go-ahead (assets branch was
   the one requested exception). Local commits are free and expected.
+- **Work follows the crew, not the room:** agent jobs keep running while the owner
+  switches or leaves rooms. Leaving the crew drops other people's jobs. A live build survives a
+  room switch; "Leave channel" still stops it. **End now** and
+  **End after queue** are the owner's way to stop work on their device.
+- Explain things in plain words; the owner is not reading code.
+- Test what a change touches. The full check runs once per batch, and only before a release,
+  after changes to the mic, join/leave, the bridge effect or agent rights, or after a large
+  code move (commands: workflow skill §4).
 - Verify by execution: tests, builds, rigs, screenshots — evidence over
   claims. Two processes max on the real desktop; rigs headless.
 - Linux-first. Owner's machine is the dev box (KWin/Wayland, PipeWire).
 
-## 9. Key files index
+## 9. Key files
 
-- `src/lib/vdo.ts` — URL builder, theme CSS (incl. layout grids), presence
-  parsers (`parsePresenceCounts/VideoVisible/VideoCounts/StreamGroups`).
-- `src/lib/mediaCaps.ts` — camera/publisher caps + their notices.
-- `src/lib/connections.ts` (+`connectionTemplates.ts`, `connectionSecrets.ts`)
-  — registry, validation, probe, fetch-models, export.
-- `src/lib/agentJobs.ts` / `agentExec.ts` — shared-agent envelopes + Ollama exec.
-- `src/lib/micLevel.ts`, `src/components/MicTester.tsx`.
-- `src/components/Stage.tsx` (backdrop swap logic), `AppShell.tsx` (wiring:
-  join watchdog, caps, delegated domains), `PresenceObserver.tsx`.
-- `src/hooks/useScreenShare.ts`, `useAgentChat.ts`, `useChatImageGen.ts` —
-  extracted screenshare lifecycle/state, chat agent/model commands, and
-  owner-only chat image generation; `src/components/ScreenShareGuest.tsx` /
-  `ScreenSharePreview.tsx` render the hidden screen guest and chat preview.
-- `scripts/ui-smoke.mjs` — read-only CDP UI smoke (`npm run smoke:ui -- --port <cdp-port>`, URL-redacted).
-- `electron/main.cjs` (+`preload.cjs`) — windows, permissions, `net:fetch` proxy,
-  `secret:seal`/`secret:unseal` safeStorage IPC.
-- `src/assets/brand/` — `cam-slots.webp` (remote also on `assets` branch),
-  `slot-*.webp` tiny tile holders (URL budget!), banners.
-- Docs: `docs/TECHNICAL.md` (Crew, canonical), fork `docs/agent-contract.md`,
-  `docs/git-sync-design.md`, `docs/view-tiles-design.md`, `docs/spikes-2026-12-22.md`.
+The file overview lives in one place: `docs/TECHNICAL.md` §2. Start points: `AppShell.tsx`
+(wiring), `src/hooks/` (chat, live builds, agents, screen share), `src/lib/vdo.ts` (media
+URLs and events), `electron/main.cjs` (windows and IPC).
 
 ## 10. Recent changes (newest first)
+
+- **2026-12-24, after v1.25.0, local only:** `AppShell.tsx` split in three steps (chat store,
+  live builds, agent jobs), 6,583 to about 4,280 lines; popups for new room, delete room and
+  leave server; a build tab only shows the build of the person it names; End now / End after
+  queue / Open again for agent work; one chat row per agent answer; the older Agent share is
+  announced only in its chosen crew.
 
 - **2026-12-24, mute hotkey fixes:** hold-to-talk never worked while the app was focused
   on X11, because the global shortcut swallowed the key; holding the shortcut from
@@ -309,15 +311,17 @@ Known loose ends:
 
 ## 11. Verification status (2026-12-24)
 
-Run on `main` (`95522d0`) plus the hotkey fixes, in a clean Linux container:
+Owner's machine, on the End buttons batch:
 
 | Check | Result |
 |---|---|
-| Unit (`npm test`) | 772 passed, 67 files |
-| Electron (`npm run test:electron`) | 178 passed |
-| Worker checks, build | passed |
-| Lint | 4 baseline warnings |
-| UI QA (strict) | 42 of 45. The 3 misses are pixel baselines (chat cards, settings, code panel) that differ by font rendering in that container |
-| Two-peer sync QA | not run there (no VDO.Ninja access); last recorded 5/5 and 7/7 |
+| Unit | 1165 passed, 92 files |
+| Electron / worker | 247 / 32 passed |
+| Lint | 2 baseline warnings |
+| UI QA (strict) | 51 of 51 |
+| Two-peer sync QA | 10 of 10; the second round (Tiles layout) was stopped after 7 passes |
+| Mic check (`mute-check.mjs`) | passed |
 
-Re-run `npm run verify -- --ui --sync` on the owner's machine before a release.
+The last small fix (`f07568e`) came after the UI, sync and mic runs; unit, build and the End
+button scenarios were run again on it. Not covered: two real computers, real AI services, a
+real OpenCode server, Windows, Wayland.

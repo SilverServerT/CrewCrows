@@ -34,6 +34,8 @@ Read-first pointers by task:
 - Trust boundaries (agents, peers, commands) → `docs/security-audit-2026-12.md`
 - Screenshare hook/UI → `src/hooks/useScreenShare.ts`, `src/components/ScreenShareGuest.tsx`, `ScreenSharePreview.tsx`
 - Agent chat / image-gen hooks → `src/hooks/useAgentChat.ts`, `src/hooks/useChatImageGen.ts`
+- Chat store, live builds, agent jobs → their hooks in `src/hooks/` (file overview: §2)
+- Ending agent work → `src/lib/agentWork.ts`, `src/components/AgentWorkLine.tsx`
 - Read-only UI smoke → `scripts/ui-smoke.mjs` (`npm run smoke:ui -- --port <cdp-port>`; required port, URL-redacted)
 - Git engine → `electron/gitRunner.cjs` (§18 + `docs/git-sync-design.md`)
 
@@ -199,7 +201,18 @@ Screenshare (§18):
 
 ## 4. Verification ladder (§16)
 
-Run in order — do not stop at rung one:
+Test what the change touches (owner's decision, 2026-12-24):
+
+- Any code: `npx tsc -b --noEmit`, `npm run lint`, `npx vitest run --dir src`, `npm run build`.
+- UI: plus `node scripts/ui-qa.mjs --only <scenario>`.
+- Chat, presence, media, agents between peers: plus `node scripts/ui-qa/sync.mjs --only <scenario>`.
+- `electron/`: plus `npm run test:electron`.
+- Full check (`npm run verify -- --ui`, `node scripts/ui-qa/sync.mjs`,
+  `node scripts/ui-qa/mute-check.mjs`; `verify -- --ui --sync` repeats the two-peer round in Tiles
+  layout, for releases and video layout changes): once per batch, and only before a release, after changes to the mic, join/leave, the bridge effect or
+  agent rights, or after a large code move.
+
+The rungs, from cheap to expensive; go as high as the change needs:
 
 - One command: `npm run verify` (lint, unit, Electron, worker, build); add `--ui` for
   isolated UI QA and `--sync` for two-peer QA.
@@ -211,8 +224,8 @@ Run in order — do not stop at rung one:
 
 Rules:
 
-- Lint baseline: 4 pre-existing warnings (AppShell refs/set-state-in-effect,
-  ControlBar/SidebarMembers purity) are expected — anything beyond that baseline is yours to fix.
+- Lint baseline: 2 warnings, both in AppShell (refs, set-state-in-effect); anything beyond that is
+  yours to fix.
 - Before debugging UI, prove which bundle is running: loaded asset hash, DOM markers,
   decoded iframe URL (§16 lesson 1).
 - `dist/` on disk ≠ window in memory (§16 lesson 1).
@@ -270,7 +283,7 @@ Rules:
 - `crew.chatHistory.v1` persists last 100/channel; bare legacy keys migrated to
   `builtin:<ch>` (§3, §4).
 - Device selections reconcile by label across sessions (§4) — keep labels stable.
-- Whisper transcripts are session-only rows: never written to channel history (§17).
+- Text whispers are never written to channel history; image whispers are (§17).
 - Agent-status + live-presence envelopes are ephemeral UI state only: invalid shapes
   dropped silently, cleared on join/leave (§18).
 - Never persist whisper/agent/presence signals via `saveChatHistory` (§17, §18).
@@ -352,6 +365,8 @@ Git / agents / code channels (§18):
 - Branch switch re-validates membership in main on every call (§18).
 - Shared agents execute only on the sharer's client vs their own endpoint; jobs are
   channel-visible with caps + dedupe (§18).
+- Agent work follows the crew: switching or leaving rooms ends nothing; leaving the crew ends
+  requests of others. Only the owner's buttons end or reopen, never a peer message (§18).
 - Agent share re-announces every 15s while in a channel; join-watchdog remounts once if
   `joined-room` hasn't fired in 20s (§18).
 - Code channel: VDO guest stays mounted offscreen as transport; panel URL per-device,
