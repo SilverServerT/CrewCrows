@@ -673,8 +673,11 @@ function AgentsRoomPanel({
                             ) : null}
                           </div>
                           <span className="agents-room__handle">
-                            @{agentHandleFor(conn, connections)} · {agentKindWord(conn)}
+                            @{agentHandleFor(conn, connections)}
                             {hasCustomAgentName ? ` · via ${conn.name}` : ""}
+                          </span>
+                          <span className="agents-room__handle">
+                            {agentKindWord(conn)}
                           </span>
                         </div>
                       </div>
