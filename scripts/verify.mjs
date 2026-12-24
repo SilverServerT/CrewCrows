@@ -26,7 +26,7 @@ const steps = [
   { name: "lint", cmd: npm, argv: ["run", "lint"] },
   { name: "unit tests", cmd: npm, argv: ["test"] },
   { name: "electron checks", cmd: npm, argv: ["run", "test:electron"] },
-  { name: "script checks", cmd: process.execPath, argv: ["--test", "scripts/ui-qa/isolation.check.mjs"] },
+  { name: "script checks", cmd: process.execPath, argv: ["--test", "scripts/ui-qa/isolation.check.mjs", "scripts/live-launch.check.mjs"] },
   { name: "worker checks", cmd: npm, argv: ["--prefix", "cloudflare/whisper-worker", "test"] },
 ];
 if (!args.has("--no-build")) steps.push({ name: "build", cmd: npm, argv: ["run", "build"] });

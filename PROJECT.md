@@ -203,7 +203,7 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
   **overlay on top** when no remote cam is live.
 - **Rigs:** never touch owner's live app (**CDP 9321**, older notes say 9226; profile/camera/mic)
   or ports 5173/5519-adjacent owner stuff with tests. Owner's current
-  window (when running): CDP **9321**, generic dist, real profile,
+  window (when running): no debug port unless started with `live-app.mjs refresh --debug` (then CDP **9321**), generic dist, real profile,
   `HOME=/home/silverserver ./node_modules/.bin/electron electron/main.cjs`.
   Rigs: isolated HOMEs under /tmp, ports 93xx+, fake media unless testing
   real devices by request, `--disable-gpu` (multi-Electron GPU crashes),

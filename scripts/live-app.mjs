@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 /**
  * Local ops helper for the owner's running CrewCrows window (CDP 9321).
+ * The app normally runs without a debug port: only `refresh` and `stop` work then.
  * Never prints room/password/invite values.
  *
  * Usage:
  *   node scripts/live-app.mjs status [--port 9321]
- *   node scripts/live-app.mjs refresh [--port 9321] [--no-build] [--no-test-hook]
+ *   node scripts/live-app.mjs refresh [--port 9321] [--no-build] [--debug]
  *   node scripts/live-app.mjs screenshot [--port 9321] [--selector .stage] [--out qa-out/live-stage.png]
  *   node scripts/live-app.mjs stop [--port 9321]
  *   node scripts/live-app.mjs clean-errors [--port 9321]
  */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectCdp, sleep, waitForDocument } from "./ui-qa/lib.mjs";
+import { isOwnerApp, launchArgs, launchEnv } from "./live-launch.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const MAIN_FILE = path.join(ROOT, "electron", "main.cjs");
 const USAGE = `Usage: node scripts/live-app.mjs <status|refresh|screenshot|stop|clean-errors> [options]
 
 Options:
@@ -24,13 +28,14 @@ Options:
   --channel <name>   refresh: (reserved) no-op
   --pull             refresh: git pull --ff-only first (latest main)
   --no-build         refresh: skip npm run build
-  --no-test-hook     refresh: launch without --test-hook
+  --debug            refresh: open the debug port and test hook. Any local program can
+                     then act as the owner, so only with the owner's word
   --selector <sel>   screenshot: CSS selector (default .stage)
   --out <file>       screenshot: output path (default qa-out/live-stage.png)
   --help, -h`;
 
 function parseArgs(argv) {
-  const out = { cmd: "", port: 9321, build: true, pull: false, testHook: true, selector: ".stage", out: "qa-out/live-stage.png" };
+  const out = { cmd: "", port: 9321, build: true, pull: false, debug: false, selector: ".stage", out: "qa-out/live-stage.png" };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--help" || a === "-h") { console.log(USAGE); process.exit(0); }
@@ -38,7 +43,7 @@ function parseArgs(argv) {
     else if (a === "--port") out.port = Number(argv[++i]);
     else if (a === "--pull") out.pull = true;
     else if (a === "--no-build") out.build = false;
-    else if (a === "--no-test-hook") out.testHook = false;
+    else if (a === "--debug") out.debug = true;
     else if (a === "--selector") out.selector = argv[++i];
     else if (a === "--out") out.out = argv[++i];
     else throw new Error(`Unknown argument: ${a}\n${USAGE}`);
@@ -107,18 +112,30 @@ async function status(port) {
   });
 }
 
-function killPort(port) {
-  try {
-    const out = spawnSync("ss", ["-ltnp"], { encoding: "utf8" }).stdout || "";
-    for (const line of out.split("\n")) {
-      if (!line.includes(`:${port} `)) continue;
-      const m = line.match(/pid=(\d+)/);
-      if (m) { try { process.kill(Number(m[1]), "SIGTERM"); } catch {} }
+/** Process ids that start the owner's app (Linux: read from /proc). */
+function ownerAppPids() {
+  const read = (pid, name) => fs.readFileSync(`/proc/${pid}/${name}`, "utf8").split("\0").filter(Boolean);
+  return fs.readdirSync("/proc").filter((pid) => {
+    if (!/^\d+$/.test(pid)) return false;
+    try {
+      const proc = { args: read(pid, "cmdline"), env: read(pid, "environ"), cwd: fs.readlinkSync(`/proc/${pid}/cwd`) };
+      return isOwnerApp(proc, { mainFile: MAIN_FILE, home: os.homedir() });
+    } catch {
+      return false; // Gone already, or not ours to read.
     }
-  } catch {}
+  }).map(Number);
 }
 
-async function refresh(port, { build, pull, testHook }) {
+async function stopOwnerApp() {
+  for (const pid of ownerAppPids()) process.kill(pid, "SIGTERM");
+  const deadline = Date.now() + 8000;
+  while (ownerAppPids().length > 0) {
+    if (Date.now() > deadline) throw new Error("The running app did not close");
+    await sleep(200);
+  }
+}
+
+async function refresh(port, { build, pull, debug }) {
   if (pull) {
     const p = spawnSync("git", ["pull", "--ff-only"], { cwd: ROOT, stdio: "inherit" });
     if (p.status !== 0) process.exit(p.status || 1);
@@ -127,15 +144,13 @@ async function refresh(port, { build, pull, testHook }) {
     const r = spawnSync("npm", ["run", "build"], { cwd: ROOT, stdio: "inherit" });
     if (r.status !== 0) process.exit(r.status || 1);
   }
-  killPort(port);
-  await sleep(1000);
+  await stopOwnerApp();
   const electron = path.join(ROOT, "node_modules", ".bin", "electron");
   const logFile = "/tmp/opencode/crewcrows-live.log";
   fs.mkdirSync("/tmp/opencode", { recursive: true });
   const logFd = fs.openSync(logFile, "w");
-  const args = [path.join(ROOT, "electron", "main.cjs"), `--remote-debugging-port=${port}`];
-  if (testHook) args.push("--test-hook");
-  const env = { ...process.env };
+  const args = launchArgs(MAIN_FILE, { debug, port });
+  const env = launchEnv(process.env);
   if (!env.HOME) env.HOME = "/home/silverserver";
   if (!env.DISPLAY) env.DISPLAY = ":1";
   if (!env.WAYLAND_DISPLAY) env.WAYLAND_DISPLAY = "wayland-0";
@@ -143,6 +158,13 @@ async function refresh(port, { build, pull, testHook }) {
   const child = spawn(electron, args, { cwd: ROOT, env, detached: true, stdio: ["ignore", logFd, logFd] });
   child.unref();
   fs.closeSync(logFd);
+  if (!debug) {
+    await sleep(6000);
+    const pids = ownerAppPids();
+    if (pids.length === 0) throw new Error(`The app did not stay open, see ${logFile}`);
+    console.log(`App restarted (pid ${pids.join(", ")}, no debug port, log ${logFile})`);
+    return;
+  }
   const deadline = Date.now() + 15000;
   let ok = false;
   while (Date.now() < deadline) {
@@ -192,7 +214,7 @@ try {
   if (opts.cmd === "status") await status(opts.port);
   else if (opts.cmd === "refresh") await refresh(opts.port, opts);
   else if (opts.cmd === "screenshot") await screenshot(opts.port, opts.selector, opts.out);
-  else if (opts.cmd === "stop") { killPort(opts.port); console.log(`Stopped CDP ${opts.port}`); }
+  else if (opts.cmd === "stop") { await stopOwnerApp(); console.log("App stopped"); }
   else if (opts.cmd === "clean-errors") await cleanErrors(opts.port);
   else { console.error(USAGE); process.exit(1); }
 } catch (err) {
