@@ -442,6 +442,7 @@ async function collectJobToolset(
       ...(explicit.fetchFn ?? deps.fetchFn
         ? { fetchFn: explicit.fetchFn ?? deps.fetchFn }
         : {}),
+      ...(deps.signal ? { signal: deps.signal } : {}),
     };
     try {
       mcpToolset = await collectAgentTools(servers, toolDeps);

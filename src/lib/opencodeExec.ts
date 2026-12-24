@@ -393,8 +393,10 @@ async function switchV2Model(
   return res.status;
 }
 
-async function interruptV2(
+/** Stop the session's current turn on the server. */
+async function interruptSession(
   base: string,
+  version: OpenCodeApiVersion,
   sessionId: string,
   authHeaders: Record<string, string>,
   deps: RunOpenCodeJobDeps,
@@ -402,7 +404,10 @@ async function interruptV2(
   try {
     await agentRequest(
       {
-        url: `${base}/api/session/${encodeURIComponent(sessionId)}/interrupt`,
+        url:
+          version === "v2"
+            ? `${base}/api/session/${encodeURIComponent(sessionId)}/interrupt`
+            : `${base}/session/${encodeURIComponent(sessionId)}/abort`,
         method: "POST",
         headers: { "content-type": "application/json", ...authHeaders },
         body: "{}",
@@ -620,7 +625,7 @@ async function runV2(
 
   for (;;) {
     if (remaining() <= 0) {
-      await interruptV2(base, sessionId, authHeaders, deps);
+      await interruptSession(base, "v2", sessionId, authHeaders, deps);
       throw new AgentExecError("timeout", "The agent didn't answer in time.");
     }
 
@@ -642,7 +647,7 @@ async function runV2(
         ? parsedPerm.data
         : [];
       if (pending.length > 0) {
-        await interruptV2(base, sessionId, authHeaders, deps);
+        await interruptSession(base, "v2", sessionId, authHeaders, deps);
         throw new AgentExecError(
           "permission",
           "The OpenCode server asked for permission before it could run this job. Approve it in OpenCode and try again.",
@@ -750,6 +755,8 @@ async function runV1(
   authHeaders: Record<string, string>,
   deps: RunOpenCodeJobDeps,
   remaining: () => number,
+  /** Told which session the prompt goes to, so that it can be interrupted. */
+  onSession: (sessionId: string) => void,
 ): Promise<string> {
   let cached = sessions.get(key);
   if (!cached || cached.baseUrl !== base || cached.version !== "v1") {
@@ -774,6 +781,7 @@ async function runV1(
   if (modelRef) payload.model = modelRef;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    onSession(sessionId);
     const res = await agentRequest(
       {
         url: `${base}/session/${encodeURIComponent(sessionId)}/message`,
@@ -858,18 +866,22 @@ export async function runOpenCodeJob(
   }
   const version = cached.version;
 
-  if (version === "v2") {
-    const modelRef = model
-      ? await resolveV2ModelRef(base, model, authHeaders, deps, remaining)
-      : null;
-    // Ended by the owner: stop the turn on the server too. v1 has no call
-    // for that here, so there only the request is dropped.
-    let sessionId = "";
-    const interrupt = () => {
-      if (sessionId) void interruptV2(base, sessionId, authHeaders, deps);
-    };
-    deps.signal?.addEventListener("abort", interrupt, { once: true });
-    try {
+  // Ended by the owner: stop the turn on the server too.
+  let sessionId = "";
+  const onSession = (id: string) => {
+    sessionId = id;
+  };
+  const interrupt = () => {
+    if (sessionId) {
+      void interruptSession(base, version, sessionId, authHeaders, deps);
+    }
+  };
+  deps.signal?.addEventListener("abort", interrupt, { once: true });
+  try {
+    if (version === "v2") {
+      const modelRef = model
+        ? await resolveV2ModelRef(base, model, authHeaders, deps, remaining)
+        : null;
       return await runV2(
         base,
         sessions,
@@ -881,24 +893,24 @@ export async function runOpenCodeJob(
         remaining,
         pollIntervalMs,
         sleep,
-        (id) => (sessionId = id),
+        onSession,
       );
-    } finally {
-      deps.signal?.removeEventListener("abort", interrupt);
     }
+    const modelRef = model
+      ? await resolveV1ModelRef(base, model, authHeaders, deps, remaining)
+      : null;
+    return await runV1(
+      base,
+      sessions,
+      key,
+      input.prompt,
+      modelRef,
+      authHeaders,
+      deps,
+      remaining,
+      onSession,
+    );
+  } finally {
+    deps.signal?.removeEventListener("abort", interrupt);
   }
-
-  const modelRef = model
-    ? await resolveV1ModelRef(base, model, authHeaders, deps, remaining)
-    : null;
-  return runV1(
-    base,
-    sessions,
-    key,
-    input.prompt,
-    modelRef,
-    authHeaders,
-    deps,
-    remaining,
-  );
 }

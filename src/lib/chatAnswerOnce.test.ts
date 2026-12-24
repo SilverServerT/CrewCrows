@@ -68,6 +68,19 @@ describe("one agent answer, one row", () => {
     expect(next[0].text).toBe(real);
   });
 
+  it("still shows the real answer when a look-alike came first", () => {
+    const start = "y".repeat(2000);
+    const forged = answer("forged", { text: `${start} false ending` });
+    const next = addChatEntry(
+      [forged],
+      answer("live", { id: 2, text: `${start} real ending` }),
+    );
+    expect(next.map((e) => e.text.slice(2000))).toEqual([
+      " false ending",
+      " real ending",
+    ]);
+  });
+
   it("still knows the answer after a restart", () => {
     const stored: Record<string, string> = {};
     const storage = {

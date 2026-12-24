@@ -93,6 +93,8 @@ export type McpDeps = {
   /** Renderer fetch fallback for browser/dev/tests. */
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  /** Once aborted, nothing more is sent to an HTTP server. */
+  signal?: AbortSignal;
   secret?: string;
   username?: string;
   template?: ConnectionTemplate | null;
@@ -447,6 +449,8 @@ async function httpPost(
   timeoutMs: number,
   deps: McpDeps,
 ): Promise<McpHttpResponse> {
+  // Checked per request: opening a session takes several before the tool call.
+  if (deps.signal?.aborted) throw new McpTransportError("network");
   const netFetchFn = deps.netFetchFn ?? (!deps.fetchFn ? bridge()?.netFetch : undefined);
   if (netFetchFn) {
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -46,7 +46,10 @@ export function AgentWorkLine() {
             type="button"
             className="btn btn--ghost agent-work__btn"
             title="Take questions from others again"
-            onClick={() => agentWork.openAgain()}
+            // Takes the place of an End button: ignore that button's double click.
+            onClick={(event) => {
+              if (event.detail < 2) agentWork.openAgain();
+            }}
           >
             Open again
           </button>

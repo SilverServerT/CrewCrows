@@ -33,8 +33,10 @@ export function addChatEntry(
   const at = key ? entries.findIndex((e) => agentAnswerKey(e) === key) : -1;
   if (at < 0) return appendCapped(entries, entry);
   const { cut, ...known } = entries[at];
-  // Only a shortened copy takes the longer text, never a full row.
-  if (!cut || entry.text.length <= known.text.length) return entries;
+  if (entry.text === known.text) return entries;
+  // Only a shortened copy takes the longer text. A full row that ends in other
+  // words is another message: a peer may have sent a look-alike first.
+  if (!cut) return appendCapped(entries, entry);
   return entries.map((e, i) =>
     i === at ? { ...known, text: entry.text } : e,
   );

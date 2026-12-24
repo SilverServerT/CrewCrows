@@ -59,6 +59,8 @@ export type AgentToolDeps = {
   netFetchFn?: NetFetchFn;
   /** Renderer fetch fallback (tests inject a fake). */
   fetchFn?: typeof fetch;
+  /** Ends the job: no further request goes to an HTTP server. */
+  signal?: AbortSignal;
   /** List/call timeout fallback. */
   timeoutMs?: number;
   /** Per-tools/list timeout override. */
@@ -179,6 +181,7 @@ function mcpDepsFor(
   const out: McpDeps = {
     ...(deps.netFetchFn ? { netFetchFn: deps.netFetchFn } : {}),
     ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
+    ...(deps.signal ? { signal: deps.signal } : {}),
     ...(deps.template !== undefined ? { template: deps.template } : {}),
     ...(deps.stdioToolsFn ? { stdioToolsFn: deps.stdioToolsFn } : {}),
     ...(deps.stdioCallFn ? { stdioCallFn: deps.stdioCallFn } : {}),

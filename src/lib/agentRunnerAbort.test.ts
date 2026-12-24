@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { runAgentJobForConnection } from "./agentRunner";
+import { collectAgentTools } from "./agentTools";
 import { agentRequest } from "./agentTransport";
 import type { ConnectionEntry } from "./connections";
 
@@ -154,5 +155,55 @@ describe("ending an OpenCode run", () => {
       "/api/session/s1/interrupt",
     ]);
     expect(urls.at(-1)).toBe("/api/session/s1/interrupt");
+  });
+
+  it("stops the turn on an older (v1) server too", async () => {
+    const stop = new AbortController();
+    const urls: string[] = [];
+    const fetchFn = (async (url: string) => {
+      const path = url.replace("http://127.0.0.1:1", "");
+      urls.push(path);
+      if (path.startsWith("/api/")) return { status: 404, text: async () => "" };
+      if (path === "/session") return reply({ id: "s1" });
+      if (path.endsWith("/message")) stop.abort();
+      return reply({});
+    }) as typeof fetch;
+    await expect(
+      runAgentJobForConnection(
+        {
+          connection: { ...connection("opencode", "agent"), model: "" },
+          prompt: "hi",
+        },
+        { fetchFn, signal: stop.signal },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(urls.slice(-2)).toEqual(["/session/s1/message", "/session/s1/abort"]);
+  });
+});
+
+describe("ending during an MCP tool call", () => {
+  it("does not call the tool once ended while the server connects", async () => {
+    const stop = new AbortController();
+    const methods: string[] = [];
+    let ending = false;
+    const fetchFn = (async (_url: string, init: RequestInit) => {
+      const { method } = JSON.parse(String(init.body)) as { method: string };
+      methods.push(method);
+      if (ending && method === "initialize") stop.abort();
+      const result =
+        method === "tools/list"
+          ? { tools: [{ name: "post", inputSchema: { type: "object" } }] }
+          : { protocolVersion: "2025-03-26", capabilities: {} };
+      return reply({ jsonrpc: "2.0", id: JSON.parse(String(init.body)).id, result });
+    }) as typeof fetch;
+    const toolset = await collectAgentTools(
+      [{ connection: { ...connection("", "mcp"), url: "http://127.0.0.1:2/mcp" } }],
+      { fetchFn, signal: stop.signal },
+    );
+    expect(toolset.definitions).toHaveLength(1);
+    ending = true;
+    await toolset.callTool(toolset.definitions[0].name, {});
+    expect(stop.signal.aborted).toBe(true);
+    expect(methods).not.toContain("tools/call");
   });
 });
