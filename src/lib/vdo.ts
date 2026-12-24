@@ -1121,6 +1121,8 @@ export type VdoBridge = {
   setPeerVolume: (streamID: string, volume: number) => void;
   setCamera: (enabled: boolean) => void;
   hangup: () => void;
+  /** The guest page reloads in place: forget the old page's connections. */
+  resetPeers: () => void;
   destroy: () => void;
 };
 
@@ -1171,6 +1173,16 @@ export function parseChatLabel(label: unknown): string | undefined {
 }
 
 /**
+ * Whether a connection belongs in people lists. Tile and screen preview pages
+ * connect as viewers only: they have no name and send no stream. Our own
+ * presence director is hidden too.
+ */
+export function isListedPeer(peer: VdoPeer): boolean {
+  if (peer.label === "CrewPresence") return false;
+  return Boolean(peer.label || peer.streamID);
+}
+
+/**
  * Turns raw VDO.Ninja iframe event payloads into peer/joined state.
  * Shared by the inline iframe bridge and the popped-out stage window
  * (where events arrive over IPC instead of a same-page iframe).
@@ -1181,6 +1193,16 @@ export class VdoPeerTracker {
 
   constructor(handlers: VdoBridgeHandlers = {}) {
     this.handlers = handlers;
+  }
+
+  /**
+   * Forget every connection because the guest page reloads: its goodbye events
+   * come from a page that is already gone and get lost. Emits nothing: the
+   * list refreshes at the new page's first connection, usually our own
+   * presence page, and may be empty for a moment until the others are back.
+   */
+  reset(): void {
+    this.peers = new Map();
   }
 
   handle(payload: Record<string, unknown>): void {
@@ -1503,6 +1525,9 @@ export function createVdoBridgeForTransport(
     },
     hangup: () => {
       send({ close: true });
+    },
+    resetPeers: () => {
+      tracker.reset();
     },
     destroy: () => {
       unsubscribe();

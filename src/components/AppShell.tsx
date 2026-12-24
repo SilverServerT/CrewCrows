@@ -141,6 +141,7 @@ import {
   saveVideoQuality,
   type VideoQualityId,
   createVdoBridge,
+  isListedPeer,
   createVdoBridgeForTransport,
   vdoDeviceIndex,
   type AudioFilters,
@@ -4821,6 +4822,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const rearmMicState = () => {
       micStateApplied = false;
       micGuardRef.current?.pageChanging();
+      bridgeRef.current?.resetPeers();
     };
     const onGuestLoad = () => {
       micStateApplied = false;
@@ -4841,8 +4843,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           setConnected(true);
           if (!micStateApplied) applyMicState();
         }
-        // Hide our own presence-director observer from the member list.
-        const visible = next.filter((p) => p.label !== "CrewPresence");
+        const visible = next.filter(isListedPeer);
         // Loudness matching uses the FULL room peer list (all groups):
         // VDO loudness is room-wide, so cross-group bots' keys must be
         // excluded from the self computation even though they are not

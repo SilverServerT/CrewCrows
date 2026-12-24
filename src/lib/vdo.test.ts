@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Channel } from "../config";
 import {
   VdoPeerTracker,
+  isListedPeer,
   type VdoChatMessage,
   ROOM_RECEIVE_KBPS,
   VIDEO_QUALITIES,
@@ -666,6 +667,36 @@ describe("VdoPeerTracker", () => {
     expect(seen.at(-1)?.[0]?.videoOn).toBe(false);
     tracker.handle({ ...peer, action: "push-connection", value: false });
     expect(seen.at(-1)).toEqual([]);
+  });
+
+  it("forgets the old page's connections when the guest page reloads", () => {
+    const seen: VdoPeer[][] = [];
+    const tracker = new VdoPeerTracker({ onPeers: (p) => seen.push(p) });
+    const join = (UUID: string, streamID: string) => {
+      tracker.handle({ action: "view-connection", value: true, UUID, streamID });
+      tracker.handle({
+        action: "view-connection-info",
+        value: { label: "Bob" },
+        UUID,
+        streamID,
+      });
+    };
+    join("old", "s-old");
+    const emitted = seen.length;
+    // The old page's goodbye never arrives, so the list must not wait for it.
+    tracker.reset();
+    expect(seen).toHaveLength(emitted);
+    join("new", "s-new");
+    expect(seen.at(-1)?.map((p) => p.uuid)).toEqual(["new"]);
+  });
+
+  it("does not list view-only pages as people", () => {
+    const base = { uuid: "u", connected: true };
+    // A tile page: connected, but it has no name and sends nothing.
+    expect(isListedPeer(base)).toBe(false);
+    expect(isListedPeer({ ...base, label: "CrewPresence" })).toBe(false);
+    expect(isListedPeer({ ...base, streamID: "s1" })).toBe(true);
+    expect(isListedPeer({ ...base, label: "Alex" })).toBe(true);
   });
 
   it("tracks peers by UUID across view/push directions and labels", () => {

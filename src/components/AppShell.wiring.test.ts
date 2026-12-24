@@ -413,6 +413,7 @@ describe("microphone privacy", () => {
       `const rearmMicState = () => {
         micStateApplied = false;
         micGuardRef.current?.pageChanging();
+        bridgeRef.current?.resetPeers();
       };`,
       'addEventListener("load", onGuestLoad)',
       "useEffect(() => { rearmMicStateRef.current?.(); }, [iframeSrc]);",

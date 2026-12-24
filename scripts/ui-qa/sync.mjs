@@ -2169,6 +2169,19 @@ const SCENARIOS = [
         );
       }
 
+      // Tile pages connect as nameless viewers, and turning a camera on reloads
+      // the guest: neither may add a line to the member list.
+      const memberNames = JSON.parse(
+        await ctx.cdpA.eval(
+          `JSON.stringify([...document.querySelectorAll(".sidebar .member-list .member__name")].map((el) => el.textContent.trim()))`,
+        ),
+      );
+      if (memberNames.length !== 2 || new Set(memberNames).size !== 2) {
+        throw new Error(
+          `Member list should show 2 people once each, got ${JSON.stringify(memberNames)}`,
+        );
+      }
+
       const tilesGreen = await waitForGreenStageRows(ctx.cdpA, 2, 20000);
       if (!tilesGreen.shot) {
         throw new Error("Peer A .stage not found for two-camera tiles layout");
