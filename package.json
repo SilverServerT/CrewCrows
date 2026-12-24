@@ -21,7 +21,7 @@
     "dist:linux": "npm run build && electron-builder --linux AppImage deb",
     "dist:win": "npm run build && electron-builder --win nsis portable",
     "dist:generic": "node scripts/build-generic.mjs",
-    "test:electron": "node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs electron/mcpStdio.check.cjs electron/whisperIntake.check.cjs electron/cloudWhisperConfig.check.cjs electron/chatImageStore.check.cjs electron/buildRoom.check.cjs electron/projectSetup.check.cjs electron/skillLibrary.check.cjs electron/netHeaders.check.cjs electron/commandApproval.check.cjs electron/landingGate.check.cjs electron/micShortcut.check.cjs electron/repoApprovals.check.cjs electron/mainRepoHandlers.check.cjs electron/stageUrl.check.cjs electron/verifyPackages.check.cjs",
+    "test:electron": "node --test electron/gitRunner.check.cjs electron/hotloadServer.check.cjs electron/mcpStdio.check.cjs electron/whisperIntake.check.cjs electron/cloudWhisperConfig.check.cjs electron/chatImageStore.check.cjs electron/buildRoom.check.cjs electron/projectSetup.check.cjs electron/skillLibrary.check.cjs electron/netHeaders.check.cjs electron/commandApproval.check.cjs electron/landingGate.check.cjs electron/micShortcut.check.cjs electron/repoApprovals.check.cjs electron/mainRepoHandlers.check.cjs electron/stageUrl.check.cjs electron/verifyPackages.check.cjs electron/updateCheck.check.cjs",
     "smoke:ui": "node scripts/ui-smoke.mjs",
     "qa:ui": "npm run build && node scripts/ui-qa.mjs",
     "qa:ui:run": "node scripts/ui-qa.mjs",

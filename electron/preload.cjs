@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   openScreenWindow: (opts) => ipcRenderer.invoke("screen-window:open", opts),
   closeScreenWindow: () => ipcRenderer.invoke("screen-window:close"),
   onUpdateEvent: (handler) => on("crew-update", handler),
+  checkForUpdate: () => ipcRenderer.invoke("update:check"),
   downloadUpdate: () => ipcRenderer.invoke("update:download"),
   quitAndInstallUpdate: () => ipcRenderer.invoke("update:quitAndInstall"),
   openReleases: () => ipcRenderer.invoke("update:openReleases"),

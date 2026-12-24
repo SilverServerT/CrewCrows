@@ -92,7 +92,11 @@ describe("agent job provenance wiring", () => {
       flat("(next.jobId, selfName)"),
       flat("(job.jobId, selfName)"),
     ]);
-    expect(only("buildCrewAgentResult(")).toContain(flat("owner: selfName,"));
+    const results = blocksAfter("buildCrewAgentResult(");
+    expect(results).toHaveLength(2); // the answer, and a version refusal
+    for (const result of results) {
+      expect(result).toContain(flat("owner: selfName,"));
+    }
     expect(only("const resolveJobConnection = useCallback(")).toContain(
       flat("local: isLocalLineage(lineage), selfName,"),
     );
@@ -100,17 +104,24 @@ describe("agent job provenance wiring", () => {
   });
 
   it("treats every job from the bridge as remote", () => {
-    const handler = only("onAgentJob: (job: CrewAgentJob) => {");
+    const handler = only(
+      "onAgentJob: (job: CrewAgentJob, uuid: string | null) => {",
+    );
     expect(handler).toContain(flat("ledger.acceptPeer(job, channel.id)"));
     expect(blocksAfter("receiveAgentJob(")).toEqual([
-      flat('(accepted, { provenance: "remote", rootId })'),
+      flat('(accepted, { provenance: "remote", rootId }, versionGate)'),
     ]);
     expect(count(source, '"remote"')).toBe(1);
     // The root is made here, never read from the message, and given back
     // when the request was not accepted.
     expectOrder(handler, [
+      "ledger.isOwn(job.jobId)",
+      "ledger.acceptPeer(job, channel.id)",
+      // The connection the job arrived on, never a field of the job.
+      "versionTracker.gateAgentJob(uuid, (versionGate) => {",
       "const rootId = remoteJobLimiter.openRoot();",
-      'if (!receiveAgentJob(accepted, { provenance: "remote", rootId })) {',
+      `if (!receiveAgentJob(accepted, { provenance: "remote", rootId },
+        versionGate)) {`,
       "remoteJobLimiter.closeRoot(rootId);",
     ]);
     expect(count(source, ".openRoot()")).toBe(1);
@@ -128,6 +139,38 @@ describe("agent job provenance wiring", () => {
     // One import, then only these calls; no hand-written "local" anywhere.
     expect(count(source, "LOCAL_LINEAGE")).toBe(1 + localCalls.length);
     expect(count(source, '"local"')).toBe(0);
+  });
+});
+
+describe("version check of requests from others", () => {
+  it("refuses before anything is reserved, queued or relayed", () => {
+    expectOrder(only("const receiveAgentJob = useCallback("), [
+      'versionGate: AgentVersionGate = "retry"',
+      "const conn = resolveJobConnection(job, lineage, selfName);",
+      'if (!isLocalLineage(lineage) && versionGate !== "run") {',
+      "refuseAgentJob(job, conn, selfName, versionGate); return false; }",
+      "admitJob(lineage)",
+      "agentQueueRef.current.add(",
+    ]);
+    expect(count(source, ".gateAgentJob(")).toBe(1);
+  });
+
+  it("answers a refused request with a fixed text, unspoken", () => {
+    const body = only("const refuseAgentJob = useCallback(");
+    expect(body).toContain(flat("if (!channelId || !allowVersionRefusal()) return;"));
+    expect(body).toContain("text:AGENT_REFUSAL_TEXT[reason]");
+    expect(body).not.toContain("appendAgentResult(");
+  });
+
+  it("learns versions from the connection and forgets them with it", () => {
+    expect(source).toContain(
+      flat(`onPeerData: (uuid: string, data: Record<string, unknown>) =>
+        versionTracker.receive(uuid, data),`),
+    );
+    expect(only("onPeers: (next: VdoPeer[]) => {")).toContain(
+      "versionTracker.setPeers(next);",
+    );
+    expect(only("onJoinedRoom: () => {")).toContain("versionTracker.rejoined();");
   });
 });
 

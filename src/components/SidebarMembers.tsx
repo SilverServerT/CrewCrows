@@ -31,6 +31,8 @@ type Props = {
   selfName: string;
   selfLevel: number | null;
   peers: VdoPeer[];
+  /** Why a peer is marked as outdated, by connection. */
+  versionMarks?: Record<string, string>;
   levels: Record<string, number>;
   agents?: Array<{
     name: string;
@@ -53,6 +55,7 @@ export function SidebarMembers({
   selfName,
   selfLevel,
   peers,
+  versionMarks = {},
   levels,
   agents = [],
   agentStatusByFrom,
@@ -108,6 +111,16 @@ export function SidebarMembers({
                       aria-label="Muted for you"
                     >
                       <CrowBadge kind="silent" size={16} />
+                    </span>
+                  ) : null}
+                  {versionMarks[peer.uuid] ? (
+                    <span
+                      className="member__agent member__agent--outdated"
+                      role="img"
+                      title={versionMarks[peer.uuid]}
+                      aria-label={versionMarks[peer.uuid]}
+                    >
+                      old app
                     </span>
                   ) : null}
                   {status &&

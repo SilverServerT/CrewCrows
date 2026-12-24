@@ -6,6 +6,7 @@ const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const imagePush = require("./imagePush.cjs");
 const verifyPackages = require("./verifyPackages.cjs");
+const { createUpdateCheck } = require("./updateCheck.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
@@ -2102,6 +2103,7 @@ function registerIpc() {
       }
     },
   );
+  ipcHandle("update:check", () => requestUpdateCheck());
   ipcHandle("update:download", async () => {
     try {
       await autoUpdater.downloadUpdate();
@@ -3201,6 +3203,20 @@ function majorOf(version) {
   return match ? Number(match[1]) : null;
 }
 
+function checkForUpdates() {
+  void autoUpdater.checkForUpdates().catch(() => {});
+}
+
+// Extra check when a peer runs a newer version; only once the updater is set
+// up, which needs a packaged build and a feed.
+const requestUpdateCheck = createUpdateCheck({
+  isEnabled: () => autoUpdatesInstalled,
+  downloadedVersion: () => updateDownloadedVersion,
+  announceDownloaded: (version) =>
+    broadcastUpdate({ type: "downloaded", version }),
+  check: checkForUpdates,
+});
+
 function setupAutoUpdates() {
   // One set of updater listeners/timers per process: re-registering
   // would duplicate broadcasts and background downloads.
@@ -3239,12 +3255,9 @@ function setupAutoUpdates() {
   autoUpdater.on("error", () => {
     broadcastUpdate({ type: "error", version: app.getVersion() });
   });
-  const check = () => {
-    void autoUpdater.checkForUpdates().catch(() => {});
-  };
-  autoUpdateTimer = setTimeout(check, 8000);
+  autoUpdateTimer = setTimeout(checkForUpdates, 8000);
   autoUpdateTimer.unref?.();
-  autoUpdateInterval = setInterval(check, 60 * 60 * 1000);
+  autoUpdateInterval = setInterval(checkForUpdates, 60 * 60 * 1000);
   autoUpdateInterval.unref?.();
 }
 

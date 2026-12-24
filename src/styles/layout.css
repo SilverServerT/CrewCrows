@@ -866,6 +866,11 @@
 }
 
 /* Per-person volume context menu + muted-for-me indicators */
+.member__agent--outdated {
+  border-color: color-mix(in srgb, var(--danger, #e07a6a) 40%, var(--line));
+  background: color-mix(in srgb, var(--danger, #e07a6a) 10%, transparent);
+  color: var(--text-dim);
+}
 .member__muted,
 .stage__tile-muted {
   display: inline-flex;

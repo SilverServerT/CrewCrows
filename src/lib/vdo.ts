@@ -1141,8 +1141,10 @@ export type VdoBridgeHandlers = {
   onLivePresence?: (presence: CrewLivePresence) => void;
   /** A peer's agent announced activity (crewAgentStatus pipe). */
   onAgentStatus?: (status: CrewAgentStatus) => void;
+  /** Any object received from a peer, with the real connection it came on. */
+  onPeerData?: (uuid: string, data: Record<string, unknown>) => void;
   /** A peer asked a shared agent to run a job (crewAgentJob pipe). */
-  onAgentJob?: (job: CrewAgentJob) => void;
+  onAgentJob?: (job: CrewAgentJob, uuid: string | null) => void;
   /** A shared agent produced a job result (crewAgentResult pipe). */
   onAgentResult?: (result: CrewAgentResult) => void;
   /** A peer hotloaded a build (crewHotBuild pipe; identity only, no URL). */
@@ -1244,9 +1246,14 @@ export class VdoPeerTracker {
           crewChatSync?: unknown;
         }
       | undefined;
+    const sender =
+      typeof payload.UUID === "string" && payload.UUID ? payload.UUID : null;
+    if (sender && received && typeof received === "object") {
+      this.handlers.onPeerData?.(sender, received);
+    }
     if (received?.crewAgentJob !== undefined) {
       const job = parseCrewAgentJob(received.crewAgentJob);
-      if (job) this.handlers.onAgentJob?.(job);
+      if (job) this.handlers.onAgentJob?.(job, sender);
       return;
     }
     if (received?.crewAgentResult !== undefined) {

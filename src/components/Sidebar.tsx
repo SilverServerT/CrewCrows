@@ -41,6 +41,8 @@ type Props = {
   channels: Channel[];
   activeChannelId: string | null;
   peers: VdoPeer[];
+  /** Why a peer is marked as outdated, by connection. */
+  versionMarks?: Record<string, string>;
   /** Peers' agent activity (crewAgentStatus pipe), keyed by display name. */
   agentStatusByFrom?: Record<string, CrewAgentStatus>;
   /** Agents in this channel (local runnable connections + shared agents). */
@@ -134,6 +136,7 @@ export function Sidebar({
   channels,
   activeChannelId,
   peers,
+  versionMarks,
   agentStatusByFrom,
   agents = [],
   levels,
@@ -585,6 +588,7 @@ export function Sidebar({
         selfName={selfName}
         selfLevel={selfLevel}
         peers={peers}
+        versionMarks={versionMarks}
         levels={levels}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={onOpenPeerVolume}

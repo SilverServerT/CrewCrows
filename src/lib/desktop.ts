@@ -47,6 +47,13 @@ export type CrewDesktop = {
   closeScreenWindow: () => Promise<void>;
   /** Subscribe to auto-update events from the main process. */
   onUpdateEvent: (handler: (info: CrewUpdateInfo) => void) => () => void;
+  /**
+   * Look for an update in the app's own feed now, at most once per 10
+   * minutes. "unavailable": this build does not update itself.
+   */
+  checkForUpdate: () => Promise<{
+    status: "checking" | "recent" | "unavailable";
+  }>;
   /** Download a pending update (falls back to the releases page). */
   downloadUpdate: () => Promise<{ ok: boolean }>;
   /** Restart into a downloaded update. */

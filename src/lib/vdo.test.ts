@@ -699,6 +699,38 @@ describe("VdoPeerTracker", () => {
     expect(seen.at(-1)).toEqual([]);
   });
 
+  it("names the real connection with received data and agent jobs", () => {
+    const data: unknown[] = [];
+    const jobs: unknown[] = [];
+    const tracker = new VdoPeerTracker({
+      onPeerData: (uuid, received) => data.push([uuid, received]),
+      onAgentJob: (job, uuid) => jobs.push([job.jobId, uuid]),
+    });
+    const crewVersion = { app: "1.24.0", compat: 1, UUID: "claimed" };
+    tracker.handle({ dataReceived: { crewVersion }, UUID: "u1" });
+    expect(data).toEqual([["u1", { crewVersion }]]);
+    const crewAgentJob = {
+      jobId: "job-1",
+      from: "Ann",
+      origin: "Ann",
+      agent: "Nova",
+      prompt: "hi",
+      hops: 0,
+      ts: 1,
+      uuid: "claimed",
+    };
+    tracker.handle({ dataReceived: { crewAgentJob }, UUID: "u2" });
+    tracker.handle({ dataReceived: { crewAgentJob } });
+    expect(jobs).toEqual([
+      ["job-1", "u2"],
+      ["job-1", null],
+    ]);
+    // Without a connection there is nothing to bind data to.
+    tracker.handle({ dataReceived: { crewVersion } });
+    tracker.handle({ dataReceived: "text", UUID: "u3" });
+    expect(data).toHaveLength(2);
+  });
+
   it("fires onJoinedRoom for joined-room-complete", () => {
     let joined = false;
     const tracker = new VdoPeerTracker({

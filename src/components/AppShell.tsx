@@ -24,6 +24,7 @@ import {
 import { useChatTts } from "../hooks/useChatTts";
 import { useAgentVoice } from "../hooks/useAgentVoice";
 import { useCloudWhisper } from "../hooks/useCloudWhisper";
+import { usePeerVersions } from "../hooks/usePeerVersions";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
 import {
@@ -169,6 +170,12 @@ import {
   LIMIT_STATUS_GAP_MS,
   RemoteJobLimiter,
 } from "../lib/agentJobLimits";
+import {
+  AGENT_REFUSAL_TEXT,
+  REFUSAL_GAP_MS,
+  type AgentVersionGate,
+  type CrewVersionMessage,
+} from "../lib/peerVersion";
 import { shouldPlayBurstChime } from "../lib/intakeLimits";
 import {
   createWhisperInbox,
@@ -456,6 +463,7 @@ function loadSpeakerMuted(): boolean {
 const remoteJobLimiter = new RemoteJobLimiter();
 const allowLimitNotice = createThrottle(LIMIT_NOTICE_GAP_MS);
 const allowLimitStatus = createThrottle(LIMIT_STATUS_GAP_MS);
+const allowVersionRefusal = createThrottle(REFUSAL_GAP_MS);
 
 /** Shared by all shells of this run: a crew switch mounts a new one. */
 const whisperLedger = createWhisperLedger();
@@ -908,6 +916,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const timer = setTimeout(() => setMediaNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [mediaNotice]);
+  const sendCrewVersion = useCallback(
+    (UUID: string, crewVersion: CrewVersionMessage) =>
+      bridgeRef.current?.send({ sendData: { crewVersion }, UUID }),
+    [],
+  );
+  const { versionTracker, versionMarks } = usePeerVersions({
+    send: sendCrewVersion,
+    channelId: channel?.id ?? null,
+    peers: visibleHumanPeers,
+    desktop,
+    notify: setMediaNotice,
+  });
 
   // Live preview (`code` channels): preview URL + topic persist locally
   // (crew.livepreview.v1); the settings form lives inside CodePanel.
@@ -2849,12 +2869,66 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return () => window.clearInterval(interval);
   }, [sharedConnectionsSig, channel, sendAgentStatus]);
 
-  /** Queue a job if it runs here; false when it was not accepted. */
+  /** Tell a peer in chat why its job does not run here. */
+  const refuseAgentJob = useCallback(
+    (
+      job: CrewAgentJob,
+      conn: ConnectionEntry,
+      selfName: string,
+      reason: keyof typeof AGENT_REFUSAL_TEXT,
+    ) => {
+      const { channelId } = job;
+      if (!channelId || !allowVersionRefusal()) return;
+      const result = buildCrewAgentResult({
+        jobId: job.jobId,
+        from: agentDisplayName(conn),
+        owner: selfName,
+        handle: agentHandleFor(conn),
+        channelId,
+        text: AGENT_REFUSAL_TEXT[reason],
+        hops: job.hops,
+      });
+      if (!result) return;
+      agentResultDedupeRef.current.add(agentResultKey(result));
+      try {
+        bridgeRef.current?.send({ sendData: { crewAgentResult: result } });
+      } catch {
+        // Best-effort, like every result.
+      }
+      // Shown here too, but it is no agent answer: no chime and no speech.
+      const { from: name, handle, owner, text, ts } = result;
+      appendChat(
+        {
+          text,
+          from: owner,
+          agent: { name, ...(handle ? { handle } : {}) },
+          self: false,
+          time: ts,
+        },
+        channelId,
+      );
+    },
+    [appendChat],
+  );
+
+  /**
+   * Queue a job if it runs here; false when it was not accepted. A peer's job
+   * also needs "run" from the version check of the connection it came on.
+   */
   const receiveAgentJob = useCallback(
-    (job: CrewAgentJob, lineage: AgentJobLineage): boolean => {
+    (
+      job: CrewAgentJob,
+      lineage: AgentJobLineage,
+      versionGate: AgentVersionGate = "retry",
+    ): boolean => {
       if (!agentJobDedupeRef.current.add(job.jobId)) return false;
       const selfName = sessionRef.current.displayName;
-      if (!resolveJobConnection(job, lineage, selfName)) return false;
+      const conn = resolveJobConnection(job, lineage, selfName);
+      if (!conn) return false;
+      if (!isLocalLineage(lineage) && versionGate !== "run") {
+        refuseAgentJob(job, conn, selfName, versionGate);
+        return false;
+      }
       if (!admitJob(lineage)) return false;
       // Marked before it queues, so a result in our name is refused already.
       agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
@@ -2864,7 +2938,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       });
       return true;
     },
-    [admitJob, executeAgentJob, jobStarted, resolveJobConnection],
+    [admitJob, executeAgentJob, jobStarted, refuseAgentJob, resolveJobConnection],
   );
 
   const receiveAgentResult = useCallback(
@@ -4758,6 +4832,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onCameraStream: cameraStack ? setCameraStreamId : undefined,
       onMicGuardReady: (load: unknown) => micGuardRef.current?.confirm(load),
       onPeers: (next: VdoPeer[]) => {
+        versionTracker.setPeers(next);
         if (next.length > 0) {
           setConnected(true);
           if (!micStateApplied) applyMicState();
@@ -5111,7 +5186,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           presence,
         ]);
       },
-      onAgentJob: (job: CrewAgentJob) => {
+      onPeerData: (uuid: string, data: Record<string, unknown>) =>
+        versionTracker.receive(uuid, data),
+      onAgentJob: (job: CrewAgentJob, uuid: string | null) => {
         // Everything arriving through the bridge is remote provenance.
         // Drop echoes of jobs this device started itself; never trust the
         // payload's from/origin label.
@@ -5119,10 +5196,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         if (ledger.isOwn(job.jobId)) return;
         const accepted = ledger.acceptPeer(job, channel.id);
         if (!accepted) return;
-        const rootId = remoteJobLimiter.openRoot();
-        if (!receiveAgentJob(accepted, { provenance: "remote", rootId })) {
-          remoteJobLimiter.closeRoot(rootId);
-        }
+        // Compatibility check, not a security one: a peer can lie about its
+        // version, so every check in receiveAgentJob still applies.
+        versionTracker.gateAgentJob(uuid, (versionGate) => {
+          const rootId = remoteJobLimiter.openRoot();
+          if (
+            !receiveAgentJob(
+              accepted,
+              { provenance: "remote", rootId },
+              versionGate,
+            )
+          ) {
+            remoteJobLimiter.closeRoot(rootId);
+          }
+        });
       },
       onAgentResult: (result: CrewAgentResult) => {
         receiveAgentResult(result, channel.id);
@@ -5185,6 +5272,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       },
       onJoinedRoom: () => {
         setConnected(true);
+        versionTracker.rejoined();
         if (cameraStack) {
           // Camera and mic switches reload the iframe, even when the row IDs stay the same.
           bridgeRef.current?.send({
@@ -5340,6 +5428,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sendAgentStatus,
     screenSharingRef,
     applyPeerVolumes,
+    versionTracker,
   ]);
 
   const answerMediaPrompt = useCallback(() => {
@@ -6031,6 +6120,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onDeleteRoom={deleteRoom}
         activeChannelId={channel?.id ?? null}
         peers={visibleHumanPeers}
+        versionMarks={versionMarks}
         agentStatusByFrom={agentStatusByFrom}
         agents={sidebarAgents}
         onOpenAgentsRoom={() => setAgentsRoomOpen(true)}
