@@ -73,6 +73,8 @@ Scenarios:
   sync-agent-rename       Peer A shares a named agent, renames its connection
                           agentName, and Peer B replaces the old name with the
                           same single shared agent (stable connection id)
+  sync-agent-job          B's request to A's shared agent runs once without write
+                          or MCP tools; an unshared agent stays private
   sync-peer-versions      Both apps learn each other's version; an older one is
                           marked and its agent request refused until it updates
   sync-hot-build          Live builds: B gets one chat line and tab for A's build,
@@ -500,8 +502,11 @@ async function joinPeerBFromStart(ctx, aCrew) {
  * start-screen invite flow, then put both peers in General and wait for their
  * VDO bridges to report Connected. Returns the shared crew details.
  */
-async function pairFresh(ctx, { layoutA = "stack", suffix = randomSuffix() } = {}) {
-  const seedA = makeSyncCrewSeed({ layout: layoutA, suffix });
+async function pairFresh(
+  ctx,
+  { layoutA = "stack", suffix = randomSuffix(), extraSeedA = {} } = {},
+) {
+  const seedA = { ...makeSyncCrewSeed({ layout: layoutA, suffix }), ...extraSeedA };
   await applySeedAndReload(ctx.cdpA, seedA, VIEWPORT);
   const aInfo = await readActiveCrewInfo(ctx.cdpA);
   const aCrew = aInfo.crew;
@@ -1051,6 +1056,50 @@ async function checkHotView(ctx, cdp, name, ok, timeoutMs = 8000) {
 /* ------------------------------------------------------------------ */
 /* Scenarios                                                           */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Model (Ollama API) and MCP server on this machine only. Records the prompt
+ * and tool names of every model request.
+ */
+async function startFakeAgentServer() {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += String(d)));
+    req.on("end", () => {
+      const body = raw ? JSON.parse(raw) : {};
+      const reply = (value) => {
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(value));
+      };
+      if (req.url === "/mcp") {
+        if (body.id === undefined) return res.writeHead(202).end();
+        const result =
+          body.method === "tools/list"
+            ? { tools: [{ name: "qa_mcp_tool", inputSchema: { type: "object" } }] }
+            : { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "qa" } };
+        return reply({ jsonrpc: "2.0", id: body.id, result });
+      }
+      const users = (body.messages ?? []).filter((m) => m.role === "user");
+      const prompt = String(users.at(-1)?.content ?? "");
+      requests.push({
+        prompt,
+        tools: (body.tools ?? []).map((t) => t.function.name).sort(),
+      });
+      const token = prompt.match(/qa-[a-z]+/)?.[0] ?? "unknown";
+      reply({ message: { role: "assistant", content: `QA answer for ${token}` }, done: true });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    requests,
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
 
 const SCENARIOS = [
   {
@@ -1963,6 +2012,181 @@ const SCENARIOS = [
           { aOwnSeen, ...aOwnSnap },
         ),
       );
+    },
+  },
+  {
+    id: "sync-agent-job",
+    title:
+      "Peer B's agent request runs once on Peer A, only for a shared agent and without write or MCP tools",
+    async run(ctx) {
+      const fake = await startFakeAgentServer();
+      try {
+        const connection = (id, agentName, shared) => ({
+          id,
+          name: agentName,
+          agentName,
+          kind: "llm",
+          url: `${fake.url}/`,
+          templateId: "ollama",
+          model: "qa",
+          enabled: true,
+          shared,
+        });
+        // Peer A: a code room agents may read and write, one shared agent,
+        // one private agent and an MCP server not allowed for others.
+        await pairFresh(ctx, {
+          extraSeedA: {
+            "crew.connections.v1": JSON.stringify([
+              connection("conn-qa-shared", "Sharedbot", true),
+              connection("conn-qa-private", "Privatebot", false),
+              {
+                id: "conn-qa-mcp",
+                name: "QA tools",
+                kind: "mcp",
+                url: `${fake.url}/mcp`,
+                enabled: true,
+              },
+            ]),
+            "crew.buildroom.access.v1": JSON.stringify({
+              "qa-crew:build-room": {
+                read: true,
+                write: true,
+                allowRemoteWrite: false,
+              },
+            }),
+          },
+        });
+        await joinChannelByName(ctx.cdpA, "Build Room");
+        await joinChannelByName(ctx.cdpB, "Build Room");
+        await waitConnectedPair(ctx, { channelName: "Build Room" });
+        const agentSeen = await waitFor(
+          ctx.cdpB,
+          `[...document.querySelectorAll(".sidebar .member--agent")].some(
+            (el) => (el.textContent || "").includes("Sharedbot"))`,
+          20000,
+        );
+        ctx.check(assert(agentSeen, "Peer B sees the shared agent of Peer A"));
+
+        const answers = (cdp, token) =>
+          cdp.eval(
+            `[...document.querySelectorAll(".chat__msg")].filter((el) =>
+              (el.textContent || "").includes(${JSON.stringify(`QA answer for ${token}`)})).length`,
+          );
+        const answered = (cdp, token) =>
+          waitFor(
+            cdp,
+            `[...document.querySelectorAll(".chat__msg")].some((el) =>
+              (el.textContent || "").includes(${JSON.stringify(`QA answer for ${token}`)}))`,
+            12000,
+          );
+        const type = async (cdp, text) => {
+          await fillInput(cdp, '.chat__form textarea[aria-label="Chat message"]', text);
+          await waitFor(
+            cdp,
+            `Boolean(document.querySelector(".chat__send") && !document.querySelector(".chat__send").disabled)`,
+            2000,
+          );
+          await clickElement(cdp, ".chat__send");
+        };
+
+        await type(ctx.cdpB, "@sharedbot qa-remote");
+        const remoteAnswered = await answered(ctx.cdpB, "qa-remote");
+
+        // Peer B's app never addresses an agent it was not told about, so
+        // these two jobs go over the real data channel by hand. The shared
+        // one follows the private one and proves that the channel delivers.
+        const send = (jobId, agent, prompt) =>
+          ctx.cdpB.eval(`document.querySelector(".stage__frame").contentWindow
+            .postMessage(${JSON.stringify({
+              sendData: {
+                crewAgentJob: {
+                  jobId,
+                  from: "Alex",
+                  origin: "Alex",
+                  agent,
+                  channelId: "build-room",
+                  prompt,
+                  hops: 0,
+                  ts: Date.now(),
+                },
+              },
+            })}, "https://vdo.ninja")`);
+        await send("job-qaprivate", "Privatebot", "qa-unshared");
+        await send("job-qashared", "Sharedbot", "qa-control");
+        const controlAnswered = await answered(ctx.cdpB, "qa-control");
+
+        await type(ctx.cdpA, "@privatebot qa-own");
+        const ownAnswered = await answered(ctx.cdpA, "qa-own");
+        // Time for a second run or a second row to show up.
+        await sleep(3000);
+
+        const runs = (token) => fake.requests.filter((r) => r.prompt.includes(token));
+        const remote = runs("qa-remote");
+        ctx.check(
+          assert(
+            remoteAnswered &&
+              remote.length === 1 &&
+              (await answers(ctx.cdpB, "qa-remote")) === 1 &&
+              (await answers(ctx.cdpA, "qa-remote")) === 1,
+            "Peer B's request runs once on Peer A and both see one answer",
+            { remoteAnswered, runs: remote.length },
+          ),
+        );
+        ctx.check(
+          assert(
+            controlAnswered && runs("qa-control").length === 1 && runs("qa-unshared").length === 0,
+            "An agent that is not shared does not run for Peer B",
+            {
+              controlAnswered,
+              control: runs("qa-control").length,
+              unshared: runs("qa-unshared").length,
+            },
+          ),
+        );
+        const readTools = [
+          "crew_chat",
+          "knowledge_read",
+          "repo_list",
+          "repo_log",
+          "repo_read",
+          "repo_status",
+        ];
+        const writeTools = [
+          "knowledge_write",
+          "repo_branch",
+          "repo_build",
+          "repo_commit",
+          "repo_pull",
+          "repo_push",
+          "repo_write",
+        ];
+        const same = (got, want) =>
+          JSON.stringify(got) === JSON.stringify([...want].sort());
+        ctx.check(
+          assert(
+            same(remote[0]?.tools, readTools),
+            "Peer B's job gets the read tools only, no write or MCP tools",
+            remote[0]?.tools,
+          ),
+        );
+        const own = runs("qa-own");
+        ctx.check(
+          assert(
+            ownAnswered && own.length === 1 && (await answers(ctx.cdpA, "qa-own")) === 1,
+            "Peer A's own request to its own agent runs exactly once",
+            { ownAnswered, runs: own.length },
+          ),
+        );
+        ctx.check(
+          assert(
+            same(own[0]?.tools, [...readTools, ...writeTools, "qa_mcp_tool"]),
+            "Peer A's own job gets the write and MCP tools",
+            own[0]?.tools,
+          ),
+        );
+      } finally {
+        await fake.close();
+      }
     },
   },
   {
