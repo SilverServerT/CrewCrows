@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { belongsInRoom, isPeerInRoom } from "./channelScope";
+import { belongsInRoom, guestChatRoute, isPeerInRoom } from "./channelScope";
 import type { VdoPeer } from "./vdo";
 
 const peer = (uuid: string, label: string, streamID?: string): VdoPeer => ({
@@ -58,5 +58,27 @@ describe("belongsInRoom", () => {
     expect(inGeneral({ sender: "u-new", from: "Nina" })).toBe(true);
     expect(inGeneral({ sender: "u-else", from: "Guest" })).toBe(true);
     expect(inGeneral({ from: "" })).toBe(true);
+  });
+});
+
+describe("guestChatRoute", () => {
+  const route = (...guests: string[]) =>
+    guestChatRoute(peers, groups, "general", (uuid) => guests.includes(uuid));
+
+  it("sends nothing extra when everyone here runs Crew", () => {
+    expect(route()).toBe("none");
+    expect(route("u-hang")).toBe("none");
+    expect(route("u-screen")).toBe("none");
+  });
+
+  it("sends when all browser guests are in this room", () => {
+    expect(route("u-gen")).toBe("send");
+    expect(route("u-gen", "u-screen")).toBe("send");
+  });
+
+  it("holds it back when a browser guest is in another room, or may be", () => {
+    expect(route("u-gen", "u-hang")).toBe("hold");
+    expect(route("u-gen", "u-new")).toBe("hold");
+    expect(route("u-new")).toBe("hold");
   });
 });

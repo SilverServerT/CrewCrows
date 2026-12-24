@@ -67,3 +67,21 @@ export function belongsInRoom(
     named.some((p) => isPeerInRoom(p, groups, channelId) !== false)
   );
 }
+
+/**
+ * What to do with the plain chat copy for browser guests (phones). VDO has no
+ * way to chat to one guest: a target is ignored and every room gets it
+ * (measured 2026-12-24). So hold it back while a guest is, or may be, elsewhere.
+ */
+export function guestChatRoute(
+  peers: readonly VdoPeer[],
+  groups: PresenceStreamGroups,
+  channelId: string,
+  isGuest: (uuid: string) => boolean,
+): "none" | "send" | "hold" {
+  const rooms = peers
+    .filter((p) => !isScreenShareLabel(p.label) && isGuest(p.uuid))
+    .map((p) => isPeerInRoom(p, groups, channelId));
+  if (rooms.every((here) => here === false)) return "none";
+  return rooms.every((here) => here === true) ? "send" : "hold";
+}

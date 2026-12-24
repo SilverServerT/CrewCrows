@@ -1,4 +1,4 @@
-import { belongsInRoom, isPeerInRoom, type IncomingSource } from "../lib/channelScope";
+import { belongsInRoom, guestChatRoute, isPeerInRoom, type IncomingSource } from "../lib/channelScope";
 import { agentWork } from "../lib/agentWork";
 import { parseImageMention, startImageMention } from "../lib/imageMention";
 import { agentHandleFor } from "../lib/agentHandles";
@@ -1506,16 +1506,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         : null;
       // crewChat pipe carries the stable uid to CrewCrows peers. Browser
       // guests only get {action:"sendChat"}, which reaches every room, so it
-      // goes out only while someone here may need it (the receiver dedupes it
-      // against the pipe copy).
+      // goes out only while someone here may need it and no guest is elsewhere
+      // (the receiver dedupes it against the pipe copy).
       try {
         sendToRoom({ crewChat: { text: trimmed, from, uid, channelId: channel.id } });
-        if (
-          visibleHumanPeersRef.current.some(
-            (p) => versionTracker.statusOf(p.uuid).kind !== "known",
-          )
-        ) {
+        const { peers: crewPeers, groups } = roomLookupRef.current;
+        const route = guestChatRoute(
+          crewPeers,
+          groups,
+          channel.id,
+          (uuid) => versionTracker.statusOf(uuid).kind !== "known",
+        );
+        if (route === "send") {
           bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+        } else if (route === "hold") {
+          setMediaNotice(
+            "Phone and browser guests didn't get that message: one of them may be in another room and would read it too.",
+          );
         }
       } catch {
         // Transport not ready; local history still has the message.
