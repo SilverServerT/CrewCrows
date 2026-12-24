@@ -1,6 +1,6 @@
 # CrewCrows / Crew — Project Handoff
 
-_Last updated: 2026-12-24, at v1.24.0 plus unreleased work on `main`. Read this first if you are a new model/session picking this project up cold._
+_Last updated: 2026-12-24, at v1.25.0. Read this first if you are a new model/session picking this project up cold._
 
 ## 1. The goal (owner-stated, do not lose this)
 
@@ -163,7 +163,7 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
 
 ## 5. Publishing state (read carefully)
 
-- **v1.24.0** is the latest release (tag `1226f05`). A `v*` tag triggers GitHub
+- **v1.25.0** is the latest release (tag `v1.25.0`). A `v*` tag triggers GitHub
   Actions, which builds and publishes the Windows and Linux installers; packaged
   apps update from that feed. Owner releases only on explicit word.
 - **`assets` branch on origin** (orphan, one commit `9a55018`): contains
@@ -171,10 +171,10 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
   `https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp`.
   App falls back to bundled copy offline/on error. To update artwork:
   push a new commit on `assets` only (raw branch URL revalidates ~5 min).
-- **After v1.24.0, unreleased on `main`:** remote agent jobs read-only and without MCP
-  tools by default (`9bacab3`, `a8abd02`, pushed); security audit write-up (`1e7a706`)
-  and the mute hotkey / per-person volume / composer / Build Room batch (`95522d0`);
-  then the mute-hotkey fixes in §10. Run `git status -sb` for what is still local.
+- **New in v1.25.0:** guests start muted behind a mute guard, no embedded sites or file
+  offers from peers, remote agent jobs read-only with limits and approved project notes,
+  peer version check, less upload with three or more people, mute hotkey, per-person
+  volume. The improved whisper worker is in the repo but not deployed.
 
 ## 6. Hard-won constraints & hazards (the stuff that bites)
 
