@@ -26,8 +26,11 @@ import { useAgentVoice } from "../hooks/useAgentVoice";
 import { useChatStore } from "../hooks/useChatStore";
 import { useChatSync } from "../hooks/useChatSync";
 import { useCloudWhisper } from "../hooks/useCloudWhisper";
+import { useHotBuildActions } from "../hooks/useHotBuildActions";
 import { useHotSessions } from "../hooks/useHotSessions";
 import { useOwnHotBuild } from "../hooks/useOwnHotBuild";
+import { usePeerHotBuilds } from "../hooks/usePeerHotBuilds";
+import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
@@ -42,7 +45,6 @@ import {
 import {
   getDesktop,
   type CrewUpdateInfo,
-  type HotChanged,
   type ProjectBranch,
   type ProjectStatus,
   type WhisperIntakeJob,
@@ -236,23 +238,14 @@ import {
   type CrewAgentStatus,
 } from "../lib/agentStatus";
 import {
-  buildCrewHotViewing,
-  buildIdMatches,
-  deriveHotBuildState,
   DEV_HOT_TAB_ID,
-  foreignHotTabId,
-  hotBuildKey,
-  loadHotFollowPrefs,
   ownHotTabId,
-  saveHotFollowPrefs,
   type CrewHotBuild,
   type CrewHotViewing,
-  type HotBuildCard,
-  type HotFollowPrefs,
 } from "../lib/hotload";
 import { LIVE_PREVIEW_TOPIC_RE } from "../lib/livePreview";
 import { ChatPanel } from "./ChatPanel";
-import { CodePanel, type HotTabView } from "./CodePanel";
+import { CodePanel } from "./CodePanel";
 import {
   clearChatHistory,
   loadChatHistory,
@@ -1021,38 +1014,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setHotloadError,
     roomOutputDirFor,
   } = useHotSessions({ crewRef, customChannelsRef });
-  const [hotBuilds, setHotBuilds] = useState<Record<string, CrewHotBuild>>({});
-  const [hotLocal, setHotLocal] = useState<
-    Record<string, { buildId: string | null; hasLocal: boolean }>
-  >({});
-  const [hotFollow, setHotFollowState] = useState<HotFollowPrefs>(() =>
-    loadHotFollowPrefs(),
-  );
-  const hotFollowRef = useRef(hotFollow);
-  useEffect(() => {
-    hotFollowRef.current = hotFollow;
-  }, [hotFollow]);
-  const setHotFollow = useCallback((key: string, value: boolean) => {
-    setHotFollowState((prev) => {
-      const next: HotFollowPrefs = {
-        follow: { ...prev.follow, [key]: value },
-      };
-      saveHotFollowPrefs(next);
-      return next;
-    });
-  }, []);
-  const [hotPills, setHotPills] = useState<Record<string, string>>({});
-  const [hotReloadNonces, setHotReloadNonces] = useState<
-    Record<string, number>
-  >({});
-  const [hotViewing, setHotViewing] = useState<Record<string, string[]>>({});
-  const hotBuildsRef = useRef(hotBuilds);
-  useEffect(() => {
-    hotBuildsRef.current = hotBuilds;
-  }, [hotBuilds]);
-  const hotDedupeRef = useRef(new IdDedupe());
-  const hotViewingSentRef = useRef<Record<string, number>>({});
-
   const {
     screenSharing,
     screenSharingRef,
@@ -2508,451 +2469,56 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [appendAgentResult],
   );
 
-  // --- Hotload builds v1 ---------------------------------------------------
-  // Publish = start THIS device's loopback session for the topic slug,
-  // then announce identity (buildId) only. Viewers verify their own
-  // replica's hash before anything opens: mismatch = "sync needed",
-  // never the wrong content shown as current.
-
-  const sendHotViewing = useCallback((builder: string, topic: string) => {
-    const key = hotBuildKey(builder, topic);
-    const now = Date.now();
-    if (now - (hotViewingSentRef.current[key] ?? 0) < 5000) return;
-    hotViewingSentRef.current[key] = now;
-    const env = buildCrewHotViewing({
-      from: sessionRef.current.displayName,
-      builder,
-      topic,
-    });
-    if (!env) return;
-    try {
-      bridgeRef.current?.send({ sendData: { crewHotViewing: env } });
-    } catch {
-      // Best-effort presence.
-    }
-  }, []);
-
-  const refreshHotLocal = useCallback(
-    async (from: string, topic: string): Promise<string | null> => {
-      if (!desktop) return null;
-      const key = hotBuildKey(from, topic);
-      let localId: string | null = null;
-      try {
-        const cid = channelIdRef.current;
-        const h = await desktop.hashHotBuild(
-          crewRef.current.id,
-          topic,
-          undefined,
-          cid ?? "",
-          roomOutputDirFor(cid),
-        );
-        if (h.ok) localId = h.buildId;
-      } catch {
-        localId = null;
-      }
-      setHotLocal((prev) => ({
-        ...prev,
-        [key]: { buildId: localId, hasLocal: localId !== null },
-      }));
-      return localId;
-    },
-    [desktop, roomOutputDirFor],
-  );
-
-  const openHotBuild = useCallback(
-    async (hb: HotBuildCard): Promise<boolean> => {
-      if (!desktop) return false;
-      const key = hotBuildKey(hb.from, hb.topic);
-      const tabId = foreignHotTabId(hb.from, hb.topic);
-      setHotloadError(null);
-      const localId = await refreshHotLocal(hb.from, hb.topic);
-      if (!buildIdMatches(localId, hb.buildId)) {
-        setHotPills((prev) => ({ ...prev, [tabId]: "sync needed" }));
-        setMediaNotice(
-          "Sync needed — your local copy doesn't match this build yet. Sync your clone (git sync), then Open again.",
-        );
-        setActiveHotTab(tabId);
-        return false;
-      }
-      try {
-        const existing = hotSessionsRef.current[hb.topic];
-        if (existing && buildIdMatches(existing.buildId, hb.buildId)) {
-          setHotSessions((prev) => ({
-            ...prev,
-            [hb.topic]: { ...existing, displayedBuildId: hb.buildId },
-          }));
-        } else {
-          const cid = channelIdRef.current;
-          const result = await desktop.startHotBuild(
-            crewRef.current.id,
-            hb.topic,
-            undefined,
-            cid ?? "",
-            roomOutputDirFor(cid),
-          );
-          if (
-            !result.ok ||
-            !result.session ||
-            !buildIdMatches(result.session.buildId, hb.buildId)
-          ) {
-            try {
-              await desktop.stopHotBuild(crewRef.current.id, hb.topic);
-            } catch {
-              // Nothing was opened either way.
-            }
-            setHotPills((prev) => ({ ...prev, [tabId]: "sync needed" }));
-            setMediaNotice(
-              "Sync needed — your local copy doesn't match this build yet. Sync your clone (git sync), then Open again.",
-            );
-            setActiveHotTab(tabId);
-            return false;
-          }
-          const s = result.session;
-          setHotSessions((prev) => ({
-            ...prev,
-            [hb.topic]: {
-              url: s.url,
-              port: s.port,
-              buildId: s.buildId,
-              displayedBuildId: s.buildId,
-              slug: hb.topic,
-            },
-          }));
-        }
-        // The Open click is the follow consent (design §2.3).
-        setHotFollow(key, true);
-        setHotPills((prev) => {
-          const next = { ...prev };
-          delete next[tabId];
-          return next;
-        });
-        setActiveHotTab(tabId);
-        sendHotViewing(hb.from, hb.topic);
-        return true;
-      } catch {
-        setHotPills((prev) => ({ ...prev, [tabId]: "sync needed" }));
-        setActiveHotTab(tabId);
-        return false;
-      }
-    },
-    [desktop, refreshHotLocal, roomOutputDirFor, setHotFollow, sendHotViewing, hotSessionsRef, setHotSessions, setHotloadError, setActiveHotTab],
-  );
-
-  const receiveHotBuild = useCallback(
-    (build: CrewHotBuild) => {
-      if (build.from === sessionRef.current.displayName) return;
-      const key = hotBuildKey(build.from, build.topic);
-      const tabId = foreignHotTabId(build.from, build.topic);
-      const isNew = hotDedupeRef.current.add(
-        `${key}:${build.buildId}:${build.action}`,
-      );
-      setHotBuilds((prev) => ({ ...prev, [key]: build }));
-      const channelId = channelIdRef.current;
-      if (build.action === "unpublish") {
-        if (isNew && channelId) {
-          appendChat(
-            {
-              text: `${build.from} stopped hotloading`,
-              from: build.from,
-              self: false,
-              time: build.ts,
-            },
-            channelId,
-          );
-        }
-        setHotPills((prev) => {
-          const next = { ...prev };
-          delete next[tabId];
-          return next;
-        });
-        return;
-      }
-      if (isNew && channelId) {
-        appendChat(
-          {
-            text: `${build.from} hotloaded a build — ${build.title || build.topic}`,
-            from: build.from,
-            self: false,
-            time: build.ts,
-            hotBuild: {
-              from: build.from,
-              topic: build.topic,
-              buildId: build.buildId,
-              title: build.title,
-            },
-          },
-          channelId,
-        );
-      }
-      // Verify the local replica; a follower lands on a new buildId
-      // only when it verifies (paused-mismatch otherwise, pill shown).
-      void (async () => {
-        const localId = await refreshHotLocal(build.from, build.topic);
-        const following = hotFollowRef.current.follow[key] === true;
-        if (buildIdMatches(localId, build.buildId)) {
-          const sess = hotSessionsRef.current[build.topic];
-          if (sess) {
-            if (following || activeHotTabRef.current === tabId) {
-              setHotSessions((prev) =>
-                prev[build.topic]
-                  ? {
-                      ...prev,
-                      [build.topic]: {
-                        ...prev[build.topic],
-                        buildId: build.buildId,
-                        displayedBuildId: build.buildId,
-                      },
-                    }
-                  : prev,
-              );
-              setHotPills((prev) => {
-                const next = { ...prev };
-                delete next[tabId];
-                return next;
-              });
-            } else {
-              setHotPills((prev) => ({
-                ...prev,
-                [tabId]: "update available",
-              }));
-            }
-          } else if (following && desktop) {
-            try {
-              const cid = channelIdRef.current;
-              const result = await desktop.startHotBuild(
-                crewRef.current.id,
-                build.topic,
-                undefined,
-                cid ?? "",
-                roomOutputDirFor(cid),
-              );
-              if (
-                result.ok &&
-                result.session &&
-                buildIdMatches(result.session.buildId, build.buildId)
-              ) {
-                const s = result.session;
-                setHotSessions((prev) => ({
-                  ...prev,
-                  [build.topic]: {
-                    url: s.url,
-                    port: s.port,
-                    buildId: s.buildId,
-                    displayedBuildId: s.buildId,
-                    slug: build.topic,
-                  },
-                }));
-                setHotPills((prev) => {
-                  const next = { ...prev };
-                  delete next[tabId];
-                  return next;
-                });
-              }
-            } catch {
-              // Pill/state below still surfaces the mismatch honestly.
-            }
-          }
-        } else {
-          setHotPills((prev) => ({
-            ...prev,
-            [tabId]: following
-              ? "update available — sync needed"
-              : "sync needed",
-          }));
-        }
-      })();
-    },
-    [appendChat, desktop, refreshHotLocal, roomOutputDirFor, hotSessionsRef, activeHotTabRef, setHotSessions],
-  );
-
-  const receiveHotViewing = useCallback((viewing: CrewHotViewing) => {
-    if (viewing.builder !== sessionRef.current.displayName) return;
-    if (viewing.from === sessionRef.current.displayName) return;
-    const key = hotBuildKey(viewing.builder, viewing.topic);
-    setHotViewing((prev) => {
-      const names = prev[key] ?? [];
-      if (names.includes(viewing.from)) return prev;
-      return { ...prev, [key]: [...names, viewing.from] };
-    });
-  }, []);
-
-  const onHotPillClick = useCallback(
-    async (tabId: string) => {
-      const entry = Object.values(hotBuildsRef.current).find(
-        (b) => foreignHotTabId(b.from, b.topic) === tabId,
-      );
-      if (!entry || entry.action !== "publish" || !desktop) return;
-      const key = hotBuildKey(entry.from, entry.topic);
-      const localId = await refreshHotLocal(entry.from, entry.topic);
-      if (!buildIdMatches(localId, entry.buildId)) {
-        setHotPills((prev) => ({ ...prev, [tabId]: "sync needed" }));
-        setMediaNotice(
-          "Sync needed — your local copy doesn't match this build yet. Sync your clone (git sync), then try the update again.",
-        );
-        return;
-      }
-      const sess = hotSessionsRef.current[entry.topic];
-      if (sess) {
-        setHotSessions((prev) =>
-          prev[entry.topic]
-            ? {
-                ...prev,
-                [entry.topic]: {
-                  ...prev[entry.topic],
-                  buildId: entry.buildId,
-                  displayedBuildId: entry.buildId,
-                },
-              }
-            : prev,
-        );
-      } else {
-        try {
-          const cid = channelIdRef.current;
-          const result = await desktop.startHotBuild(
-            crewRef.current.id,
-            entry.topic,
-            undefined,
-            cid ?? "",
-            roomOutputDirFor(cid),
-          );
-          if (
-            result.ok &&
-            result.session &&
-            buildIdMatches(result.session.buildId, entry.buildId)
-          ) {
-            const s = result.session;
-            setHotSessions((prev) => ({
-              ...prev,
-              [entry.topic]: {
-                url: s.url,
-                port: s.port,
-                buildId: s.buildId,
-                displayedBuildId: s.buildId,
-                slug: entry.topic,
-              },
-            }));
-          }
-        } catch {
-          // Pill stays below.
-        }
-      }
-      // The update click is consent to follow this builder again.
-      setHotFollow(key, true);
-      setHotPills((prev) => {
-        const next = { ...prev };
-        delete next[tabId];
-        return next;
-      });
-      setActiveHotTab(tabId);
-      sendHotViewing(entry.from, entry.topic);
-    },
-    [desktop, refreshHotLocal, roomOutputDirFor, setHotFollow, sendHotViewing, hotSessionsRef, setHotSessions, setActiveHotTab],
-  );
-
-  const toggleHotFollowTab = useCallback(
-    (tabId: string) => {
-      const entry = Object.values(hotBuildsRef.current).find(
-        (b) => foreignHotTabId(b.from, b.topic) === tabId,
-      );
-      if (!entry) return;
-      const key = hotBuildKey(entry.from, entry.topic);
-      setHotFollow(key, hotFollowRef.current.follow[key] !== true);
-    },
-    [setHotFollow],
-  );
-
-  const reloadHotTab = useCallback((tabId: string) => {
-    setHotReloadNonces((prev) => ({
-      ...prev,
-      [tabId]: (prev[tabId] ?? 0) + 1,
-    }));
-    // Manual reload shows the latest local snapshot of that slug.
-    const slug =
-      tabId.startsWith("own:")
-        ? tabId.slice(4)
-        : Object.values(hotBuildsRef.current).find(
-            (b) => foreignHotTabId(b.from, b.topic) === tabId,
-          )?.topic;
-    if (slug) {
-      const sess = hotSessionsRef.current[slug];
-      if (sess) {
-        setHotSessions((prev) =>
-          prev[slug]
-            ? {
-                ...prev,
-                [slug]: { ...prev[slug], displayedBuildId: prev[slug].buildId },
-              }
-            : prev,
-        );
-      }
-    }
-  }, [hotSessionsRef, setHotSessions]);
-
-  // Announced builds and what this device knows about them.
-  const clearPeerHotBuilds = useCallback(() => {
-    setHotBuilds({});
-    setHotLocal({});
-    setHotPills({});
-    setHotViewing({});
-  }, []);
-
-  // The part of a settled local change that concerns other people's builds.
-  const applyPeerHotChange = useCallback((changed: HotChanged) => {
-    const slug = changed.slug;
-    setHotLocal((prev) => {
-      const next = { ...prev };
-      for (const key of Object.keys(next)) {
-        if (key.endsWith(`:${slug}`)) {
-          next[key] = { buildId: changed.buildId, hasLocal: true };
-        }
-      }
-      return next;
-    });
-    const builders = Object.values(hotBuildsRef.current).filter(
-      (b) => b.topic === slug && b.action === "publish",
-    );
-    let shouldDisplay = false;
-    for (const b of builders) {
-      const key = hotBuildKey(b.from, b.topic);
-      const tabId = foreignHotTabId(b.from, b.topic);
-      const following = hotFollowRef.current.follow[key] === true;
-      if (following || activeHotTabRef.current === tabId) {
-        shouldDisplay = true;
-        if (buildIdMatches(changed.buildId, b.buildId)) {
-          setHotPills((prev) => {
-            const next = { ...prev };
-            delete next[tabId];
-            return next;
-          });
-        } else {
-          setHotPills((prev) => ({
-            ...prev,
-            [tabId]: "local differs from announced build",
-          }));
-        }
-      } else {
-        setHotPills((prev) => ({
-          ...prev,
-          [tabId]: "update available",
-        }));
-      }
-    }
-    setHotSessions((prev) => {
-      const cur = prev[slug];
-      if (!cur) return prev;
-      return {
-        ...prev,
-        [slug]: {
-          ...cur,
-          buildId: changed.buildId,
-          displayedBuildId: shouldDisplay
-            ? changed.buildId
-            : cur.displayedBuildId,
-        },
-      };
-    });
-  }, [activeHotTabRef, setHotSessions]);
-
+  const {
+    hotBuilds,
+    hotBuildsRef,
+    hotLocal,
+    hotPills,
+    setHotPills,
+    hotFollow,
+    hotFollowRef,
+    setHotFollow,
+    hotViewing,
+    refreshHotLocal,
+    receiveHotBuild,
+    receiveHotViewing,
+    applyPeerHotChange,
+    clearPeerHotBuilds,
+  } = usePeerHotBuilds({
+    desktop,
+    channelIdRef,
+    crewRef,
+    sessionRef,
+    appendChat,
+    hotSessionsRef,
+    setHotSessions,
+    activeHotTabRef,
+    roomOutputDirFor,
+  });
+  const {
+    hotReloadNonces,
+    openHotBuild,
+    onHotPillClick,
+    toggleHotFollowTab,
+    reloadHotTab,
+  } = useHotBuildActions({
+    desktop,
+    bridgeRef,
+    channelIdRef,
+    crewRef,
+    sessionRef,
+    setMediaNotice,
+    hotSessionsRef,
+    setHotSessions,
+    setActiveHotTab,
+    setHotloadError,
+    roomOutputDirFor,
+    hotBuildsRef,
+    hotFollowRef,
+    setHotFollow,
+    setHotPills,
+    refreshHotLocal,
+  });
   const {
     ownHot,
     ownHotRef,
@@ -5115,93 +4681,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sharedAgentsKey]);
 
-  // Hotload view models: tabs for the dev server, our published build,
-  // and each announced peer build; chat-card states derive from the
-  // same locally-verified comparisons (never the builder's claim).
-  const hotCardStates: Record<string, string> = {};
-  for (const [key, build] of Object.entries(hotBuilds)) {
-    if (build.action !== "publish") {
-      hotCardStates[key] = "stopped";
-      continue;
-    }
-    const local = hotLocal[key];
-    const state = deriveHotBuildState({
-      announcedBuildId: build.buildId,
-      localBuildId: local?.buildId ?? null,
-      hasLocal: local?.hasLocal ?? false,
-    });
-    hotCardStates[key] =
-      state === "current" ? "current on this device" : "sync needed";
-  }
-  const hotTabs: HotTabView[] | undefined = desktop
-    ? [
-        {
-          id: DEV_HOT_TAB_ID,
-          label: "Mine · dev server",
-          kind: "dev",
-          url: previewSettings.url,
-        },
-        ...(ownHot
-          ? [
-              {
-                id: ownHotTabId(ownHot.slug),
-                label: `Mine · ${ownHot.slug}`,
-                kind: "own" as const,
-                url: ownHot.url,
-                displayBuildId: ownHot.buildId,
-                announcedBuildId: ownHot.buildId,
-                localBuildId: ownHot.buildId,
-                stateLabel: "● current",
-                reloadNonce: hotReloadNonces[ownHotTabId(ownHot.slug)] ?? 0,
-              },
-            ]
-          : []),
-        ...Object.values(hotBuilds).map((build): HotTabView => {
-          const key = hotBuildKey(build.from, build.topic);
-          const tabId = foreignHotTabId(build.from, build.topic);
-          const local = hotLocal[key];
-          const sess = hotSessions[build.topic];
-          const state =
-            build.action !== "publish"
-              ? "gone"
-              : deriveHotBuildState({
-                  announcedBuildId: build.buildId,
-                  localBuildId: local?.buildId ?? sess?.buildId ?? null,
-                  hasLocal: (local?.hasLocal ?? false) || Boolean(sess),
-                });
-          // The frame may lag the local dir (paused/unfollowed): that
-          // snapshot is never presented as current.
-          const displayedStale = Boolean(
-            sess &&
-              local?.buildId &&
-              sess.displayedBuildId !== local.buildId,
-          );
-          return {
-            id: tabId,
-            label: `${build.from}'s build`,
-            kind: "foreign",
-            url: sess?.url ?? null,
-            displayBuildId: sess?.displayedBuildId ?? null,
-            announcedBuildId: build.buildId,
-            localBuildId: local?.buildId ?? sess?.buildId ?? null,
-            stateLabel:
-              state === "gone"
-                ? "stopped"
-                : displayedStale
-                  ? "↑ update available"
-                  : state === "current"
-                    ? "● current"
-                    : state === "paused-mismatch"
-                      ? "⚠ sync needed"
-                      : "⚠ not on this device",
-            pill: hotPills[tabId] ?? null,
-            following: hotFollow.follow[key] === true,
-            viewingNames: hotViewing[key] ?? [],
-            gone: build.action !== "publish",
-            reloadNonce: hotReloadNonces[tabId] ?? 0,
-          };
-        }),
-      ]
+  // Live build chat-card states and preview tabs, from what this device verified.
+  const hotCardStates = buildHotCardStates(hotBuilds, hotLocal);
+  const hotTabs = desktop
+    ? buildHotTabs({
+        previewUrl: previewSettings.url,
+        ownHot,
+        hotBuilds,
+        hotLocal,
+        hotSessions,
+        hotPills,
+        hotFollow,
+        hotViewing,
+        hotReloadNonces,
+      })
     : undefined;
 
   return (

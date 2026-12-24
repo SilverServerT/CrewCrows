@@ -6,6 +6,7 @@ import chatStore from "../hooks/useChatStore.ts?raw";
 import chatSync from "../hooks/useChatSync.ts?raw";
 import hotSessions from "../hooks/useHotSessions.ts?raw";
 import ownHotBuild from "../hooks/useOwnHotBuild.ts?raw";
+import peerHotBuilds from "../hooks/usePeerHotBuilds.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -577,18 +578,50 @@ describe("live build callbacks", () => {
     return (list?.[1] ?? "").split(",").filter(Boolean);
   }
 
-  // The bridge effect depends on announceOwnHot, so it and everything it is
-  // built from must keep its identity across ordinary renders.
+  // The bridge effect depends on announceOwnHot, receiveHotBuild and
+  // receiveHotViewing, so they and everything they are built from must keep
+  // their identity across ordinary renders.
   it.each([
     ["announceOwnHot", ownHotBuild, ["sendHotBuild", "sessionRef"]],
     ["sendHotBuild", ownHotBuild, ["bridgeRef"]],
     ["roomOutputDirFor", hotSessions, ["crewRef", "customChannelsRef"]],
+    [
+      "receiveHotBuild",
+      peerHotBuilds,
+      [
+        "activeHotTabRef",
+        "appendChat",
+        "channelIdRef",
+        "crewRef",
+        "desktop",
+        "hotSessionsRef",
+        "refreshHotLocal",
+        "roomOutputDirFor",
+        "sessionRef",
+        "setHotSessions",
+      ],
+    ],
+    ["receiveHotViewing", peerHotBuilds, ["sessionRef"]],
+    [
+      "refreshHotLocal",
+      peerHotBuilds,
+      ["channelIdRef", "crewRef", "desktop", "roomOutputDirFor"],
+    ],
   ])("keeps %s stable", (name, text, stable) => {
     expect(deps(text, name).filter((d) => !stable.includes(d))).toEqual([]);
   });
 
+  it("feeds the hooks the one desktop bridge of this window", () => {
+    expect(count(source, "const desktop = useMemo(() => getDesktop(), []);")).toBe(1);
+  });
+
   it("takes the hook results apart instead of depending on them", () => {
-    for (const hook of ["useHotSessions", "useOwnHotBuild"]) {
+    for (const hook of [
+      "useHotSessions",
+      "usePeerHotBuilds",
+      "useHotBuildActions",
+      "useOwnHotBuild",
+    ]) {
       expect(count(source, `} = ${hook}({`), hook).toBe(1);
     }
   });

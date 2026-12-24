@@ -89,6 +89,12 @@ export function useOwnHotBuild({
   );
   const lastHotAnnounceRef = useRef(0);
 
+  // --- Hotload builds v1 ---
+  // Publish = start THIS device's loopback session for the topic slug,
+  // then announce identity (buildId) only. Viewers verify their own
+  // replica's hash before anything opens: mismatch = "sync needed",
+  // never the wrong content shown as current.
+
   const sendHotBuild = useCallback((build: CrewHotBuild) => {
     try {
       bridgeRef.current?.send({ sendData: { crewHotBuild: build } });
