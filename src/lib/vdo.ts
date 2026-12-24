@@ -679,6 +679,15 @@ export function isScreenShareLabel(label?: string): boolean {
   return /\(screen\)\s*$/i.test((label ?? "").trim());
 }
 
+/**
+ * Someone's own phone, used as their camera next to the desktop app. It may
+ * not have exactly their name: Crew finds its own picture by that name.
+ */
+export function phoneLabel(displayName: string): string {
+  const base = (displayName ?? "").trim() || "Guest";
+  return `${base} (phone)`;
+}
+
 /** Dedicated public agent voice publisher label (VDO room audio). */
 export function agentVoiceLabel(agentName: string): string {
   const base = (agentName ?? "").trim() || "Agent";

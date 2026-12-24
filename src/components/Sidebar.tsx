@@ -646,6 +646,7 @@ export function Sidebar({
         {phoneJoinOpen ? (
           <PhoneJoinModal
             guestLink={copyLink}
+            displayName={selfName}
             channelName={(channels.find((c) => c.id === activeChannelId) ?? channels[0])?.name ?? ""}
             onClose={() => setPhoneJoinOpen(false)}
           />

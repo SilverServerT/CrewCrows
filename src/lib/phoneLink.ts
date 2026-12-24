@@ -1,5 +1,5 @@
 import qrcode from "qrcode-generator";
-import { videoQualityPreset } from "./vdo";
+import { phoneLabel, videoQualityPreset } from "./vdo";
 
 /**
  * "Join from phone" (trial, 2026-12-24): the normal guest link with a small
@@ -44,12 +44,13 @@ function encodeValue(value: string): string {
     .replace(/%(3A|3B|2C|40|2F)/g, (code) => decodeURIComponent(code));
 }
 
-export function buildPhoneLink(guestLink: string): string {
+/** The phone is the camera of `displayName`: their only one, or a second one. */
+export function buildPhoneLink(guestLink: string, displayName: string): string {
   const url = new URL(guestLink);
   const small = videoQualityPreset("360p");
   const params = new Map([
     ...url.searchParams,
-    ["label", "Phone"],
+    ["label", phoneLabel(displayName)],
     ["quality", small.quality],
     ["ovb", small.ovb],
     ["mvb", small.mvb],
@@ -58,11 +59,10 @@ export function buildPhoneLink(guestLink: string): string {
     ["videomute", ""],
     // Send no sound while it is silent: a muted phone otherwise uploads about 130 kbit/s per person.
     ["dtx", ""],
-    // No own picture, header, speaker or settings button.
-    ["np", ""],
+    // No header or settings button. The sound starts off, because the computer next to it already plays the call.
     ["hh", ""],
-    ["nsb", ""],
     ["ns", ""],
+    ["ms", ""],
     // Keeps the pictures above the button bar, and so above the chat.
     ["controlbarspace", ""],
     ["css", PHONE_CSS],

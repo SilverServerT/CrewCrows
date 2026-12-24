@@ -9,7 +9,7 @@ const guestLink = buildStandaloneVdoLink({
   accent: "green",
   layout: "stack",
 });
-const link = buildPhoneLink(guestLink);
+const link = buildPhoneLink(guestLink, "Alex");
 const phone = new URL(link);
 /** VDO.Ninja reads the part after `#` the same way as normal parameters. */
 const params = new URLSearchParams(phone.hash.slice(1));
@@ -25,6 +25,19 @@ describe("buildPhoneLink", () => {
 
   it("keeps the room and password away from the web server", () => {
     expect(phone.origin + phone.pathname + phone.search).toBe("https://vdo.ninja/");
+  });
+
+  it("joins under the owner's name, but not exactly, or Crew takes it for the desktop app", () => {
+    expect(params.get("l")).toBe("Alex (phone)");
+  });
+
+  it("shows the owner's own picture, so they can aim the camera", () => {
+    expect(params.has("np")).toBe(false);
+  });
+
+  it("starts with the sound off, with a button to turn it on", () => {
+    expect(params.has("ms")).toBe(true);
+    expect(params.has("nsb")).toBe(false);
   });
 
   it("starts with the mic and camera off", () => {
@@ -53,9 +66,10 @@ describe("buildPhoneLink", () => {
     const odd = new URL(guestLink);
     odd.searchParams.set("room", "a+b c&d");
     odd.searchParams.set("password", "p#1?%=é");
-    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href)).hash.slice(1));
+    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href, "Zoë & co")).hash.slice(1));
     expect(read.get("r")).toBe("a+b c&d");
     expect(read.get("p")).toBe("p#1?%=é");
+    expect(read.get("l")).toBe("Zoë & co (phone)");
   });
 
   it("uses only characters every phone camera accepts in a link", () => {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { handleDialogKey } from "../lib/dialogKeys";
 import { buildPhoneLink, phoneQr } from "../lib/phoneLink";
+import { phoneLabel } from "../lib/vdo";
 
 /** White dots a scanner needs around the code. */
 const QUIET = 4;
@@ -9,16 +10,18 @@ const QUIET = 4;
 /** Trial: see `phoneLink.ts` for how to remove it. */
 export function PhoneJoinModal({
   guestLink,
+  displayName,
   channelName,
   onClose,
 }: {
   guestLink: string;
+  displayName: string;
   channelName: string;
   onClose: () => void;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const qr = useMemo(() => phoneQr(buildPhoneLink(guestLink)), [guestLink]);
+  const qr = useMemo(() => phoneQr(buildPhoneLink(guestLink, displayName)), [guestLink, displayName]);
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -73,7 +76,7 @@ export function PhoneJoinModal({
           ) : null}
           <p id="phone-join-text">
             {qr
-              ? "Scan it with your phone’s camera. Your mic and camera start off. The code contains the room password, so only show it to people you would invite."
+              ? `Scan it with your phone’s camera. You join as “${phoneLabel(displayName)}”, with your mic, camera and sound off. The code contains the room password, so only show it to people you would invite.`
               : "This room’s link is too long for a QR code. Use the copy link button and send the link to your phone instead."}
           </p>
           <div className="confirm-actions">
