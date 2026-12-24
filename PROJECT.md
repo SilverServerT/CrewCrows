@@ -1,6 +1,6 @@
 # CrewCrows / Crew — Project Handoff
 
-_Last updated: 2026-12-24, v1.25.0 plus local work that is not released (§10). Read this first if you are a new model/session picking this project up cold._
+_Last updated: 2026-12-24, at v1.26.0. Read this first if you are a new model/session picking this project up cold._
 
 ## 1. The goal (owner-stated, do not lose this)
 
@@ -163,7 +163,7 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
 
 ## 5. Publishing state (read carefully)
 
-- **v1.25.0** is the latest release (tag `v1.25.0`). A `v*` tag triggers GitHub
+- **v1.26.0** is the latest release (tag `v1.26.0`). A `v*` tag triggers GitHub
   Actions, which builds and publishes the Windows and Linux installers; packaged
   apps update from that feed. Owner releases only on explicit word.
 - **`assets` branch on origin** (orphan, one commit `9a55018`): contains
@@ -171,6 +171,10 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
   `https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp`.
   App falls back to bundled copy offline/on error. To update artwork:
   push a new commit on `assets` only (raw branch URL revalidates ~5 min).
+- **New in v1.26.0:** picture bots (`@name-img`, `@img`, two bots on one Gemini or
+  Cloudflare connection, a question before paid pictures), picture links that load on a
+  click, New project, Claude Code and NVIDIA connections, End now / End after queue, and
+  chat that stays in its own room (GitHub issues 2 to 8).
 - **New in v1.25.0:** guests start muted behind a mute guard, no embedded sites or file
   offers from peers, remote agent jobs read-only with limits and approved project notes,
   peer version check, less upload with three or more people, mute hotkey, per-person
@@ -282,7 +286,7 @@ URLs and events), `electron/main.cjs` (windows and IPC).
 
 ## 10. Recent changes (newest first)
 
-- **2026-12-24, after v1.25.0, local only:** `AppShell.tsx` split in four steps (chat store,
+- **2026-12-24, in v1.26.0:** `AppShell.tsx` split in four steps (chat store,
   live builds, agent jobs, then rooms, project status and volume per person), 6,583 to
   about 3,770 lines; Claude Code connection, read-only and for its owner alone; leaving a
   channel asks about your live build; sidebar lined up; popups for new room, delete room and
