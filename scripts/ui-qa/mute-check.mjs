@@ -18,11 +18,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import {
   MAIN_PAGE,
   ROOT,
-  VIEWPORT,
   applySeedAndReload,
   clickByText,
   clickElement,
@@ -30,9 +28,11 @@ import {
   fillInput,
   findFreeDisplay,
   freePort,
+  launchApp,
   seedState,
   sleep,
   startXvfb,
+  stopChild,
   tempRoot,
   waitFor,
   waitForDocument,
@@ -323,35 +323,9 @@ function writeTone(file) {
   fs.writeFileSync(file, buf);
 }
 
-/**
- * A private display alone is not enough: over the session bus the app would
- * still reach the real desktop, such as its global shortcut dialog.
- */
-function isolatedEnv(display, home) {
-  const runtimeDir = path.join(home, "runtime");
-  fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
-  const {
-    WAYLAND_DISPLAY: _wayland, WAYLAND_SOCKET: _socket, XAUTHORITY: _xauth, ...env
-  } = process.env;
-  return {
-    ...env,
-    HOME: home,
-    XDG_CONFIG_HOME: path.join(home, ".config"),
-    XDG_RUNTIME_DIR: runtimeDir,
-    XDG_SESSION_TYPE: "x11",
-    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(runtimeDir, "no-bus")}`,
-    DISPLAY: display,
-    CREW_OZONE: "x11",
-  };
-}
-
-async function launch({ display, home, port, audioFile }) {
-  const args = [
-    path.join(ROOT, "electron", "main.cjs"),
-    `--width=${VIEWPORT.width}`,
-    `--height=${VIEWPORT.height}`,
-    "--disable-gpu",
-    "--mute-audio",
+const launch = ({ display, home, port, audioFile }) => launchApp({
+  display, home, port, testHook: false,
+  extraArgs: [
     "--use-fake-device-for-media-stream",
     "--use-fake-ui-for-media-stream",
     ...(audioFile ? [`--use-file-for-fake-audio-capture=${audioFile}`] : []),
@@ -359,35 +333,8 @@ async function launch({ display, home, port, audioFile }) {
     "--disable-background-timer-throttling",
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
-    ...(process.env.CI || process.env.CREW_QA_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
-    `--remote-debugging-port=${port}`,
-  ];
-  const child = spawn(path.join(ROOT, "node_modules", ".bin", "electron"), args, {
-    cwd: ROOT,
-    env: isolatedEnv(display, home),
-    stdio: "ignore",
-  });
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline && child.exitCode === null) {
-    try {
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-      const page = targets.find((t) => t.type === "page" && MAIN_PAGE.test(t.url));
-      if (page) return { child, page };
-    } catch {
-      // Not up yet.
-    }
-    await sleep(150);
-  }
-  await stopChild(child);
-  throw new Error("The app did not start in time");
-}
-
-async function stopChild(child) {
-  if (!child || child.exitCode !== null) return;
-  child.kill("SIGTERM");
-  for (let i = 0; i < 30 && child.exitCode === null; i++) await sleep(100);
-  if (child.exitCode === null) child.kill("SIGKILL");
-}
+  ],
+});
 
 async function freeQaPort() {
   for (;;) {

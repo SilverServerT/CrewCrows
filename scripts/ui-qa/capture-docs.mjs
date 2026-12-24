@@ -34,6 +34,7 @@ import {
   pressKey,
   sleep,
   startXvfb,
+  stopChild,
   tempRoot,
   waitFor,
   waitForDocument,
@@ -608,13 +609,8 @@ async function main() {
     try {
       cdp?.ws?.close();
     } catch {}
-    try {
-      if (app?.child && app.child.exitCode === null) app.child.kill("SIGTERM");
-    } catch {}
-    try {
-      if (xvfb && xvfb.exitCode === null) xvfb.kill("SIGTERM");
-    } catch {}
-    await sleep(250);
+    await stopChild(app?.child);
+    await stopChild(xvfb);
     try {
       fs.rmSync(home, { recursive: true, force: true });
     } catch {}

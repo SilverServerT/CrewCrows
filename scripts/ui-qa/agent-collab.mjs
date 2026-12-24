@@ -35,6 +35,7 @@ import {
   seedState,
   sleep,
   startXvfb,
+  stopChild,
   tempRoot,
   waitFor,
   waitForDocument,
@@ -871,18 +872,11 @@ async function main() {
     check(assert(false, `Test aborted: ${err?.message || err}`));
     exitCode = 1;
   } finally {
-    try {
-      if (appA?.child) appA.child.kill("SIGTERM");
-    } catch {}
-    try {
-      if (appB?.child) appB.child.kill("SIGTERM");
-    } catch {}
+    await Promise.all([stopChild(appA?.child), stopChild(appB?.child)]);
     try {
       if (stub) await stub.close();
     } catch {}
-    try {
-      if (xvfb) xvfb.kill("SIGTERM");
-    } catch {}
+    await stopChild(xvfb);
     if (!OPTS.keepTemp) {
       try {
         fs.rmSync(base, { recursive: true, force: true });

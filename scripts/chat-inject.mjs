@@ -10,14 +10,16 @@
  * composer and clicking Send.
  *
  * Usage:
- *   node scripts/chat-inject.mjs "@crows status"
- *   node scripts/chat-inject.mjs --channel "Build Room" "@opencode status"
- *   node scripts/chat-inject.mjs --port 9321 "hello"
+ *   node scripts/chat-inject.mjs --port 93xx "@crows status"
+ *   node scripts/chat-inject.mjs --port 93xx --channel "Build Room" "@opencode status"
+ *
+ * There is no default port. The owner's live app also needs --live.
  */
 import {
   clickElement,
   connectCdp,
   fillInput,
+  requireCdpPort,
   sleep,
   waitForDocument,
 } from "./ui-qa/lib.mjs";
@@ -25,24 +27,24 @@ import {
 const USAGE = `Usage: node scripts/chat-inject.mjs [options] <message>
 
 Options:
-  --port <n>         CDP port of the running CrewCrows window (default: 9321)
+  --port <n>         CDP port of the window to use (required)
+  --live             Allow the owner's live app; only when the owner asks
   --channel <name>   Switch to this channel first (e.g. "Build Room")
   --help, -h         Show this help
 
 The message is injected as the current user through the app's real send path.`;
 
 function parseArgs(argv) {
-  const out = { port: 9321, channel: "", words: [] };
+  const out = { port: undefined, live: false, channel: "", words: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") {
       console.log(USAGE);
       process.exit(0);
     } else if (arg === "--port") {
-      out.port = Number(argv[++i]);
-      if (!Number.isInteger(out.port) || out.port <= 0) {
-        throw new Error("--port needs a valid port number");
-      }
+      out.port = argv[++i];
+    } else if (arg === "--live") {
+      out.live = true;
     } else if (arg === "--channel") {
       const val = argv[++i];
       if (!val) throw new Error("--channel needs a channel name or id");
@@ -63,6 +65,7 @@ async function main() {
     console.error(USAGE);
     process.exit(1);
   }
+  requireCdpPort(opts.port, { live: opts.live });
   let targets;
   try {
     const res = await fetch(`http://127.0.0.1:${opts.port}/json`);

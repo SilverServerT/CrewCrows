@@ -19,9 +19,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import {
-  MAIN_PAGE,
   ROOT,
   VIEWPORT,
   applySeedAndReload,
@@ -45,6 +43,7 @@ import {
   selectOption,
   sleep,
   startXvfb,
+  stopChild,
   tempRoot,
   waitFor,
   waitForDocument,
@@ -172,92 +171,8 @@ function encodeInviteFromCrew(crew) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Two-instance launch (reuses lib launchApp unless extra args needed) */
+/* Two-instance launch                                                 */
 /* ------------------------------------------------------------------ */
-
-async function launchElectron({ display, home, port, extraArgs = [] }) {
-  if (extraArgs.length === 0) {
-    return launchApp({ display, home, port });
-  }
-  const electron = path.join(ROOT, "node_modules", ".bin", "electron");
-  if (!fs.existsSync(electron)) {
-    throw new Error("Electron binary not found — run npm install first.");
-  }
-  const args = [
-    path.join(ROOT, "electron", "main.cjs"),
-    `--width=${VIEWPORT.width}`,
-    `--height=${VIEWPORT.height}`,
-    "--disable-gpu",
-    "--mute-audio",
-    ...(process.platform === "linux" &&
-    (process.env.CI || process.env.CREW_QA_NO_SANDBOX === "1")
-      ? ["--no-sandbox"]
-      : []),
-    `--remote-debugging-port=${port}`,
-    ...extraArgs,
-  ];
-  const child = spawn(electron, args, {
-    cwd: ROOT,
-    env: {
-      ...process.env,
-      HOME: home,
-      XDG_CONFIG_HOME: path.join(home, ".config"),
-      DISPLAY: display,
-      CREW_OZONE: "x11",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let logs = "";
-  child.stdout.on("data", (d) => (logs += String(d)));
-  child.stderr.on("data", (d) => (logs += String(d)));
-
-  const deadline = Date.now() + 15000;
-  let page = null;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(
-        `Electron exited early (${child.exitCode}):\n${logs.slice(-2000)}`,
-      );
-    }
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/json`);
-      const targets = await res.json();
-      page = targets.find(
-        (t) =>
-          t.type === "page" &&
-          typeof t.url === "string" &&
-          MAIN_PAGE.test(t.url),
-      );
-      if (page) break;
-    } catch {
-      // CDP not up yet.
-    }
-    await sleep(150);
-  }
-  if (!page) {
-    try {
-      child.kill("SIGTERM");
-    } catch {}
-    throw new Error(`Timed out waiting for app CDP page:\n${logs.slice(-2000)}`);
-  }
-  return { child, page, logs: () => logs };
-}
-
-async function stopChild(child) {
-  if (!child || child.exitCode !== null) return;
-  try {
-    child.kill("SIGTERM");
-  } catch {}
-  const deadline = Date.now() + 2000;
-  while (child.exitCode === null && Date.now() < deadline) {
-    await sleep(100);
-  }
-  if (child.exitCode === null) {
-    try {
-      child.kill("SIGKILL");
-    } catch {}
-  }
-}
 
 async function freeQaPort() {
   for (;;) {
@@ -2562,17 +2477,19 @@ async function main() {
     log(
       `Sync UI QA: display ${display}, HOME A ${homeA}, HOME B ${homeB}, CDP ${portA}/${portB}${OPTS.peerTiles ? " (--peer-tiles)" : ""} (fake media devices)`,
     );
-    appA = await launchElectron({
+    appA = await launchApp({
       display,
       home: homeA,
       port: portA,
       extraArgs,
+      testHook: false,
     });
-    appB = await launchElectron({
+    appB = await launchApp({
       display,
       home: homeB,
       port: portB,
       extraArgs,
+      testHook: false,
     });
     cdpA = await connectCdp(appA.page.webSocketDebuggerUrl);
     cdpB = await connectCdp(appB.page.webSocketDebuggerUrl);

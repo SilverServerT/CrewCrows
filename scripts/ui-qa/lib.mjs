@@ -6,13 +6,16 @@
  * (`ctx`) exposing CDP, seeding, real mouse/keyboard interaction helpers,
  * artifacts, and visual-baseline checks.
  */
-import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { minutesToMs, spawnOwned, stopChild } from "./lifecycle.mjs";
+
+export { stopChild };
 
 export const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -24,6 +27,30 @@ export const MAIN_PAGE = /\/dist\/index\.html$/;
 export const VIEWPORT = { width: 1440, height: 900 };
 export const SETTLE_MS = 350;
 export const VISUAL_THRESHOLD_PCT = 0.15;
+
+/** CDP ports of the owner's running app: the current one and the older one. */
+const OWNER_CDP_PORTS = new Set([9321, 9226]);
+const DEFAULT_APP_MINUTES = 60;
+
+/**
+ * Port check for helpers that change a running window. There is no default
+ * port, and the owner's app is only reachable with an explicit `--live`.
+ */
+export function requireCdpPort(port, { live = false } = {}) {
+  if (port === undefined || port === null || port === "") {
+    throw new Error("--port is required (the CDP port of your own test app)");
+  }
+  const n = Number(port);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) {
+    throw new Error(`Invalid --port: ${port}`);
+  }
+  if (OWNER_CDP_PORTS.has(n) && !live) {
+    throw new Error(
+      `Port ${n} is the owner's live app. Add --live only if the owner asked for it.`,
+    );
+  }
+  return n;
+}
 
 export function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -62,7 +89,7 @@ export function findFreeDisplay() {
 
 export function startXvfb(display) {
   return new Promise((resolve, reject) => {
-    const child = spawn(
+    const child = spawnOwned(
       "Xvfb",
       [display, "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
       { stdio: "ignore" },
@@ -78,6 +105,13 @@ export function startXvfb(display) {
     const sock = `/tmp/.X11-unix/X${num}`;
     const deadline = Date.now() + 4000;
     const poll = () => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        return reject(
+          new Error(
+            `Xvfb ${display} exited early (${child.exitCode ?? child.signalCode}). Is xvfb installed?`,
+          ),
+        );
+      }
       if (fs.existsSync(sock)) return resolve(child);
       if (Date.now() > deadline) {
         try {
@@ -108,19 +142,76 @@ export function tempRoot() {
   return fs.mkdtempSync(path.join(base, "crew-ui-qa-"));
 }
 
-export async function launchApp({ display, home, port, viewport = VIEWPORT }) {
-  const electron = path.join(ROOT, "node_modules", ".bin", "electron");
-  if (!fs.existsSync(electron)) {
+/**
+ * Environment for a test Electron. A private display alone is not enough:
+ * over the session bus the app would still reach the owner's desktop, such as
+ * its global shortcut dialog, keyring and notifications.
+ */
+export function isolatedEnv({ display, home, extra = {} }) {
+  if (!display || !home) throw new Error("isolatedEnv needs display and home");
+  const runtimeDir = path.join(home, "runtime");
+  fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+  const {
+    WAYLAND_DISPLAY: _wayland,
+    WAYLAND_SOCKET: _socket,
+    XAUTHORITY: _xauth,
+    SESSION_MANAGER: _session,
+    AT_SPI_BUS_ADDRESS: _a11y,
+    ...env
+  } = process.env;
+  return {
+    ...env,
+    HOME: home,
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    XDG_RUNTIME_DIR: runtimeDir,
+    XDG_SESSION_TYPE: "x11",
+    // Must be set: without an address libdbus may look up the real bus.
+    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(runtimeDir, "no-bus")}`,
+    DISPLAY: display,
+    CREW_OZONE: "x11",
+    ...extra,
+  };
+}
+
+/**
+ * The real Electron binary. `node_modules/.bin/electron` is a Node wrapper,
+ * and killing that wrapper can leave the app itself running.
+ */
+export function electronBinary() {
+  if (!fs.existsSync(path.join(ROOT, "node_modules", "electron", "path.txt"))) {
     throw new Error("Electron binary not found — run npm install first.");
   }
+  return createRequire(import.meta.url)("electron");
+}
+
+/**
+ * Start one isolated app. It is stopped with this script, and at the latest
+ * after CREW_QA_MAX_MINUTES (default 60).
+ */
+export async function launchApp({
+  display,
+  home,
+  port,
+  viewport = VIEWPORT,
+  extraArgs = [],
+  testHook = true,
+}) {
+  requireCdpPort(port);
+  const maxLifetimeMs = minutesToMs(
+    process.env.CREW_QA_MAX_MINUTES || DEFAULT_APP_MINUTES,
+    "CREW_QA_MAX_MINUTES",
+  );
+  const electron = electronBinary();
   const args = [
     path.join(ROOT, "electron", "main.cjs"),
     `--width=${viewport.width}`,
     `--height=${viewport.height}`,
     "--disable-gpu",
     "--mute-audio",
+    // Never open the real camera or microphone, whatever a scenario clicks.
+    "--use-fake-device-for-media-stream",
     // Opt-in renderer test hook for scripted chat injection (isolated QA only).
-    "--test-hook",
+    ...(testHook ? ["--test-hook"] : []),
     // GitHub's Ubuntu runners can't use the SUID sandbox helper; this is an
     // isolated QA profile only, never the user's app.
     ...(process.platform === "linux" &&
@@ -128,31 +219,30 @@ export async function launchApp({ display, home, port, viewport = VIEWPORT }) {
       ? ["--no-sandbox"]
       : []),
     `--remote-debugging-port=${port}`,
+    ...extraArgs,
   ];
-  const child = spawn(electron, args, {
+  const child = spawnOwned(electron, args, {
     cwd: ROOT,
-    env: {
-      ...process.env,
-      HOME: home,
-      XDG_CONFIG_HOME: path.join(home, ".config"),
-      DISPLAY: display,
-      CREW_OZONE: "x11",
+    maxLifetimeMs,
+    env: isolatedEnv({
+      display,
+      home,
       // Isolated QA profile: native command dialogs cannot be clicked in
       // headless runs. Main requires --test-hook + this flag.
-      CREW_QA_AUTO_APPROVE_COMMANDS: "1",
-    },
+      extra: testHook ? { CREW_QA_AUTO_APPROVE_COMMANDS: "1" } : {},
+    }),
     stdio: ["ignore", "pipe", "pipe"],
   });
   let logs = "";
   child.stdout.on("data", (d) => (logs += String(d)));
   child.stderr.on("data", (d) => (logs += String(d)));
 
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + 20000;
   let page = null;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
+    if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(
-        `Electron exited early (${child.exitCode}):\n${logs.slice(-2000)}`,
+        `Electron exited early (${child.exitCode ?? child.signalCode}):\n${logs.slice(-2000)}`,
       );
     }
     try {
@@ -171,9 +261,7 @@ export async function launchApp({ display, home, port, viewport = VIEWPORT }) {
     await sleep(150);
   }
   if (!page) {
-    try {
-      child.kill("SIGTERM");
-    } catch {}
+    await stopChild(child);
     throw new Error(`Timed out waiting for app CDP page:\n${logs.slice(-2000)}`);
   }
   return { child, page, logs: () => logs };
