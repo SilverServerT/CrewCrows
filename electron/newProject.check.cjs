@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
 const gitRunner = require("./gitRunner.cjs");
 const { createNewProjects, folderNameFor } = require("./newProject.cjs");
 
-const root = fs.realpathSync(
+const root = fs.realpathSync.native(
   fs.mkdtempSync(path.join(os.tmpdir(), "crew-new-")),
 );
 const slashed = (file) => file.replaceAll("\\", "/");

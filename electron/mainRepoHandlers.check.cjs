@@ -9,7 +9,7 @@ const { describe, it, before, beforeEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 
 const MAIN = path.join(__dirname, "main.cjs");
-const base = fs.realpathSync(
+const base = fs.realpathSync.native(
   fs.mkdtempSync(path.join(os.tmpdir(), "crew-main-")),
 );
 const userData = path.join(base, "user-data");
