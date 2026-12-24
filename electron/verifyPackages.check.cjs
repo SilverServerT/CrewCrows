@@ -52,6 +52,13 @@ describe("copyInstalledPackages", () => {
     assert.equal(fs.readFileSync(inScratch("web/node_modules/b/index.js"), "utf8"), "b");
   });
 
+  it("copies packages when the commit adds a folder the checkout lacks", async () => {
+    write(repo, "node_modules/a/index.js", "a");
+    write(scratch, "added/package.json", "{}");
+    const result = await copy(["added/package.json", "package.json"]);
+    assert.deepEqual(result, { copied: 1, reason: "" });
+  });
+
   it("never links to anything outside the scratch worktree", async () => {
     write(base, "linked/index.js", "owner");
     write(repo, "node_modules/a/index.js", "a");

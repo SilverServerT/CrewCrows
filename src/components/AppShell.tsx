@@ -4038,7 +4038,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       ?.getPendingWhispers?.()
       .then((jobs) => {
         if (!Array.isArray(jobs)) return;
-        // The waiting list does not say which crew they arrived in.
+        // The waiting list does not say which crew they arrived in; the
+        // inbox accepts them only if no other crew was open before.
         jobs.forEach((job) => receive(job, false));
       })
       .catch(() => {});

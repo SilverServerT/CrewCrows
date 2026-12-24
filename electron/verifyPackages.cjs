@@ -202,8 +202,10 @@ async function copyInstalledPackages({ repoPath, scratchPath, tracked, limits })
       const from = path.join(repoReal, dir);
       const source = path.join(from, PACKAGES_DIR);
       const dest = path.join(scratchReal, dir, PACKAGES_DIR);
-      // A folder reached through a link may lie outside the repo.
-      if ((await fs.promises.realpath(from)) !== from) continue;
+      // Skip folders only the commit has, and folders reached through a link,
+      // which may lie outside the repo.
+      const real = await fs.promises.realpath(from).catch(() => null);
+      if (real !== from) continue;
       if (!(await isRealDir(source)) || (await exists(dest))) continue;
       created.push(dest);
       await copyTree(source, dest, {

@@ -48,7 +48,14 @@ export function createWhisperLedger() {
   const failures = new Map<string, number>();
   /** Crew each waiting whisper arrived in; null when none was open. */
   const arrivals = new Map<string, string | null>();
+  const openedCrews = new Set<string>();
   return {
+    opened: (crewId: string): void => {
+      openedCrews.add(crewId);
+    },
+    /** No other crew was open since the app started. */
+    isOnlyCrew: (crewId: string): boolean =>
+      openedCrews.size === 1 && openedCrews.has(crewId),
     /** Record where a whisper arrived. Later deliveries do not change it. */
     arrived: (id: string, crewId: string | null): void => {
       if (arrivals.has(id)) return;
@@ -110,6 +117,7 @@ export function createWhisperInbox(options: {
   onGiveUp: (job: WhisperIntakeJob) => void;
 }) {
   const { ledger, crewId, play, onGiveUp } = options;
+  ledger.opened(crewId);
   /** Whispers held here, with the acknowledgement of the last delivery. */
   const held = new Map<string, WhisperAck>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -171,7 +179,8 @@ export function createWhisperInbox(options: {
   return {
     /**
      * `arrivedHere` is false for whispers that were already waiting when
-     * this shell opened: they may have been meant for another crew.
+     * this shell opened. If another crew was open before, they may have
+     * been meant for that one.
      */
     receive: (
       job: WhisperIntakeJob,
@@ -183,7 +192,8 @@ export function createWhisperInbox(options: {
         void sendAck(ack);
         return;
       }
-      ledger.arrived(job.id, arrivedHere ? crewId : null);
+      const mine = arrivedHere || ledger.isOnlyCrew(crewId);
+      ledger.arrived(job.id, mine ? crewId : null);
       const known = held.has(job.id);
       held.set(job.id, ack);
       if (!known) enqueue(job);

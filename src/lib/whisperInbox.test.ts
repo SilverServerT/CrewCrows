@@ -200,11 +200,25 @@ describe("whisper inbox", () => {
     expect(back.started[0]?.mayPublish).toBe(true);
   });
 
-  it("does not publish a whisper that arrived while no crew was open", async () => {
-    const r = rig();
-    r.inbox.receive(job("early"), vi.fn(), { arrivedHere: false });
+  it("gives a waiting whisper to the only crew opened since the app started", async () => {
+    const first = rig();
+    first.inbox.receive(job("early"), vi.fn(), { arrivedHere: false });
     await flush();
-    expect(r.started[0]?.mayPublish).toBe(false);
+    first.inbox.close();
+    const again = rig(first.ledger);
+    again.inbox.receive(job("later"), vi.fn(), { arrivedHere: false });
+    await flush();
+    expect(first.started[0].mayPublish).toBe(true);
+    expect(again.started[0].mayPublish).toBe(true);
+  });
+
+  it("does not publish a waiting whisper once another crew was open", async () => {
+    const a = rig();
+    a.inbox.close();
+    const b = rig(a.ledger, "crew-b");
+    b.inbox.receive(job("gap"), vi.fn(), { arrivedHere: false });
+    await flush();
+    expect(b.started[0].mayPublish).toBe(false);
   });
 
   it("survives an acknowledgement that throws or rejects", async () => {
