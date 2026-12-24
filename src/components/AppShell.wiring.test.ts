@@ -701,6 +701,7 @@ describe("agent callbacks", () => {
   // their identity across ordinary renders.
   it.each([
     ["sendAgentStatus", ["bridgeRef", "sessionRef"]],
+    ["playSound", []],
     ["appendAgentResult", ["appendChat", "playSound"]],
     ["resolveJobConnection", ["agentShareRef", "crewRef"]],
     ["reportJobLimit", ["sendAgentStatus", "setMediaNotice"]],
