@@ -15,6 +15,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { killIfStuck } = require("./killIfStuck.cjs");
 
 const GIT_TIMEOUT_MS = 10_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -770,6 +771,12 @@ async function resolveCommitRef(repoPath, ref) {
   return sha;
 }
 
+/** Full sha of the commit `ref` points at now, in a validated repo root. */
+async function resolveCommit(repoPath, ref) {
+  await validateRepoRootLite(repoPath);
+  return resolveCommitRef(repoPath, ref);
+}
+
 /** True when `ref` resolves to a commit in this repo. Invalid refs read false. */
 async function revParseExists(repoPath, ref) {
   await validateRepoRootLite(repoPath);
@@ -1374,7 +1381,7 @@ async function runVerify(cwd, argvRaw, timeoutMsRaw = VERIFY_DEFAULT_TIMEOUT_MS)
   const started = Date.now();
   const env = scrubVerifyEnv();
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       argv[0],
       argv.slice(1),
       {
@@ -1425,6 +1432,7 @@ async function runVerify(cwd, argvRaw, timeoutMsRaw = VERIFY_DEFAULT_TIMEOUT_MS)
         });
       },
     );
+    killIfStuck(child, timeoutMs);
   });
 }
 
@@ -2191,6 +2199,7 @@ module.exports = {
   runVerify,
   landTopic,
   deleteRemoteBranch,
+  resolveCommit,
   revParseExists,
   isAncestor,
   commitAll,

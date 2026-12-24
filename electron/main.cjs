@@ -16,6 +16,16 @@ const skillLibrary = require("./skillLibrary.cjs");
 const netHeaders = require("./netHeaders.cjs");
 const commandApproval = require("./commandApproval.cjs");
 const landingGateModule = require("./landingGate.cjs");
+const {
+  repoKeyFor,
+  repoCommandKey,
+  createRepoGuard,
+} = require("./repoApprovals.cjs");
+const {
+  MAX_STAGE_URL_LENGTH,
+  MAX_SCREEN_URL_LENGTH,
+  isAllowedVdoUrl,
+} = require("./stageUrl.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -362,23 +372,6 @@ function confirmLocalCommandOnce(key, detail, options = {}) {
 // Main-process proof gate for project:land: proof tokens are issued only
 // after a passing verify runs in a scratch worktree for that exact head.
 const landingGate = landingGateModule.createLandingGate();
-async function repoKeyFor(repoPath) {
-  try {
-    return await fs.promises.realpath(repoPath);
-  } catch {
-    return path.resolve(repoPath);
-  }
-}
-/**
- * A repo-changing operation (agent file write, pull, branch switch) can
- * change the scripts a previously approved build/verify command will run.
- * Drop this repo's cached approvals so the next command asks again.
- */
-async function invalidateRepoCommandApprovals(repoPath) {
-  const repoKey = await repoKeyFor(repoPath);
-  commandApprover.clearByPrefix(`build:${repoKey}:`);
-  commandApprover.clearByPrefix(`verify:${repoKey}:`);
-}
 
 /**
  * Links that try to open a new window (chat links use target=_blank)
@@ -684,6 +677,20 @@ function registerIpc() {
       if (!isTrustedIpcSender(channel, event)) return;
       listener(event, ...args);
     });
+  const repoGuard = createRepoGuard({ approver: commandApprover });
+  // For every channel that can change a repo's files, HEAD or binding: it is
+  // refused while a command runs there, and approvals are dropped afterwards.
+  // Arguments start with crewId, channelId. repoApprovals.check.cjs fails
+  // when a project:* channel is neither registered here nor read-only.
+  const ipcRepoChange = (channel, listener) =>
+    ipcHandle(
+      channel,
+      repoGuard.changesRepo(
+        (_event, crewIdRaw, channelIdRaw) =>
+          resolveBoundProject(crewIdRaw, channelIdRaw).repoPath ?? null,
+        listener,
+      ),
+    );
   ipcHandle("window:focus", () => {
     focusMainWindow();
   });
@@ -879,7 +886,7 @@ function registerIpc() {
     }
     return null;
   };
-  ipcHandle("project:pick", async (_event, crewIdRaw, channelIdRaw) => {
+  ipcRepoChange("project:pick", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
     const channel = validChannelPart(channelIdRaw);
@@ -904,7 +911,7 @@ function registerIpc() {
       return { ok: false, error: err?.message || "Couldn't read that repo." };
     }
   });
-  ipcHandle(
+  ipcRepoChange(
     "project:clone-repo",
     async (_event, crewIdRaw, channelIdRaw, repoUrlRaw) => {
       const crewId = validCrewId(crewIdRaw);
@@ -1025,7 +1032,7 @@ function registerIpc() {
     "switch-failed":
       "Switching branches failed — the clone was left unchanged. Untracked files may collide; resolve outside CrewCrows and retry.",
   };
-  ipcHandle("project:sync", async (_event, crewIdRaw, channelIdRaw) => {
+  ipcRepoChange("project:sync", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo sync." };
     const channel = validChannelPart(channelIdRaw);
@@ -1071,7 +1078,7 @@ function registerIpc() {
       };
     }
   });
-  ipcHandle(
+  ipcRepoChange(
     "project:switch",
     async (_event, crewIdRaw, channelIdRaw, branchRaw) => {
     const crewId = validCrewId(crewIdRaw);
@@ -1104,7 +1111,7 @@ function registerIpc() {
     }
   },
   );
-  ipcHandle("project:unbind", async (_event, crewIdRaw, channelIdRaw) => {
+  ipcRepoChange("project:unbind", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };
     const channel = validChannelPart(channelIdRaw);
@@ -1291,82 +1298,117 @@ function registerIpc() {
       }
     },
   );
+  // `head` is the full commit sha to verify in a scratch worktree, or "" to
+  // run in the working tree (which can never produce a landing proof).
+  const approveAndVerify = async ({
+    repoPath,
+    repoKey,
+    argvRaw,
+    timeoutMsRaw,
+    head,
+  }) => {
+    const verifyArgv = Array.isArray(argvRaw) ? argvRaw : null;
+    const argvKey = JSON.stringify(verifyArgv ?? []);
+    const argvText = verifyArgv
+      ? commandApproval.formatCommandArgv(verifyArgv)
+      : String(argvRaw ?? "");
+    if (
+      !confirmLocalCommandOnce(
+        repoCommandKey(
+          "verify",
+          repoKey,
+          argvKey,
+          // A new commit can carry changed scripts: ask per commit.
+          head,
+        ),
+        argvText,
+        {
+          full: true,
+          title: "Approve verify command",
+          message: head
+            ? `Allow CrewCrows to run this verify command on commit ${head.slice(0, 10)}?`
+            : "Allow CrewCrows to run this verify command in the bound repo's working tree?",
+        },
+      )
+    ) {
+      return { ok: false, code: "denied", error: "Command was not approved." };
+    }
+    let scratch = null;
+    try {
+      let cwd = repoPath;
+      if (head) {
+        scratch = await gitRunner.createScratchWorktree(
+          repoPath,
+          "verify",
+          head,
+        );
+        cwd = scratch.path;
+      }
+      const result = await gitRunner.runVerify(cwd, argvRaw, timeoutMsRaw);
+      const passed =
+        result.ok === true &&
+        result.exitCode === 0 &&
+        result.timedOut !== true;
+      const verifyProof =
+        passed && scratch
+          ? landingGate.recordVerify({
+              repoKey,
+              head,
+              argvKey,
+              passed: true,
+            })
+          : null;
+      return {
+        ok: true,
+        passed,
+        exitCode: result.exitCode,
+        timedOut: result.timedOut,
+        durationMs: result.durationMs,
+        output: result.output,
+        truncated: result.truncated,
+        ...(verifyProof ? { verifyProof } : {}),
+      };
+    } catch (err) {
+      return landingFailure(
+        "project:run-verify",
+        err,
+        "Couldn't run verify.",
+      );
+    } finally {
+      if (scratch) {
+        try {
+          await gitRunner.removeScratchWorktree(repoPath, scratch.path);
+        } catch (err) {
+          const code = typeof err?.code === "string" ? err.code : "unknown";
+          console.error(`[project:run-verify:cleanup] ${code}`);
+        }
+      }
+    }
+  };
   ipcHandle(
     "project:run-verify",
     async (_event, crewIdRaw, channelIdRaw, argvRaw, timeoutMsRaw, refRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
-      const repoKey = await repoKeyFor(bound.repoPath);
-      const verifyArgv = Array.isArray(argvRaw) ? argvRaw : null;
-      const argvKey = JSON.stringify(verifyArgv ?? []);
-      const argvText = verifyArgv
-        ? commandApproval.formatCommandArgv(verifyArgv)
-        : String(argvRaw ?? "");
-      if (
-        !confirmLocalCommandOnce(
-          `verify:${repoKey}:${argvKey}`,
-          argvText,
-          {
-            full: true,
-            title: "Approve verify command",
-            message:
-              "Allow CrewCrows to run this verify command in the bound repo?",
-          },
-        )
-      ) {
-        return { ok: false, code: "denied", error: "Command was not approved." };
+      const { repoPath } = bound;
+      const repoKey = repoKeyFor(repoPath);
+      const verify = (head) =>
+        approveAndVerify({ repoPath, repoKey, argvRaw, timeoutMsRaw, head });
+      if (refRaw === undefined || refRaw === null || refRaw === "") {
+        return repoGuard.runCommand(repoKey, () => verify(""));
       }
-      let scratch = null;
+      // Branch names move: approve, run and prove one resolved commit.
+      let head;
       try {
-        let cwd = bound.repoPath;
-        if (typeof refRaw === "string" && refRaw) {
-          scratch = await gitRunner.createScratchWorktree(
-            bound.repoPath,
-            "verify",
-            refRaw,
-          );
-          cwd = scratch.path;
-        }
-        const result = await gitRunner.runVerify(cwd, argvRaw, timeoutMsRaw);
-        const passed =
-          result.ok === true &&
-          result.exitCode === 0 &&
-          result.timedOut !== true;
-        const verifyProof =
-          passed && scratch
-            ? landingGate.recordVerify({
-                repoKey: await repoKeyFor(bound.repoPath),
-                head: scratch.head,
-                argvKey,
-                passed: true,
-              })
-            : null;
-        return {
-          ok: true,
-          passed,
-          exitCode: result.exitCode,
-          timedOut: result.timedOut,
-          durationMs: result.durationMs,
-          output: result.output,
-          truncated: result.truncated,
-          ...(verifyProof ? { verifyProof } : {}),
-        };
+        head = await gitRunner.resolveCommit(repoPath, refRaw);
       } catch (err) {
         return landingFailure(
           "project:run-verify",
           err,
-          "Couldn't run verify.",
+          "Couldn't find the commit to verify.",
         );
-      } finally {
-        if (scratch) {
-          try {
-            await gitRunner.removeScratchWorktree(bound.repoPath, scratch.path);
-          } catch (err) {
-            const code = typeof err?.code === "string" ? err.code : "unknown";
-            console.error(`[project:run-verify:cleanup] ${code}`);
-          }
-        }
       }
+      return verify(head);
     },
   );
   ipcHandle(
@@ -1385,7 +1427,7 @@ function registerIpc() {
       if (!bound.ok) return bound;
       const expectedHead =
         typeof expectedHeadRaw === "string" ? expectedHeadRaw.trim() : "";
-      const repoKey = await repoKeyFor(bound.repoPath);
+      const repoKey = repoKeyFor(bound.repoPath);
       if (
         !landingGateModule.normalizeHead(expectedHead) ||
         !landingGate.checkLandProof({
@@ -1471,7 +1513,7 @@ function registerIpc() {
   // In-app build-room agent git collaboration: commit, push/pull the
   // current branch, recent log, and create/switch branches. All resolve
   // the bound clone main-side; renderer never supplies a path or argv.
-  ipcHandle(
+  ipcRepoChange(
     "project:agent-commit",
     async (_event, crewIdRaw, channelIdRaw, messageRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
@@ -1517,7 +1559,7 @@ function registerIpc() {
       }
     },
   );
-  ipcHandle(
+  ipcRepoChange(
     "project:agent-pull",
     async (_event, crewIdRaw, channelIdRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
@@ -1526,7 +1568,6 @@ function registerIpc() {
         const { outcome, status } = await gitRunner.pullCurrentBranch(
           bound.repoPath,
         );
-        await invalidateRepoCommandApprovals(bound.repoPath);
         return { ok: true, outcome, status };
       } catch (err) {
         return landingFailure(
@@ -1557,7 +1598,7 @@ function registerIpc() {
       }
     },
   );
-  ipcHandle(
+  ipcRepoChange(
     "project:agent-branch",
     async (_event, crewIdRaw, channelIdRaw, branchRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
@@ -1576,7 +1617,6 @@ function registerIpc() {
       try {
         const { branch, created, status } =
           await gitRunner.createOrSwitchBranch(bound.repoPath, branchRaw);
-        await invalidateRepoCommandApprovals(bound.repoPath);
         return { ok: true, branch, created, status };
       } catch (err) {
         return landingFailure(
@@ -1590,7 +1630,7 @@ function registerIpc() {
   // Push one chat image into the bound Build Room repo as a git commit on a
   // working branch (auto-creates/switches off protected trunk), then pushes
   // it. Renderer supplies only the bounded image data URL + display name.
-  ipcHandle(
+  ipcRepoChange(
     "project:push-chat-image",
     async (_event, crewIdRaw, channelIdRaw, dataUrlRaw, nameRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
@@ -2039,20 +2079,16 @@ function registerIpc() {
       );
     },
   );
-  ipcHandle(
+  ipcRepoChange(
     "project:write-file",
     async (_event, crewIdRaw, channelIdRaw, relPathRaw, textRaw) => {
       const bound = resolveBoundProject(crewIdRaw, channelIdRaw);
       if (!bound.ok) return bound;
-      const result = buildRoom.writeFile(
+      return buildRoom.writeFile(
         bound.repoPath,
         typeof relPathRaw === "string" ? relPathRaw : "",
         typeof textRaw === "string" ? textRaw : null,
       );
-      if (result && result.ok) {
-        await invalidateRepoCommandApprovals(bound.repoPath);
-      }
-      return result;
     },
   );
   ipcHandle(
@@ -2082,30 +2118,32 @@ function registerIpc() {
             arg.length <= 256 &&
             !/[\0\r\n]/.test(arg),
         );
-      if (argvLooksValid) {
-        const repoKey = await repoKeyFor(bound.repoPath);
-        const argvKey = JSON.stringify(argvRaw);
-        const argvText = commandApproval.formatCommandArgv(argvRaw);
-        if (
-          !confirmLocalCommandOnce(
-            `build:${repoKey}:${argvKey}`,
-            argvText,
-            {
-              full: true,
-              title: "Approve build command",
-              message:
-                "Allow CrewCrows to run this build command in the bound repo?",
-            },
-          )
-        ) {
-          return {
-            ok: false,
-            code: "denied",
-            error: "Command was not approved.",
-          };
+      const repoKey = repoKeyFor(bound.repoPath);
+      return repoGuard.runCommand(repoKey, async () => {
+        if (argvLooksValid) {
+          const argvKey = JSON.stringify(argvRaw);
+          const argvText = commandApproval.formatCommandArgv(argvRaw);
+          if (
+            !confirmLocalCommandOnce(
+              repoCommandKey("build", repoKey, argvKey),
+              argvText,
+              {
+                full: true,
+                title: "Approve build command",
+                message:
+                  "Allow CrewCrows to run this build command in the bound repo?",
+              },
+            )
+          ) {
+            return {
+              ok: false,
+              code: "denied",
+              error: "Command was not approved.",
+            };
+          }
         }
-      }
-      return buildRoom.runBuild(bound.repoPath, argvRaw, { timeoutMs });
+        return buildRoom.runBuild(bound.repoPath, argvRaw, { timeoutMs });
+      });
     },
   );
   ipcHandle(
@@ -2178,13 +2216,7 @@ function registerIpc() {
   ipcHandle("stage:open", (event, opts) => {
     if (!fromMainWindow(event)) return false;
     const url = opts && typeof opts.url === "string" ? opts.url : "";
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return false;
-    }
-    if (parsed.origin !== VDO_ORIGIN || url.length > 4096) return false;
+    if (!isAllowedVdoUrl(url, VDO_ORIGIN, MAX_STAGE_URL_LENGTH)) return false;
     try {
       createStageWindow(
         url,
@@ -2208,13 +2240,7 @@ function registerIpc() {
   // Bigger pop-out window for a screen-share view (view-only VDO URL).
   ipcHandle("screen-window:open", (_event, opts) => {
     const url = opts && typeof opts.url === "string" ? opts.url : "";
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return false;
-    }
-    if (parsed.origin !== VDO_ORIGIN || url.length > 4096) return false;
+    if (!isAllowedVdoUrl(url, VDO_ORIGIN, MAX_SCREEN_URL_LENGTH)) return false;
     try {
       createScreenWindow(
         url,

@@ -8,6 +8,7 @@ const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { killIfStuck } = require("./killIfStuck.cjs");
 
 const MAX_READ_BYTES = 65536;
 const MAX_WRITE_BYTES = 262144;
@@ -467,7 +468,7 @@ function runBuild(repoPath, argvRaw, opts = {}) {
   const timeoutMs = buildTimeout(opts && opts.timeoutMs);
   const started = Date.now();
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       argv[0],
       argv.slice(1),
       {
@@ -531,6 +532,7 @@ function runBuild(repoPath, argvRaw, opts = {}) {
         });
       },
     );
+    killIfStuck(child, timeoutMs);
   });
 }
 
