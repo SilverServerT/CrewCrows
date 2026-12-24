@@ -75,6 +75,8 @@ Scenarios:
                           same single shared agent (stable connection id)
   sync-peer-versions      Both apps learn each other's version; an older one is
                           marked and its agent request refused until it updates
+  sync-hot-build          Live builds: B gets one chat line and tab for A's build,
+                          opens its own matching copy, and sees A stop
   sync-two-camera-layout  Two camera rows over two crows in Stack, two equal
                           half-height tiles in Tiles, and tile CSS for 0-4 tiles
   sync-peer-tiles         (optional, requires --peer-tiles) Remote camera tile
@@ -964,6 +966,85 @@ async function ensureProjectDetailsOpen(cdp) {
     `Boolean(document.querySelector(".codepanel__project form"))`,
     3000,
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Live build (hotload) helpers                                        */
+/* ------------------------------------------------------------------ */
+
+/** A tiny static build in the isolated HOME, where "Hotload this build" looks. */
+function writeHotBuild(home, slug) {
+  const dir = path.join(home, "crew-builds", slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "index.html"),
+    `<!doctype html><title>${slug}</title><h1>${slug}</h1>\n`,
+  );
+}
+
+/** Join the Build Room, open its Preview tab and save the topic slug. */
+async function openBuildPreview(cdp, slug) {
+  await joinChannelByName(cdp, "Build Room");
+  const tab = '.codepanel__main-tab[data-tab="preview"]';
+  if (!(await waitForSelector(cdp, tab, 8000))) {
+    throw new Error("Build Room panel did not render");
+  }
+  await clickElement(cdp, tab);
+  await fillInput(cdp, "#codepanel-topic", slug);
+  await clickElement(cdp, ".codepanel__save");
+  await waitFor(
+    cdp,
+    `(localStorage.getItem("crew.livepreview.v1") || "").includes(${JSON.stringify(slug)})`,
+    3000,
+  );
+}
+
+/** Count messages of one kind arriving from the guest page; changes nothing. */
+async function countHotMessages(cdp, kind) {
+  await cdp.eval(`(() => {
+    window.__qaHotSeen = 0;
+    window.addEventListener("message", (event) => {
+      if (JSON.stringify(event.data ?? null).includes(${JSON.stringify(kind)})) {
+        window.__qaHotSeen += 1;
+      }
+    });
+  })()`);
+}
+
+/** What one peer shows for live builds. */
+const HOT_VIEW_EXPR = `JSON.stringify((() => {
+  const text = (el) => el ? (el.textContent || "").replace(/\\s+/g, " ").trim() : "";
+  const all = (sel) => [...document.querySelectorAll(sel)];
+  return {
+    cards: all(".chat__hotcard").map((el) => ({
+      from: el.getAttribute("data-hot-from"),
+      topic: el.getAttribute("data-hot-topic"),
+      state: text(el.querySelector(".chat__hotstate")),
+    })),
+    stoppedLines: all(".chat__msg").filter((el) => /stopped hotloading/.test(text(el))).length,
+    tabs: all(".codepanel__tab-wrap").map((el) => ({
+      label: text(el.querySelector(".codepanel__tab")),
+      pill: text(el.querySelector(".codepanel__hotpill")),
+      following: text(el.querySelector(".codepanel__follow")),
+    })),
+    frame: document.querySelector(".codepanel__frame")?.getAttribute("src") || "",
+    received: window.__qaHotSeen || 0,
+  };
+})())`;
+
+async function hotView(cdp) {
+  return JSON.parse(await cdp.eval(HOT_VIEW_EXPR));
+}
+
+/** Poll until `ok(view)` holds, then record it as one check. */
+async function checkHotView(ctx, cdp, name, ok, timeoutMs = 8000) {
+  const started = Date.now();
+  let view = await hotView(cdp);
+  while (!ok(view) && Date.now() - started < timeoutMs) {
+    await sleep(250);
+    view = await hotView(cdp);
+  }
+  ctx.check(assert(ok(view), name, view));
 }
 
 /* ------------------------------------------------------------------ */
@@ -2063,6 +2144,94 @@ const SCENARIOS = [
     },
   },
   {
+    id: "sync-hot-build",
+    title:
+      "Peer A hotloads a build; Peer B gets one chat line and tab, opens its own matching copy, and sees it stop",
+    async run(ctx) {
+      await ensurePeersInGeneral(ctx);
+      const slug = `qa/hot-${randomSuffix()}`;
+      writeHotBuild(ctx.homeA, slug);
+      await openBuildPreview(ctx.cdpA, slug);
+      await openBuildPreview(ctx.cdpB, slug);
+      await waitConnectedPair(ctx, { channelName: "Build Room" });
+      // A build sent before the peers know each other would be dropped.
+      for (const [cdp, other] of [[ctx.cdpA, "Bella"], [ctx.cdpB, "Alex"]]) {
+        await waitFor(
+          cdp,
+          `[...document.querySelectorAll(".sidebar .member .member__name")].some(
+            (el) => (el.textContent || "").trim() === ${JSON.stringify(other)})`,
+          10000,
+        );
+      }
+      await countHotMessages(ctx.cdpA, "crewHotViewing");
+      await countHotMessages(ctx.cdpB, "crewHotBuild");
+
+      await clickByText(ctx.cdpA, ".codepanel__hotrow button", "Hotload this build");
+
+      const theirs = (view) => view.tabs.filter((t) => t.label.startsWith("Alex's build"));
+      const oneCard = (view, state) =>
+        view.cards.length === 1 &&
+        view.cards[0].from === "Alex" &&
+        view.cards[0].topic === slug &&
+        view.cards[0].state === state;
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "Peer B gets one chat line and one tab, both asking for a sync",
+        (view) =>
+          oneCard(view, "sync needed") &&
+          theirs(view).length === 1 &&
+          theirs(view)[0].label === "Alex's build · ⚠ not on this device" &&
+          theirs(view)[0].pill === "↑ sync needed" &&
+          !view.frame.includes("/hot/"),
+      );
+      const firstSeen = (await hotView(ctx.cdpB)).received;
+
+      writeHotBuild(ctx.homeB, slug);
+      await clickElement(ctx.cdpB, ".chat__hotopen");
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "Peer B opens its own matching copy from the chat line",
+        (view) =>
+          oneCard(view, "current on this device") &&
+          theirs(view)[0]?.label === "Alex's build · ● current" &&
+          theirs(view)[0].pill === "" &&
+          theirs(view)[0].following === "Following" &&
+          view.frame.startsWith("http://127.0.0.1:"),
+      );
+      // The names are not drawn on A's own tab, so check what reaches A.
+      await checkHotView(
+        ctx,
+        ctx.cdpA,
+        "Peer A is told that Peer B is viewing its build",
+        (view) => view.received > 0,
+      );
+
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "A re-announce of the same build adds no second chat line or tab",
+        (view) =>
+          view.received > firstSeen && view.cards.length === 1 && theirs(view).length === 1,
+        17000,
+      );
+
+      await clickByText(ctx.cdpA, ".codepanel__hotrow button", "Stop publishing");
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "After Peer A stops, Peer B shows the build as stopped",
+        (view) =>
+          oneCard(view, "stopped") &&
+          view.stoppedLines === 1 &&
+          theirs(view).length === 1 &&
+          theirs(view)[0].label === "Alex's build · stopped" &&
+          theirs(view)[0].pill === "",
+      );
+    },
+  },
+  {
     id: "sync-two-camera-layout",
     title:
       "Stack shows two camera rows over two crows and Tiles shows two half-height tiles",
@@ -2724,6 +2893,8 @@ async function main() {
         cdpB,
         appA,
         appB,
+        homeA,
+        homeB,
         checks,
         check: (c) => {
           checks.push(c);
