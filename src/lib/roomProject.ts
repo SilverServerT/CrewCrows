@@ -210,30 +210,6 @@ export function validateRoomProjectDraft(
   };
 }
 
-export function roomProjectEqual(
-  a?: RoomProject,
-  b?: RoomProject,
-): boolean {
-  return (
-    (a?.repoUrl ?? undefined) === (b?.repoUrl ?? undefined) &&
-    (a?.defaultBranch ?? undefined) === (b?.defaultBranch ?? undefined) &&
-    (a?.buildCommand ?? undefined) === (b?.buildCommand ?? undefined) &&
-    (a?.outputDir ?? undefined) === (b?.outputDir ?? undefined) &&
-    (a?.verifyCommand ?? undefined) === (b?.verifyCommand ?? undefined)
-  );
-}
-
-export function roomProjectFingerprint(p?: RoomProject): string {
-  if (!p) return "";
-  return JSON.stringify({
-    repoUrl: p.repoUrl ?? null,
-    defaultBranch: p.defaultBranch ?? null,
-    buildCommand: p.buildCommand ?? null,
-    outputDir: p.outputDir ?? null,
-    verifyCommand: p.verifyCommand ?? null,
-  });
-}
-
 export type ParsedCommandLine =
   | { ok: true; argv: string[] }
   | { ok: false; error: string };

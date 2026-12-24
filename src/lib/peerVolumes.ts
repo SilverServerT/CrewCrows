@@ -146,13 +146,3 @@ export function setPeerVolumePref(
   return out;
 }
 
-/** VDO.Ninja iframe command for one peer's playback volume (0..1). */
-export function buildPeerVolumeCommand(
-  streamID: string,
-  pref: PeerVolumePref,
-): { volume: number; target: string } {
-  return {
-    volume: Math.max(0, Math.min(1, effectivePeerVolume(pref))),
-    target: streamID,
-  };
-}

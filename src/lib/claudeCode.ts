@@ -1,7 +1,7 @@
 // The "Claude Code" connection: the owner's installed `claude` program, run by
 // the main process (electron/claudeCode.cjs). Owner only, never shared.
 
-import { AgentExecError } from "./agentExec";
+import { AgentExecError } from "./agentExecError";
 import { getDesktop, type CrewDesktop } from "./desktop";
 
 export const CLAUDE_CODE_TEMPLATE_ID = "claude-code";

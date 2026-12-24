@@ -85,14 +85,6 @@ export function isChannelPreset(value: unknown): value is ChannelPreset {
   );
 }
 
-export function isRoomPresetId(value: unknown): value is RoomPresetId {
-  return (
-    value === "custom" ||
-    (typeof value === "string" &&
-      ROOM_PRESETS.some((preset) => preset.id === value))
-  );
-}
-
 export function presetById(id: RoomPresetId): RoomPresetDefinition | undefined {
   return ROOM_PRESETS.find((preset) => preset.id === id);
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   PEER_VOLUMES_STORAGE_KEY,
-  buildPeerVolumeCommand,
   defaultPeerVolumePref,
   effectivePeerVolume,
   loadPeerVolumes,
@@ -70,14 +69,4 @@ describe("peerVolumes", () => {
     expect(loadPeerVolumes(null)).toEqual({});
   });
 
-  it("builds the VDO target volume command using the stream ID", () => {
-    expect(buildPeerVolumeCommand("stream123", { volume: 0.5, muted: false })).toEqual({
-      volume: 0.5,
-      target: "stream123",
-    });
-    expect(buildPeerVolumeCommand("stream123", { volume: 0.5, muted: true })).toEqual({
-      volume: 0,
-      target: "stream123",
-    });
-  });
 });

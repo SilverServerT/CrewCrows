@@ -5,7 +5,6 @@ import {
   createCloudWhisperAck,
   normalizeCloudWhisperUrl,
   parseCloudWhisperMessage,
-  validateCloudWhisperDraft,
 } from "./cloudWhisper";
 
 describe("createCloudWhisperAck", () => {
@@ -98,76 +97,6 @@ describe("buildCloudWhisperHttpBase", () => {
       "http://127.0.0.1:8787/base",
     );
     expect(buildCloudWhisperHttpBase("not a url")).toBe("");
-  });
-});
-
-describe("validateCloudWhisperDraft", () => {
-  it("accepts valid enabled config and normalizes values", () => {
-    expect(
-      validateCloudWhisperDraft({
-        enabled: true,
-        url: "  https://crew.example.com/crew/  ",
-        token: "  tok  ",
-      }),
-    ).toEqual({
-      ok: true,
-      url: "wss://crew.example.com",
-      token: "tok",
-    });
-  });
-
-  it("allows empty url/token when disabled", () => {
-    expect(
-      validateCloudWhisperDraft({ enabled: false, url: "", token: "" }),
-    ).toEqual({ ok: true, url: "", token: "" });
-    expect(
-      validateCloudWhisperDraft({
-        enabled: false,
-        url: "http://crew.example.com/crew",
-        token: "tok",
-      }),
-    ).toEqual({ ok: true, url: "ws://crew.example.com", token: "tok" });
-  });
-
-  it("rejects missing or invalid fields", () => {
-    expect(
-      validateCloudWhisperDraft({ enabled: true, url: "", token: "tok" }).ok,
-    ).toBe(false);
-    expect(
-      validateCloudWhisperDraft({
-        enabled: true,
-        url: "https://crew.example.com",
-        token: "   ",
-      }).ok,
-    ).toBe(false);
-    expect(
-      validateCloudWhisperDraft({
-        enabled: true,
-        url: "ftp://crew.example.com",
-        token: "tok",
-      }).ok,
-    ).toBe(false);
-    expect(
-      validateCloudWhisperDraft({
-        enabled: false,
-        url: "https://u:p@crew.example.com",
-        token: "",
-      }).ok,
-    ).toBe(false);
-    expect(
-      validateCloudWhisperDraft({
-        enabled: false,
-        url: "",
-        token: "t".repeat(513),
-      }).ok,
-    ).toBe(false);
-    expect(
-      validateCloudWhisperDraft({
-        enabled: false,
-        url: "",
-        token: "",
-      }).ok,
-    ).toBe(true);
   });
 });
 

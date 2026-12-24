@@ -147,22 +147,6 @@ export function uiSoundUrl(
 
 const activeSounds = new Set<AudioLike>();
 
-/** Stop any currently playing UI sounds (best-effort). */
-export function stopUiSounds(): void {
-  for (const audio of activeSounds) {
-    try {
-      audio.onended = null;
-      audio.onerror = null;
-      if ("pause" in audio && typeof (audio as { pause?: unknown }).pause === "function") {
-        (audio as { pause: () => void }).pause();
-      }
-    } catch {
-      // Ignore.
-    }
-  }
-  activeSounds.clear();
-}
-
 export function playUiSound(
   event: UiSoundEvent,
   settings: UiSoundSettings,

@@ -526,3 +526,8 @@ export function connectionAuthHeaders(
   }
   return headers;
 }
+
+/** Providers whose text connection can also make pictures. */
+export function offersPictureModel(templateId: string | undefined): boolean {
+  return templateId === "gemini" || templateId === "cloudflare-ai";
+}

@@ -44,11 +44,6 @@ function pictureEndpoint(
   return null;
 }
 
-/** Providers whose text connection can also make pictures. */
-export function offersPictureModel(templateId: string | undefined): boolean {
-  return templateId === "gemini" || templateId === "cloudflare-ai";
-}
-
 export function hasPictureTwin(
   conn: Source & { imageModel?: string },
 ): boolean {
