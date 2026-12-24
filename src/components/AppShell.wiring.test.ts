@@ -384,3 +384,17 @@ describe("joining the channel you are already in", () => {
     ]);
   });
 });
+
+describe("work repeated on every render", () => {
+  it("keeps the level state when a loudness message changes nothing", () => {
+    expect(only("onLevels: (next: Record<string, number>) => {")).toContain(
+      flat("setLevels((prev) => mergeLevels(prev, next));"),
+    );
+  });
+
+  it("does not decrypt keys while listing the sidebar agents", () => {
+    const loop = only("for (const conn of localAgentConnections) {");
+    expect(loop).toContain("idsWithSecret.has(conn.id)");
+    expect(loop).not.toContain("getSecret(");
+  });
+});

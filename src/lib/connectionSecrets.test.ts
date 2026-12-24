@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CONNECTION_SECRETS_KEY,
+  connectionIdsWithSecret,
   deleteSecret,
   getSecret,
   hasSecret,
@@ -154,6 +155,38 @@ describe("connectionSecrets", () => {
 
     deleteSecret("conn-b", storage);
     expect(getSecret("conn-b", storage, bridge)).toBeUndefined();
+  });
+
+  it("decrypts once per change to tell which connections have a key", () => {
+    const storage = fakeStorage();
+    const plain = fakeBridge();
+    let reads = 0;
+    const bridge: SecretCryptoBridge = {
+      ...plain,
+      unsealSecret: (sealed) => {
+        reads += 1;
+        return plain.unsealSecret(sealed);
+      },
+    };
+    const ids = () => [...connectionIdsWithSecret(storage, bridge)];
+    setSecret("conn-a", { secret: "sk-a" }, storage, bridge);
+    setSecret("conn-b", { secret: "sk-b" }, storage, bridge);
+    expect(ids()).toEqual(["conn-a", "conn-b"]);
+    expect(ids()).toEqual(["conn-a", "conn-b"]);
+    expect(reads).toBe(2);
+
+    setSecret("conn-c", { secret: "sk-c" }, storage, bridge);
+    expect(ids()).toEqual(["conn-a", "conn-b", "conn-c"]);
+    deleteSecret("conn-a", storage);
+    expect(ids()).toEqual(["conn-b", "conn-c"]);
+    saveSecrets({ "conn-d": { secret: "sk-d" } }, storage, bridge);
+    expect(ids()).toEqual(["conn-d"]);
+  });
+
+  it("counts a key that cannot be decrypted as missing", () => {
+    const storage = fakeStorage();
+    setSecret("conn-a", { secret: "sk-a" }, storage, fakeBridge());
+    expect(connectionIdsWithSecret(storage, null).size).toBe(0);
   });
 
   it("reads legacy plaintext records and migrates them on read", () => {

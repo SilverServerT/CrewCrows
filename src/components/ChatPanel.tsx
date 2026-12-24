@@ -12,19 +12,16 @@ import {
 import { fileToChatImage } from "../lib/image";
 import { insertAtCursor } from "../lib/insertText";
 import {
-  isSafeLinkHref,
-  shortenLinkText,
-  tokenizeMessageLinks,
-  type MessageChunk,
-} from "../lib/links";
-import {
   findMentionToken,
   rankMentionCandidates,
   replaceMention,
 } from "../lib/mentions";
-import { formatChatTime } from "../lib/timeFormat";
-import crowMark from "../assets/brand/crow-mark.webp";
-import { hotBuildKey, shortBuildId } from "../lib/hotload";
+import { chatRowState } from "../lib/chatRow";
+import {
+  ChatMessageRow,
+  type ChatLightboxImage,
+  type ChatRowActions,
+} from "./ChatMessageRow";
 import { CrowAvatar } from "./CrowAvatar";
 import { CrowBadge } from "./CrowBadge";
 import {
@@ -153,12 +150,7 @@ export function ChatPanel({
   const [genConns, setGenConns] = useState<Array<{ id: string; name: string }>>([]);
   const [genConnId, setGenConnId] = useState("");
   const [dragOver, setDragOver] = useState(false);
-  const [lightbox, setLightbox] = useState<{
-    src: string;
-    name: string;
-    prompt?: string;
-    meta?: string;
-  } | null>(null);
+  const [lightbox, setLightbox] = useState<ChatLightboxImage | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const [cursor, setCursor] = useState<number | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -473,15 +465,6 @@ export function ChatPanel({
     void handleImageFile(e.dataTransfer.files?.[0]);
   }
 
-  // Tokenize once per message text; loudness re-renders must not redo this.
-  const chunksById = useMemo(() => {
-    const map = new Map<number, MessageChunk[]>();
-    for (const m of messages) {
-      if (m.text) map.set(m.id, tokenizeMessageLinks(m.text));
-    }
-    return map;
-  }, [messages]);
-
   // @mention autocomplete: candidates are current peers plus anyone who
   // has spoken in this channel's history (excluding our own messages).
   const mentionCandidates = useMemo(() => {
@@ -577,25 +560,26 @@ export function ChatPanel({
     }
   }
 
-  function imagePushButton(message: ChatEntry) {
-    if (!onPushImageToRepo || !message.image) return null;
-    const busy = pushingImageId === message.id;
-    return (
-      <button
-        type="button"
-        className={`chat__imgpush${busy ? " chat__imgpush--busy" : ""}`}
-        title="Push image to git repo"
-        aria-label="Push image to git repo"
-        disabled={pushingImageId !== null}
-        onClick={(e) => {
-          e.stopPropagation();
-          void pushImageToRepo(message);
-        }}
-      >
-        {busy ? "…" : "⇧"}
-      </button>
-    );
-  }
+  // Rows are memoized, so they get one `actions` object for the life of the
+  // panel. It calls through this ref to always use the latest props and state.
+  const latestRowActions: ChatRowActions = {
+    openImage: setLightbox,
+    imageLoaded: () => pinBottomSoon(),
+    pushImage: (message) => void pushImageToRepo(message),
+    openHotBuild: (message) => onOpenHotBuild?.(message),
+    speak: (message) => void onSpeakMessage?.(message.id, message.text),
+  };
+  const rowActionsRef = useRef(latestRowActions);
+  useLayoutEffect(() => {
+    rowActionsRef.current = latestRowActions;
+  });
+  const [rowActions] = useState<ChatRowActions>(() => ({
+    openImage: (image) => rowActionsRef.current.openImage(image),
+    imageLoaded: () => rowActionsRef.current.imageLoaded(),
+    pushImage: (message) => rowActionsRef.current.pushImage(message),
+    openHotBuild: (message) => rowActionsRef.current.openHotBuild(message),
+    speak: (message) => rowActionsRef.current.speak(message),
+  }));
 
   return (
     <section
@@ -632,282 +616,21 @@ export function ChatPanel({
             {channelName ? "Say hello…" : "Join a channel to chat."}
           </p>
         ) : (
-          messages.map((message) =>
-            message.system ? (
-              <div key={message.id} className="chat__system" role="note">
-                {message.text}
-              </div>
-            ) : (
-            <div
+          messages.map((message) => (
+            <ChatMessageRow
               key={message.id}
-              className={`chat__msg${message.self ? " chat__msg--self" : ""}${
-                onSpeakMessage &&
-                message.text &&
-                message.text.trim() &&
-                !message.hotBuild
-                  ? " chat__msg--speakable"
-                  : ""
-              }`}
-            >
-              <span className="chat__msg-head">
-                <CrowAvatar name={message.from || "Peer"} size={24} />
-                {message.agent ? (
-                  <span className="chat__ai-badge" title="AI agent">
-                    AI
-                  </span>
-                ) : null}
-                {message.aiImage ? (
-                  <span
-                    className="chat__ai-badge chat__ai-badge--image"
-                    title={
-                      message.aiImage.prompt
-                        ? `AI-generated image — prompt: ${message.aiImage.prompt}`
-                        : "AI-generated image"
-                    }
-                  >
-                    AI image
-                  </span>
-                ) : null}
-                <span className="chat__time">
-                  {formatChatTime(message.time, time24h)}
-                </span>
-                <span className="chat__from">{message.from}: </span>
-              </span>
-              {message.agent ? (
-                <span
-                  className="chat__agent-meta"
-                  title={`Agent: ${message.agent.name}`}
-                >
-                  {message.agent.handle
-                    ? `@${message.agent.handle}`
-                    : message.agent.name}
-                  {message.agent.model ? ` · ${message.agent.model}` : ""}
-                </span>
-              ) : null}
-              {message.image ? (
-                message.aiImage ? (
-                  <div className="chat__media-row">
-                  <div className="chat__media chat__media--aigen">
-                    <div className="chat__aigen">
-                    <button
-                      type="button"
-                      className="chat__imgbtn chat__aigen-media"
-                      onClick={() =>
-                        message.image &&
-                        setLightbox({
-                          src: message.image,
-                          name: message.imageName || "crew-image.jpg",
-                          ...(message.aiImage?.prompt
-                            ? { prompt: message.aiImage.prompt }
-                            : {}),
-                          ...(message.aiImage
-                            ? {
-                                meta: `${message.aiImage.connection || "AI image"}${message.aiImage.model ? ` · ${message.aiImage.model}` : ""}`,
-                              }
-                            : {}),
-                        })
-                      }
-                      title="View full size / download"
-                    >
-                      <img
-                        className="chat__img chat__aigen-img"
-                        src={message.image}
-                        alt={
-                          message.aiImage.prompt ||
-                          message.imageName ||
-                          "AI-generated image"
-                        }
-                        loading="lazy"
-                        onLoad={() => pinBottomSoon()}
-                      />
-                      <span className="chat__aigen-open" aria-hidden="true">
-                        ⤢
-                      </span>
-                    </button>
-                    <div className="chat__aigen-foot">
-                      <span
-                        className="chat__aigen-provider"
-                        title={
-                          message.aiImage.prompt
-                            ? `Prompt: ${message.aiImage.prompt}`
-                            : "AI-generated image"
-                        }
-                      >
-                        <span aria-hidden="true">✦</span>{" "}
-                        {message.aiImage.connection || "AI image"}
-                        {message.aiImage.model
-                          ? ` · ${message.aiImage.model}`
-                          : ""}
-                      </span>
-                      {message.aiImage.prompt ? (
-                        <span
-                          className="chat__aigen-prompt"
-                          title={message.aiImage.prompt}
-                        >
-                          {message.aiImage.prompt}
-                        </span>
-                      ) : null}
-                    </div>
-                    </div>
-                    {imagePushButton(message)}
-                    <span
-                      className="chat__media-chip chat__media-chip--ai"
-                      title="AI image"
-                    >
-                      <img
-                        className="chat__media-chip-mark"
-                        src={crowMark}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                      />
-                      <span>AI image</span>
-                    </span>
-                  </div>
-                  </div>
-                ) : (
-                  <div className="chat__media-row">
-                  <div className="chat__media">
-                    <button
-                      type="button"
-                      className="chat__imgbtn"
-                      onClick={() =>
-                        message.image &&
-                        setLightbox({
-                          src: message.image,
-                          name: message.imageName || "crew-image.jpg",
-                        })
-                      }
-                      title="View full size / download"
-                    >
-                      <img
-                        className="chat__img"
-                        src={message.image}
-                        alt={message.imageName || "Shared image"}
-                        loading="lazy"
-                        onLoad={() => pinBottomSoon()}
-                      />
-                    </button>
-                    {imagePushButton(message)}
-                    <span
-                      className="chat__media-chip chat__media-chip--brand"
-                      title="Shared via CrewCrows"
-                    >
-                      <img
-                        className="chat__media-chip-mark"
-                        src={crowMark}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                      />
-                      <span>CrewCrows</span>
-                    </span>
-                  </div>
-                  </div>
-                )
-              ) : null}
-              {message.image && message.imageRepo ? (
-                <span
-                  className="chat__repo-pushed"
-                  title={`Pushed to ${message.imageRepo.branch}${message.imageRepo.commit ? ` @ ${message.imageRepo.commit}` : ""}`}
-                >
-                  Git · {message.imageRepo.branch} · {message.imageRepo.path}
-                </span>
-              ) : null}
-              {message.hotBuild ? (
-                <span
-                  className="chat__hotcard"
-                  data-hot-from={message.hotBuild.from}
-                  data-hot-topic={message.hotBuild.topic}
-                  data-hot-build={message.hotBuild.buildId}
-                >
-                  <span>
-                    {message.hotBuild.from} hotloaded a build
-                    {message.hotBuild.title
-                      ? ` — ${message.hotBuild.title}`
-                      : ""}
-                  </span>{" "}
-                  <span className="chat__hotbuildid" title={message.hotBuild.buildId}>
-                    build {shortBuildId(message.hotBuild.buildId)}
-                  </span>
-                  {hotBuildState?.[
-                    hotBuildKey(message.hotBuild.from, message.hotBuild.topic)
-                  ] ? (
-                    <span className="chat__hotstate">
-                      {
-                        hotBuildState[
-                          hotBuildKey(
-                            message.hotBuild.from,
-                            message.hotBuild.topic,
-                          )
-                        ]
-                      }
-                    </span>
-                  ) : null}{" "}
-                  <button
-                    type="button"
-                    className="btn btn--ghost chat__hotopen"
-                    onClick={() => onOpenHotBuild?.(message)}
-                  >
-                    Open
-                  </button>
-                </span>
-              ) : message.text ? (
-                <span className="chat__text">
-                  {(chunksById.get(message.id) ?? []).map((chunk, i) =>
-                    chunk.type === "link" && isSafeLinkHref(chunk.href) ? (
-                      <a
-                        key={i}
-                        className="chat__link"
-                        href={chunk.href}
-                        title={chunk.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {shortenLinkText(chunk.text)}
-                      </a>
-                    ) : (
-                      <span key={i}>
-                        {chunk.type === "link"
-                          ? shortenLinkText(chunk.text)
-                          : chunk.text}
-                      </span>
-                    ),
-                  )}
-                </span>
-              ) : null}
-              {onSpeakMessage &&
-              message.text &&
-              message.text.trim() &&
-              !message.hotBuild ? (
-                <button
-                  type="button"
-                  className={`chat__speak${
-                    speakingMessageId === message.id
-                      ? " chat__speak--on"
-                      : ""
-                  }`}
-                  onClick={() =>
-                    void onSpeakMessage(message.id, message.text)
-                  }
-                  title={
-                    speakingMessageId === message.id
-                      ? "Stop speaking"
-                      : "Speak message"
-                  }
-                  aria-label={
-                    speakingMessageId === message.id
-                      ? "Stop speaking message"
-                      : "Speak message"
-                  }
-                  aria-pressed={speakingMessageId === message.id}
-                >
-                  {speakingMessageId === message.id ? "■" : "🔊"}
-                </button>
-              ) : null}
-            </div>
-            ),
-          )
+              message={message}
+              time24h={time24h}
+              actions={rowActions}
+              {...chatRowState(message, {
+                canSpeak: Boolean(onSpeakMessage),
+                speakingMessageId,
+                canPush: Boolean(onPushImageToRepo),
+                pushingImageId,
+                hotBuildState,
+              })}
+            />
+          ))
         )}
         </div>
       </div>

@@ -97,7 +97,8 @@ import {
   isConnectionRunnable,
   runAgentJobForConnection,
 } from "../lib/agentRunner";
-import { getSecret } from "../lib/connectionSecrets";
+import { connectionIdsWithSecret, getSecret } from "../lib/connectionSecrets";
+import { mergeLevels } from "../lib/levels";
 import {
   isConnectionEnabled,
   loadConnections,
@@ -4772,7 +4773,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           selfLevelStreamIdRef.current = unmatched[0] ?? null;
           setSelfLevelId(unmatched[0] ?? null);
         }
-        setLevels((prev) => ({ ...prev, ...next }));
+        setLevels((prev) => mergeLevels(prev, next));
       },
       onChat: (msg: VdoChatMessage) => {
         const selfName = sessionRef.current.displayName;
@@ -5654,6 +5655,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   }> = [];
   const seenSidebarAgents = new Set<string>();
   const selfOwnerKey = session.displayName.trim().toLowerCase();
+  const idsWithSecret = connectionIdsWithSecret();
   for (const conn of localAgentConnections) {
     const agentName = agentDisplayName(conn);
     const key = `${selfOwnerKey}\u0000${agentName.toLowerCase()}`;
@@ -5661,7 +5663,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     seenSidebarAgents.add(key);
     const availability = connectionAvailability(
       conn,
-      Boolean(getSecret(conn.id)?.secret),
+      idsWithSecret.has(conn.id),
     );
     sidebarAgents.push({
       name: agentName,

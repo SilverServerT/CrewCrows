@@ -171,6 +171,13 @@ function encodeEntry(
   };
 }
 
+/**
+ * Ids of connections with a readable key, per storage. Dropped on every write
+ * below, so callers that only ask "is there a key?" (every AppShell render)
+ * do not decrypt again. Holds ids only, never key material.
+ */
+const idsWithSecretCache = new WeakMap<CrewStorage, ReadonlySet<string>>();
+
 function readRawMap(storage: CrewStorage): Record<string, unknown> {
   try {
     const raw = storage.getItem(CONNECTION_SECRETS_KEY);
@@ -189,6 +196,7 @@ function writeRawMap(
   storage: CrewStorage,
   raw: Record<string, unknown>,
 ): void {
+  idsWithSecretCache.delete(storage);
   try {
     storage.setItem(CONNECTION_SECRETS_KEY, JSON.stringify(raw));
   } catch {
@@ -239,6 +247,7 @@ export function saveSecrets(
   bridge: SecretCryptoBridge | null = defaultBridge(),
 ): void {
   if (!storage) return;
+  idsWithSecretCache.delete(storage);
   try {
     const cleaned: Record<string, unknown> = {};
     for (const [id, value] of Object.entries(secrets)) {
@@ -279,6 +288,19 @@ export function hasSecret(
   bridge: SecretCryptoBridge | null = defaultBridge(),
 ): boolean {
   return Boolean(getSecret(id, storage, bridge)?.secret);
+}
+
+/** Which connections have a readable key; decrypts once per change. */
+export function connectionIdsWithSecret(
+  storage: CrewStorage | null = defaultStorage(),
+  bridge: SecretCryptoBridge | null = defaultBridge(),
+): ReadonlySet<string> {
+  if (!storage) return new Set();
+  const cached = idsWithSecretCache.get(storage);
+  if (cached) return cached;
+  const ids = new Set(Object.keys(loadSecrets(storage, bridge)));
+  idsWithSecretCache.set(storage, ids);
+  return ids;
 }
 
 /** Store (trimmed) or — with an empty/missing secret — remove. */

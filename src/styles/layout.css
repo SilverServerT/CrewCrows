@@ -16,7 +16,6 @@
   padding: 0.9rem 0.9rem;
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-  backdrop-filter: blur(12px);
 }
 
 .sidebar__header {
