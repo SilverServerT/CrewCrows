@@ -938,4 +938,11 @@ describe("stage call safety", () => {
       between("capNoticeArmedForRef.current !== channel.id", "const stopUnprotectedMicRef"),
     ).not.toMatch(micWrites);
   });
+
+  it("an AFK room's bridge refuses capture commands, inline and popped", () => {
+    const code = flat(raw);
+    expect(code).toContain(flat('const capture = { noCapture: channel.mode === "idle" }'));
+    expect(code).toContain(flat("handlers, capture)"));
+    expect(code).toContain(flat("createVdoBridge(iframe, handlers, capture)"));
+  });
 });

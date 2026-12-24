@@ -58,6 +58,7 @@ export function ControlBar({
   onRetryConnect = null,
 }: Props) {
   const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
+  const afk = channel?.mode === "idle";
   const volPct =
     selfLevel === null
       ? 0
@@ -235,10 +236,12 @@ export function ControlBar({
             type="button"
             className={`ctrl ${screenSharing ? "ctrl--pinned" : ""}`}
             onClick={onShareWindow}
-            disabled={!channel}
+            disabled={!channel || afk}
             aria-pressed={screenSharing}
             title={
-              screenSharing
+              afk
+                ? "No screen sharing in an AFK channel"
+                : screenSharing
                 ? "Stop sharing your screen (ends the screen-share guest)"
                 : "Share a screen or window live into this channel (you pick the source)"
             }
@@ -251,10 +254,12 @@ export function ControlBar({
             type="button"
             className={`ctrl ${obsCamSharing ? "ctrl--pinned" : ""}`}
             onClick={onToggleObsShare}
-            disabled={!channel}
+            disabled={!channel || afk}
             aria-pressed={obsCamSharing}
             title={
-              obsCamSharing
+              afk
+                ? "No screen sharing in an AFK channel"
+                : obsCamSharing
                 ? "Stop OBS screen share (turns camera off and restores your camera)"
                 : "Share a screen via OBS Virtual Camera fallback — in OBS add Window Capture and Start Virtual Camera; publishes as a separate screen stream without changing your camera"
             }

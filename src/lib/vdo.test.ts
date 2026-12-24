@@ -1295,6 +1295,47 @@ describe("audio-only guests are not cameras", () => {
   });
 });
 
+describe("bridge of an AFK room", () => {
+  const collect = (noCapture: boolean) => {
+    const sent: Record<string, unknown>[] = [];
+    const bridge = createVdoBridgeForTransport(
+      { send: (m) => sent.push(m), subscribe: () => () => {} },
+      {},
+      { noCapture },
+    );
+    sent.length = 0;
+    bridge.setCamera(true);
+    bridge.setMicMuted(false);
+    bridge.toggleMic();
+    bridge.send({ camera: "toggle" });
+    bridge.send({ changeVideoDevice: 0 });
+    bridge.send({ changeAudioDevice: 1 });
+    return sent;
+  };
+
+  it("never passes on a command that could start the camera or mic", () => {
+    expect(collect(true)).toEqual([]);
+  });
+
+  it("passes the same commands in other rooms", () => {
+    expect(collect(false)).toHaveLength(6);
+  });
+
+  it("still lets the camera and mic be switched off", () => {
+    const sent: Record<string, unknown>[] = [];
+    const bridge = createVdoBridgeForTransport(
+      { send: (m) => sent.push(m), subscribe: () => () => {} },
+      {},
+      { noCapture: true },
+    );
+    sent.length = 0;
+    bridge.setCamera(false);
+    bridge.setMicMuted(true);
+    bridge.hangup();
+    expect(sent).toEqual([{ camera: false }, { mic: false }, { close: true }]);
+  });
+});
+
 describe("createVdoBridgeForTransport (pop-out stage path)", () => {
   it("sends current-API mic/volume/camera/close commands", () => {
     const sent: Record<string, unknown>[] = [];

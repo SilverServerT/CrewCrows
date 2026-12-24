@@ -1516,13 +1516,31 @@ export type VdoTransport = {
   ) => () => void;
 };
 
+export type VdoBridgeOptions = {
+  /** AFK room: drop every command that could start the camera or mic. */
+  noCapture?: boolean;
+};
+
+function startsCapture(message: Record<string, unknown>): boolean {
+  return (
+    "changeVideoDevice" in message ||
+    "changeAudioDevice" in message ||
+    (message.camera !== undefined && message.camera !== false) ||
+    (message.mic !== undefined && message.mic !== false)
+  );
+}
+
 export function createVdoBridgeForTransport(
   transport: VdoTransport,
   handlers: VdoBridgeHandlers = {},
+  options: VdoBridgeOptions = {},
 ): VdoBridge {
   const tracker = new VdoPeerTracker(handlers);
   const unsubscribe = transport.subscribe((payload) => tracker.handle(payload));
-  const send = transport.send;
+  const send: VdoTransport["send"] = (message) => {
+    if (options.noCapture && startsCapture(message)) return;
+    transport.send(message);
+  };
   // Subscribe to loudness push (re-sent on joined-room in AppShell, since
   // this first attempt may land before the VDO page finishes loading).
   send({ getLoudness: true });
@@ -1570,6 +1588,7 @@ export function createVdoBridgeForTransport(
 export function createVdoBridge(
   iframe: HTMLIFrameElement,
   handlers: VdoBridgeHandlers = {},
+  options: VdoBridgeOptions = {},
 ): VdoBridge {
   const targetOrigin = config.vdoOrigin;
 
@@ -1591,5 +1610,6 @@ export function createVdoBridge(
       },
     },
     handlers,
+    options,
   );
 }

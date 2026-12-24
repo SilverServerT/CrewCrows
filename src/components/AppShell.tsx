@@ -2905,6 +2905,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       },
     };
 
+    // AFK: no capture, whatever asks (saved device, device list, layout).
+    const capture = { noCapture: channel.mode === "idle" };
     let bridge: VdoBridge | null = null;
     let inlineGuest: HTMLIFrameElement | null = null;
     if (stagePopped && desktop) {
@@ -2914,11 +2916,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           subscribe: (handler) => desktop.onStageEvent(handler),
         },
         handlers,
+        capture,
       );
     } else if (!stagePopped) {
       const iframe = iframeRef.current;
       if (!iframe) return;
-      bridge = createVdoBridge(iframe, handlers);
+      bridge = createVdoBridge(iframe, handlers, capture);
       inlineGuest = iframe;
       inlineGuest.addEventListener("load", onGuestLoad);
     }
