@@ -19,6 +19,7 @@ import {
   validateSession,
   type Session,
 } from "./lib/invite";
+import { createCrewList } from "./lib/crewList";
 import {
   crewFromInvite,
   crewJoinCodeFromLocation,
@@ -43,6 +44,12 @@ export default function App() {
   const [bootstrapping, setBootstrapping] = useState(true);
   const [inviteFromLink, setInviteFromLink] = useState<string | null>(null);
   const [crews, setCrews] = useState<Crew[]>([]);
+  const [crewList] = useState(() =>
+    createCrewList((next) => {
+      setCrews(next);
+      saveCrews(next);
+    }),
+  );
   const [activeCrewId, setActiveCrewId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -84,6 +91,9 @@ export default function App() {
         window.history.replaceState({}, "", url.toString());
       }
 
+      // Before the await below: a deep link may add a crew meanwhile.
+      crewList.start(crewsList);
+
       const fromLink = tokenFromLocation();
       if (fromLink) {
         setInviteFromLink(fromLink);
@@ -92,8 +102,10 @@ export default function App() {
 
       const existing = await validateSession(readSession());
       if (!cancelled) {
-        setCrews(crewsList);
-        setActiveCrewId(resolveActiveCrew(crewsList)?.id ?? loadActiveCrewId());
+        setCrews(crewList.current());
+        setActiveCrewId(
+          resolveActiveCrew(crewList.current())?.id ?? loadActiveCrewId(),
+        );
         setSession(existing);
         setBootstrapping(false);
       }
@@ -103,12 +115,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const persistCrews = useCallback((next: Crew[]) => {
-    setCrews(next);
-    saveCrews(next);
-  }, []);
+  }, [crewList]);
 
   // crew://join/<code> deep links (packaged desktop only; no-op in a
   // browser). Mirrors the `#/join/<code>` boot path above: decode,
@@ -120,7 +127,7 @@ export default function App() {
     return desktop.onJoinLink((code) => {
       const payload = decodeCrewInvite(code);
       if (!payload) return;
-      const current = loadCrews();
+      const current = crewList.current();
       const { crews: next, crew } = upsertCrew(
         current,
         crewFromInvite(
@@ -128,11 +135,11 @@ export default function App() {
           current.map((c) => c.id),
         ),
       );
-      persistCrews(next);
+      crewList.replace(next);
       setActiveCrewId(crew.id);
       saveActiveCrewId(crew.id);
     });
-  }, [persistCrews]);
+  }, [crewList]);
 
   /** Establish (or refresh) the local profile session for a display name. */
   const establishSession = useCallback(
@@ -172,13 +179,14 @@ export default function App() {
       if (!name) return { ok: false, error: "Name your crew." };
       const established = establishSession(displayName);
       if (!established.ok) return established;
-      const crew = createCrew(name, crews.map((c) => c.id));
-      persistCrews([...crews, crew]);
+      const current = crewList.current();
+      const crew = createCrew(name, current.map((c) => c.id));
+      crewList.replace([...current, crew]);
       setActiveCrewId(crew.id);
       saveActiveCrewId(crew.id);
       return { ok: true };
     },
-    [crews, establishSession, persistCrews],
+    [crewList, establishSession],
   );
 
   const handleJoinCrew = useCallback(
@@ -192,16 +200,17 @@ export default function App() {
       }
       const established = establishSession(displayName);
       if (!established.ok) return established;
+      const current = crewList.current();
       const { crews: next, crew } = upsertCrew(
-        crews,
-        crewFromInvite(payload, crews.map((c) => c.id)),
+        current,
+        crewFromInvite(payload, current.map((c) => c.id)),
       );
-      persistCrews(next);
+      crewList.replace(next);
       setActiveCrewId(crew.id);
       saveActiveCrewId(crew.id);
       return { ok: true };
     },
-    [crews, establishSession, persistCrews],
+    [crewList, establishSession],
   );
 
   const handleSwitchCrew = useCallback((crewId: string) => {
@@ -209,37 +218,26 @@ export default function App() {
     saveActiveCrewId(crewId);
   }, []);
 
-  const handleUpdateCrew = useCallback(
-    (next: Crew) => {
-      persistCrews(crews.map((c) => (c.id === next.id ? next : c)));
-    },
-    [crews, persistCrews],
-  );
-
   const handleRotateCrew = useCallback(
     (crewId: string) => {
-      const target = crews.find((c) => c.id === crewId);
+      const target = crewList.current().find((c) => c.id === crewId);
       if (!target || !canRotateCrewCredentials(target)) return;
-      persistCrews(
-        crews.map((c) =>
-          c.id === crewId ? rotateCrewCredentials(c) : c,
-        ),
-      );
+      crewList.update(rotateCrewCredentials(target));
     },
-    [crews, persistCrews],
+    [crewList],
   );
 
   const handleLeaveCrew = useCallback(
     (crewId: string) => {
-      const next = removeCrew(crews, crewId);
-      persistCrews(next);
+      const next = removeCrew(crewList.current(), crewId);
+      crewList.replace(next);
       if (crewId === activeCrewId) {
         const fallback = resolveActiveCrew(next);
         setActiveCrewId(fallback?.id ?? null);
         if (fallback) saveActiveCrewId(fallback.id);
       }
     },
-    [activeCrewId, crews, persistCrews],
+    [activeCrewId, crewList],
   );
 
   const handleSignOut = useCallback(() => {
@@ -301,7 +299,7 @@ export default function App() {
       onJoinCrew={handleJoinCrew}
       onLeaveCrew={handleLeaveCrew}
       onRotateCrew={handleRotateCrew}
-      onUpdateCrew={handleUpdateCrew}
+      onUpdateCrew={crewList.update}
     />
   );
 }

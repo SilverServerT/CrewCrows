@@ -62,6 +62,11 @@ type VoiceSession = {
   source: AudioBufferSourceNode | null;
 };
 
+/** The parts of a session that need closing, also while it is being set up. */
+type ClosableSession = Pick<VoiceSession, "ctx" | "source"> & {
+  sdk: VdoVoiceSdkLike | null;
+};
+
 async function defaultCreateSdk(options: {
   room: string;
   password: string;
@@ -87,6 +92,8 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
 
 export class AgentVoicePublisher {
   private session: VoiceSession | null = null;
+  /** Session still connecting, so dispose() can hang it up as well. */
+  private opening: ClosableSession | null = null;
   private deps: AgentVoicePublisherDeps;
   private queue = new FifoQueue();
   private epoch = 0;
@@ -98,6 +105,7 @@ export class AgentVoicePublisher {
 
   private async ensureSession(
     target: PublicSpeechTarget,
+    epoch: number,
   ): Promise<VoiceSession> {
     const key = `${target.room}\u0000${target.password}\u0000${target.channelId}`;
     if (this.session?.key === key) return this.session;
@@ -106,8 +114,37 @@ export class AgentVoicePublisher {
     const createAudioContext =
       this.deps.createAudioContext ??
       (() => new AudioContext({ latencyHint: "interactive" }));
-    const ctx = createAudioContext();
+    const opening: ClosableSession = {
+      ctx: createAudioContext(),
+      sdk: null,
+      source: null,
+    };
+    this.opening = opening;
+    try {
+      const session = await this.openSession(target, key, epoch, opening);
+      this.session = session;
+      return session;
+    } catch (error) {
+      this.closeSession(opening);
+      throw error;
+    } finally {
+      this.opening = null;
+    }
+  }
+
+  /** Join and publish, giving up at the first step after a dispose. */
+  private async openSession(
+    target: PublicSpeechTarget,
+    key: string,
+    epoch: number,
+    opening: ClosableSession,
+  ): Promise<VoiceSession> {
+    const assertCurrent = () => {
+      if (epoch !== this.epoch) throw new Error("Agent voice was disposed.");
+    };
+    const { ctx } = opening;
     await ctx.resume().catch(() => {});
+    assertCurrent();
     const destination = ctx.createMediaStreamDestination();
     const createSdk = this.deps.createSdk ?? defaultCreateSdk;
     const sdk = await createSdk({
@@ -115,6 +152,8 @@ export class AgentVoicePublisher {
       password: target.password,
       salt: "vdo.ninja",
     });
+    opening.sdk = sdk;
+    assertCurrent();
     // VDO.Ninja clients in a group (Crew joins with &groupmode) only hear
     // publishers whose publisher-info `initial_group` includes their group.
     // The SDK whitelists metadata fields, so seed this before publish().
@@ -124,10 +163,12 @@ export class AgentVoicePublisher {
       initial_group: target.channelId,
     };
     await sdk.connect();
+    assertCurrent();
     await sdk.joinRoom({
       room: target.room,
       password: target.password,
     });
+    assertCurrent();
     const streamID = `crewvoice_${Date.now().toString(36)}_${Math.random()
       .toString(36)
       .slice(2, 8)}`;
@@ -137,15 +178,8 @@ export class AgentVoicePublisher {
       room: target.room,
       password: target.password,
     });
-    const session: VoiceSession = {
-      key,
-      sdk,
-      ctx,
-      destination,
-      source: null,
-    };
-    this.session = session;
-    return session;
+    assertCurrent();
+    return { key, sdk, ctx, destination, source: null };
   }
 
   async speak(
@@ -171,8 +205,9 @@ export class AgentVoicePublisher {
     if (!speech.ok) return speech;
     let session: VoiceSession;
     try {
-      session = await this.ensureSession(target);
+      session = await this.ensureSession(target, epoch);
     } catch {
+      if (epoch !== this.epoch) return { ok: true };
       return {
         ok: false,
         error: "Couldn't join the VDO room for public agent voice.",
@@ -197,6 +232,7 @@ export class AgentVoicePublisher {
       source.connect(session.destination);
       session.source = source;
       await session.ctx.resume().catch(() => {});
+      if (epoch !== this.epoch) return { ok: true };
       const ended = new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {
@@ -220,6 +256,7 @@ export class AgentVoicePublisher {
       if (session.source === source) session.source = null;
       return { ok: true };
     } catch {
+      if (epoch !== this.epoch) return { ok: true };
       return {
         ok: false,
         error: "Couldn't decode ElevenLabs audio for the room.",
@@ -230,23 +267,26 @@ export class AgentVoicePublisher {
   private teardownSession(): void {
     const session = this.session;
     this.session = null;
-    if (!session) return;
+    if (session) this.closeSession(session);
+  }
+
+  private closeSession(session: ClosableSession): void {
     try {
       session.source?.stop();
     } catch {
       // Source already stopped.
     }
     try {
-      session.sdk.stopPublishing();
+      session.sdk?.stopPublishing();
     } catch {
       // Already stopped.
     }
     try {
-      session.sdk.leaveRoom?.();
+      session.sdk?.leaveRoom?.();
     } catch {
       // Ignore teardown failures.
     }
-    void Promise.resolve(session.sdk.disconnect()).catch(() => {});
+    void Promise.resolve(session.sdk?.disconnect()).catch(() => {});
     void Promise.resolve(session.ctx.close()).catch(() => {});
   }
 
@@ -255,6 +295,7 @@ export class AgentVoicePublisher {
     const finish = this.finishCurrent;
     this.finishCurrent = null;
     finish?.();
+    if (this.opening) this.closeSession(this.opening);
     this.teardownSession();
   }
 }

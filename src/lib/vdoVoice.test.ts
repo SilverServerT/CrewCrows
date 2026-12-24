@@ -167,4 +167,150 @@ describe("AgentVoicePublisher", () => {
     expect(result).toEqual({ ok: false, error: "No API key saved." });
     expect(sdk.connect).not.toHaveBeenCalled();
   });
+
+  /** Publisher whose setup pauses at `step` until released. */
+  function setupPaused(step: PauseStep) {
+    const sdks: ReturnType<typeof setupSdk>[] = [];
+    const audios: ReturnType<typeof setupAudio>[] = [];
+    let release = () => {};
+    let fail = () => {};
+    const gate = new Promise<void>((resolve, reject) => {
+      release = resolve;
+      fail = () => reject(new Error("cancelled"));
+    });
+    let reached = false;
+    // Only the first session pauses; later ones connect normally.
+    const pause = async (at: PauseStep, sessionIndex: number) => {
+      if (at !== step || sessionIndex !== 0) return;
+      reached = true;
+      await gate;
+    };
+    const publisher = new AgentVoicePublisher({
+      createAudioContext: () => {
+        const audio = setupAudio();
+        const index = audios.push(audio) - 1;
+        audio.ctx.resume.mockImplementationOnce(() => pause("resume", index));
+        return audio.ctx as unknown as AudioContext;
+      },
+      createSdk: async () => {
+        const sdk = setupSdk();
+        const index = sdks.push(sdk) - 1;
+        await pause("createSdk", index);
+        sdk.connect = vi.fn(() => pause("connect", index));
+        sdk.joinRoom = vi.fn(() => pause("joinRoom", index));
+        sdk.publish = vi.fn(async () => {
+          await pause("publish", index);
+          return "crewvoice_test";
+        });
+        return sdk;
+      },
+      synthesize: async () => ({
+        ok: true,
+        audioBase64: btoa("mp3"),
+        connection: {} as never,
+      }),
+    });
+    return { publisher, sdks, audios, release, fail, wasReached: () => reached };
+  }
+
+  const setupOrder = ["resume", "createSdk", "connect", "joinRoom", "publish"] as const;
+  type PauseStep = (typeof setupOrder)[number];
+
+  it.each(setupOrder)(
+    "goes no further and hangs up when disposed during %s",
+    async (step) => {
+      const paused = setupPaused(step);
+      const speaking = paused.publisher.speak(target, "too late");
+      await vi.waitFor(() => expect(paused.wasReached()).toBe(true));
+
+      paused.publisher.dispose();
+      paused.release();
+
+      await expect(speaking).resolves.toEqual({ ok: true });
+      expect(paused.audios[0].ctx.close).toHaveBeenCalled();
+      expect(paused.audios[0].source.start).not.toHaveBeenCalled();
+      const sdk = paused.sdks[0];
+      if (step === "resume") {
+        expect(sdk).toBeUndefined();
+        return;
+      }
+      expect(sdk.disconnect).toHaveBeenCalled();
+      for (const later of ["connect", "joinRoom", "publish"] as const) {
+        if (setupOrder.indexOf(later) > setupOrder.indexOf(step)) {
+          expect(sdk[later]).not.toHaveBeenCalled();
+        }
+      }
+    },
+  );
+
+  it("hangs up at once on dispose, without waiting for a stuck connect", async () => {
+    const paused = setupPaused("connect");
+    const speaking = paused.publisher.speak(target, "too late");
+    await vi.waitFor(() => expect(paused.wasReached()).toBe(true));
+    paused.publisher.dispose();
+    expect(paused.sdks[0].disconnect).toHaveBeenCalled();
+    // The real SDK rejects a cancelled connect; that is not a voice error.
+    paused.fail();
+    await expect(speaking).resolves.toEqual({ ok: true });
+  });
+
+  it("speaks again in another channel after a dispose during setup", async () => {
+    const paused = setupPaused("connect");
+    const stale = paused.publisher.speak(target, "old channel");
+    await vi.waitFor(() => expect(paused.wasReached()).toBe(true));
+    paused.publisher.dispose();
+    const fresh = paused.publisher.speak(
+      { ...target, channelId: "hangout" },
+      "new channel",
+    );
+    paused.release();
+    await expect(stale).resolves.toEqual({ ok: true });
+    await expect(fresh).resolves.toEqual({ ok: true });
+    expect(paused.sdks).toHaveLength(2);
+    expect(paused.sdks[0].publish).not.toHaveBeenCalled();
+    expect(paused.sdks[1].publish).toHaveBeenCalledTimes(1);
+    expect(paused.sdks[1].disconnect).not.toHaveBeenCalled();
+    expect(paused.audios[1].source.start).toHaveBeenCalledTimes(1);
+    paused.publisher.dispose();
+    expect(paused.sdks[1].disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["connect", "joinRoom", "publish"] as const)(
+    "cleans up when %s fails, and the next reply starts fresh",
+    async (step) => {
+      const paused = setupPaused(step);
+      paused.fail();
+      await expect(paused.publisher.speak(target, "first")).resolves.toEqual({
+        ok: false,
+        error: "Couldn't join the VDO room for public agent voice.",
+      });
+      expect(paused.sdks[0].disconnect).toHaveBeenCalled();
+      expect(paused.audios[0].ctx.close).toHaveBeenCalled();
+      await expect(paused.publisher.speak(target, "second")).resolves.toEqual({
+        ok: true,
+      });
+      expect(paused.audios[1].source.start).toHaveBeenCalledTimes(1);
+      paused.publisher.dispose();
+    },
+  );
+
+  it("does not start or report an error when disposed while decoding", async () => {
+    const paused = setupPaused("publish");
+    paused.release();
+    await paused.publisher.speak(target, "warm up");
+    const { ctx, source } = paused.audios[0];
+    let failDecode = () => {};
+    ctx.decodeAudioData.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failDecode = () => reject(new Error("context closed"));
+        }),
+    );
+    const speaking = paused.publisher.speak(target, "too late");
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(2));
+    paused.publisher.dispose();
+    failDecode();
+    await expect(speaking).resolves.toEqual({ ok: true });
+    expect(source.start).toHaveBeenCalledTimes(1);
+  });
 });
