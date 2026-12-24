@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import raw from "./AppShell.tsx?raw";
 import controlBar from "./ControlBar.tsx?raw";
 import sidebarMembers from "./SidebarMembers.tsx?raw";
+import chatStore from "../hooks/useChatStore.ts?raw";
+import chatSync from "../hooks/useChatSync.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -39,8 +41,8 @@ function blocksAfter(marker: string, text = source): string[] {
   return blocks;
 }
 
-function only(marker: string): string {
-  const blocks = blocksAfter(marker);
+function only(marker: string, text = source): string {
+  const blocks = blocksAfter(marker, text);
   expect(blocks, marker).toHaveLength(1);
   return blocks[0];
 }
@@ -271,13 +273,50 @@ describe("crew edits", () => {
   });
 });
 
+describe("chat callbacks", () => {
+  // The bridge effect depends on these: a new identity on an ordinary render
+  // would tear down and rebuild the call.
+  const stable = [
+    "bridgeRef",
+    "bumpUnread",
+    "channelIdRef",
+    "chatIdRef",
+    "crewRef",
+    "markChannelRead",
+    "sessionRef",
+    "setChatMessages",
+  ];
+  it.each([
+    ["useChatStore", "appendChat", chatStore],
+    ["useChatStore", "replaceChatImage", chatStore],
+    ["useChatStore", "upgradeChatUid", chatStore],
+    ["useChatStore", "markChannelRead", chatStore],
+    ["useChatStore", "bumpUnread", chatStore],
+    ["useChatSync", "requestChatSync", chatSync],
+    ["useChatSync", "receiveChatSync", chatSync],
+  ])("%s keeps %s stable", (_file, name, text) => {
+    const start = text.indexOf(`const ${name} = useCallback(`);
+    expect(start).toBeGreaterThan(-1);
+    const block = text.slice(start, text.indexOf("\n  );", start) + 1 || undefined);
+    const inline = text.slice(start).match(/^[\s\S]*?\n {2}\}, \[([^\]]*)\]\);/);
+    const lists = [...block.matchAll(/\n {4}\[([^\]]*)\],/g)];
+    const deps = lists.at(-1)?.[1] ?? inline?.[1];
+    expect(deps).toBeDefined();
+    const names = (deps ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+    expect(names.filter((d) => !stable.includes(d))).toEqual([]);
+  });
+});
+
 describe("chat ids", () => {
   it("counts up from the stored history of a channel that is not open", () => {
-    expectOrder(only("const appendChat = useCallback("), [
+    const store = flat(chatStore);
+    expectOrder(only("const appendChat = useCallback(", store), [
       "const existing = visible ? [] : loadChatHistory(storageKey);",
       "nextChatEntryId(chatIdRef.current, existing)",
     ]);
-    expect(count(source, "chatIdRef.current += 1")).toBe(0);
+    for (const text of [source, store, flat(chatSync)]) {
+      expect(count(text, "chatIdRef.current += 1")).toBe(0);
+    }
   });
 });
 
