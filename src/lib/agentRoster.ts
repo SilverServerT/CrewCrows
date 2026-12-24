@@ -1,8 +1,8 @@
 import { connectionAvailability, knownPeerAgents } from "./agentAvailability";
 import { isOwnerOnlyConnection } from "./claudeCode";
+import { agentHandleFor, agentKindWord } from "./agentHandles";
 import {
   agentDisplayName,
-  agentHandleFor,
   type AgentShareSettings,
 } from "./agentJobs";
 import {
@@ -55,7 +55,7 @@ export function buildAgentRoster({
     ownSharedEntries.push({
       owner: displayName,
       agent: agentDisplayName(c),
-      handle: agentHandleFor(c),
+      handle: agentHandleFor(c, connections),
       model: c.model?.trim() || undefined,
       agentId: c.id,
     });
@@ -65,7 +65,7 @@ export function buildAgentRoster({
     ownSharedEntries.push({
       owner: displayName,
       agent: ownConn ? agentDisplayName(ownConn) : ownSharedLabel,
-      handle: ownConn ? agentHandleFor(ownConn) : undefined,
+      handle: ownConn ? agentHandleFor(ownConn, connections) : undefined,
       model: ownConn?.model?.trim() || undefined,
       agentId: ownConn?.id,
     });
@@ -96,7 +96,8 @@ export function buildAgentRoster({
     .filter((c) => isConnectionEnabled(c) && isConnectionRunnable(c))
     .map((c) => ({
       name: agentDisplayName(c),
-      handle: agentHandleFor(c),
+      handle: agentHandleFor(c, connections),
+      kind: agentKindWord(c),
     }));
   // Agents shown as channel members: own llm/agent connections (even
   // when offline, with an honest reason) plus shared agents from peers
@@ -115,7 +116,7 @@ export function buildAgentRoster({
     );
     sidebarAgents.push({
       name: agentName,
-      handle: agentHandleFor(conn),
+      handle: agentHandleFor(conn, connections),
       online: availability.online,
       shared:
         (conn as ConnectionEntry & { shared?: boolean }).shared === true &&

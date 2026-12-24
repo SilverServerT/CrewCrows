@@ -1,7 +1,6 @@
 import {
   AGENT_JOB_MAX_HOPS,
   agentDisplayName,
-  agentHandleFor,
   agentMatchesLabel,
   agentShareCoversCrew,
   type CrewAgentJob,
@@ -9,6 +8,7 @@ import {
 import { isConnectionEnabled, type ConnectionEntry } from "./connections";
 import { isConnectionRunnable } from "./agentRunner";
 import { isOwnerOnlyConnection } from "./claudeCode";
+import { agentHandleFor } from "./agentHandles";
 import type { AgentShareSettings } from "./agentJobs";
 import type { AgentVersionGate } from "./peerVersion";
 
@@ -281,6 +281,6 @@ export function agentChatPeers(
         (input.local || isConnectionSharedWithRoom(c, input)) &&
         agentDisplayName(c) !== selfAgent,
     )
-    .map((c) => `@${agentHandleFor(c)} (${input.selfName})`);
+    .map((c) => `@${agentHandleFor(c, input.connections)} (${input.selfName})`);
   return [...new Set([...peers, ...own])].slice(0, 12);
 }

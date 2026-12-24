@@ -22,13 +22,16 @@ export const AGENT_HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
  * Derive a short @mention handle from an agent/connection name.
  * Parenthetical qualifiers are dropped: "Gemini Free (text)" → "gemini-free".
  */
-export function defaultAgentHandle(name: string): string {
+export function defaultAgentHandle(
+  name: string,
+  maxLength = AGENT_HANDLE_MAX_LENGTH,
+): string {
   const base = String(name || "")
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, AGENT_HANDLE_MAX_LENGTH)
+    .slice(0, maxLength)
     .replace(/-+$/g, "");
   return base || "agent";
 }
@@ -53,18 +56,6 @@ export function agentDisplayName(conn: {
   const custom = normalizeAgentName(conn?.agentName);
   if (custom) return custom;
   return typeof conn?.name === "string" ? conn.name.trim() : "";
-}
-
-/** Short handle for a connection: explicit short name, else derived from the agent display name. */
-export function agentHandleFor(conn: {
-  name: string;
-  agentName?: string;
-  agentHandle?: string;
-}): string {
-  return (
-    normalizeAgentHandle(conn.agentHandle) ||
-    defaultAgentHandle(agentDisplayName(conn))
-  );
 }
 
 /**

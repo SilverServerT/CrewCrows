@@ -1,5 +1,6 @@
 import { CONNECTION_KINDS, type ConnectionKind } from "../../lib/connections";
-import { defaultAgentHandle } from "../../lib/agentJobs";
+import { previewAgentHandle } from "../../lib/agentHandles";
+import { normalizeAgentHandle } from "../../lib/agentJobs";
 import type { Crew } from "../../lib/crews";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { KIND_LABELS } from "./connectionUtils";
@@ -51,6 +52,17 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
     url || editingConn?.url,
     model || editingConn?.model,
   ].filter(Boolean);
+
+  const autoHandle = previewAgentHandle(
+    connections,
+    {
+      name: name.trim() || template.label,
+      agentName,
+      kind,
+      templateId: template.id,
+    },
+    editingId,
+  );
 
   return (
     <details
@@ -175,13 +187,13 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
           <input
             value={agentHandle}
             onChange={(e) => setAgentHandle(e.target.value)}
-            placeholder={`auto: ${defaultAgentHandle(agentName.trim() || name || template.label)}`}
+            placeholder={`auto: ${autoHandle}`}
             maxLength={24}
             autoComplete="off"
             spellCheck={false}
           />
           <span className="connections__meta">
-            Used as @handle in chat (e.g. @{defaultAgentHandle(agentHandle || agentName.trim() || name || template.label)}). Leave blank to derive from the AI agent name or connection name.
+            Used as @handle in chat (e.g. @{normalizeAgentHandle(agentHandle) || autoHandle}). Leave blank to derive from the AI agent name or connection name.
           </span>
         </label>
         <label className="field">

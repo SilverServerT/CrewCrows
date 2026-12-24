@@ -1,7 +1,7 @@
+import { agentHandleFor as handleAmong, type HandleSource } from "./agentHandles";
 import { describe, expect, it } from "vitest";
 import {
   agentDisplayName,
-  agentHandleFor,
   agentMatchesLabel,
   buildCrewAgentJob,
   defaultAgentHandle,
@@ -28,6 +28,9 @@ function fakeStorage(initial: Record<string, string> = {}): CrewStorage {
     removeItem: (k) => void map.delete(k),
   };
 }
+
+const agentHandleFor = (conn: Omit<HandleSource, "id">) =>
+  handleAmong({ id: "a", ...conn }, [{ id: "a", ...conn }]);
 
 describe("agent share settings", () => {
   it("defaults off and round-trips", () => {

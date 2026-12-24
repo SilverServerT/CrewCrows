@@ -11,9 +11,9 @@ import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
 import { isOwnerOnlyConnection } from "../lib/claudeCode";
+import { agentHandleFor } from "../lib/agentHandles";
 import {
   agentDisplayName,
-  agentHandleFor,
   type AgentShareSettings as AgentShareSettingsType,
 } from "../lib/agentJobs";
 import type { Crew } from "../lib/crews";
@@ -131,7 +131,7 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
           {agentDisplayName(selected) !== selected.name
             ? ` via ${selected.name}`
             : ""}{" "}
-          · Chat mention: <code>@{agentHandleFor(selected)}</code>
+          · Chat mention: <code>@{agentHandleFor(selected, connections)}</code>
         </p>
       ) : null}
       {selected ? (

@@ -401,6 +401,13 @@
   background: var(--bg-hover);
 }
 
+.mention-suggestion__kind {
+  margin-left: auto;
+  padding-left: 0.6rem;
+  color: var(--text-dim);
+  font-size: 0.74rem;
+}
+
 .mention-suggestion__name {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,4 +1,5 @@
 import type { Crew } from "../../lib/crews";
+import { agentHandleFor, agentKindWord } from "../../lib/agentHandles";
 import {
   connectionScheme,
   connectionToBridgeJson,
@@ -77,6 +78,14 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                       title={`AI agent ${displayName} runs via the ${conn.name} connection`}
                     >
                       via {conn.name}
+                    </span>
+                  ) : null}
+                  {conn.kind === "llm" ||
+                  conn.kind === "agent" ||
+                  conn.kind === "image" ? (
+                    <span className="connections__binding">
+                      @{agentHandleFor(conn, connections)} ·{" "}
+                      {agentKindWord(conn)}
                     </span>
                   ) : null}
                 </div>

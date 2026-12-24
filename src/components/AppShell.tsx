@@ -3457,6 +3457,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               }
               return out;
             })()}
+            mentionKinds={
+              new Map(
+                localMentionAgents.flatMap((a) => [
+                  [a.handle, a.kind],
+                  [`${a.handle}@${session.displayName}`.toLowerCase(), a.kind],
+                ]),
+              )
+            }
             typingLabel={typingLabel}
             onTyping={onTypingActivity}
             onChatWidthChange={handleChatWidthChange}

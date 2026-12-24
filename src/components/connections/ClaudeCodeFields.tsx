@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { defaultAgentHandle } from "../../lib/agentJobs";
+import { previewAgentHandle } from "../../lib/agentHandles";
 import { getDesktop, type ClaudeCodeFolderResult } from "../../lib/desktop";
 import type { ConnectionFormController } from "./useConnectionForm";
 
@@ -73,10 +73,21 @@ export function ClaudeCodeFields({ controller }: Props) {
     model,
     modelTouchedRef,
     setModel,
+    connections,
+    editingId,
   } = controller;
   const folder = useProjectFolder(formConnectionId);
   const desktop = Boolean(getDesktop()?.claudeCodePickFolder);
-  const handle = defaultAgentHandle(agentName.trim() || name || "Claude Code");
+  const handle = previewAgentHandle(
+    connections,
+    {
+      name: name.trim() || "Claude Code",
+      agentName,
+      kind: "agent",
+      templateId: "claude-code",
+    },
+    editingId,
+  );
 
   return (
     <section className="connections__step" aria-label="Claude Code settings">

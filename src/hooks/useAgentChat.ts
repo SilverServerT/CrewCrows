@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
   agentDisplayName,
-  agentHandleFor,
   agentMatchesLabel,
-  defaultAgentHandle,
   type AgentShareSettings,
 } from "../lib/agentJobs";
+import { agentAliasHandles, agentHandleFor } from "../lib/agentHandles";
 import {
   isConnectionSharedWithRoom,
   isLocalLineage,
@@ -372,7 +371,7 @@ export function useAgentChat({
       if (cmd.kind === "help") {
         const currentModel = conn.model?.trim() || "not set";
         const example =
-          conn.templateId === "ollama" || /^ollama$/i.test(agentHandleFor(conn))
+          conn.templateId === "ollama" || /^ollama$/i.test(agentHandleFor(conn, all))
             ? "qwen3.5:9b"
             : "<model>";
         reply(
@@ -568,6 +567,7 @@ export function useAgentChat({
       handle: string;
       owner: string;
       online: boolean;
+      aliases?: string[];
       local?: boolean;
     }> = [];
     const seenAgents = new Set<string>();
@@ -576,6 +576,7 @@ export function useAgentChat({
       handle: string;
       owner: string;
       online: boolean;
+      aliases?: string[];
       local?: boolean;
     }) => {
       const key = `${entry.owner.toLowerCase()}\u0000${entry.agent.toLowerCase()}`;
@@ -583,33 +584,26 @@ export function useAgentChat({
       seenAgents.add(key);
       directory.push(entry);
     };
+    // Names are unique across every connection, not only the ones offered.
+    const all = loadConnections();
     for (const c of localAgentConnections(provenance)) {
       if (!typed && isOwnerOnlyConnection(c)) continue;
       const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
       const displayName = agentDisplayName(c);
-      const handle = agentHandleFor(c);
+      const [handle, ...oldHandles] = agentAliasHandles(c, all);
+      // The connection's own name still works when an AI agent name is set.
+      const legacy =
+        displayName.trim().toLowerCase() !== c.name.trim().toLowerCase()
+          ? [c.name]
+          : [];
       addDirectoryAgent({
         agent: displayName,
         handle,
+        aliases: [...oldHandles, ...legacy],
         owner: sessionRef.current.displayName,
         online: av.online,
         local: true,
       });
-      // Back-compat alias for the legacy connection label/handle when a
-      // custom AI agent name is set (jobs match both via agentMatchesLabel).
-      const legacyHandle = defaultAgentHandle(c.name);
-      if (
-        displayName.trim().toLowerCase() !== c.name.trim().toLowerCase() &&
-        legacyHandle !== handle
-      ) {
-        addDirectoryAgent({
-          agent: c.name,
-          handle: legacyHandle,
-          owner: sessionRef.current.displayName,
-          online: av.online,
-          local: true,
-        });
-      }
     }
     for (const s of sharedAgentsRef.current) {
       // Own agents for remote jobs come only from the filtered list above.

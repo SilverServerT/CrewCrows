@@ -1,6 +1,6 @@
+import { agentHandleFor } from "./agentHandles";
 import {
   agentDisplayName,
-  agentHandleFor,
   agentShareCoversCrew,
   type AgentShareSettings,
 } from "./agentJobs";
@@ -20,10 +20,13 @@ export type PeerSharedAnnouncements = Record<
 >;
 
 /** The `shared:` status detail that announces one of this device's connections. */
-export function connectionSharedDetail(conn: ConnectionEntry): string {
+export function connectionSharedDetail(
+  conn: ConnectionEntry,
+  connections: ConnectionEntry[] = loadConnections(),
+): string {
   return buildSharedAgentDetail({
     name: agentDisplayName(conn),
-    handle: agentHandleFor(conn),
+    handle: agentHandleFor(conn, connections),
     model: conn.model,
     agentId: conn.id,
   });
@@ -60,10 +63,11 @@ export function ownSharedDetail(
   label: string,
   settings: AgentShareSettings,
 ): string {
-  const conn = findOwnSharedConnection(loadConnections(), settings);
+  const connections = loadConnections();
+  const conn = findOwnSharedConnection(connections, settings);
   return buildSharedAgentDetail({
     name: conn ? agentDisplayName(conn) : label,
-    handle: conn ? agentHandleFor(conn) : undefined,
+    handle: conn ? agentHandleFor(conn, connections) : undefined,
     model: conn?.model,
     agentId: conn?.id,
   });

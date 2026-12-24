@@ -7,9 +7,9 @@ import {
   isLocalLineage,
   type AgentJobLineage,
 } from "../lib/agentJobAuth";
+import { agentHandleFor } from "../lib/agentHandles";
 import {
   agentDisplayName,
-  agentHandleFor,
   buildCrewAgentResult,
   type CrewAgentJob,
   type CrewAgentResult,
@@ -17,7 +17,7 @@ import {
 import { agentResultKey, placePeerAgentResult } from "../lib/agentResults";
 import { agentWork } from "../lib/agentWork";
 import type { ChatEntry } from "../lib/chatHistory";
-import type { ConnectionEntry } from "../lib/connections";
+import { loadConnections, type ConnectionEntry } from "../lib/connections";
 import type { Session } from "../lib/invite";
 import {
   AGENT_REFUSAL_TEXT,
@@ -91,7 +91,7 @@ export function useAgentJobIntake({
         jobId: job.jobId,
         from: agentDisplayName(conn),
         owner: selfName,
-        handle: agentHandleFor(conn),
+        handle: agentHandleFor(conn, loadConnections()),
         channelId,
         text: AGENT_REFUSAL_TEXT[reason],
         hops: job.hops,

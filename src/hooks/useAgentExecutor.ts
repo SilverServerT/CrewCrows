@@ -17,9 +17,9 @@ import {
   lineageMayRun,
   type AgentJobLineage,
 } from "../lib/agentJobAuth";
+import { agentHandleFor } from "../lib/agentHandles";
 import {
   agentDisplayName,
-  agentHandleFor,
   agentMatchesLabel,
   buildCrewAgentResult,
   nextJobAfterResult,
@@ -148,7 +148,7 @@ export function useAgentExecutor({
           )
         : buildSharedAgentDetail({
             name: agentDisplayName(conn),
-            handle: agentHandleFor(conn),
+            handle: agentHandleFor(conn, allConns),
             model: conn.model,
             agentId: conn.id,
           });
@@ -226,7 +226,7 @@ export function useAgentExecutor({
                 // Skill library is optional; ignore status errors.
               }
               const agentNameNow = agentDisplayName(conn);
-              const agentHandleNow = agentHandleFor(conn);
+              const agentHandleNow = agentHandleFor(conn, allConns);
               const agentModelNow = conn.model?.trim() || undefined;
               const chatPeers = agentChatPeers(conn, sharedAgentsRef.current, {
                 local,
@@ -320,7 +320,7 @@ export function useAgentExecutor({
         jobId: job.jobId,
         from: agentDisplayName(conn),
         owner: selfName,
-        handle: agentHandleFor(conn),
+        handle: agentHandleFor(conn, allConns),
         model: conn.model?.trim() || undefined,
         channelId: job.channelId,
         public: conn.publicSpeech === true,

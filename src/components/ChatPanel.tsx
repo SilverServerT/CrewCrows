@@ -45,6 +45,8 @@ type Props = {
   messages: ChatEntry[];
   /** Display names currently in the channel (for @mention autocomplete). */
   mentionNames?: string[];
+  /** What a suggested bot does, by lower-case name. */
+  mentionKinds?: ReadonlyMap<string, string>;
   /** 24-hour chat timestamps (default true); false switches to 12-hour. */
   time24h?: boolean;
   onChatWidthChange?: (width: number) => void;
@@ -119,6 +121,7 @@ export function ChatPanel({
   channelKey,
   messages,
   mentionNames,
+  mentionKinds,
   time24h = true,
   onChatWidthChange,
   onChatWidthCommit,
@@ -822,6 +825,11 @@ export function ChatPanel({
               >
                 <CrowAvatar name={name} size={22} />
                 <span className="mention-suggestion__name">{name}</span>
+                {mentionKinds?.has(name.toLowerCase()) ? (
+                  <span className="mention-suggestion__kind">
+                    {mentionKinds.get(name.toLowerCase())}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>

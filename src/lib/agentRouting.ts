@@ -33,6 +33,8 @@ export type RoutableAgent = {
   agent: string;
   /** Short @mention handle. */
   handle: string;
+  /** Older short names that still reach this agent. */
+  aliases?: string[];
   /** Display name of the device/member that owns this agent. */
   owner?: string;
   /** False when paused/missing key/model or peer announcement is stale. */
@@ -171,10 +173,11 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
   };
   for (const entry of entries) {
     addAlias(entry.agent, entry);
-    addAlias(entry.handle, entry);
+    const handles = [entry.handle, ...(entry.aliases ?? [])];
+    for (const handle of handles) addAlias(handle, entry);
     const owner = (entry.owner ?? "").trim();
     if (owner) {
-      addAlias(`${entry.handle}@${owner}`, entry);
+      for (const handle of handles) addAlias(`${handle}@${owner}`, entry);
       addAlias(`${entry.agent}@${owner}`, entry);
     }
   }

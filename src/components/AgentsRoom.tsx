@@ -22,9 +22,9 @@ import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
 import { isOwnerOnlyConnection, testClaudeCode } from "../lib/claudeCode";
 import { connectionAvailability } from "../lib/agentAvailability";
+import { agentHandleFor, agentKindWord } from "../lib/agentHandles";
 import {
   agentDisplayName,
-  agentHandleFor,
   defaultAgentHandle,
 } from "../lib/agentJobs";
 import { CrowAvatar } from "./CrowAvatar";
@@ -671,7 +671,7 @@ function AgentsRoomPanel({
                             ) : null}
                           </div>
                           <span className="agents-room__handle">
-                            @{agentHandleFor(conn)}
+                            @{agentHandleFor(conn, connections)} · {agentKindWord(conn)}
                             {hasCustomAgentName ? ` · via ${conn.name}` : ""}
                           </span>
                         </div>

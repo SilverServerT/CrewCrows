@@ -42,7 +42,7 @@ export function useAgentAnnouncements({
     loadConnections(),
     crewId,
   )
-    .map(connectionSharedDetail)
+    .map((c) => connectionSharedDetail(c))
     .sort()
     .join("\u0001");
   useEffect(() => {
@@ -50,7 +50,7 @@ export function useAgentAnnouncements({
     const details = sharedConnectionsForCrew(
       loadConnections(),
       crewRef.current.id,
-    ).map(connectionSharedDetail);
+    ).map((c) => connectionSharedDetail(c));
     if (details.length === 0) return;
     const announce = () => {
       for (const detail of details) sendAgentStatus("thinking", detail);

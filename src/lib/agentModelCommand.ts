@@ -12,7 +12,8 @@
  * unknown/ambiguous mentions are never treated as commands. Pure parser.
  */
 
-import { agentDisplayName, agentHandleFor } from "./agentJobs";
+import { agentAliasHandles, agentHandleFor } from "./agentHandles";
+import { agentDisplayName } from "./agentJobs";
 import type { ConnectionEntry } from "./connections";
 import { matchAgentAliases } from "./mentions";
 
@@ -141,7 +142,11 @@ export function parseModelChatCommand(
     text,
     local.map((c) => ({
       id: c.id,
-      aliases: [c.name, agentDisplayName(c), agentHandleFor(c)],
+      aliases: [
+        c.name,
+        agentDisplayName(c),
+        ...agentAliasHandles(c, connections),
+      ],
     })),
   );
   if (mention.ids.length !== 1) return null;
@@ -152,7 +157,7 @@ export function parseModelChatCommand(
   const base = {
     connectionId: conn.id,
     connectionName: conn.name,
-    handle: agentHandleFor(conn),
+    handle: agentHandleFor(conn, connections),
   };
   return cmd.kind === "switch"
     ? { kind: "switch", model: cmd.model, ...base }
