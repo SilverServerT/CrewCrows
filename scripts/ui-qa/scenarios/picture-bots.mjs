@@ -36,6 +36,8 @@ function png(size = 96) {
 
 async function provider() {
   const stats = { comfy: 0, gemini: 0 };
+  // While set, a finished ComfyUI picture is not handed out yet.
+  const gate = { held: false };
   const image = png();
   const server = http.createServer((req, res) => {
     req.resume();
@@ -55,6 +57,7 @@ async function provider() {
         return json({ prompt_id: "qa" });
       }
       if (req.url.startsWith("/history/")) {
+        if (gate.held) return json({});
         return json({ qa: { outputs: { 9: { images: [{ filename: "qa.png" }] } } } });
       }
       if (req.url.startsWith("/view")) {
@@ -66,6 +69,7 @@ async function provider() {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
+    gate,
     stats,
     url: `http://127.0.0.1:${server.address().port}`,
     close: () => {
@@ -175,6 +179,24 @@ export default [{
         ),
       );
       await ctx.artifact("picture-bots-cards");
+
+      fake.gate.held = true;
+      await send("@comfyui-local-img a crow at dawn");
+      await ctx.sleep(800);
+      await ctx.clickByText(".sidebar .channel", "Hangout");
+      await ctx.sleep(500);
+      fake.gate.held = false;
+      await ctx.sleep(2500);
+      const elsewhere = await ctx.evaluate(CARDS);
+      await ctx.clickByText(".sidebar .channel", "General");
+      const back = await cards(4);
+      checks.push(
+        assert(
+          elsewhere.length === 0 && back.length === 4 && back[3].includes("a crow at dawn"),
+          "a picture finished after a room switch is in the room that asked",
+          { elsewhere, back },
+        ),
+      );
 
       await ctx.clickByText("button", "Settings");
       await ctx.waitForSelector('.settings-popup[role="dialog"]', 3000);
