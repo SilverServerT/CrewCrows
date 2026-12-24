@@ -76,12 +76,12 @@ const DEFAULT_CHANNELS = [
 ];
 
 const BUILDER_CONNECTION = {
-  id: "conn-ollama12",
-  name: "Ollama12gb",
+  id: "conn-local",
+  name: "Local Ollama",
   kind: "llm",
   url: "http://localhost:11434",
   templateId: "ollama",
-  model: "qwen3.5:9b",
+  model: "qwen3:8b",
   enabled: true,
   agentName: "Builder",
   agentHandle: "builder",
@@ -89,12 +89,12 @@ const BUILDER_CONNECTION = {
 };
 
 const SECOND_CONNECTION = {
-  id: "conn-ollama6",
-  name: "Ollama6gb",
+  id: "conn-second",
+  name: "Second PC",
   kind: "llm",
   url: "http://localhost:11435",
   templateId: "ollama",
-  model: "qwen3:8b",
+  model: "llama3.2:3b",
   enabled: true,
 };
 
@@ -105,6 +105,17 @@ const COMFY_CONNECTION = {
   url: "http://127.0.0.1:8188",
   templateId: "comfyui-image",
   model: "sdxl-turbo",
+  enabled: true,
+};
+
+// Never contacted: the capture stops at the question before a paid picture.
+const GEMINI_CONNECTION = {
+  id: "conn-gemini",
+  name: "Gemini",
+  kind: "image",
+  url: "https://generativelanguage.googleapis.com/v1beta",
+  templateId: "gemini-image",
+  model: "gemini-3.1-flash-image",
   enabled: true,
 };
 
@@ -237,7 +248,7 @@ function mainChat(fluxDataUrl) {
         from: "Alex",
         self: false,
         time: FIXED_TIME + 210000,
-        agent: { name: "Builder", handle: "builder", model: "qwen3.5:9b" },
+        agent: { name: "Builder", handle: "builder", model: "qwen3:8b" },
       },
       {
         id: 106,
@@ -316,6 +327,11 @@ async function main() {
     const waitSel = (sel, ms) => waitForSelector(cdp, sel, ms);
     const shot = (name, selector) => captureScreenshot(cdp, name, selector);
     const imagesLoaded = async () => {
+      // Rooms show "Connecting…" at first; screens without a room have no bar.
+      await wait(
+        `!(document.querySelector(".controls__meta")?.textContent || "").startsWith("Connecting")`,
+        15000,
+      );
       await wait(
         `(() => {
           const imgs = [...document.images];
@@ -448,6 +464,63 @@ async function main() {
     await imagesLoaded();
     await sleep(500);
     await shot("imagegen");
+
+    // 5b) Picture bot: the question before a picture that costs money
+    log("▶ picture-bots");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        connections: [BUILDER_CONNECTION, COMFY_CONNECTION, GEMINI_CONNECTION],
+        chatHistory: mainChat(fluxDataUrl),
+        extra: {
+          "crew.connections.secrets.v1": JSON.stringify({
+            [GEMINI_CONNECTION.id]: { secret: "docs-fake-key" },
+          }),
+        },
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".chat__form textarea", 5000);
+    await fill(".chat__form textarea", "@gemini-img a crow in the snow");
+    await wait(`document.querySelector(".chat__send")?.disabled === false`, 2000);
+    await click(".chat__send");
+    if (!(await waitSel(".confirm-popup", 4000))) throw new Error("no picture question");
+    await imagesLoaded();
+    await shot("picture-bots");
+    await clickText(".confirm-popup button", "Cancel", { exact: true });
+
+    // 5c) New project: a folder with git, from a build room without a repo
+    log("▶ new-project");
+    const projects = path.join(home, "projects");
+    fs.mkdirSync(projects, { recursive: true });
+    fs.writeFileSync(
+      path.join(home, ".config", "crewcrows", "newproject.json"),
+      JSON.stringify({ base: fs.realpathSync(projects) }),
+    );
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "build-room",
+        connections: [BUILDER_CONNECTION],
+        channels: DEFAULT_CHANNELS.map((c) =>
+          c.id === "build-room" ? { ...c, project: undefined } : c,
+        ),
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".codepanel", 5000);
+    await clickText(".codepanel__main-tab", "Project", { exact: true });
+    await waitSel(".codepanel__new-project", 5000);
+    await imagesLoaded();
+    await click(".codepanel__new-project");
+    if (!(await waitSel(".new-project-popup input", 3000))) throw new Error("no New project popup");
+    await fill(".new-project-popup input", "Game Night Site");
+    await wait(
+      `(document.querySelector(".new-project-folder")?.textContent || "").includes("Game-Night-Site")`,
+      3000,
+    );
+    await sleep(400);
+    await shot("new-project", ".new-project-popup");
+    await pressKey(cdp, "Escape");
 
     // 6) Settings popup: Appearance section + Replay welcome tour in header
     log("▶ settings");

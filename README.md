@@ -12,7 +12,7 @@ no accounts, no server to run, no ads, no tracking.
 [![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
-![Tests](https://img.shields.io/badge/tests-772%20unit%20%2B%20178%20Electron%20%2B%2028%20worker-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1382%20unit%20%2B%20388%20Electron%20%2B%2032%20worker-brightgreen)
 
 [Crews](#crews--channels) · [Show & tell](#-show--tell) · [AI agents](#-ai-agents-in-the-room) · [Download](#-download) · [Build](#-build-from-source)
 
@@ -52,15 +52,18 @@ docked — CrewCrows remembers the layout per device.
 | --- | --- |
 | <img src="docs/images/onboarding.png" alt="CrewCrows 5-step welcome tour with FLUX illustration" width="100%"> | <img src="docs/images/build-room.png" alt="Build Room with Project/Build/Agent/Preview tabs, Join this project card, and saved project config" width="100%"> |
 | **Settings: Appearance, Video & camera, replay tour** | **Agents & models: AI agent name + connection binding** |
-| <img src="docs/images/settings.png" alt="Settings popup showing Appearance, Video & camera sections and Replay welcome tour" width="100%"> | <img src="docs/images/agents-room.png" alt="Agents & models modal showing custom AI agent name Builder bound via Ollama12gb" width="100%"> |
+| <img src="docs/images/settings.png" alt="Settings popup showing Appearance, Video & camera sections and Replay welcome tour" width="100%"> | <img src="docs/images/agents-room.png" alt="Agents & models modal showing custom AI agent name Builder bound to a local Ollama connection" width="100%"> |
 | **Skills: built-in demo + 3-step setup** | **One-time mic/camera prompt on first join** |
 | <img src="docs/images/skills.png" alt="Settings Skills section with Try demo skills active, three sample skills, and setup guide" width="100%"> | <img src="docs/images/media-prompt.png" alt="First join microphone and camera prompt with media off, plus headphones button in control bar" width="100%"> |
+| **Picture bots ask before a picture costs money** | **New project: a folder with git, ready to build in** |
+| <img src="docs/images/picture-bots.png" alt="Chat asking @gemini-img for a picture, with a popup that shows the cost and Cancel and Make it buttons" width="100%"> | <img src="docs/images/new-project.png" alt="New project popup with a project name, the folder to be made and the base folder" width="100%"> |
 
 ### Make images together, right in chat
 
 <img src="docs/images/flux-demo.jpg" alt="Cozy illustration of five crow friends gathered around a laptop, generated with FLUX.1 schnell" width="420" align="right">
 
-Ask for an image in chat and CrewCrows generates it with your chosen provider:
+Ask a picture bot by name, like `@gemini-img a crow in the snow`, or let `@img`
+pick one (free ones first). CrewCrows generates it with your chosen provider:
 
 - **Cloudflare Workers AI** — FLUX.1 schnell (free neuron pool)
 - **Gemini** — image generation
