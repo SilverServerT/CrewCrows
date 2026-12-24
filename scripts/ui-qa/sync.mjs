@@ -2577,6 +2577,8 @@ const SCENARIOS = [
       ctx.check(assert(await click("Stop sharing"), "Peer A stops sharing", null));
       ctx.check(assert(await until(ctx.cdpB, `!${seen}`, 25000), "Peer B no longer sees it", null));
       const images = 'document.querySelectorAll(".chat__messages img").length';
+      // Peer B's window covers A's, and a covered window takes stills slowly.
+      await ctx.cdpA.send("Page.bringToFront");
       const before = await ctx.cdpB.eval(images);
       await ctx.cdpA.eval(`document.querySelector('[title="Image, AI image or Share window"]').click()`);
       await sleep(300);

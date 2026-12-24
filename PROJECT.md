@@ -143,7 +143,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   VDO guest (`&screenshare`, sibling `<channel>:screen` group; `useScreenShare`
   lifecycle + `ScreenShareGuest`, compact chat preview `ScreenSharePreview`)
   with OBS Virtual Camera fallback, stills via renderer `getDisplayMedia`
-  (no Electron `desktopCapturer`/picker IPC — removed; enumeration hangs on Linux).
+  (source choice: `electron/screenShare.cjs`).
 - **Audio:** mic tester (Settings→Audio), loudness normalization (labels vs
   streamIDs, percent scale), speaking badges, 24h timestamps on by default
   (toggle in Appearance).
