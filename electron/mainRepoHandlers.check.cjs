@@ -20,9 +20,11 @@ let pickedFolder = null;
 
 // The owner's git config must not leak in; clone URLs map to local remotes.
 const gitConfig = path.join(base, "gitconfig");
+// Git config and sh scripts treat a Windows backslash as an escape.
+const slashed = (file) => file.replaceAll("\\", "/");
 fs.writeFileSync(
   gitConfig,
-  `[init]\n\tdefaultBranch = main\n[url "${base}/remotes/"]\n\tinsteadOf = https://example.invalid/\n`,
+  `[init]\n\tdefaultBranch = main\n[url "${slashed(base)}/remotes/"]\n\tinsteadOf = https://example.invalid/\n`,
 );
 process.env.GIT_CONFIG_GLOBAL = gitConfig;
 process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -218,11 +220,17 @@ describe("commands and repo changes on one repo", () => {
   it("allows a write while verify runs on a commit in its own worktree", async () => {
     const head = commit("one");
     const started = path.join(repo, "started");
-    const outside = SLOW.map((arg) =>
-      arg
-        .replace('"started"', JSON.stringify(started))
-        .replace('"stop"', JSON.stringify(path.join(repo, "stop"))),
-    );
+    // Paths go in as arguments: inside the script, a long temp path would
+    // pass the length limit of one argument.
+    const outside = [
+      ...SLOW.map((arg) =>
+        arg
+          .replace('"started"', "process.argv[1]")
+          .replace('"stop"', "process.argv[2]"),
+      ),
+      started,
+      path.join(repo, "stop"),
+    ];
     const running = call("project:run-verify", outside, 20000, head);
     try {
       await waitForFile(started);
@@ -415,9 +423,9 @@ describe("project:push-chat-image", () => {
     hook(
       path.join(repo, ".git"),
       "race",
-      `cat\nunset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE\ngit -C "${peer}" push --quiet origin crew-images >&2`,
+      `cat\nunset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE\ngit -C "${slashed(peer)}" push --quiet origin crew-images >&2`,
     );
-    git(repo, "config", "filter.race.clean", path.join(repo, ".git", "race"));
+    git(repo, "config", "filter.race.clean", slashed(path.join(repo, ".git", "race")));
     fs.writeFileSync(path.join(repo, ".git", "info", "attributes"), "*.png filter=race\n");
     const result = await pushUntouched("b");
     assert.equal(result.ok, true, result.error);

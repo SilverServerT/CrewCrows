@@ -43,7 +43,10 @@ describe("copyInstalledPackages", () => {
     const result = await copy(["package.json", "web/package.json"]);
     assert.deepEqual(result, { copied: 2, reason: "" });
     assert.equal(fs.readFileSync(inScratch("node_modules/.bin/a"), "utf8"), "a");
-    assert.ok(fs.statSync(inScratch("node_modules/a/cli.js")).mode & 0o100);
+    // Windows has no executable bit.
+    if (process.platform !== "win32") {
+      assert.ok(fs.statSync(inScratch("node_modules/a/cli.js")).mode & 0o100);
+    }
     assert.equal(fs.existsSync(inScratch("node_modules/.cache")), false);
     assert.equal(
       fs.realpathSync(inScratch("node_modules/web")),

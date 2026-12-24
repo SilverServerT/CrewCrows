@@ -7,6 +7,7 @@
  * artifacts, and visual-baseline checks.
  */
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
@@ -178,8 +179,14 @@ export function isolatedEnv({ display, home, extra = {} }) {
  * and killing that wrapper can leave the app itself running.
  */
 export function electronBinary() {
-  if (!fs.existsSync(path.join(ROOT, "node_modules", "electron", "path.txt"))) {
-    throw new Error("Electron binary not found — run npm install first.");
+  const pkg = path.join(ROOT, "node_modules", "electron");
+  if (!fs.existsSync(path.join(pkg, "path.txt"))) {
+    // npm no longer downloads Electron; its own installer does (checksummed).
+    const installer = path.join(pkg, "install.js");
+    if (!fs.existsSync(installer)) {
+      throw new Error("Electron not found: run npm install first.");
+    }
+    execFileSync(process.execPath, [installer], { stdio: "inherit" });
   }
   return createRequire(import.meta.url)("electron");
 }

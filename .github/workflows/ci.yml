@@ -39,3 +39,18 @@ jobs:
       # (`npm run qa:ui:sync`) needs external VDO.Ninja signaling and stays a
       # local/manual optional suite, not a blocking CI step for now.
       - run: npm run qa:ui:run
+
+  # The release builds on Windows too: catch Windows-only failures here.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:electron
+      - run: npm --prefix cloudflare/whisper-worker test
