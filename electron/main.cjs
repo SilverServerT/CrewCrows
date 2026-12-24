@@ -311,6 +311,10 @@ function isShareFrame(request, purpose) {
 }
 
 async function chooseShareSource(sources) {
+  // Isolated QA runs have nobody to click a native dialog.
+  if (TEST_HOOK_ENABLED && process.env.CREW_QA_AUTO_APPROVE_COMMANDS === "1") {
+    return sources[0];
+  }
   const names = sources.map((s) => String(s.name || "Window").slice(0, 60));
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: "question",

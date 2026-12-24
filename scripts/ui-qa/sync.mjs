@@ -2547,6 +2547,46 @@ const SCENARIOS = [
     },
   },
   {
+    id: "sync-screen-share",
+    title: "Share window reaches the other app live and stops again; a still arrives in chat",
+    async run(ctx) {
+      await pairFresh(ctx, { layoutA: "stack" });
+      const click = (label) =>
+        ctx.cdpA.eval(`(() => {
+          const b = [...document.querySelectorAll("button")].find(
+            (el) => (el.getAttribute("aria-label") || el.textContent).trim() === ${JSON.stringify(label)} && !el.disabled);
+          b?.click();
+          return Boolean(b);
+        })()`);
+      const until = async (cdp, expr, ms) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (await cdp.eval(expr)) return true;
+          await sleep(250);
+        }
+        return false;
+      };
+      const seen = 'Boolean(document.querySelector(".chat__screenshare"))';
+      ctx.check(assert(await click("Share window"), "Peer A clicks Share window", null));
+      const live = await until(ctx.cdpB, seen, 30000);
+      ctx.check(assert(live, "Peer B sees the shared screen", {
+        a: await ctx.cdpA.eval('[...document.querySelectorAll(".shell__notices, .ctrl")].map((e) => e.textContent).join(" | ")'),
+      }));
+      await sleep(17000);
+      ctx.check(assert(await ctx.cdpB.eval(seen), "The share is still there after the cancel check", null));
+      ctx.check(assert(await click("Stop sharing"), "Peer A stops sharing", null));
+      ctx.check(assert(await until(ctx.cdpB, `!${seen}`, 25000), "Peer B no longer sees it", null));
+      const images = 'document.querySelectorAll(".chat__messages img").length';
+      const before = await ctx.cdpB.eval(images);
+      await ctx.cdpA.eval(`document.querySelector('[title="Image, AI image or Share window"]').click()`);
+      await sleep(300);
+      await ctx.cdpA.eval(`document.querySelector('.chat__plus-item[aria-label="Share window"]').click()`);
+      ctx.check(assert(await until(ctx.cdpB, `${images} > ${before}`, 20000), "A still of the screen arrives in Peer B's chat", {
+        a: await ctx.cdpA.eval('document.querySelector(".shell__notices")?.textContent ?? ""'),
+      }));
+    },
+  },
+  {
     id: "sync-peer-versions",
     title:
       "Both apps learn each other's version; an older one is marked and its agent request refused",
