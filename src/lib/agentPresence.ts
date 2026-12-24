@@ -1,0 +1,115 @@
+import { agentDisplayName, agentHandleFor, agentMatchesLabel, type AgentShareSettings } from "./agentJobs";
+import { isAgentStatusFresh, type CrewAgentStatus } from "./agentStatus";
+import { loadConnections, type ConnectionEntry } from "./connections";
+import {
+  buildSharedAgentDetail,
+  parseSharedAgentDetail,
+  sharedAnnouncementKey,
+  sharedConnectionsForCrew,
+} from "./sharedAgents";
+
+export type PeerSharedAnnouncements = Record<
+  string,
+  { owner: string; detail: string; ts: number }
+>;
+
+/** The `shared:` status detail that announces one of this device's connections. */
+export function connectionSharedDetail(conn: ConnectionEntry): string {
+  return buildSharedAgentDetail({
+    name: agentDisplayName(conn),
+    handle: agentHandleFor(conn),
+    model: conn.model,
+    agentId: conn.id,
+  });
+}
+
+/** The connection behind the Agent-share label: by id when on, else by name. */
+export function findOwnSharedConnection(
+  connections: ConnectionEntry[],
+  settings: AgentShareSettings,
+  label: string,
+): ConnectionEntry | undefined {
+  return (
+    (settings.enabled
+      ? connections.find((c) => c.id === settings.connectionId)
+      : undefined) ?? connections.find((c) => agentMatchesLabel(c, label))
+  );
+}
+
+/** Announcement of the Agent-share connection, by its label if it is gone. */
+export function ownSharedDetail(
+  label: string,
+  settings: AgentShareSettings,
+): string {
+  const conn = findOwnSharedConnection(loadConnections(), settings, label);
+  return buildSharedAgentDetail({
+    name: conn ? agentDisplayName(conn) : label,
+    handle: conn ? agentHandleFor(conn) : undefined,
+    model: conn?.model,
+    agentId: conn?.id,
+  });
+}
+
+/** Tell a room that was just joined which agents this device shares. */
+export function announceSharedAgents({
+  label,
+  settings,
+  crewId,
+  send,
+}: {
+  label: string | null;
+  settings: AgentShareSettings;
+  crewId: string;
+  send: (kind: "thinking", detail: string) => void;
+}): void {
+  if (label) send("thinking", ownSharedDetail(label, settings));
+  for (const c of sharedConnectionsForCrew(loadConnections(), crewId)) {
+    send("thinking", connectionSharedDetail(c));
+  }
+}
+
+/** Peer announcements with a `shared:` status filed in. */
+export function withPeerAnnouncement(
+  prev: PeerSharedAnnouncements,
+  status: CrewAgentStatus,
+): PeerSharedAnnouncements {
+  // Key by stable connection id when present so a rename replaces the
+  // peer's old entry instead of duplicating it.
+  const parsed = parseSharedAgentDetail(status.detail);
+  const key = parsed
+    ? sharedAnnouncementKey(status.from, parsed)
+    : `${status.from}\u0000${status.detail}`;
+  const existing = prev[key];
+  if (existing && existing.ts > status.ts) return prev;
+  const next = { ...prev };
+  if (parsed?.agentId) {
+    // Once a peer announces a stable id, drop any pre-upgrade
+    // legacy (id-less) entries from that same owner.
+    for (const [otherKey, entry] of Object.entries(next)) {
+      if (otherKey === key || entry.owner !== status.from) continue;
+      if (!parseSharedAgentDetail(entry.detail)?.agentId) {
+        delete next[otherKey];
+      }
+    }
+  }
+  next[key] = {
+    owner: status.from,
+    detail: status.detail,
+    ts: status.ts,
+  };
+  return next;
+}
+
+/** Peer activity badges with the new one in and the stale ones out. */
+export function withAgentStatus(
+  prev: Record<string, CrewAgentStatus>,
+  status: CrewAgentStatus,
+): Record<string, CrewAgentStatus> {
+  const now = Date.now();
+  const next: Record<string, CrewAgentStatus> = {};
+  for (const [from, entry] of Object.entries(prev)) {
+    if (isAgentStatusFresh(entry, now)) next[from] = entry;
+  }
+  next[status.from] = status;
+  return next;
+}

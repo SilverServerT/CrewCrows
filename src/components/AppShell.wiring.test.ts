@@ -14,6 +14,11 @@ import agentRepoCallbacks from "../lib/agentRepoCallbacks.ts?raw";
 import agentJobIntake from "../hooks/useAgentJobIntake.ts?raw";
 import agentDispatch from "../hooks/useAgentDispatch.ts?raw";
 import agentSpeech from "../hooks/useAgentSpeech.ts?raw";
+import agentPresence from "../hooks/useAgentPresence.ts?raw";
+import agentAnnouncements from "../hooks/useAgentAnnouncements.ts?raw";
+import agentPresenceLib from "../lib/agentPresence.ts?raw";
+import agentRosterLib from "../lib/agentRoster.ts?raw";
+import agentRoster from "../hooks/useAgentRoster.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -40,6 +45,11 @@ const source = [
   agentJobIntake,
   agentDispatch,
   agentSpeech,
+  agentPresence,
+  agentAnnouncements,
+  agentPresenceLib,
+  agentRosterLib,
+  agentRoster,
   raw,
 ]
   .map(flat)
@@ -774,6 +784,8 @@ describe("agent callbacks", () => {
       "useAgentExecutor({",
       "useAgentJobIntake({",
       "useAgentDispatch({",
+      "useAgentPresence();",
+      "useAgentRoster({",
     ]) {
       expect(count(source, `} = ${hook}`), hook).toBe(1);
     }
