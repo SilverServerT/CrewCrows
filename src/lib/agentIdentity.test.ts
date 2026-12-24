@@ -61,6 +61,7 @@ describe("composeAgentSystemPrompt", () => {
     expect(CHAT_AGENT_RULES).toContain("never write picture links");
     expect(CHAT_AGENT_RULES).toContain("one sentence");
     expect(CHAT_AGENT_RULES).toContain('"Generate an AI image"');
+    expect(CHAT_AGENT_RULES).toContain("@img");
     expect(CHAT_AGENT_RULES).toContain("only in your answer");
     expect(CHAT_AGENT_RULES.length).toBeLessThan(420);
     expect(composeAgentSystemPrompt({})).toBe(CHAT_AGENT_RULES);

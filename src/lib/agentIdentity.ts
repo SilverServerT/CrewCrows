@@ -23,7 +23,7 @@ export type ComposeAgentSystemPromptInput = AgentIdentityInput & {
 /** What every chat agent must know about itself. Keep it short. */
 export const CHAT_AGENT_RULES =
   "You cannot make or post pictures: never claim you did and never write picture links. " +
-  'If asked for one, say so in one sentence and point to the "Generate an AI image" button in the chat. ' +
+  'If asked for one, say so in one sentence and point to @img or the "Generate an AI image" button in the chat. ' +
   "Reply only in your answer; never act in the Crew app any other way, except with Crew tools offered to you.";
 
 function stripControlChars(value: string): string {
