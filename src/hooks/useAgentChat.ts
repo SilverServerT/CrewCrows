@@ -8,6 +8,9 @@ import {
 } from "../lib/agentJobs";
 import {
   isConnectionSharedWithRoom,
+  isLocalLineage,
+  LOCAL_LINEAGE,
+  type AgentJobLineage,
   type AgentJobProvenance,
   type RouteAgentChatOptions,
 } from "../lib/agentJobAuth";
@@ -64,7 +67,7 @@ type Args = {
   appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
   refreshConnections: () => void;
   dispatchAgentJob: (
-    provenance: AgentJobProvenance,
+    lineage: AgentJobLineage,
     agent: string,
     prompt: string,
     chainStep?: { agent: string; prompt: string },
@@ -72,6 +75,8 @@ type Args = {
     targetOwner?: string,
     context?: AgentDispatchContext,
   ) => void;
+  /** Charge one relayed job; false when a peer's request used them all. */
+  takeFollowUp: (lineage: AgentJobLineage) => boolean;
   setMediaNotice: (notice: string | null) => void;
   channelIdRef: { current: string | null };
   /** Channel identity (crew+channel); changing/leaving clears pending pickers. */
@@ -124,6 +129,7 @@ export function useAgentChat({
   appendChat,
   refreshConnections,
   dispatchAgentJob,
+  takeFollowUp,
   setMediaNotice,
   channelIdRef,
   channelKey,
@@ -650,7 +656,7 @@ export function useAgentChat({
           const key = `${(target.owner ?? "").trim().toLowerCase()}\u0000${agent.toLowerCase()}`;
           if (dispatched.has(key)) continue;
           dispatched.add(key);
-          dispatchAgentJob("local", agent, prompt, undefined, false, target.owner);
+          dispatchAgentJob(LOCAL_LINEAGE, agent, prompt, undefined, false, target.owner);
         }
         return;
       }
@@ -689,7 +695,7 @@ export function useAgentChat({
           if (local) agent = agentDisplayName(local);
         }
         dispatchAgentJob(
-          "local",
+          LOCAL_LINEAGE,
           agent,
           route.prompt,
           undefined,
@@ -713,7 +719,7 @@ export function useAgentChat({
    * Agent-authored chat relay: only explicit @mentions of known agents
    * dispatch a job (never follow-ups or defaults), never relays to self,
    * and the caller enforces the hop limit before calling this. Dispatched
-   * jobs keep the provenance of the job that wrote the message. Returns a
+   * jobs keep the lineage of the job that wrote the message. Returns a
    * short plain-text note for the tool result.
    */
   const routeAgentChat = useCallback(
@@ -730,8 +736,9 @@ export function useAgentChat({
           note: "Message saved to the origin channel; mention relay skipped because the active room changed.",
         };
       }
-      const directory = buildAgentDirectory(opts.provenance);
-      const localConnections = localAgentConnections(opts.provenance);
+      const provenance = isLocalLineage(opts.lineage) ? "local" : "remote";
+      const directory = buildAgentDirectory(provenance);
+      const localConnections = localAgentConnections(provenance);
       const route = routeChatMessage({
         text: trimmed,
         agents: directory,
@@ -754,20 +761,30 @@ export function useAgentChat({
       }
       const relayed: string[] = [];
       const skipped: string[] = [];
+      const seen = new Set<string>();
+      let limited = false;
       for (const target of route.targets) {
-        const isSelf =
-          Boolean(opts.fromAgent) &&
-          typeof target.owner === "string" &&
-          target.owner.toLowerCase() === opts.fromAgent!.owner.toLowerCase() &&
-          target.agent.toLowerCase() === opts.fromAgent!.name.toLowerCase();
-        if (isSelf) {
-          skipped.push(target.agent);
-          continue;
-        }
+        // Aliases first, so one cannot hide a self-mention or a duplicate.
         let agent = target.agent;
         if (!target.owner || target.owner === sessionRef.current.displayName) {
           const local = localConnections.find((c) => agentMatchesLabel(c, agent));
           if (local) agent = agentDisplayName(local);
+        }
+        const isSelf =
+          Boolean(opts.fromAgent) &&
+          typeof target.owner === "string" &&
+          target.owner.toLowerCase() === opts.fromAgent!.owner.toLowerCase() &&
+          agent.toLowerCase() === opts.fromAgent!.name.toLowerCase();
+        if (isSelf) {
+          if (!skipped.includes(agent)) skipped.push(agent);
+          continue;
+        }
+        const key = `${(target.owner ?? "").toLowerCase()}\u0000${agent.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!takeFollowUp(opts.lineage)) {
+          limited = true;
+          break;
         }
         relayed.push(target.owner ? `${agent}@${target.owner}` : agent);
         const fromLabel = opts.fromAgent?.name
@@ -779,7 +796,7 @@ export function useAgentChat({
           ? `${fromLabel} ${route.prompt}`
           : route.prompt;
         dispatchAgentJob(
-          opts.provenance,
+          opts.lineage,
           agent,
           relayPrompt,
           undefined,
@@ -800,6 +817,9 @@ export function useAgentChat({
       if (skipped.length > 0) {
         note += `${note ? " " : ""}Skipped self-mention (${skipped.join(", ")}).`;
       }
+      if (limited) {
+        note += `${note ? " " : ""}Mention relay stopped: this request reached its follow-up limit.`;
+      }
       return { relayed, note };
     },
     [
@@ -808,6 +828,7 @@ export function useAgentChat({
       dispatchAgentJob,
       localAgentConnections,
       sessionRef,
+      takeFollowUp,
     ],
   );
 

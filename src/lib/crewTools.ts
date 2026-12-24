@@ -39,10 +39,14 @@ export type CrewRepoToolCallbacks = {
   ) => Promise<
     { ok: true; text: string; truncated?: boolean } | { ok: false; error: string }
   >;
-  /** Optional: write a file (only when allowWrite). */
+  /**
+   * Optional: write a file (only when allowWrite). `base` is the file text
+   * the new content was built from, when the tool read it.
+   */
   writeFile?: (
     relPath: string,
     content: string,
+    base?: string,
   ) => Promise<{ ok: true; path: string } | { ok: false; error: string }>;
   /** Optional: run the locally-approved build command in the room's repo (only when allowWrite). */
   runBuild?: () => Promise<
@@ -648,7 +652,12 @@ export function buildCrewRepoToolset(
         (file) =>
           `--- ${file.path} ---\n${file.text}${file.truncated ? "\n(truncated)" : ""}`,
       );
-      return truncateText(parts.join("\n\n"), maxResultChars);
+      return wrapUntrustedToolOutput({
+        source: "repo",
+        label: "shared knowledge files",
+        content: parts.join("\n\n"),
+        maxChars: maxResultChars,
+      });
     }
 
     if (name === "knowledge_write") {
@@ -660,19 +669,23 @@ export function buildCrewRepoToolset(
         return invalidArgs(contentArg.error, maxResultChars);
       }
       const modeArg = args.mode;
-      let current = "";
+      let current: string | undefined;
       try {
         const existing = await callbacks.readFile(KNOWLEDGE_FILE);
         if (existing.ok) current = existing.text;
       } catch {
-        current = "";
+        // Missing or unreadable: start a new file.
       }
-      const next = nextKnowledgeText(current, contentArg.value, modeArg);
+      const next = nextKnowledgeText(current ?? "", contentArg.value, modeArg);
       if (!next.ok) {
         return invalidArgs(next.error, maxResultChars);
       }
       try {
-        const result = await callbacks.writeFile(KNOWLEDGE_FILE, next.text);
+        const result = await callbacks.writeFile(
+          KNOWLEDGE_FILE,
+          next.text,
+          current,
+        );
         if (!result.ok) {
           return errorText(result.error, maxResultChars);
         }

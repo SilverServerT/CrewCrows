@@ -15,6 +15,7 @@ export const WHISPER_MAX_ATTEMPTS = 3;
 export const WHISPER_RETRY_DELAYS_MS = [5_000, 30_000];
 /** Sources hold at most 20 whispers for 10 minutes: 500 is ample. */
 const MAX_FINISHED = 500;
+const MAX_ARRIVALS = 500;
 
 /**
  * - played: heard in full, or posted to chat
@@ -45,10 +46,23 @@ export function speechOutcome(result: {
 export function createWhisperLedger() {
   const finished = new Set<string>();
   const failures = new Map<string, number>();
+  /** Crew each waiting whisper arrived in; null when none was open. */
+  const arrivals = new Map<string, string | null>();
   return {
+    /** Record where a whisper arrived. Later deliveries do not change it. */
+    arrived: (id: string, crewId: string | null): void => {
+      if (arrivals.has(id)) return;
+      arrivals.set(id, crewId);
+      if (arrivals.size > MAX_ARRIVALS) {
+        const oldest = arrivals.keys().next().value;
+        if (oldest !== undefined) arrivals.delete(oldest);
+      }
+    },
+    arrivedIn: (id: string): string | null => arrivals.get(id) ?? null,
     isFinished: (id: string): boolean => finished.has(id),
     finish: (id: string): void => {
       failures.delete(id);
+      arrivals.delete(id);
       finished.add(id);
       if (finished.size > MAX_FINISHED) {
         const oldest = finished.values().next().value;
@@ -71,6 +85,8 @@ export type WhisperPlay = (
   context: {
     /** False on a retry, so the arrival sound is not repeated. */
     firstTry: boolean;
+    /** Arrived in this crew. Others must not reach this crew's room. */
+    mayPublish: boolean;
     /** False once the shell is gone: start nothing more. */
     isOpen: () => boolean;
   },
@@ -87,11 +103,13 @@ async function sendAck(ack: WhisperAck): Promise<void> {
 
 export function createWhisperInbox(options: {
   ledger: WhisperLedger;
+  /** Crew this shell shows. */
+  crewId: string;
   play: WhisperPlay;
   /** A whisper was dropped after its last failed try. */
   onGiveUp: (job: WhisperIntakeJob) => void;
 }) {
-  const { ledger, play, onGiveUp } = options;
+  const { ledger, crewId, play, onGiveUp } = options;
   /** Whispers held here, with the acknowledgement of the last delivery. */
   const held = new Map<string, WhisperAck>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -109,7 +127,8 @@ export function createWhisperInbox(options: {
   const playOnce = async (job: WhisperIntakeJob): Promise<WhisperOutcome> => {
     try {
       const firstTry = ledger.failures(job.id) === 0;
-      return await play(job, { firstTry, isOpen });
+      const mayPublish = ledger.arrivedIn(job.id) === crewId;
+      return await play(job, { firstTry, mayPublish, isOpen });
     } catch {
       return "failed";
     }
@@ -150,12 +169,21 @@ export function createWhisperInbox(options: {
   };
 
   return {
-    receive: (job: WhisperIntakeJob, ack: WhisperAck): void => {
+    /**
+     * `arrivedHere` is false for whispers that were already waiting when
+     * this shell opened: they may have been meant for another crew.
+     */
+    receive: (
+      job: WhisperIntakeJob,
+      ack: WhisperAck,
+      { arrivedHere = true }: { arrivedHere?: boolean } = {},
+    ): void => {
       if (!open || !job || typeof job.id !== "string") return;
       if (ledger.isFinished(job.id)) {
         void sendAck(ack);
         return;
       }
+      ledger.arrived(job.id, arrivedHere ? crewId : null);
       const known = held.has(job.id);
       held.set(job.id, ack);
       if (!known) enqueue(job);

@@ -82,10 +82,14 @@ import {
   type CrewAgentResult,
 } from "../lib/agentJobs";
 import {
-  KNOWLEDGE_AGENTS_FILE,
-  KNOWLEDGE_FILE,
-  buildSharedKnowledgePrompt,
-} from "../lib/sharedKnowledge";
+  approvedKnowledge,
+  approveOwnKnowledgeWrite,
+  isKnowledgeFile,
+  KNOWLEDGE_FILES,
+  knowledgeForJob,
+  readKnowledge,
+} from "../lib/knowledgeApproval";
+import { buildSharedKnowledgePrompt } from "../lib/sharedKnowledge";
 import { buildSkillCatalogPrompt } from "../lib/skillPrompt";
 import { AgentExecError } from "../lib/agentExec";
 import {
@@ -155,6 +159,13 @@ import {
   joinNoticeFor,
   mediaNoticeFor,
 } from "../lib/mediaCaps";
+import {
+  createJobQueue,
+  createThrottle,
+  LIMIT_NOTICE_GAP_MS,
+  LIMIT_STATUS_GAP_MS,
+  RemoteJobLimiter,
+} from "../lib/agentJobLimits";
 import { shouldPlayBurstChime } from "../lib/intakeLimits";
 import {
   createWhisperInbox,
@@ -262,7 +273,9 @@ import {
   relayAgentChat,
   resolveAgentJobConnection,
   startAgentJob,
-  type AgentJobProvenance,
+  LOCAL_LINEAGE,
+  isLocalLineage,
+  type AgentJobLineage,
   type RouteAgentChat,
 } from "../lib/agentJobAuth";
 import {
@@ -431,6 +444,14 @@ function loadSpeakerMuted(): boolean {
   }
 }
 
+
+/**
+ * Per device and app run, not per shell: switching crews must not reset what
+ * others have used up.
+ */
+const remoteJobLimiter = new RemoteJobLimiter();
+const allowLimitNotice = createThrottle(LIMIT_NOTICE_GAP_MS);
+const allowLimitStatus = createThrottle(LIMIT_STATUS_GAP_MS);
 
 /** Shared by all shells of this run: a crew switch mounts a new one. */
 const whisperLedger = createWhisperLedger();
@@ -2171,10 +2192,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Burst protection for external/agent whisper sounds: at most one chime
   // every few seconds so image bursts don't overlap dozens of chimes.
   const intakeChimeLastRef = useRef<number | null>(null);
-  // Serial execution chain: each job appends to the tail promise, so a
-  // job arriving mid-execution (e.g. a chained follow-up from the job
-  // currently running) can never be dropped by a busy-flag race.
-  const agentChainRef = useRef<Promise<void>>(Promise.resolve());
+  // One job runs at a time; the owner's jobs go before waiting jobs of others.
+  const agentQueueRef = useRef(createJobQueue());
 
   const sendAgentStatus = useCallback(
     (kind: "thinking" | "working" | "done" | "error", detail: string) => {
@@ -2231,26 +2250,64 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [appendChat, playSound],
   );
 
-  /** The connection that runs this job here, if any; records the run. */
-  const claimAgentJob = useCallback(
-    (job: CrewAgentJob, provenance: AgentJobProvenance, selfName: string) => {
-      const conn = resolveAgentJobConnection(job, {
-        local: provenance === "local",
+  /** The connection that runs this job here, if any. */
+  const resolveJobConnection = useCallback(
+    (job: CrewAgentJob, lineage: AgentJobLineage, selfName: string) =>
+      resolveAgentJobConnection(job, {
+        local: isLocalLineage(lineage),
         selfName,
         crewId: crewRef.current.id,
         agentShare: agentShareRef.current,
         connections: loadConnections(),
-      });
-      if (conn) agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
-      return conn;
-    },
+      }),
     [],
+  );
+
+  /** Tell the owner and the room, both rarely: peers decide how often. */
+  const reportJobLimit = useCallback(
+    (what: string) => {
+      if (allowLimitNotice()) setMediaNotice(`Agent requests from others: ${what}`);
+      if (allowLimitStatus()) {
+        sendAgentStatus("error", "Agent request limit reached. Try again later.");
+      }
+    },
+    [sendAgentStatus],
+  );
+
+  /** Reserve a run on this device. The owner's own jobs are never limited. */
+  const admitJob = useCallback(
+    (lineage: AgentJobLineage): boolean => {
+      if (isLocalLineage(lineage)) return true;
+      const answer = remoteJobLimiter.admit(lineage.rootId);
+      if (answer === "queue-full") {
+        reportJobLimit("too many are waiting, new ones are refused.");
+      } else if (answer === "hourly-limit") {
+        reportJobLimit("the hourly limit is reached, new ones are refused.");
+      }
+      return answer === "ok";
+    },
+    [reportJobLimit],
+  );
+
+  const jobStarted = useCallback((lineage: AgentJobLineage) => {
+    if (!isLocalLineage(lineage)) remoteJobLimiter.started();
+  }, []);
+
+  /** Charge a relay or chain step to the request that caused it. */
+  const takeFollowUp = useCallback(
+    (lineage: AgentJobLineage): boolean => {
+      if (isLocalLineage(lineage)) return true;
+      if (remoteJobLimiter.takeFollowUp(lineage.rootId)) return true;
+      reportJobLimit("one request used up its follow-ups and was stopped.");
+      return false;
+    },
+    [reportJobLimit],
   );
 
   const executeAgentJob = useCallback(
     async function executeAgentJobSelf(
       job: CrewAgentJob,
-      provenance: AgentJobProvenance,
+      lineage: AgentJobLineage,
       // Name the job was accepted under: a rename while it waits or runs must
       // not change who answers it, or the asker drops the answer.
       selfName: string,
@@ -2258,8 +2315,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const allConns = loadConnections();
       // Provenance comes ONLY from the call site (local send path/chain) —
       // never from job.from/job.origin, which remote peers control.
-      const local = provenance === "local";
-      const conn = claimAgentJob(job, provenance, selfName);
+      const local = isLocalLineage(lineage);
+      const conn = resolveJobConnection(job, lineage, selfName);
       if (!conn) return;
       const sharedDetail = buildSharedAgentDetail({
         name: agentDisplayName(conn),
@@ -2304,27 +2361,26 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             );
             if (room?.mode === "code" && access.read) {
               const project = room.project;
-              const readKnowledgeFile = async (
-                relPath: string,
-              ): Promise<string> => {
-                try {
-                  const r = await desktop.readProjectFile(
-                    crewIdNow,
-                    jobChannelId,
-                    relPath,
-                  );
-                  return r.ok ? r.text : "";
-                } catch {
-                  return "";
-                }
-              };
-              const [knowledgePrimary, knowledgeAgents] = await Promise.all([
-                readKnowledgeFile(KNOWLEDGE_FILE),
-                readKnowledgeFile(KNOWLEDGE_AGENTS_FILE),
-              ]);
+              // The owner's own jobs follow only notes the owner approved.
+              const notesRoom = { crewId: crewIdNow, channelId: jobChannelId };
+              const [notes, agentsNotes] = await Promise.all(
+                KNOWLEDGE_FILES.map(async (path) =>
+                  knowledgeForJob({
+                    local,
+                    current: (await readKnowledge(desktop, notesRoom, path))
+                      .text,
+                    approved: approvedKnowledge(notesRoom, path),
+                  }),
+                ),
+              );
+              if (notes.unapproved || agentsNotes.unapproved) {
+                setMediaNotice(
+                  "Your agent ran without the project notes: approve them in the Agents tab first.",
+                );
+              }
               systemContext = buildSharedKnowledgePrompt({
-                primary: knowledgePrimary,
-                agents: knowledgeAgents,
+                primary: notes.text,
+                agents: agentsNotes.text,
               });
               let skillLibraryOn = false;
               try {
@@ -2442,7 +2498,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                       text: relayAgentChat(
                         {
                           job,
-                          provenance,
+                          lineage,
                           message,
                           channelId: jobChannelId,
                           fromAgent: {
@@ -2493,13 +2549,32 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     : {}),
                   ...(canWriteTools
                     ? {
-                        writeFile: async (relPath: string, content: string) => {
+                        writeFile: async (
+                          relPath: string,
+                          content: string,
+                          base?: string,
+                        ) => {
+                          const startedFrom =
+                            base ??
+                            (local && isKnowledgeFile(relPath)
+                              ? (await readKnowledge(desktop, notesRoom, relPath))
+                                  .text
+                              : null);
                           const r = await desktop.writeProjectFile(
                             crewIdNow,
                             jobChannelId,
                             relPath,
                             content,
                           );
+                          if (r.ok) {
+                            approveOwnKnowledgeWrite({
+                              local,
+                              room: notesRoom,
+                              path: relPath,
+                              base: startedFrom,
+                              content,
+                            });
+                          }
                           return r.ok
                             ? { ok: true as const, path: r.path }
                             : { ok: false as const, error: r.error };
@@ -2616,7 +2691,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               agentName: agentDisplayName(conn),
               crewName: crewRef.current.name,
               ...(systemContext ? { systemContext } : {}),
-              provenance,
+              provenance: lineage.provenance,
             },
             { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
           );
@@ -2657,11 +2732,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (placement) appendAgentResult(result, placement);
       if (!errorText) {
         const next = nextJobAfterResult(job, text);
-        if (next) {
-          // Chain steps keep the provenance of the job that started them.
-          const nextConn = claimAgentJob(next, provenance, selfName);
-          agentJobLedgerRef.current.rememberOwn(next, provenance);
-          if (nextConn) agentJobDedupeRef.current.add(next.jobId);
+        if (next && takeFollowUp(lineage)) {
+          // Chain steps keep the lineage of the job that started them.
+          const nextConn = resolveJobConnection(next, lineage, selfName);
+          if (nextConn && !admitJob(lineage)) return;
+          agentJobLedgerRef.current.rememberOwn(next, lineage.provenance);
+          if (nextConn) {
+            agentJobLedgerRef.current.markRunHere(next.jobId, selfName);
+            agentJobDedupeRef.current.add(next.jobId);
+          }
           try {
             bridgeRef.current?.send({ sendData: { crewAgentJob: next } });
           } catch {
@@ -2671,12 +2750,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             // Local/eligible shared chain: execute inline instead of relying
             // on VDO loopback delivery of our own job envelope back to this
             // client (rig-verified lossy). Dedupe first so loopback is ignored.
-            await executeAgentJobSelf(next, provenance, selfName);
+            jobStarted(lineage);
+            await executeAgentJobSelf(next, lineage, selfName);
           }
         }
       }
     },
-    [appendAgentResult, appendChat, claimAgentJob, desktop, sendAgentStatus],
+    [
+      admitJob,
+      appendAgentResult,
+      appendChat,
+      desktop,
+      jobStarted,
+      resolveJobConnection,
+      sendAgentStatus,
+      takeFollowUp,
+    ],
   );
 
   // Re-announce our shared agent periodically while in a channel:
@@ -2741,17 +2830,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return () => window.clearInterval(interval);
   }, [sharedConnectionsSig, channel, sendAgentStatus]);
 
+  /** Queue a job if it runs here; false when it was not accepted. */
   const receiveAgentJob = useCallback(
-    (job: CrewAgentJob, provenance: AgentJobProvenance) => {
-      if (!agentJobDedupeRef.current.add(job.jobId)) return;
+    (job: CrewAgentJob, lineage: AgentJobLineage): boolean => {
+      if (!agentJobDedupeRef.current.add(job.jobId)) return false;
       const selfName = sessionRef.current.displayName;
-      // Claimed before it queues, so a result in our name is refused already.
-      if (!claimAgentJob(job, provenance, selfName)) return;
-      agentChainRef.current = agentChainRef.current
-        .then(() => executeAgentJob(job, provenance, selfName))
-        .catch(() => undefined);
+      if (!resolveJobConnection(job, lineage, selfName)) return false;
+      if (!admitJob(lineage)) return false;
+      // Marked before it queues, so a result in our name is refused already.
+      agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
+      agentQueueRef.current.add(isLocalLineage(lineage), () => {
+        jobStarted(lineage);
+        return executeAgentJob(job, lineage, selfName);
+      });
+      return true;
     },
-    [claimAgentJob, executeAgentJob],
+    [admitJob, executeAgentJob, jobStarted, resolveJobConnection],
   );
 
   const receiveAgentResult = useCallback(
@@ -3580,7 +3674,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const dispatchAgentJob = useCallback(
     (
-      provenance: AgentJobProvenance,
+      lineage: AgentJobLineage,
       agent: string,
       prompt: string,
       chainStep?: { agent: string; prompt: string; targetOwner?: string },
@@ -3612,11 +3706,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           channelId,
         );
       }
-      agentJobLedgerRef.current.rememberOwn(job, provenance);
+      agentJobLedgerRef.current.rememberOwn(job, lineage.provenance);
       // Run here too when this device owns the shared agent: dedupe by
       // jobId makes a room-echoed copy harmless, and own agents work even
       // if VDO doesn't loop sendData back to self.
-      startAgentJob(job, provenance, {
+      startAgentJob(job, lineage, {
         broadcast: (started) => {
           try {
             bridgeRef.current?.send({ sendData: { crewAgentJob: started } });
@@ -3634,6 +3728,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     appendChat,
     refreshConnections,
     dispatchAgentJob,
+    takeFollowUp,
     setMediaNotice,
     channelIdRef,
     channelKey: channel ? `${crew.id}:${channel.id}` : null,
@@ -3655,7 +3750,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       chainStep?: { agent: string; prompt: string; targetOwner?: string },
       targetOwner?: string,
     ) =>
-      dispatchAgentJob("local", agent, prompt, chainStep, true, targetOwner),
+      dispatchAgentJob(LOCAL_LINEAGE, agent, prompt, chainStep, true, targetOwner),
     [dispatchAgentJob],
   );
 
@@ -3829,13 +3924,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     };
   }, [handleAgentSpeech]);
 
-  const playWhisper: WhisperPlay = async (job, { firstTry, isOpen }) => {
+  const playWhisper: WhisperPlay = async (
+    job,
+    { firstTry, mayPublish, isOpen },
+  ) => {
     const text = typeof job.text === "string" ? job.text.trim() : "";
     const image =
       typeof job.image === "string" && job.image.startsWith("data:image/")
         ? job.image
         : null;
     if (!text && !image) return "dropped";
+    if (image && !mayPublish) {
+      setMediaNotice(
+        "An agent image that arrived outside this crew was not posted here.",
+      );
+      return "dropped";
+    }
     const now = Date.now();
     if (firstTry && shouldPlayBurstChime(now, intakeChimeLastRef.current)) {
       intakeChimeLastRef.current = now;
@@ -3843,7 +3947,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
     if (!image) {
       const channelId = job.channelId ?? channelIdRef.current;
-      if (job.public && channelId) {
+      // A public whisper from elsewhere is only played on this device.
+      if (job.public && channelId && mayPublish) {
         const currentCrew = crewRef.current;
         const res = await speakPublic(
           {
@@ -3920,18 +4025,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     const inbox = createWhisperInbox({
       ledger: whisperLedger,
+      crewId: crewRef.current.id,
       play: (job, context) => playWhisperRef.current(job, context),
       onGiveUp: () =>
         setMediaNotice("A whisper couldn't be played and was dropped."),
     });
     whisperInboxRef.current = inbox;
-    const receive = (job: WhisperIntakeJob) =>
-      inbox.receive(job, () => desktop?.ackWhisper(job.id));
-    const off = desktop?.onWhisperJob?.(receive);
+    const receive = (job: WhisperIntakeJob, arrivedHere: boolean) =>
+      inbox.receive(job, () => desktop?.ackWhisper(job.id), { arrivedHere });
+    const off = desktop?.onWhisperJob?.((job) => receive(job, true));
     void desktop
       ?.getPendingWhispers?.()
       .then((jobs) => {
-        if (Array.isArray(jobs)) jobs.forEach(receive);
+        if (!Array.isArray(jobs)) return;
+        // The waiting list does not say which crew they arrived in.
+        jobs.forEach((job) => receive(job, false));
       })
       .catch(() => {});
     return () => {
@@ -4279,8 +4387,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const persistCustomChannels = useCallback(
     (next: Channel[]) => {
+      // Like updateRoomProject: a catalog may arrive before the next render.
+      const nextCrew: Crew = { ...crewRef.current, customChannels: next };
+      customChannelsRef.current = next;
+      crewRef.current = nextCrew;
       setCustomChannels(next);
-      onUpdateCrew({ ...crewRef.current, customChannels: next });
+      onUpdateCrew(nextCrew);
     },
     [onUpdateCrew],
   );
@@ -4289,9 +4401,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     (name: string, mode: ChannelMode, preset?: ChannelPreset) => {
       const trimmed = name.trim().slice(0, 40);
       if (!trimmed) return;
+      const custom = customChannelsRef.current;
       const all = [
         ...crewRef.current.channels,
-        ...customChannels.filter(
+        ...custom.filter(
           (c) => !crewRef.current.channels.some((cfg) => cfg.id === c.id),
         ),
       ];
@@ -4304,10 +4417,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // Send the catalog while still connected to the current channel's
       // peers (joining the new empty room would isolate the announcement).
       sendRoomCatalog([...all, channel]);
-      persistCustomChannels([...customChannels, channel]);
+      persistCustomChannels([...custom, channel]);
       joinChannel(channel);
     },
-    [customChannels, joinChannel, persistCustomChannels, sendRoomCatalog],
+    [joinChannel, persistCustomChannels, sendRoomCatalog],
   );
 
   const deleteRoom = useCallback(
@@ -4319,13 +4432,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       // The room is gone: its persisted history must not linger forever.
       clearChatHistory(`${crew.id}:${id}`);
-      persistCustomChannels(customChannels.filter((c) => c.id !== id));
+      persistCustomChannels(
+        customChannelsRef.current.filter((c) => c.id !== id),
+      );
       pruneChatImages();
     },
     [
       channel,
       crew.id,
-      customChannels,
       leaveChannel,
       persistCustomChannels,
       pruneChatImages,
@@ -4932,7 +5046,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         const ledger = agentJobLedgerRef.current;
         if (ledger.isOwn(job.jobId)) return;
         const accepted = ledger.acceptPeer(job, channel.id);
-        if (accepted) receiveAgentJob(accepted, "remote");
+        if (!accepted) return;
+        const rootId = remoteJobLimiter.openRoot();
+        if (!receiveAgentJob(accepted, { provenance: "remote", rootId })) {
+          remoteJobLimiter.closeRoot(rootId);
+        }
       },
       onAgentResult: (result: CrewAgentResult) => {
         receiveAgentResult(result, channel.id);
@@ -6155,7 +6273,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onClose={closeAgentsRoom}
         onAsk={(agent, prompt, owner) =>
           dispatchAgentJob(
-            "local",
+            LOCAL_LINEAGE,
             agent,
             prompt,
             undefined,

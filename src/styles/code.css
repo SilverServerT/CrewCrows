@@ -472,6 +472,34 @@
 .codepanel__access input[type="checkbox"] {
   accent-color: var(--accent);
 }
+.codepanel__notes,
+.codepanel__notes-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+.codepanel__notes {
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+.codepanel__notes-file {
+  width: 100%;
+}
+.codepanel__notes pre {
+  width: 100%;
+  max-height: 14rem;
+  margin: 0;
+  padding: 0.5rem;
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .codepanel__branches {
   display: flex;
   flex-direction: column;

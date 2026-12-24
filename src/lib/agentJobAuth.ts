@@ -17,6 +17,24 @@ import type { AgentShareSettings } from "./agentJobs";
  */
 export type AgentJobProvenance = "local" | "remote";
 
+/**
+ * Provenance as jobs carry it. A remote one names the peer request it
+ * belongs to; `rootId` is made on this device where the request enters
+ * (RemoteJobLimiter.openRoot) and is never read from a message.
+ */
+export type AgentJobLineage =
+  | { provenance: "local" }
+  | { provenance: "remote"; rootId: string };
+
+/** Only for a direct action of this device's user. */
+export const LOCAL_LINEAGE: AgentJobLineage = { provenance: "local" };
+
+export function isLocalLineage(
+  lineage: AgentJobLineage,
+): lineage is { provenance: "local" } {
+  return lineage?.provenance === "local";
+}
+
 export type AgentJobAuthInput = {
   /** Provenance from the CALL SITE, never derived from the job payload. */
   local: boolean;
@@ -104,19 +122,19 @@ export function resolveAgentJobConnection(
 /** Start a job built on this device: send it to the room and queue it here. */
 export function startAgentJob(
   job: CrewAgentJob,
-  provenance: AgentJobProvenance,
+  lineage: AgentJobLineage,
   deps: {
     broadcast: (job: CrewAgentJob) => void;
-    receive: (job: CrewAgentJob, provenance: AgentJobProvenance) => void;
+    receive: (job: CrewAgentJob, lineage: AgentJobLineage) => void;
   },
 ): void {
   deps.broadcast(job);
-  deps.receive(job, provenance);
+  deps.receive(job, lineage);
 }
 
 export type RouteAgentChatOptions = {
-  /** Provenance of the job whose agent wrote the message. */
-  provenance: AgentJobProvenance;
+  /** Lineage of the job whose agent wrote the message. */
+  lineage: AgentJobLineage;
   hops?: number;
   origin?: string;
   channelId?: string;
@@ -135,19 +153,19 @@ export type RouteAgentChat = (
 export function relayAgentChat(
   input: {
     job: CrewAgentJob;
-    provenance: AgentJobProvenance;
+    lineage: AgentJobLineage;
     message: string;
     channelId: string;
     fromAgent: { name: string; owner: string; handle?: string };
   },
   route: RouteAgentChat | null,
 ): string {
-  const { job, provenance } = input;
+  const { job, lineage } = input;
   if (job.hops >= AGENT_JOB_MAX_HOPS) {
     return "Message posted. Mention relay skipped: hop limit reached.";
   }
   const routed = route?.(input.message, {
-    provenance,
+    lineage,
     hops: job.hops + 1,
     origin: job.origin,
     channelId: input.channelId,

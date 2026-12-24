@@ -19,14 +19,19 @@ const flush = () => vi.advanceTimersByTimeAsync(0);
 const LONG = WHISPER_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0) * 10;
 
 /** Inbox whose playback ends only when the test says so. */
-function rig(ledger = createWhisperLedger()) {
-  const started: Array<{ id: string; firstTry: boolean }> = [];
+function rig(ledger = createWhisperLedger(), crewId = "crew-a") {
+  const started: Array<{
+    id: string;
+    firstTry: boolean;
+    mayPublish: boolean;
+  }> = [];
   const ends: Array<(outcome: WhisperOutcome) => void> = [];
   const gaveUp: string[] = [];
   const inbox = createWhisperInbox({
     ledger,
-    play: (j, { firstTry }) => {
-      started.push({ id: j.id, firstTry });
+    crewId,
+    play: (j, { firstTry, mayPublish }) => {
+      started.push({ id: j.id, firstTry, mayPublish });
       return new Promise((resolve) => ends.push(resolve));
     },
     onGiveUp: (j) => gaveUp.push(j.id),
@@ -110,6 +115,7 @@ describe("whisper inbox", () => {
     const gaveUp = vi.fn();
     const inbox = createWhisperInbox({
       ledger,
+      crewId: "crew-a",
       play: async (j) => {
         played.push(j.id);
         if (j.id === "bad") throw new Error("no audio");
@@ -169,6 +175,36 @@ describe("whisper inbox", () => {
     await r.end("cut"); // the user stopped it
     expect(ack).toHaveBeenCalledTimes(1);
     expect(r.ids()).toEqual(["a", "a"]);
+  });
+
+  it("never lets a whisper be published in another crew", async () => {
+    const a = rig();
+    a.inbox.receive(job("w"), vi.fn());
+    await flush();
+    expect(a.started[0]?.mayPublish).toBe(true);
+    a.inbox.close();
+    await a.end("cut");
+
+    const b = rig(a.ledger, "crew-b");
+    b.inbox.receive(job("w"), vi.fn(), { arrivedHere: false });
+    // Even a repeated live delivery does not move it to crew B.
+    b.inbox.receive(job("w"), vi.fn());
+    await flush();
+    expect(b.started[0]?.mayPublish).toBe(false);
+    b.inbox.close();
+    await b.end("cut");
+
+    const back = rig(a.ledger);
+    back.inbox.receive(job("w"), vi.fn(), { arrivedHere: false });
+    await flush();
+    expect(back.started[0]?.mayPublish).toBe(true);
+  });
+
+  it("does not publish a whisper that arrived while no crew was open", async () => {
+    const r = rig();
+    r.inbox.receive(job("early"), vi.fn(), { arrivedHere: false });
+    await flush();
+    expect(r.started[0]?.mayPublish).toBe(false);
   });
 
   it("survives an acknowledgement that throws or rejects", async () => {

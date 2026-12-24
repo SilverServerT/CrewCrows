@@ -56,19 +56,19 @@ function expectOrder(text: string, parts: string[]) {
 }
 
 describe("agent job provenance wiring", () => {
-  it("passes the running job's provenance to relays, chain steps and the runner", () => {
-    expect(only("relayAgentChat(")).toContain(flat("{ job, provenance, message,"));
+  it("passes the running job's lineage to relays, chain steps and the runner", () => {
+    expect(only("relayAgentChat(")).toContain(flat("{ job, lineage, message,"));
     expect(blocksAfter("executeAgentJobSelf(")).toEqual([
-      flat("(job: CrewAgentJob, provenance: AgentJobProvenance, selfName: string)"),
-      flat("(next, provenance, selfName)"),
+      flat("(job: CrewAgentJob, lineage: AgentJobLineage, selfName: string)"),
+      flat("(next, lineage, selfName)"),
     ]);
     expect(only("await runAgentJobForConnection(")).toContain(
-      flat(", provenance }"),
+      flat(", provenance: lineage.provenance }"),
     );
-    expect(only("startAgentJob(")).toContain(flat("(job, provenance, {"));
+    expect(only("startAgentJob(")).toContain(flat("(job, lineage, {"));
     expect(blocksAfter(".rememberOwn(")).toEqual([
-      flat("(next, provenance)"),
-      flat("(job, provenance)"),
+      flat("(next, lineage.provenance)"),
+      flat("(job, lineage.provenance)"),
     ]);
   });
 
@@ -77,18 +77,23 @@ describe("agent job provenance wiring", () => {
       flat("const selfName = sessionRef.current.displayName;"),
     );
     expect(blocksAfter("executeAgentJob(")).toEqual([
-      flat("(job, provenance, selfName)"),
+      flat("(job, lineage, selfName)"),
     ]);
     // Running, continuing a chain and accepting all resolve the same way.
-    expect(blocksAfter("claimAgentJob(")).toEqual([
-      flat("(job, provenance, selfName)"),
-      flat("(next, provenance, selfName)"),
-      flat("(job, provenance, selfName)"),
+    expect(blocksAfter("resolveJobConnection(")).toEqual([
+      flat("(job, lineage, selfName)"),
+      flat("(next, lineage, selfName)"),
+      flat("(job, lineage, selfName)"),
+    ]);
+    // Marked as run here once accepted, and only then.
+    expect(blocksAfter(".markRunHere(")).toEqual([
+      flat("(next.jobId, selfName)"),
+      flat("(job.jobId, selfName)"),
     ]);
     expect(only("buildCrewAgentResult(")).toContain(flat("owner: selfName,"));
-    const claim = only("const claimAgentJob = useCallback(");
-    expect(claim).toContain(flat('local: provenance === "local", selfName,'));
-    expect(claim).toContain(flat("markRunHere(job.jobId, selfName)"));
+    expect(only("const resolveJobConnection = useCallback(")).toContain(
+      flat("local: isLocalLineage(lineage), selfName,"),
+    );
     expect(count(source, "resolveAgentJobConnection(")).toBe(1);
   });
 
@@ -96,23 +101,85 @@ describe("agent job provenance wiring", () => {
     const handler = only("onAgentJob: (job: CrewAgentJob) => {");
     expect(handler).toContain(flat("ledger.acceptPeer(job, channel.id)"));
     expect(blocksAfter("receiveAgentJob(")).toEqual([
-      flat('(accepted, "remote")'),
+      flat('(accepted, { provenance: "remote", rootId })'),
     ]);
-    expect(handler).toContain(flat('receiveAgentJob(accepted, "remote")'));
+    expect(count(source, '"remote"')).toBe(1);
+    // The root is made here, never read from the message, and given back
+    // when the request was not accepted.
+    expectOrder(handler, [
+      "const rootId = remoteJobLimiter.openRoot();",
+      'if (!receiveAgentJob(accepted, { provenance: "remote", rootId })) {',
+      "remoteJobLimiter.closeRoot(rootId);",
+    ]);
+    expect(count(source, ".openRoot()")).toBe(1);
   });
 
-  it('uses the literal "local" only for user actions', () => {
+  it('uses the local lineage only for user actions', () => {
     const localCalls = blocksAfter("dispatchAgentJob(").filter((args) =>
-      args.includes('"local"'),
+      args.includes("LOCAL_LINEAGE"),
     );
     expect(localCalls).toEqual([
-      flat('("local", agent, prompt, chainStep, true, targetOwner)'),
-      flat(`("local", agent, prompt, undefined, false,
+      flat("(LOCAL_LINEAGE, agent, prompt, chainStep, true, targetOwner)"),
+      flat(`(LOCAL_LINEAGE, agent, prompt, undefined, false,
         owner || sessionRef.current.displayName)`),
     ]);
-    const checks = count(source, 'provenance === "local"');
-    expect(checks).toBe(2);
-    expect(count(source, '"local"')).toBe(localCalls.length + checks);
+    // One import, then only these calls; no hand-written "local" anywhere.
+    expect(count(source, "LOCAL_LINEAGE")).toBe(1 + localCalls.length);
+    expect(count(source, '"local"')).toBe(0);
+  });
+});
+
+describe("limits on requests from others", () => {
+  it("dedupes, resolves and admits a job before queueing it", () => {
+    expectOrder(only("const receiveAgentJob = useCallback("), [
+      "agentJobDedupeRef.current.add(job.jobId)",
+      "resolveJobConnection(job, lineage, selfName)",
+      "if (!admitJob(lineage)) return false;",
+      "markRunHere(job.jobId, selfName)",
+      "agentQueueRef.current.add(isLocalLineage(lineage),",
+      "jobStarted(lineage);",
+      "executeAgentJob(job, lineage, selfName)",
+    ]);
+  });
+
+  it("charges a chain step before announcing or running it", () => {
+    expectOrder(only("const executeAgentJob = useCallback("), [
+      "nextJobAfterResult(job, text)",
+      "takeFollowUp(lineage)",
+      "resolveJobConnection(next, lineage, selfName)",
+      "admitJob(lineage)",
+      "crewAgentJob: next",
+      "jobStarted(lineage);",
+      "executeAgentJobSelf(next, lineage, selfName)",
+    ]);
+  });
+
+  it("never limits the owner's own jobs", () => {
+    for (const name of ["admitJob", "takeFollowUp"]) {
+      expectOrder(only(`const ${name} = useCallback(`), [
+        "if (isLocalLineage(lineage)) return true;",
+        "remoteJobLimiter.",
+      ]);
+    }
+    expect(only("const jobStarted = useCallback(")).toContain(
+      flat("if (!isLocalLineage(lineage)) remoteJobLimiter.started();"),
+    );
+  });
+
+  it("reports a limit through both throttles", () => {
+    const body = only("const reportJobLimit = useCallback(");
+    expect(body).toContain(flat("if (allowLimitNotice()) setMediaNotice("));
+    expect(body).toContain(flat('if (allowLimitStatus()) { sendAgentStatus("error",'));
+  });
+});
+
+describe("project notes approval", () => {
+  it("passes the job's own provenance to reading and approving", () => {
+    expect(only("knowledgeForJob(")).toMatch(/^\(\{local,current:/);
+    expect(only("approveOwnKnowledgeWrite(")).toMatch(/^\(\{local,room:/);
+    const run = only("const executeAgentJob = useCallback(");
+    expect(count(run, "const local = isLocalLineage(lineage);")).toBe(1);
+    expect(count(source, "approveKnowledge(")).toBe(0);
   });
 });
 
@@ -140,6 +207,23 @@ describe("crew edits", () => {
       ]);
     },
   );
+
+  it("keeps a new or deleted room when a catalog arrives before the render", () => {
+    expectOrder(only("const persistCustomChannels = useCallback("), [
+      "customChannelsRef.current = next;",
+      "crewRef.current = nextCrew;",
+      "onUpdateCrew(nextCrew);",
+    ]);
+    // Built on the newest list, not on the one of the last render.
+    const lists = blocksAfter("persistCustomChannels(");
+    expect(lists).toEqual([
+      flat("([...custom, channel])"),
+      flat("(customChannelsRef.current.filter((c) => c.id !== id))"),
+    ]);
+    expect(only("const createRoom = useCallback(")).toContain(
+      flat("const custom = customChannelsRef.current;"),
+    );
+  });
 });
 
 describe("chat ids", () => {
@@ -160,6 +244,18 @@ describe("whisper wiring", () => {
     expect(effect).toContain(flat("return () => { off?.(); inbox.close();"));
     expect(effect).toMatch(/,\[desktop\]\)$/);
     expect(count(source, "createWhisperInbox(")).toBe(1);
+  });
+
+  it("publishes only whispers that arrived in this crew", () => {
+    expect(count(source, "if (job.public && channelId && mayPublish)")).toBe(1);
+    const at = (part: string) => source.indexOf(flat(part));
+    expect(at("if (image && !mayPublish)")).toBeGreaterThan(0);
+    expect(at("if (image && !mayPublish)")).toBeLessThan(
+      at("sendChatImage(dataUrl, name, { connection: sender }"),
+    );
+    // Whispers that were already waiting have an unknown origin.
+    expect(count(source, "jobs.forEach((job) => receive(job, false))")).toBe(1);
+    expect(count(source, "onWhisperJob?.((job) => receive(job, true))")).toBe(1);
   });
 
   it("starts nothing for a closed shell", () => {

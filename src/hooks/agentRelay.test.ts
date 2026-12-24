@@ -5,7 +5,9 @@ import {
   agentChatPeers,
   relayAgentChat,
   resolveAgentJobConnection,
+  LOCAL_LINEAGE,
   startAgentJob,
+  type AgentJobLineage,
   type AgentJobProvenance,
 } from "../lib/agentJobAuth";
 import {
@@ -17,6 +19,10 @@ import {
   type AgentShareSettings,
   type CrewAgentJob,
 } from "../lib/agentJobs";
+import {
+  REMOTE_FOLLOW_UPS_PER_REQUEST,
+  RemoteJobLimiter,
+} from "../lib/agentJobLimits";
 import { allowsAgentWriteTools } from "../lib/buildRoomAccess";
 import {
   mcpConnectionsForJob,
@@ -79,6 +85,9 @@ function rig(
   const sent: CrewAgentJob[] = [];
   const dispatchChannels: Array<string | undefined> = [];
   const notes: string[] = [];
+  const limiter = new RemoteJobLimiter();
+  const takeFollowUp = (lineage: AgentJobLineage) =>
+    lineage?.provenance === "local" || limiter.takeFollowUp(lineage?.rootId);
   const agentShare = opts.agentShare ?? SHARE_OFF;
   const auth = (local: boolean) => ({
     local,
@@ -88,8 +97,8 @@ function rig(
     connections,
   });
 
-  const execute = (job: CrewAgentJob, provenance: AgentJobProvenance) => {
-    const local = provenance === "local";
+  const execute = (job: CrewAgentJob, lineage: AgentJobLineage) => {
+    const local = lineage?.provenance === "local";
     const conn = resolveAgentJobConnection(job, auth(local));
     if (!conn) return;
     const name = agentDisplayName(conn);
@@ -108,7 +117,7 @@ function rig(
         relayAgentChat(
           {
             job,
-            provenance,
+            lineage,
             message,
             channelId: CHANNEL,
             fromAgent: { name, owner: SELF },
@@ -118,7 +127,7 @@ function rig(
       );
     }
     const next = nextJobAfterResult(job, "done");
-    if (next) execute(next, provenance);
+    if (next && takeFollowUp(lineage)) execute(next, lineage);
   };
 
   let captured: ReturnType<typeof useAgentChat> | undefined;
@@ -126,7 +135,8 @@ function rig(
     captured = useAgentChat({
       appendChat: () => undefined,
       refreshConnections: () => undefined,
-      dispatchAgentJob: (provenance, target, prompt, _step, _echo, owner, ctx) => {
+      takeFollowUp,
+      dispatchAgentJob: (lineage, target, prompt, _step, _echo, owner, ctx) => {
         dispatchChannels.push(ctx?.channelId);
         const job = buildCrewAgentJob({
           jobId: newAgentJobId(),
@@ -139,7 +149,7 @@ function rig(
           hops: ctx?.hops ?? 0,
         });
         if (!job) throw new Error("job invalid");
-        startAgentJob(job, provenance, {
+        startAgentJob(job, lineage, {
           broadcast: (j) => sent.push(j),
           receive: execute,
         });
@@ -172,7 +182,14 @@ function rig(
       ...extra,
     });
     if (!job) throw new Error("job invalid");
-    execute(job, provenance);
+    execute(
+      job,
+      provenance === "local"
+        ? LOCAL_LINEAGE
+        : provenance === "remote"
+          ? { provenance, rootId: limiter.openRoot() }
+          : provenance,
+    );
   };
   return { runs, sent, dispatchChannels, notes, hook, start, auth };
 }
@@ -271,6 +288,35 @@ describe("crew_chat relay provenance", () => {
     const r = rig([FRONT, HELPER], { says: { Front: "@helper hi" } });
     r.start("local");
     expect(r.dispatchChannels).toEqual([CHANNEL]);
+  });
+
+  it("spends one follow-up per relay and chain step of a remote request", () => {
+    // Two agents that keep answering each other, with chain steps on top.
+    const says = { Front: "@helper hi", Helper: "@front hi" };
+    const chain = [
+      { agent: "Front", prompt: "again" },
+      { agent: "Front", prompt: "again" },
+    ];
+    const remote = rig([FRONT, HELPER], { says });
+    remote.start("remote", { chain });
+    expect(remote.runs).toHaveLength(1 + REMOTE_FOLLOW_UPS_PER_REQUEST);
+    expect(remote.notes.join("\n")).toContain("follow-up limit");
+    const local = rig([FRONT, HELPER], { says });
+    local.start("local", { chain });
+    expect(local.runs.length).toBeGreaterThan(
+      1 + REMOTE_FOLLOW_UPS_PER_REQUEST,
+    );
+  });
+
+  it("cannot relay to itself or twice to one agent through an alias", () => {
+    const aliased = agent("Box", { shared: true, agentName: "Helper" });
+    const self = rig([aliased], { says: { Helper: "@box hi" } });
+    self.start("remote", { agent: "Helper" });
+    expect(self.runs).toHaveLength(1);
+    expect(self.notes[0]).toContain("Skipped self-mention");
+    const twice = rig([FRONT, aliased], { says: { Front: "@box @helper hi" } });
+    twice.start("remote");
+    expect(twice.runs.map((x) => x.agent)).toEqual(["Front", "Helper"]);
   });
 
   it("stops relaying at the hop limit", () => {

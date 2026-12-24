@@ -349,7 +349,7 @@ function setupRepos(base) {
   fs.mkdirSync(path.join(seed, ".crewcrows"), { recursive: true });
   fs.writeFileSync(
     path.join(seed, ".crewcrows", "KNOWLEDGE.md"),
-    "# Shared knowledge\n\n- Work on branch collab.\n- Coder owns greeting.js.\n- Reviewer owns greeting.test.mjs.\n- Coordinate with Crew chat mentions and git commits.\n",
+    NOTES,
   );
   git(seed, ["add", "-A"]);
   git(seed, ["commit", "-m", "Initial fixture"]);
@@ -371,6 +371,10 @@ function setupRepos(base) {
 /* ------------------------------------------------------------------ */
 /* App seed                                                           */
 /* ------------------------------------------------------------------ */
+
+/** Shared notes; both owners start with this text approved. */
+const NOTES =
+  "# Shared knowledge\n\n- Work on branch collab.\n- Coder owns greeting.js.\n- Reviewer owns greeting.test.mjs.\n- Coordinate with Crew chat mentions and git commits.\n";
 
 function makeSeed({ displayName, crew, connection, accessKey }) {
   const fixedTime = Date.UTC(2026, 0, 15, 18, 30);
@@ -397,6 +401,9 @@ function makeSeed({ displayName, crew, connection, accessKey }) {
     v: 1,
     answered: true,
     answeredAt: fixedTime,
+  });
+  seed["crew.knowledge.approvals.v1"] = JSON.stringify({
+    [accessKey]: { ".crewcrows/KNOWLEDGE.md": NOTES },
   });
   seed["crew.buildroom.access.v1"] = JSON.stringify({
     [accessKey]: { read: true, write: true, allowRemoteWrite: true },

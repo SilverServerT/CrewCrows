@@ -8,6 +8,7 @@ import type {
 import type { RoomProject } from "../config";
 import type { RoomCommandSuggestions } from "../lib/roomCatalog";
 import { shortBuildId } from "../lib/hotload";
+import { projectStatusSummary } from "../lib/projectBind";
 import { CodePanelStatus } from "./codepanel/CodePanelStatus";
 import { ProjectTab } from "./codepanel/ProjectTab";
 import { AgentsTab } from "./codepanel/AgentsTab";
@@ -364,6 +365,10 @@ export function CodePanel({
           agentRepoAccess={agentRepoAccess}
           onSetAgentRepoAccess={onSetAgentRepoAccess}
           hasSavedProject={hasSavedProject}
+          desktop={desktop}
+          crewId={crewId}
+          channelId={channelId}
+          repoVersion={projectStatus ? projectStatusSummary(projectStatus) : ""}
         />
       ) : null}
 

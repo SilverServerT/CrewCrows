@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { CrewDesktop } from "../../lib/desktop";
+import { KnowledgeReview } from "./KnowledgeReview";
 
 type AgentRepoAccess = {
   read: boolean;
@@ -18,6 +20,11 @@ type Props = {
   agentRepoAccess?: AgentRepoAccess;
   onSetAgentRepoAccess?: (next: AgentRepoAccess) => void;
   hasSavedProject: boolean;
+  desktop?: CrewDesktop | null;
+  crewId?: string;
+  channelId?: string;
+  /** Changes when the repo may have changed. */
+  repoVersion?: string;
 };
 
 export function AgentsTab({
@@ -27,6 +34,10 @@ export function AgentsTab({
   agentRepoAccess,
   onSetAgentRepoAccess,
   hasSavedProject,
+  desktop,
+  crewId,
+  channelId,
+  repoVersion,
 }: Props) {
   const [askAgentKey, setAskAgentKey] = useState("");
   const [askPrompt, setAskPrompt] = useState("");
@@ -158,6 +169,14 @@ export function AgentsTab({
             in this channel.
           </p>
         </form>
+      ) : null}
+      {desktop && crewId && channelId && agentRepoAccess?.read ? (
+        <KnowledgeReview
+          key={`${crewId}:${channelId}`}
+          desktop={desktop}
+          room={{ crewId, channelId }}
+          refreshKey={repoVersion ?? ""}
+        />
       ) : null}
       {onSetAgentRepoAccess ? (
         <>
