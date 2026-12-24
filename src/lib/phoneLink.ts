@@ -20,23 +20,47 @@ import { phoneLabel, videoQualityPreset } from "./vdo";
  */
 const LAYOUT_CSS =
   "@media(max-width:600px){" +
-  "#subControlButtons{padding-top:58vh!important;background:0!important}" +
+  "#subControlButtons{padding-top:58vh!important;background:0!important;border:0!important;box-shadow:none!important}" +
   "#chatModule{display:flex!important;visibility:visible;opacity:1;inset:auto 0 62px!important;min-width:100%;height:56vh}" +
   "#chatBody{flex:1}" +
   "#chatbutton,#closeChat{display:none!important}}";
 
 export type PhoneLook = { accent: string; theme: ResolvedTheme };
 
-/** Crew's colours, as few as possible: every rule makes the code larger. */
+const DARK_TEXT = "#16241f";
+const LIGHT_TEXT = "#e8f2ed";
+
+/** The text colour that reads best on `background` ("#rrggbb"), by WCAG contrast. */
+export function readableText(background: string): string {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const c = parseInt(hex.slice(at, at + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const contrast = (text: string) => {
+    const [low, high] = [luminance(text), luminance(background)].sort((a, b) => a - b);
+    return (high! + 0.05) / (low! + 0.05);
+  };
+  return contrast(DARK_TEXT) >= contrast(LIGHT_TEXT) ? DARK_TEXT : LIGHT_TEXT;
+}
+
+/**
+ * Crew's colours, as few as possible: every rule makes the code larger. `#main`
+ * is the page's body; it beats the grey VDO.Ninja uses on a phone in dark mode.
+ */
 function colourCss({ accent, theme }: PhoneLook): string {
   const preset = accentPreset(accent);
   const vars = backgroundVarsFor(preset, theme);
-  const text = theme === "dark" ? "#e8f2ed" : "#16241f";
+  const text = theme === "dark" ? LIGHT_TEXT : DARK_TEXT;
+  const own = theme === "dark" ? preset.strong : preset.light;
+  const chat = "#main #chatModule";
   return (
     `body{background:${vars["--bg-deep"]}!important}` +
-    `#chatModule{background:${vars["--bg-panel"]}!important}` +
-    `#chatModule *{background:0;color:${text}!important}` +
-    `#chatModule .outMessage,#chatModule button{background:${theme === "dark" ? preset.strong : preset.light}!important}`
+    `${chat}{background:${vars["--bg-panel"]}!important}` +
+    `${chat} *{background:0;color:${text}!important}` +
+    `${chat} :is(button,button *,.outMessage,.outMessage *){background:${own}!important;color:${readableText(own)}!important}`
   );
 }
 

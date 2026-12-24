@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPhoneLink, phoneQr } from "./phoneLink";
+import { buildPhoneLink, phoneQr, readableText } from "./phoneLink";
 import { buildStandaloneVdoLink } from "./vdo";
 
 const guestLink = buildStandaloneVdoLink({
@@ -101,6 +101,10 @@ describe("buildPhoneLink", () => {
     expect(css("green", "light")).not.toBe(css("green", "dark"));
   });
 
+  it("beats the grey VDO.Ninja uses on a phone in dark mode", () => {
+    expect(params.get("css")).toContain("#main #chatModule{background:");
+  });
+
   it("puts the chat below the pictures on a narrow page, also with the keyboard open", () => {
     const css = params.get("css") ?? "";
     expect(css).toMatch(/@media\(max-width:600px\)\{.*#chatModule\{.*\}\}$/);
@@ -108,6 +112,13 @@ describe("buildPhoneLink", () => {
     expect(css).not.toContain("orientation");
     // Without this VDO.Ninja puts a single picture behind the chat.
     expect(params.has("controlbarspace")).toBe(true);
+  });
+});
+
+describe("readableText", () => {
+  it("is dark on a light colour and light on a dark one", () => {
+    expect(readableText("#ecb461")).toBe("#16241f");
+    expect(readableText("#1c5641")).toBe("#e8f2ed");
   });
 });
 
