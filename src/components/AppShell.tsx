@@ -1735,15 +1735,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     onJob: (job, ack) => whisperInboxRef.current?.receive(job, ack),
   });
   // Consented screenshot sharing (desktop only): explicit composer
-  // click → Chromium getDisplayMedia picker (the reliable path on
-  // Linux; desktopCapturer enumeration proved flaky-to-hanging here,
-  // rig-verified) → grab one frame → bounded JPEG → chat-image pipe.
+  // click → source choice (electron/screenShare.cjs) → grab one frame → bounded JPEG → chat-image pipe.
   // Cancelling the picker is silent, not an error.
   const openScreenShare = useCallback(() => {
     if (!desktop) return;
     void (async () => {
       let stream: MediaStream;
       try {
+        await desktop.armScreenShare("still");
         stream = await navigator.mediaDevices.getDisplayMedia({
           video: true,
           audio: false,

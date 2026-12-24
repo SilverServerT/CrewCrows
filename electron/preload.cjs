@@ -16,6 +16,11 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   testHook: process.argv.includes("--crew-test-hook"),
   focusWindow: () => ipcRenderer.invoke("window:focus"),
   notify: (title, body) => ipcRenderer.invoke("notify", { title, body }),
+  /** The owner clicked a share button: let one request through. */
+  armScreenShare: (purpose) =>
+    ipcRenderer.invoke("screen:arm", purpose === "still" ? "still" : "share"),
+  disarmScreenShare: () => ipcRenderer.invoke("screen:disarm"),
+  onScreenShareResult: (handler) => on("screen:share-result", handler),
   setPinned: (pinned) => ipcRenderer.invoke("window:setPinned", Boolean(pinned)),
   isPinned: () => ipcRenderer.invoke("window:isPinned"),
   onPinnedChanged: (handler) => on("window:pinned-changed", handler),

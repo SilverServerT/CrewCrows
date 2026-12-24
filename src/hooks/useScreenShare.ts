@@ -71,6 +71,8 @@ export function useScreenShare({
     null,
   );
   const [screenSession, setScreenSession] = useState(0);
+  // The session whose source was chosen; choosing may take a while.
+  const [pickedSession, setPickedSession] = useState<number | null>(null);
   const presenceScreenStreamsRef = useRef(presenceScreenStreams);
   useEffect(() => {
     presenceScreenStreamsRef.current = presenceScreenStreams;
@@ -88,8 +90,27 @@ export function useScreenShare({
     screenPopoutUrlRef.current = null;
     if (desktop) {
       void desktop.closeScreenWindow().catch(() => {});
+      void desktop.disarmScreenShare().catch(() => {});
     }
   }, [desktop]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    return desktop.onScreenShareResult(({ purpose, status }) => {
+      if (purpose !== "share") return;
+      if (!screenSharingRef.current || screenModeRef.current !== "native") return;
+      if (status === "started") {
+        setPickedSession(screenSession);
+        return;
+      }
+      resetScreenShare();
+      setMediaNotice(
+        status === "cancelled"
+          ? "Screen share cancelled — no screen selected."
+          : "Screen share didn't start. Try again.",
+      );
+    });
+  }, [desktop, screenSession, resetScreenShare, setMediaNotice]);
 
   // Picker-cancel / no-track fallback: the hidden screen guest can join
   // the room in screenshare URL mode without ever producing a track
@@ -98,6 +119,9 @@ export function useScreenShare({
   // stop claiming we are sharing and tell the user.
   useEffect(() => {
     if (!screenSharing || !channel || channel.mode === "idle") return;
+    if (desktop && screenMode === "native" && pickedSession !== screenSession) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       if (!screenSharingRef.current) return;
       const ownLower = screenShareLabel(displayName).toLowerCase();
@@ -120,6 +144,8 @@ export function useScreenShare({
     screenSharing,
     screenMode,
     screenSession,
+    pickedSession,
+    desktop,
     channel,
     displayName,
     resetScreenShare,
@@ -145,11 +171,24 @@ export function useScreenShare({
     }
     screenSharingRef.current = true;
     screenModeRef.current = "native";
-    setScreenSharing(true);
-    setScreenMode("native");
-    setScreenObsDeviceId(null);
-    setScreenSession((n) => n + 1);
-  }, [channel, resetScreenShare, setMediaNotice]);
+    const open = () => {
+      // Clicked again while arming: the owner took it back.
+      if (!screenSharingRef.current || screenModeRef.current !== "native") return;
+      setScreenSharing(true);
+      setScreenMode("native");
+      setScreenObsDeviceId(null);
+      setScreenSession((n) => n + 1);
+    };
+    if (!desktop) {
+      open();
+      return;
+    }
+    // The hidden guest asks as soon as it loads, so arm first.
+    void desktop.armScreenShare("share").then(open, () => {
+      resetScreenShare();
+      setMediaNotice("Screen share didn't start. Try again.");
+    });
+  }, [channel, desktop, resetScreenShare, setMediaNotice]);
 
   // Active screen share (own or remote) → label + stream ID for the
   // compact chat preview and the dedicated pop-out feed window.

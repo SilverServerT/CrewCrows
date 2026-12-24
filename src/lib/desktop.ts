@@ -23,6 +23,11 @@ export type PictureLinkResult =
   | { ok: true; mime: string; bytes: Uint8Array<ArrayBuffer> }
   | { ok: false; error: string };
 
+export type ScreenShareResult = {
+  purpose: "share" | "still";
+  status: "started" | "cancelled" | "failed" | "timeout";
+};
+
 export type CrewDesktop = {
   claudeCodeFolder: (connectionId: string) => Promise<ClaudeCodeFolderResult>;
   /** Native folder dialog. */
@@ -47,6 +52,13 @@ export type CrewDesktop = {
   focusWindow: () => Promise<void>;
   /** Show a native desktop notification (click focuses the window). */
   notify: (title: string, body?: string) => Promise<void>;
+  /** After the owner's click: let one screen request through. */
+  armScreenShare: (purpose: "share" | "still") => Promise<boolean>;
+  /** Withdraw that click. */
+  disarmScreenShare: () => Promise<void>;
+  onScreenShareResult: (
+    handler: (result: ScreenShareResult) => void,
+  ) => () => void;
   /** Toggle/enforce always-on-top for the main window. Resolves to the new state. */
   setPinned: (pinned: boolean) => Promise<boolean>;
   isPinned: () => Promise<boolean>;

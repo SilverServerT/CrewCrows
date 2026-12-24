@@ -1,13 +1,14 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
 const imagePush = require("./imagePush.cjs");
 const verifyPackages = require("./verifyPackages.cjs");
 const { createUpdateCheck } = require("./updateCheck.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
+const { createScreenShare, systemPicksSource } = require("./screenShare.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
 const { createClaudeCode } = require("./claudeCode.cjs");
@@ -267,6 +268,9 @@ function installDownloadHandler() {
 
 function installPermissionHandlers() {
   const ses = session.defaultSession;
+  ses.setDisplayMediaRequestHandler((request, callback) => {
+    void screenShare.handle(request, callback);
+  });
   const allowed = new Set(["media", "display-capture"]);
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
     if (permission === "notifications") {
@@ -293,6 +297,39 @@ let mainWindow = null;
 const pickDirectory = createDirectoryPicker({
   dialog,
   parentWindow: () => mainWindow,
+});
+// Which page may use the owner's click: the hidden VDO guest for a live
+// share, Crew's own page for a still.
+function isShareFrame(request, purpose) {
+  const frame = request.frame;
+  if (!frame || !mainWindow || mainWindow.isDestroyed()) return false;
+  const main = mainWindow.webContents.mainFrame;
+  if (purpose === "still") return frame === main;
+  return (
+    frame !== main && frame.top === main && isVdoOriginUrl(request.securityOrigin)
+  );
+}
+
+async function chooseShareSource(sources) {
+  const names = sources.map((s) => String(s.name || "Window").slice(0, 60));
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: "question",
+    title: "Share window",
+    message: "What do you want to share?",
+    buttons: [...names, "Cancel"],
+    cancelId: names.length,
+    defaultId: names.length,
+    noLink: false,
+  });
+  return sources[response] ?? null;
+}
+
+const screenShare = createScreenShare({
+  getSources: (opts) => desktopCapturer.getSources(opts),
+  chooseSource: chooseShareSource,
+  systemPicks: systemPicksSource({ platform: process.platform, env: process.env }),
+  isAllowedFrame: isShareFrame,
+  onResult: (result) => sendToWindow(mainWindow, "screen:share-result", result),
 });
 let stageWindow = null;
 let whisperIntake = null;
@@ -2163,6 +2200,11 @@ function registerIpc() {
     }
   });
   ipcHandle("window:isPinned", () => mainPinned);
+  ipcHandle("screen:arm", (_event, purpose) => {
+    if (purpose !== "share" && purpose !== "still") return false;
+    return screenShare.arm(purpose);
+  });
+  ipcHandle("screen:disarm", () => screenShare.disarm());
   ipcHandle("window:setPinned", (_event, pinned) => setMainPinned(pinned));
 
   ipcHandle("stage:isPinned", (event) => {
