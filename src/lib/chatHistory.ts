@@ -58,6 +58,8 @@ export type ChatEntry = {
   cut?: boolean;
   /** True for system lines (e.g. join notices); omitted otherwise. */
   system?: boolean;
+  /** A command for one's own agent, or its answer: never leaves this device. */
+  private?: boolean;
 };
 
 export const CHAT_HISTORY_KEY = "crew.chatHistory.v1";
@@ -184,6 +186,7 @@ function parseEntry(value: unknown): ChatEntry | null {
   }
   if (!isValidChatUid(e.uid)) delete out.uid;
   if (e.system !== true) delete out.system;
+  if (e.private !== true) delete out.private;
   return out;
 }
 
@@ -195,6 +198,7 @@ function sanitizeEntry(entry: ChatEntry): ChatEntry | null {
   }
   if (!isValidChatUid(out.uid)) delete out.uid;
   if (out.system !== true) delete out.system;
+  if (out.private !== true) delete out.private;
   return out;
 }
 

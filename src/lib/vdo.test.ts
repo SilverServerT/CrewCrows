@@ -834,7 +834,7 @@ describe("VdoPeerTracker", () => {
       UUID: "u-1",
     });
     expect(seen).toEqual([
-      { text: "via pipe", from: "Peer2", time: expect.any(Number) },
+      { text: "via pipe", from: "Peer2", time: expect.any(Number), sender: "u-1" },
     ]);
   });
 
@@ -869,6 +869,7 @@ describe("VdoPeerTracker", () => {
     expect(seen[0]).toEqual({
       text: "with uid",
       from: "Peer2",
+      sender: "u-1",
       time: expect.any(Number),
       uid: "c-abc_123:xyz.9",
     });
@@ -904,6 +905,7 @@ describe("VdoPeerTracker", () => {
     expect(seen[0]).toEqual({
       text: "@reviewer please pull",
       from: "Alice",
+      sender: "u-agent-1",
       time: expect.any(Number),
       uid: "c-agent-1",
       agent: { name: "Coder", handle: "coder", model: "qwen3.5:9b" },
@@ -928,6 +930,7 @@ describe("VdoPeerTracker", () => {
       {
         text: "",
         from: "Peer2",
+        sender: "u-1",
         time: expect.any(Number),
         image: "data:image/jpeg;base64,AAAA",
         imageName: "pic.jpg",
@@ -978,14 +981,18 @@ describe("VdoPeerTracker", () => {
   });
 
   it("parses crewTyping pipe messages", () => {
-    const seen: string[] = [];
-    const tracker = new VdoPeerTracker({ onTyping: (f) => seen.push(f) });
+    const seen: unknown[] = [];
+    const tracker = new VdoPeerTracker({ onTyping: (t) => seen.push(t) });
     tracker.handle({
-      dataReceived: { crewTyping: { from: "Peer2" } },
+      dataReceived: { crewTyping: { from: "Peer2", channelId: "general" } },
       UUID: "u-9",
     });
+    tracker.handle({ dataReceived: { crewTyping: { from: "Old", channelId: 7 } } });
     tracker.handle({ dataReceived: { crewTyping: {} } });
-    expect(seen).toEqual(["Peer2"]);
+    expect(seen).toEqual([
+      { from: "Peer2", channelId: "general", sender: "u-9" },
+      { from: "Old" },
+    ]);
   });
 
   it("parses crewLivePresence pipe messages and drops invalid ones", () => {

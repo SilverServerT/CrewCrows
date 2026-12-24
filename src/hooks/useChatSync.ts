@@ -39,6 +39,7 @@ export function useChatSync({
   connected,
   channel,
   peers,
+  sendToRoom,
   bridgeRef,
   channelIdRef,
   crewRef,
@@ -52,6 +53,8 @@ export function useChatSync({
   channel: Channel | null;
   /** People shown in this channel. */
   peers: VdoPeer[];
+  /** Send to the people in this channel; returns how many. */
+  sendToRoom: (data: Record<string, unknown>) => number;
   bridgeRef: RefObject<VdoBridge | null>;
   channelIdRef: RefObject<string | null>;
   crewRef: RefObject<Crew>;
@@ -74,8 +77,7 @@ export function useChatSync({
   const requestChatSync = useCallback(
     (channelId: string, opts?: { coalesce?: boolean }) => {
       if (!channelId || channelIdRef.current !== channelId) return;
-      const bridge = bridgeRef.current;
-      if (!bridge) return;
+      if (!bridgeRef.current) return;
       const now = Date.now();
       const pending = chatSyncPendingRef.current;
       dropExpired(pending, now, CHAT_SYNC_PENDING_TTL_MS, (info) => info.ts);
@@ -102,16 +104,17 @@ export function useChatSync({
       });
       dropOldest(pending, CHAT_SYNC_PENDING_MAX);
       try {
-        bridge.send({ sendData: { crewChatSync: req } });
+        // Nobody here yet: the next one to appear triggers a new request.
+        if (sendToRoom({ crewChatSync: req }) === 0) pending.delete(req.requestId);
       } catch {
         // Transport not ready yet; next join/peer appearance retries.
       }
     },
-    [bridgeRef, channelIdRef, crewRef, sessionRef],
+    [bridgeRef, channelIdRef, crewRef, sendToRoom, sessionRef],
   );
 
   const receiveChatSync = useCallback(
-    (sync: CrewChatSync) => {
+    (sync: CrewChatSync, sender: string | null) => {
       const selfName = sessionRef.current.displayName;
       if (!sync || sync.from === selfName) return;
       const crewId = crewRef.current.id;
@@ -138,7 +141,11 @@ export function useChatSync({
         });
         if (!reply) return;
         try {
-          bridgeRef.current?.send({ sendData: { crewChatSync: reply } });
+          // Only to the one who asked.
+          bridgeRef.current?.send({
+            sendData: { crewChatSync: reply },
+            ...(sender ? { UUID: sender } : {}),
+          });
         } catch {
           // Best-effort catch-up.
         }

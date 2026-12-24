@@ -70,6 +70,9 @@ Scenarios:
                           chat delivery from A to B
   sync-chat-catchup       Peer A sends messages in General before Peer B joins;
                           B catches up missed text (stable uids, no duplicates)
+  sync-chat-rooms         Two rooms at once: chat, typing and join notices stay in
+                          their own room, a later joiner catches up only that
+                          room and never a private command
   sync-agent-rename       Peer A shares a named agent, renames its connection
                           agentName, and Peer B replaces the old name with the
                           same single shared agent (stable connection id)
@@ -1821,6 +1824,141 @@ const SCENARIOS = [
           uidMatch,
           "Caught-up messages preserve Peer A's stable uids",
           uidDetail,
+        ),
+      );
+    },
+  },
+  {
+    id: "sync-chat-rooms",
+    title:
+      "Peer A in General and Peer B in Hangout see nothing of each other's chat; B later catches up General without A's private command",
+    async run(ctx) {
+      const suffix = randomSuffix();
+      await pairFresh(ctx, { layoutA: "stack" });
+      await ctx.cdpA.eval(`(() => {
+        localStorage.setItem("crew.connections.v1", JSON.stringify([{
+          id: "conn-qa-rooms", name: "Roomsbot", kind: "llm",
+          url: "http://127.0.0.1:9/", templateId: "ollama", model: "qwen3:8b", enabled: true,
+        }]));
+        window.dispatchEvent(new Event("crew-connections-changed"));
+      })()`);
+      const say = async (cdp, text) => {
+        await fillInput(cdp, '.chat__form textarea[aria-label="Chat message"]', text);
+        await waitFor(cdp, `document.querySelector(".chat__send")?.disabled === false`, 3000);
+        await clickElement(cdp, ".chat__send");
+        return waitFor(
+          cdp,
+          `[...document.querySelectorAll(".chat__msg")].some((el) => el.textContent.includes(${JSON.stringify(text)}))`,
+          4000,
+        );
+      };
+      const chat = async (cdp) =>
+        JSON.parse(
+          await cdp.eval(`JSON.stringify({
+            shown: document.querySelector(".chat")?.innerText || "",
+            stored: JSON.parse(localStorage.getItem("crew.chatHistory.v1") || "{}"),
+          })`),
+        );
+      const count = (state, text) => ({
+        shown: state.shown.split(text).length - 1,
+        rooms: Object.entries(state.stored).flatMap(([key, list]) =>
+          list.filter((e) => e.text.includes(text)).map(() => key.split(":").pop()),
+        ),
+      });
+      const others = (cdp) =>
+        cdp.eval(`document.querySelectorAll(".sidebar .member:not(.member--agent)").length`);
+
+      const moved = await joinChannelByName(ctx.cdpB, "Hangout");
+      await waitConnectedPeer(ctx, ctx.cdpB, ctx.appB, "B", "Hangout", 25000);
+      // Presence reports the rooms every few seconds.
+      const apart = await waitFor(
+        ctx.cdpA,
+        `document.querySelectorAll(".sidebar .member:not(.member--agent)").length === 1`,
+        25000,
+      );
+      ctx.check(
+        assert(moved && apart, "Both people are in their own room", {
+          a: await others(ctx.cdpA),
+          b: await others(ctx.cdpB),
+        }),
+      );
+
+      const inGeneral = `General only ${suffix}`;
+      const inHangout = `Hangout only ${suffix}`;
+      const command = "@roomsbot help";
+      const typed = [
+        await say(ctx.cdpA, inGeneral),
+        await say(ctx.cdpB, inHangout),
+        await say(ctx.cdpA, command),
+      ];
+      // While both type, neither may see the other's typing line.
+      let sawTyping = false;
+      for (let i = 0; i < 4; i += 1) {
+        for (const cdp of [ctx.cdpA, ctx.cdpB]) {
+          await fillInput(cdp, '.chat__form textarea[aria-label="Chat message"]', `draft ${i}`);
+        }
+        await sleep(1000);
+        for (const cdp of [ctx.cdpA, ctx.cdpB]) {
+          sawTyping ||= await cdp.eval(`/is typing|are typing/i.test(document.querySelector(".chat")?.innerText || "")`);
+        }
+      }
+      let a = await chat(ctx.cdpA);
+      let b = await chat(ctx.cdpB);
+      ctx.check(
+        assert(
+          typed.every(Boolean) &&
+            count(a, inHangout).rooms.length === 0 && count(a, inHangout).shown === 0 &&
+            count(b, inGeneral).rooms.length === 0 && count(b, inGeneral).shown === 0,
+          "No message crosses to the other room",
+          { typed, a: count(a, inHangout), b: count(b, inGeneral) },
+        ),
+      );
+      ctx.check(assert(!sawTyping, "Typing doesn't show in the other room"));
+      ctx.check(
+        assert(!/joined Hangout/.test(b.shown), "Hangout announces nobody from General", b.shown.slice(-300)),
+      );
+
+      const back = await joinChannelByName(ctx.cdpB, "General");
+      await waitConnectedPair(ctx, { timeoutMs: 25000, channelName: "General" });
+      const caughtUp = await waitFor(
+        ctx.cdpB,
+        `(document.querySelector(".chat")?.innerText || "").includes(${JSON.stringify(inGeneral)})`,
+        25000,
+      );
+      const live = `Together ${suffix}`;
+      await say(ctx.cdpA, live);
+      const liveSeen = await waitFor(
+        ctx.cdpB,
+        `(document.querySelector(".chat")?.innerText || "").includes(${JSON.stringify(live)})`,
+        8000,
+      );
+      await sleep(1500);
+      a = await chat(ctx.cdpA);
+      b = await chat(ctx.cdpB);
+      const missed = count(b, inGeneral);
+      const together = count(b, live);
+      ctx.check(
+        assert(
+          back && caughtUp && liveSeen &&
+            missed.shown === 1 && missed.rooms.join() === "general" &&
+            together.shown === 1 && together.rooms.join() === "general",
+          "Back in General, B has the missed and the new message exactly once",
+          { back, caughtUp, liveSeen, missed, together },
+        ),
+      );
+      ctx.check(
+        assert(
+          count(a, inHangout).rooms.length === 0 && count(b, inHangout).rooms.join() === "hangout",
+          "Hangout's message stays in Hangout's history",
+          { a: count(a, inHangout), b: count(b, inHangout) },
+        ),
+      );
+      ctx.check(
+        assert(
+          count(a, command).rooms.length === 1 &&
+            !/roomsbot/i.test(b.shown) && !/roomsbot/i.test(JSON.stringify(b.stored)),
+          "A's private command and its answer stay on A's device",
+          { a: count(a, command) },
         ),
       );
     },

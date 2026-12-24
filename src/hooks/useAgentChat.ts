@@ -171,6 +171,7 @@ export function useAgentChat({
           },
           self: false,
           time: Date.now(),
+          private: true,
         },
         channelId,
       );
@@ -511,8 +512,9 @@ export function useAgentChat({
 
   // Pending picker TTL interception + local model-admin commands.
   // Returns true when consumed locally (caller must not broadcast).
+  /** `record` stores the line first, so that it comes before its answer. */
   const handleLocalModelChat = useCallback(
-    (channelId: string, trimmed: string): boolean => {
+    (channelId: string, trimmed: string, record: () => void): boolean => {
       // Pending in-chat model picker: valid numeric/x replies are local-only.
       const pendingPicker = modelPickerRef.current;
       if (pendingPicker) {
@@ -526,6 +528,7 @@ export function useAgentChat({
           trimmed,
         );
         if (decision.action === "consume") {
+          record();
           void handleModelPickerReply(pendingPicker, decision.reply);
           return true;
         }
@@ -534,6 +537,7 @@ export function useAgentChat({
       // Local model-admin command in chat: handled locally (not broadcast).
       const modelCommand = parseModelChatCommand(trimmed, loadConnections());
       if (modelCommand) {
+        record();
         void runModelChatCommand(modelCommand);
         return true;
       }

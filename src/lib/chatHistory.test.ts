@@ -152,6 +152,7 @@ describe("uid and system schema fields", () => {
         entry(1, "legacy"),
         entry(2, "tagged", { uid: "u-1:abc.def_2" }),
         entry(3, "Bella joined General", { system: true }),
+        entry(4, "@ollama models", { private: true }),
       ],
       s,
     );
@@ -161,7 +162,8 @@ describe("uid and system schema fields", () => {
     expect(loaded[0]?.system).toBeUndefined();
     expect(loaded[1]?.uid).toBe("u-1:abc.def_2");
     expect(loaded[2]?.system).toBe(true);
-    expect(loaded.map((e) => e.id)).toEqual([1, 2, 3]);
+    expect(loaded[3]?.private).toBe(true);
+    expect(loaded.map((e) => e.id)).toEqual([1, 2, 3, 4]);
   });
 
   it("drops invalid uid/system values without discarding the entry", () => {

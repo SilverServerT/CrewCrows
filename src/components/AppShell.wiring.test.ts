@@ -361,6 +361,7 @@ describe("chat callbacks", () => {
   // The bridge effect depends on these: a new identity on an ordinary render
   // would tear down and rebuild the call.
   const stable = [
+    "sendToRoom",
     "bridgeRef",
     "bumpUnread",
     "channelIdRef",
@@ -388,6 +389,24 @@ describe("chat callbacks", () => {
     expect(deps).toBeDefined();
     const names = (deps ?? "").split(",").map((d) => d.trim()).filter(Boolean);
     expect(names.filter((d) => !stable.includes(d))).toEqual([]);
+  });
+});
+
+describe("chat stays in its room", () => {
+  const shell = flat(raw);
+  it("sends chat, pictures and typing to the people in the room", () => {
+    expect(shell).toContain("constsendToRoom=useCallback((data:Record<string,unknown>):number=>{consttargets=visibleHumanPeersRef.current;");
+    for (const kind of ["crewChat", "crewChatImage", "crewTyping"]) {
+      expect(shell).toContain(`sendToRoom({${kind}:{`);
+      expect(shell).not.toContain(`sendData:{${kind}:`);
+    }
+  });
+  it("checks the room before showing or storing anything", () => {
+    expect(shell).toContain("onChat:(msg:VdoChatMessage)=>{if(!isFromThisRoom(msg))return;");
+    expect(shell).toContain("if(!isFromThisRoom(typing))return;");
+  });
+  it("records a command for one's own agent as private", () => {
+    expect(shell).toContain("if(handleLocalModelChat(channel.id,trimmed,()=>record(true)))return;record(false);");
   });
 });
 

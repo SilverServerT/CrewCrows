@@ -322,7 +322,7 @@ export function selectChatSyncEntries(
   const wire: CrewChatSyncEntry[] = [];
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
-    if (entry.system === true) continue;
+    if (entry.system === true || entry.private === true) continue;
     if (entry.image !== undefined) continue;
     if (entry.hotBuild !== undefined) continue;
     if (typeof entry.text !== "string" || !entry.text.trim()) continue;

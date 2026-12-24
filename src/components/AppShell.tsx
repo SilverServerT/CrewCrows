@@ -1,3 +1,4 @@
+import { belongsInRoom, isPeerInRoom, type IncomingSource } from "../lib/channelScope";
 import { agentWork } from "../lib/agentWork";
 import { parseImageMention, startImageMention } from "../lib/imageMention";
 import { agentHandleFor } from "../lib/agentHandles";
@@ -108,7 +109,6 @@ import {
   buildVdoUrl,
   isAgentGuest,
   isScreenShareLabel,
-  screenGroupFor,
   loadLayoutPreset,
   saveLayoutPreset,
   loadVideoQuality,
@@ -470,17 +470,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ) {
       return humans;
     }
-    return humans.filter((p) => {
-      const screenGroup = screenGroupFor(channel.id);
-      const inGroup = (groups: string[]) =>
-        groups.includes(channel.id) ||
-        (isScreenShareLabel(p.label) && groups.includes(screenGroup));
-      const byId = p.streamID ? byStream[p.streamID] : undefined;
-      if (byId) return inGroup(byId);
-      const byName = p.label ? byLabel[p.label.toLowerCase()] : undefined;
-      if (byName) return inGroup(byName);
-      return true;
-    });
+    return humans.filter(
+      (p) => isPeerInRoom(p, presenceGroups, channel.id) !== false,
+    );
   }, [peers, presenceGroups, channel]);
   // People lists exclude dedicated screen-share guests; tiles still use
   // visiblePeers so the screen stream renders as a tile for everyone.
@@ -492,6 +484,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     visibleHumanPeersRef.current = visibleHumanPeers;
   }, [visibleHumanPeers]);
+  // Chat goes to the people in this room only: without a target VDO sends it
+  // to every room of the crew.
+  const sendToRoom = useCallback((data: Record<string, unknown>): number => {
+    const targets = visibleHumanPeersRef.current;
+    for (const { uuid } of targets) {
+      bridgeRef.current?.send({ sendData: data, UUID: uuid });
+    }
+    return targets.length;
+  }, []);
+  // Everyone in the crew, to drop chat that still arrives from another room.
+  const roomLookupRef = useRef({ peers, groups: presenceGroups });
+  useEffect(() => {
+    roomLookupRef.current = { peers, groups: presenceGroups };
+  }, [peers, presenceGroups]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
@@ -1145,6 +1151,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     connected,
     channel,
     peers: visibleHumanPeers,
+    sendToRoom,
     bridgeRef,
     channelIdRef,
     crewRef,
@@ -1391,15 +1398,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       ];
       const stillInChannel = channelIdRef.current === channelId;
       if (stillInChannel) {
-        bridgeRef.current?.send({
-          sendData: {
-            crewChatImage: {
-              dataUrl,
-              from,
-              name,
-              ...(caption ? { text: caption } : {}),
-              ...(hasMeta ? { aiImage: meta } : {}),
-            },
+        sendToRoom({
+          crewChatImage: {
+            dataUrl,
+            from,
+            name,
+            channelId,
+            ...(caption ? { text: caption } : {}),
+            ...(hasMeta ? { aiImage: meta } : {}),
           },
         });
       } else {
@@ -1425,7 +1431,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
       });
     },
-    [appendChat, replaceChatImage, channel],
+    [appendChat, replaceChatImage, channel, sendToRoom],
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
@@ -1458,20 +1464,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const from = sessionRef.current.displayName;
       const uid = newChatUid();
       const sentAt = Date.now();
-      appendChat(
-        {
-          text: trimmed,
-          from,
-          self: true,
-          time: sentAt,
-          uid,
-        },
-        channel.id,
-      );
-      lastSentChatRef.current = { text: trimmed, ts: sentAt };
+      const record = (isPrivate: boolean) =>
+        appendChat(
+          {
+            text: trimmed,
+            from,
+            self: true,
+            time: sentAt,
+            uid,
+            ...(isPrivate ? { private: true } : {}),
+          },
+          channel.id,
+        );
       // Pending in-chat model picker + local model-admin commands are
-      // handled locally (not broadcast).
-      if (handleLocalModelChat(channel.id, trimmed)) return;
+      // handled locally: never sent, also not later to someone catching up.
+      if (handleLocalModelChat(channel.id, trimmed, () => record(true))) return;
+      record(false);
+      lastSentChatRef.current = { text: trimmed, ts: sentAt };
       // A picture bot is asked for here and nowhere else: the owner typed it.
       const picture = desktop
         ? parseImageMention(
@@ -1481,14 +1490,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             sharedAgentsRef.current.flatMap((a) => [a.agent, a.handle]),
           )
         : null;
-      // crewChat pipe carries the stable uid to CrewCrows peers; the legacy
-      // {action:"sendChat", value} still delivers to VDO-native/standalone
-      // guests (the receiver dedupes the native echo against the pipe copy).
+      // crewChat pipe carries the stable uid to CrewCrows peers. Browser
+      // guests only get {action:"sendChat"}, which reaches every room, so it
+      // goes out only while someone here may need it (the receiver dedupes it
+      // against the pipe copy).
       try {
-        bridgeRef.current?.send({
-          sendData: { crewChat: { text: trimmed, from, uid } },
-        });
-        bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+        sendToRoom({ crewChat: { text: trimmed, from, uid, channelId: channel.id } });
+        if (
+          visibleHumanPeersRef.current.some(
+            (p) => versionTracker.statusOf(p.uuid).kind !== "known",
+          )
+        ) {
+          bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+        }
       } catch {
         // Transport not ready; local history still has the message.
       }
@@ -1541,6 +1555,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       sharedAgentsRef,
       refreshConnections,
       askPicture,
+      sendToRoom,
+      versionTracker,
     ],
   );
 
@@ -1837,10 +1853,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const now = Date.now();
     if (now - lastTypingSentRef.current < 2500) return;
     lastTypingSentRef.current = now;
-    bridgeRef.current?.send({
-      sendData: { crewTyping: { from: sessionRef.current.displayName } },
+    sendToRoom({
+      crewTyping: {
+        from: sessionRef.current.displayName,
+        channelId: channelIdRef.current,
+      },
     });
-  }, []);
+  }, [sendToRoom]);
 
   const notify = useCallback(
     (title: string, body?: string) => {
@@ -2296,7 +2315,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
     const result = observeJoinPeers(joinAnnouncementRef.current, {
       channelId: channel.id,
-      peers: visibleHumanPeers,
+      // Only people confirmed in this room: someone presence hasn't placed
+      // yet may just have joined another one.
+      peers: visibleHumanPeers.filter(
+        (p) => isPeerInRoom(p, presenceGroups, channel.id) === true,
+      ),
       selfName: session.displayName,
       now: Date.now(),
     });
@@ -2399,6 +2422,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       micGuardRef.current?.pageJoined();
       bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
     };
+    const isFromThisRoom = (source: IncomingSource) =>
+      belongsInRoom(
+        source,
+        roomLookupRef.current.peers,
+        roomLookupRef.current.groups,
+        channel.id,
+      );
     const handlers = {
       onCameraStream: cameraStack ? setCameraStreamId : undefined,
       onMicGuardReady: (load: unknown) => micGuardRef.current?.confirm(load),
@@ -2470,6 +2500,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         setLevels((prev) => mergeLevels(prev, next));
       },
       onChat: (msg: VdoChatMessage) => {
+        if (!isFromThisRoom(msg)) return;
         const selfName = sessionRef.current.displayName;
         const now = Date.now();
         const last = lastSentChatRef.current;
@@ -2745,8 +2776,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           }
         }
       },
-      onTyping: (from: string) => {
+      onTyping: (typing: { from: string; channelId?: string; sender?: string }) => {
+        const { from } = typing;
         if (from === sessionRef.current.displayName) return;
+        if (!isFromThisRoom(typing)) return;
         setTypingUsers((prev) => ({ ...prev, [from]: Date.now() + 3000 }));
       },
       onLivePresence: (presence: CrewLivePresence) => {
@@ -2791,8 +2824,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       onCrewRooms: (catalog: CrewRoomCatalog) => {
         receiveRoomCatalog(catalog);
       },
-      onChatSync: (sync: CrewChatSync) => {
-        receiveChatSync(sync);
+      onChatSync: (sync: CrewChatSync, sender: string | null) => {
+        receiveChatSync(sync, sender);
       },
       onHotViewing: (viewing: CrewHotViewing) => {
         receiveHotViewing(viewing);

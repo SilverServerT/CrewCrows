@@ -335,6 +335,7 @@ describe("selectChatSyncEntries", () => {
       entry(1, "", { uid: "u-empty" }),
       entry(2, "   "),
       entry(3, "system line", { system: true }),
+      entry(8, "@ollama models", { private: true }),
       entry(4, "", { image: "data:image/jpeg;base64,AAAA", imageName: "x.jpg" }),
       entry(5, "", { image: `crew-image://local/${"a".repeat(64)}.png` }),
       entry(6, "build", {

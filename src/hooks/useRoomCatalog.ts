@@ -116,9 +116,8 @@ export function useRoomCatalog({
       lastRoomCatalogSigRef.current = roomsCatalogSig;
       sendRoomCatalog();
     }
-    // VDO sendData only reaches peers in the active channel group, so
-    // re-announce periodically while connected: late joiners or peers
-    // switching into this channel get the current rooms/configs without
+    // Reaches every room of the crew. Re-announce periodically while
+    // connected, so late joiners get the current rooms/configs without
     // needing a change event.
     const interval = window.setInterval(() => sendRoomCatalog(), 10_000);
     return () => window.clearInterval(interval);
