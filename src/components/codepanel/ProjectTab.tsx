@@ -6,6 +6,13 @@ import { encodeCrewInvite, loadCrews } from "../../lib/crews";
 import { validateRoomProjectDraft } from "../../lib/roomProject";
 import { externalRepoLink, repoHostInfo } from "../../lib/repoHost";
 import { suggestBranchForTopic } from "../../lib/projectBind";
+import {
+  loadProjectJoinSkip,
+  saveProjectJoinSkip,
+} from "../../lib/projectJoinSkip";
+import type { NewProjectState } from "../../hooks/useNewProject";
+import { NewProjectModal } from "../NewProjectModal";
+import { LocalRepoRow } from "./LocalRepoRow";
 
 type Props = {
   crewId?: string;
@@ -25,6 +32,7 @@ type Props = {
   desktop?: CrewDesktop | null;
   projectStatus?: ProjectStatus | null;
   onPickRepo?: () => void;
+  newProject?: NewProjectState;
   onRefreshRepo?: () => void;
   onUnbindRepo?: () => void;
   onSyncRepo?: () => void;
@@ -66,51 +74,6 @@ function draftFromProject(project?: RoomProject) {
   };
 }
 
-const PROJECT_JOIN_SKIP_KEY = "crew.projectJoinSkip.v1";
-const PROJECT_JOIN_SKIP_MAX_KEYS = 200;
-
-function loadProjectJoinSkip(): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem(PROJECT_JOIN_SKIP_KEY);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {};
-    }
-    const out: Record<string, boolean> = {};
-    let count = 0;
-    for (const [key, value] of Object.entries(
-      parsed as Record<string, unknown>,
-    )) {
-      if (count >= PROJECT_JOIN_SKIP_MAX_KEYS) break;
-      if (
-        !key ||
-        key.length > 300 ||
-        key === "__proto__" ||
-        key === "constructor" ||
-        key === "prototype"
-      ) {
-        continue;
-      }
-      if (value === true) {
-        out[key] = true;
-        count += 1;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function saveProjectJoinSkip(map: Record<string, boolean>): void {
-  try {
-    localStorage.setItem(PROJECT_JOIN_SKIP_KEY, JSON.stringify(map));
-  } catch {
-    // Persistence is best-effort.
-  }
-}
-
 export function ProjectTab({
   crewId,
   channelId,
@@ -123,6 +86,7 @@ export function ProjectTab({
   desktop,
   projectStatus,
   onPickRepo,
+  newProject,
   onRefreshRepo,
   onUnbindRepo,
   onSyncRepo,
@@ -159,7 +123,6 @@ export function ProjectTab({
   const [cloneError, setCloneError] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
   const inviteTimerRef = useRef<number | null>(null);
-  const [confirmSync, setConfirmSync] = useState(false);
   const [showBranches, setShowBranches] = useState(false);
 
   useEffect(
@@ -498,108 +461,33 @@ export function ProjectTab({
       aria-labelledby="codepanel-tab-project"
     >
       {onPickRepo ? (
-        <div className="codepanel__repo">
-          {projectStatus ? (
-            <>
-              <span className="codepanel__repo-status">
-                Local repo: {projectStatus.name} · {projectStatus.branch}
-                {projectStatus.head ? ` · ${projectStatus.head}` : ""}
-              </span>
-              {onRefreshRepo ? (
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  onClick={onRefreshRepo}
-                >
-                  Refresh
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={onPickRepo}
-              >
-                Change…
-              </button>
-              {onUnbindRepo ? (
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  onClick={onUnbindRepo}
-                >
-                  Unbind
-                </button>
-              ) : null}
-              {onLoadBranches ? (
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  aria-expanded={showBranches}
-                  onClick={() => {
-                    const next = !showBranches;
-                    setShowBranches(next);
-                    if (next && projectBranches === null) onLoadBranches();
-                  }}
-                >
-                  Branches…
-                </button>
-              ) : null}
-              {onSyncRepo &&
-              projectStatus.behind !== null &&
-              projectStatus.behind > 0 ? (
-                confirmSync ? (
-                  <>
-                    <span className="codepanel__repo-status">
-                      Fetch + replay your stack onto the latest?
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn--primary"
-                      disabled={syncingRepo}
-                      onClick={() => {
-                        setConfirmSync(false);
-                        onSyncRepo();
-                      }}
-                    >
-                      {syncingRepo ? "Syncing…" : "Sync now"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      disabled={syncingRepo}
-                      onClick={() => setConfirmSync(false)}
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn--primary"
-                    disabled={syncingRepo}
-                    onClick={() => setConfirmSync(true)}
-                  >
-                    Sync ↓{projectStatus.behind}
-                  </button>
-                )
-              ) : null}
-            </>
-          ) : (
-            <>
-              <span className="codepanel__repo-status">
-                No local repo bound on this device.
-              </span>
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={onPickRepo}
-              >
-                Choose repo…
-              </button>
-            </>
-          )}
-        </div>
+        <LocalRepoRow
+          projectStatus={projectStatus}
+          onPickRepo={onPickRepo}
+          onNewProject={newProject?.open}
+          onRefreshRepo={onRefreshRepo}
+          onUnbindRepo={onUnbindRepo}
+          onSyncRepo={onSyncRepo}
+          syncingRepo={syncingRepo}
+          showBranches={showBranches}
+          onToggleBranches={
+            onLoadBranches
+              ? () => {
+                  const next = !showBranches;
+                  setShowBranches(next);
+                  if (next && projectBranches === null) onLoadBranches();
+                }
+              : undefined
+          }
+        />
       ) : null}
+      {projectStatus && newProject?.createdName === projectStatus.name ? (
+        <p className="codepanel__hint codepanel__local-only" role="status">
+          This project is only on this computer until a GitHub or Gitea address
+          is added.
+        </p>
+      ) : null}
+      {newProject?.isOpen ? <NewProjectModal project={newProject} /> : null}
       {setupDone && hasSavedProject ? (
         <div className="codepanel__setup-done" role="status">
           <div>

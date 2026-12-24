@@ -17,6 +17,7 @@ const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const chatImageStore = require("./chatImageStore.cjs");
 const buildRoom = require("./buildRoom.cjs");
 const projectSetup = require("./projectSetup.cjs");
+const newProject = require("./newProject.cjs");
 const skillLibrary = require("./skillLibrary.cjs");
 const netHeaders = require("./netHeaders.cjs");
 const commandApproval = require("./commandApproval.cjs");
@@ -1006,6 +1007,30 @@ function registerIpc() {
       return { ok: true, status };
     },
   );
+  // "New project": the renderer sends a name, never a path (newProject.cjs).
+  const newProjects = newProject.createNewProjects({
+    userDataDir: () => app.getPath("userData"),
+    homeDir: () => os.homedir(),
+    pickDirectory: () => pickDirectory("Choose the base folder for new projects"),
+    introspect: gitRunner.introspect,
+  });
+  ipcHandle("new-project:preview", (_event, name) => newProjects.preview(name));
+  ipcHandle("new-project:choose-base", () => newProjects.chooseBase());
+  ipcRepoChange("project:new", async (_event, crewIdRaw, channelIdRaw, name) => {
+    const crewId = validCrewId(crewIdRaw);
+    const channelId = validChannelId(channelIdRaw);
+    if (!crewId || !channelId) return newProject.failure("invalid-room");
+    if (boundRepo(crewId, channelId)) return newProject.failure("already-bound");
+    return newProjects.create({
+      name,
+      link: (folder) => {
+        // The room may have got a repo while the project was being made.
+        if (boundRepo(crewId, channelId)) return false;
+        saveBinds({ ...loadBinds(), [bindKey(crewId, channelId)]: folder });
+        return boundRepo(crewId, channelId) === folder;
+      },
+    });
+  });
   ipcHandle("project:status", async (_event, crewIdRaw, channelIdRaw) => {
     const crewId = validCrewId(crewIdRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for repo binding." };

@@ -33,6 +33,7 @@ export type HotTabView = {
   gone?: boolean;
   reloadNonce?: number;
 };
+import type { NewProjectState } from "../hooks/useNewProject";
 
 type Props = {
   previewUrl: string;
@@ -70,6 +71,7 @@ type Props = {
   desktop?: CrewDesktop | null;
   projectStatus?: ProjectStatus | null;
   onPickRepo?: () => void;
+  newProject?: NewProjectState;
   onRefreshRepo?: () => void;
   onUnbindRepo?: () => void;
   onSyncRepo?: () => void;
@@ -165,6 +167,7 @@ export function CodePanel({
   desktop,
   projectStatus,
   onPickRepo,
+  newProject,
   onRefreshRepo,
   onUnbindRepo,
   onSyncRepo,
@@ -345,6 +348,7 @@ export function CodePanel({
           desktop={desktop}
           projectStatus={projectStatus}
           onPickRepo={onPickRepo}
+          newProject={newProject}
           onRefreshRepo={onRefreshRepo}
           onUnbindRepo={onUnbindRepo}
           onSyncRepo={onSyncRepo}

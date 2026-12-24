@@ -59,6 +59,19 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(channelId || ""),
       String(repoUrl || ""),
     ),
+  /** Folder names for the "New project" popup; no paths cross the bridge. */
+  previewNewProject: (name) =>
+    ipcRenderer.invoke("new-project:preview", String(name || "")),
+  /** Choose the folder new projects are made in (native dialog). */
+  chooseNewProjectBase: () => ipcRenderer.invoke("new-project:choose-base"),
+  /** Create a folder with git in the base folder and bind it to the room. */
+  createNewProject: (crewId, channelId, name) =>
+    ipcRenderer.invoke(
+      "project:new",
+      String(crewId || ""),
+      String(channelId || ""),
+      String(name || ""),
+    ),
   /** Read-only status of the room's bound repo clone, or null when unbound. */
   getProjectStatus: (crewId, channelId) =>
     ipcRenderer.invoke(

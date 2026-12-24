@@ -101,6 +101,14 @@ export type CrewDesktop = {
     repoUrl: string,
   ) => Promise<ProjectCloneResult>;
   /** Read-only status of the room's bound repo clone, or null when unbound. */
+  /** Folder names for the "New project" popup; never a path. */
+  previewNewProject: (name: string) => Promise<NewProjectPreview>;
+  chooseNewProjectBase: () => Promise<NewProjectBaseResult>;
+  createNewProject: (
+    crewId: string,
+    channelId: string,
+    name: string,
+  ) => Promise<NewProjectResult>;
   getProjectStatus: (
     crewId: string,
     channelId: string,
@@ -479,6 +487,23 @@ export type ProjectResult =
 /** Clone repo result: cancelling the folder picker returns cancelled with no change. */
 export type ProjectCloneResult =
   | { ok: true; status: ProjectStatus | null; cancelled?: boolean }
+  | ProjectOpFailure;
+
+export type NewProjectPreview = {
+  ok: true;
+  /** Name of the chosen base folder, or null when none can be used. */
+  baseName: string | null;
+  folderName: string | null;
+  nameError: string | null;
+  baseError: string | null;
+};
+
+export type NewProjectBaseResult =
+  | { ok: true; cancelled?: boolean }
+  | ProjectOpFailure;
+
+export type NewProjectResult =
+  | { ok: true; status: ProjectStatus }
   | ProjectOpFailure;
 
 /** Failure shape shared by landing/push/fetch/verify IPC results. */

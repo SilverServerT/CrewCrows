@@ -624,3 +624,59 @@ describe("project:run-verify with installed packages", () => {
     assert.equal((await running).passed, true);
   });
 });
+
+describe("project:new", () => {
+  const binds = () =>
+    JSON.parse(fs.readFileSync(path.join(userData, "projectbinds.json"), "utf8"));
+  const save = (value) =>
+    fs.writeFileSync(path.join(userData, "projectbinds.json"), JSON.stringify(value));
+  const invoke = (channel, ...args) => handlers.get(channel)({}, ...args);
+  let projects;
+
+  beforeEach(async () => {
+    projects = path.join(base, `projects-${count}`);
+    fs.mkdirSync(projects);
+    pickedFolder = projects;
+    assert.equal((await invoke("new-project:choose-base")).ok, true);
+    pickedFolder = null;
+    save({});
+  });
+
+  it("creates, links the room and previews without a path", async () => {
+    const preview = await invoke("new-project:preview", "My App");
+    assert.equal(preview.folderName, "My-App");
+    assert.equal(preview.baseName, path.basename(projects));
+    const result = await call("project:new", "My App");
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.status.name, "My-App");
+    assert.deepEqual(binds(), { "crew:room": path.join(projects, "My-App") });
+    assert.deepEqual((await call("project:status")).status, result.status);
+  });
+
+  it("refuses a room that already has a repo, also a legacy one", async () => {
+    commit("one");
+    for (const value of [{ "crew:room": repo }, { crew: repo }]) {
+      save(value);
+      const result = await call("project:new", "Other");
+      assert.equal(result.code, "already-bound");
+      assert.deepEqual(binds(), value);
+    }
+    assert.deepEqual(fs.readdirSync(projects), []);
+  });
+
+  it("makes one project when asked twice at once", async () => {
+    const results = await Promise.all(
+      ["one", "two"].map((name) => call("project:new", name)),
+    );
+    assert.deepEqual(results.map((r) => r.ok).sort(), [false, true]);
+    assert.equal(fs.readdirSync(projects).length, 1);
+  });
+
+  it("refuses a missing room or crew", async () => {
+    for (const [crew, room] of [["", "room"], ["crew", ""], ["crew", "__proto__"]]) {
+      const result = await invoke("project:new", crew, room, "x");
+      assert.equal(result.ok, false);
+    }
+    assert.deepEqual(fs.readdirSync(projects), []);
+  });
+});

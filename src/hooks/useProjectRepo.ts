@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Channel } from "../config";
+import { useNewProject } from "./useNewProject";
 import type {
   getDesktop,
   ProjectBranch,
@@ -79,6 +80,22 @@ export function useProjectRepo({
       });
   }, [crewId, channel?.id, desktop, setMediaNotice]);
 
+  const showNewRepo = useCallback(
+    (channelId: string, status: ProjectStatus) => {
+      setProjectStatusState({ channelId, status });
+      setProjectBranches(null);
+      loadProjectBranches();
+    },
+    [loadProjectBranches],
+  );
+  const newProject = useNewProject({
+    desktop,
+    crewId,
+    channelId: activeProjectChannelId,
+    onCreated: showNewRepo,
+  });
+  const { forgetCreated } = newProject;
+
   const pickProjectRepo = useCallback(() => {
     if (!desktop) return;
     const channelId = channel?.id ?? "";
@@ -87,13 +104,22 @@ export function useProjectRepo({
       .pickProjectRepo(crewId, channelId)
       .then((result) => {
         if (result.ok) {
+          // Closing the folder window changes nothing.
+          if (result.status) forgetCreated();
           setProjectStatusState({ channelId, status: result.status });
           setProjectBranches(null);
           loadProjectBranches();
         } else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't open the repo picker."));
-  }, [crewId, channel?.id, desktop, loadProjectBranches, setMediaNotice]);
+  }, [
+    crewId,
+    channel?.id,
+    desktop,
+    loadProjectBranches,
+    setMediaNotice,
+    forgetCreated,
+  ]);
 
   const [syncingRepo, setSyncingRepo] = useState(false);
   const syncProjectRepo = useCallback(() => {
@@ -158,15 +184,17 @@ export function useProjectRepo({
       .unbindProject(crewId, channelId)
       .then((result) => {
         if (result.ok) {
+          forgetCreated();
           setProjectStatusState({ channelId, status: null });
           setProjectBranches(null);
         }
         else setMediaNotice(result.error);
       })
       .catch(() => setMediaNotice("Couldn't unbind the repo."));
-  }, [crewId, channel?.id, desktop, setMediaNotice]);
+  }, [crewId, channel?.id, desktop, setMediaNotice, forgetCreated]);
 
   return {
+    newProject,
     projectStatus,
     projectStatusRef,
     projectBranches,

@@ -931,6 +931,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     refreshProjectStatus,
     loadProjectBranches,
     pickProjectRepo,
+    newProject,
     syncProjectRepo,
     switchProjectBranch,
     unbindProjectRepo,
@@ -3561,6 +3562,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   desktop={desktop}
                   projectStatus={desktop ? projectStatus : undefined}
                   onPickRepo={desktop ? pickProjectRepo : undefined}
+                  newProject={desktop ? newProject : undefined}
                   onRefreshRepo={desktop ? refreshProjectStatus : undefined}
                   onUnbindRepo={desktop ? unbindProjectRepo : undefined}
                   onSyncRepo={desktop ? syncProjectRepo : undefined}
