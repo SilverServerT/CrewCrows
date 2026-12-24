@@ -1,4 +1,6 @@
+import { abortable } from "./abortable";
 import { AgentExecError } from "./agentExec";
+import { getDesktop } from "./desktop";
 import type { NetFetchArgs, NetFetchFn, NetFetchResult } from "./connections";
 
 /**
@@ -16,6 +18,10 @@ export type AgentTransportDeps = {
   /** Main-process proxy transport (tests inject a fake). */
   netFetchFn?: NetFetchFn;
   timeoutMs?: number;
+  /** Aborts the request: it rejects at once with the signal's reason. */
+  signal?: AbortSignal;
+  /** Cancels a proxied request in main (tests inject a fake). */
+  netCancelFn?: (requestId: string) => unknown;
 };
 
 export type AgentHttpResponse = {
@@ -34,6 +40,18 @@ function bridgeNetFetch(): NetFetchFn | undefined {
     return typeof fn === "function" ? (fn as NetFetchFn) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Best effort: a late answer is ignored whether or not this works. */
+function cancelInMain(deps: AgentTransportDeps, requestId: string): void {
+  try {
+    const cancel =
+      deps.netCancelFn ??
+      ((id: string) => getDesktop()?.netFetchCancel?.(id));
+    void Promise.resolve(cancel(requestId)).catch(() => {});
+  } catch {
+    // Nothing to cancel with (older shell, tests).
   }
 }
 
@@ -61,12 +79,19 @@ export async function agentRequest(
   },
   deps: AgentTransportDeps = {},
 ): Promise<AgentHttpResponse> {
+  const { signal } = deps;
+  signal?.throwIfAborted();
   const netFetchFn =
     deps.netFetchFn ?? (!deps.fetchFn ? bridgeNetFetch() : undefined);
   if (netFetchFn) {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Names the request so that main can be told to drop it.
+    const requestId = signal ? crypto.randomUUID() : undefined;
+    const onAbort = () => cancelInMain(deps, requestId ?? "");
+    signal?.addEventListener("abort", onAbort, { once: true });
     try {
       const args: NetFetchArgs = {
+        ...(requestId ? { requestId } : {}),
         url: req.url,
         method: req.method,
         ...(req.headers && Object.keys(req.headers).length > 0
@@ -75,7 +100,7 @@ export async function agentRequest(
         ...(req.body !== undefined ? { body: req.body } : {}),
         timeoutMs: req.timeoutMs,
       };
-      const res: NetFetchResult = await Promise.race([
+      const request = Promise.race([
         netFetchFn(args),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
@@ -84,11 +109,13 @@ export async function agentRequest(
           );
         }),
       ]);
+      const res: NetFetchResult = await abortable(request, signal);
       return {
         status: res.status,
         bodyText: typeof res.bodyText === "string" ? res.bodyText : "",
       };
     } catch (err) {
+      signal?.throwIfAborted();
       if (isAbortError(err)) {
         throw new AgentExecError("timeout", "The agent didn't answer in time.");
       }
@@ -98,12 +125,15 @@ export async function agentRequest(
       );
     } finally {
       if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
   }
 
   const fetchFn = deps.fetchFn ?? fetch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), req.timeoutMs);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
   try {
     const res = await fetchFn(req.url, {
       method: req.method,
@@ -128,8 +158,10 @@ export async function agentRequest(
         bodyText = "";
       }
     }
+    signal?.throwIfAborted();
     return { status: res.status, bodyText };
   } catch (err) {
+    signal?.throwIfAborted();
     if (isAbortError(err)) {
       throw new AgentExecError("timeout", "The agent didn't answer in time.");
     }
@@ -139,5 +171,6 @@ export async function agentRequest(
     );
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
 }

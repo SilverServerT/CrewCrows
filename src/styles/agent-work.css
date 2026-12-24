@@ -1,0 +1,58 @@
+/*
+ * The owner's line for running agent work, above the call controls. Only as
+ * wide as its content, so the buttons stay on screen in a narrow window.
+ */
+.agent-work {
+  display: flex;
+  justify-self: start;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+  max-width: calc(100% - 1.5rem);
+  margin: 0 0.75rem 0.5rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.85rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+/*
+ * The stage gives up the height the line takes: its usual minimum would make it
+ * run over the line in a short window.
+ */
+.shell__main:has(> .agent-work) .stage__frame,
+.shell__main:has(> .agent-work) .stage__idle {
+  min-height: 0;
+}
+
+.agent-work__text {
+  min-width: 0;
+  max-width: min(30rem, 44vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-work__closed {
+  color: var(--text-dim);
+}
+
+strong ~ .agent-work__closed::before {
+  content: " · ";
+}
+
+.agent-work__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.4rem;
+}
+
+.agent-work__btn {
+  width: auto;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}

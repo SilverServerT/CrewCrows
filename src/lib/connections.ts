@@ -651,6 +651,8 @@ export type ConnectionProbe =
 
 /** Args for the main-process fetch proxy (electron "net:fetch"). */
 export type NetFetchArgs = {
+  /** Lets `netFetchCancel` drop this request. */
+  requestId?: string;
   url: string;
   method: "GET" | "POST";
   headers?: Record<string, string>;

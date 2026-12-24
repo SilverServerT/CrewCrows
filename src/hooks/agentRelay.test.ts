@@ -147,6 +147,7 @@ function rig(
       resolve: () => resolveAgentJobConnection(job, auth(local)),
       refuse: (conn, reason) =>
         refusals.push(`${agentDisplayName(conn)}: ${reason}`),
+      closed: () => false,
       admit: (from) =>
         from?.provenance === "local" || limiter.admit(from?.rootId) === "ok",
     });
@@ -435,5 +436,47 @@ describe("agentChatPeers", () => {
       "@helper (Alex)",
       "@private (Alex)",
     ]);
+  });
+});
+
+describe("where closed agents are checked", () => {
+  const job = buildCrewAgentJob({
+    jobId: "job-closed",
+    from: "Sam",
+    agent: "Bot",
+    prompt: "hi",
+  }) as CrewAgentJob;
+  const theirs: AgentJobLineage = { provenance: "remote", rootId: "r" };
+
+  function run(options: {
+    lineage?: AgentJobLineage;
+    shared?: boolean;
+    version?: AgentVersionGate;
+    isNew?: boolean;
+  }) {
+    const seen: string[] = [];
+    const accepted = acceptAgentJob(job, options.lineage ?? theirs, options.version ?? "run", {
+      isNew: () => options.isNew ?? true,
+      resolve: () =>
+        options.shared === false ? undefined : ({ name: "Bot" } as ConnectionEntry),
+      refuse: (_conn, reason) => seen.push(reason),
+      closed: () => true,
+      admit: () => {
+        seen.push("admit");
+        return true;
+      },
+    });
+    return { accepted, seen };
+  }
+
+  it("after dedupe, sharing and version, and before the limits", () => {
+    expect(run({})).toEqual({ accepted: false, seen: ["closed"] });
+    expect(run({ version: "update" })).toEqual({ accepted: false, seen: ["update"] });
+    expect(run({ shared: false })).toEqual({ accepted: false, seen: [] });
+    expect(run({ isNew: false })).toEqual({ accepted: false, seen: [] });
+  });
+
+  it("never for the owner's own job", () => {
+    expect(run({ lineage: LOCAL_LINEAGE })).toEqual({ accepted: true, seen: ["admit"] });
   });
 });

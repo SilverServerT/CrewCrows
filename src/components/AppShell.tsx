@@ -93,6 +93,7 @@ import {
   loadConnections,
 } from "../lib/connections";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
+import { AgentWorkLine } from "./AgentWorkLine";
 import { AgentsRoom } from "./AgentsRoom";
 import type { Session } from "../lib/invite";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
@@ -4116,6 +4117,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           </div>
         ) : null}
         </div>
+        <AgentWorkLine />
         {channel &&
         (channel.mode === "voice" || channel.mode === "video") &&
         shouldShowMediaPrompt({

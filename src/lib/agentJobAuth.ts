@@ -134,17 +134,26 @@ export function acceptAgentJob(
     resolve: () => ConnectionEntry | undefined;
     refuse: (
       conn: ConnectionEntry,
-      reason: Exclude<AgentVersionGate, "run">,
+      reason: Exclude<AgentVersionGate, "run"> | "closed",
     ) => void;
+    /** The owner takes no new work from whoever this is for. */
+    closed: () => boolean;
     admit: (lineage: AgentJobLineage) => boolean;
   },
 ): boolean {
   if (!deps.isNew(job.jobId)) return false;
   const conn = deps.resolve();
   if (!conn) return false;
-  if (!isLocalLineage(lineage) && versionGate !== "run") {
-    deps.refuse(conn, versionGate);
-    return false;
+  if (!isLocalLineage(lineage)) {
+    if (versionGate !== "run") {
+      deps.refuse(conn, versionGate);
+      return false;
+    }
+    // Before the limits, so a turned away job reserves nothing.
+    if (deps.closed()) {
+      deps.refuse(conn, "closed");
+      return false;
+    }
   }
   return deps.admit(lineage);
 }

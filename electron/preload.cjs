@@ -303,6 +303,9 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   onHotChanged: (handler) => on("hot:changed", handler),
   /** CORS-proof fetch via the main process (connection probe/model list only). */
   netFetch: (args) => ipcRenderer.invoke("net:fetch", args),
+  /** Drop a running netFetch by the requestId it was started with. */
+  netFetchCancel: (requestId) =>
+    ipcRenderer.invoke("net:fetch-cancel", String(requestId || "")),
   /** Local stdio MCP server: list tools (explicit click only; no shell). */
   mcpStdioTools: (args) => ipcRenderer.invoke("mcp:stdio-tools", args),
   /** Local stdio MCP server: call one tool (explicit click only; no shell). */

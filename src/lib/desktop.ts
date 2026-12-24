@@ -253,6 +253,8 @@ export type CrewDesktop = {
   /** Subscribe to settled local build changes ({crewId, slug, buildId}). */
   onHotChanged: (handler: (changed: HotChanged) => void) => () => void;
   /** Local stdio MCP server: initialize + list tools (explicit click only). */
+  /** Drop a `netFetch` request by its `requestId`; absent on older shells. */
+  netFetchCancel?: (requestId: string) => Promise<void>;
   mcpStdioTools: (args: {
     command: string;
     timeoutMs?: number;

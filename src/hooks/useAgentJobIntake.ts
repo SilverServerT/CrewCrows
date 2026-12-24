@@ -15,18 +15,28 @@ import {
   type CrewAgentResult,
 } from "../lib/agentJobs";
 import { agentResultKey, placePeerAgentResult } from "../lib/agentResults";
+import { agentWork } from "../lib/agentWork";
 import type { ChatEntry } from "../lib/chatHistory";
 import type { ConnectionEntry } from "../lib/connections";
 import type { Session } from "../lib/invite";
 import {
   AGENT_REFUSAL_TEXT,
   REFUSAL_LIMITS,
+  type AgentRefusalReason,
   type AgentVersionGate,
 } from "../lib/peerVersion";
 import type { VdoBridge } from "../lib/vdo";
 
 /** Per app run, not per shell, like the other limits on peers. */
 const allowVersionRefusal = createKeyedThrottle(REFUSAL_LIMITS);
+const allowWorkRefusal = createKeyedThrottle(REFUSAL_LIMITS);
+
+/** One notice per connection and kind, so that "ended" leaves "closed" free. */
+function allowRefusal(reason: AgentRefusalReason, connection: string): boolean {
+  return reason === "ended" || reason === "closed"
+    ? allowWorkRefusal(`${reason} ${connection}`)
+    : allowVersionRefusal(connection);
+}
 
 type Desk = ReturnType<typeof useAgentJobDesk>;
 
@@ -72,11 +82,11 @@ export function useAgentJobIntake({
       job: CrewAgentJob,
       conn: ConnectionEntry,
       selfName: string,
-      reason: keyof typeof AGENT_REFUSAL_TEXT,
+      reason: AgentRefusalReason,
       connection: string | null,
     ) => {
       const { channelId } = job;
-      if (!channelId || !allowVersionRefusal(connection ?? "")) return;
+      if (!channelId || !allowRefusal(reason, connection ?? "")) return;
       const result = buildCrewAgentResult({
         jobId: job.jobId,
         from: agentDisplayName(conn),
@@ -124,20 +134,45 @@ export function useAgentJobIntake({
       const abandoned = () => !isLocalLineage(lineage) && !inCrewRef.current;
       if (abandoned()) return false;
       const selfName = sessionRef.current.displayName;
+      const local = isLocalLineage(lineage);
+      const rootId = isLocalLineage(lineage) ? null : lineage.rootId;
+      let conn: ConnectionEntry | undefined;
       const accepted = acceptAgentJob(job, lineage, versionGate, {
         isNew: (jobId) => agentJobDedupeRef.current.add(jobId),
-        resolve: () => resolveJobConnection(job, lineage, selfName),
+        resolve: () => (conn = resolveJobConnection(job, lineage, selfName)),
+        closed: () => agentWork.refuses(rootId),
         refuse: (conn, reason) =>
           refuseAgentJob(job, conn, selfName, reason, connection),
         admit: admitJob,
       });
       if (!accepted) return false;
+      // Accepted means it resolved; this narrows the type.
+      if (!conn) return false;
       // Marked before it queues, so a result in our name is refused already.
       agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
+      const work = agentWork.add({
+        job,
+        conn,
+        askedBy: local ? null : job.origin,
+        rootId,
+        gone: abandoned,
+        onDropped: () => jobDropped(lineage),
+        onEnded: (at) => {
+          if (!local) {
+            refuseAgentJob(at.job, at.conn, selfName, "ended", connection);
+          }
+        },
+      });
       agentQueueRef.current.add(isLocalLineage(lineage), async () => {
-        if (abandoned()) return jobDropped(lineage);
-        jobStarted(lineage);
-        return executeAgentJob(job, lineage, selfName);
+        // Ended or left while it waited: its slot is free already.
+        if (!work.start()) return;
+        try {
+          if (abandoned()) return jobDropped(lineage);
+          jobStarted(lineage);
+          await executeAgentJob(job, lineage, selfName, work);
+        } finally {
+          work.done();
+        }
       });
       return true;
     },

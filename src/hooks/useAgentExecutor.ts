@@ -6,6 +6,7 @@ import {
 } from "react";
 import type { Channel } from "../config";
 import type { useAgentJobDesk } from "./useAgentJobDesk";
+import { abortable } from "../lib/abortable";
 import { AgentExecError } from "../lib/agentExec";
 import {
   agentChatPeers,
@@ -31,6 +32,7 @@ import {
   getBuildRoomAccess,
   type BuildRoomAccessMap,
 } from "../lib/buildRoomAccess";
+import type { AgentWorkItem } from "../lib/agentWork";
 import { loadChatHistory, type ChatEntry } from "../lib/chatHistory";
 import { loadConnections, mcpConnectionsForJob } from "../lib/connections";
 import { getSecret } from "../lib/connectionSecrets";
@@ -112,6 +114,8 @@ export function useAgentExecutor({
       // Name the job was accepted under: a rename while it waits or runs must
       // not change who answers it, or the asker drops the answer.
       selfName: string,
+      // The board entry of this run; its signal is how the owner ends it.
+      work: AgentWorkItem,
     ) {
       const allConns = loadConnections();
       // Provenance comes ONLY from the call site (local send path/chain) —
@@ -251,11 +255,12 @@ export function useAgentExecutor({
           }
           if (localGpuBackend(conn) === "ollama") {
             // Share one GPU: evict locally loaded ComfyUI models first.
-            await prepareLocalGpuFor(conn, allConns);
+            await abortable(prepareLocalGpuFor(conn, allConns), work.signal);
           }
-          // Left while the tools were gathered: do not call the model at all.
+          // Left or ended while the tools were gathered: do not call the model.
           if (abandoned()) return;
-          text = await runAgentJobForConnection(
+          work.signal.throwIfAborted();
+          const run = runAgentJobForConnection(
             {
               connection: conn,
               secret: getSecret(conn.id),
@@ -265,8 +270,14 @@ export function useAgentExecutor({
               ...(systemContext ? { systemContext } : {}),
               provenance: lineage.provenance,
             },
-            { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
+            {
+              mcpConnections,
+              ...(builtinTools ? { builtinTools } : {}),
+              signal: work.signal,
+            },
           );
+          // Once ended, the queue moves on without waiting for a late reply.
+          text = await abortable(run, work.signal);
         } catch (err) {
           errorText =
             err instanceof AgentExecError
@@ -276,6 +287,8 @@ export function useAgentExecutor({
       }
       // Left during the run: no status, answer or chain step.
       if (abandoned()) return;
+      // Ended by the owner: the answer is discarded and no chain step follows.
+      if (work.signal.aborted) return sendAgentStatus("done", sharedDetail);
       sendAgentStatus(errorText ? "error" : "done", sharedDetail);
       const result = buildCrewAgentResult({
         jobId: job.jobId,
@@ -325,7 +338,8 @@ export function useAgentExecutor({
             // on VDO loopback delivery of our own job envelope back to this
             // client (rig-verified lossy). Dedupe first so loopback is ignored.
             jobStarted(lineage);
-            await executeAgentJobSelf(next, lineage, selfName);
+            work.step({ job: next, conn: nextConn });
+            await executeAgentJobSelf(next, lineage, selfName, work);
           }
         }
       }

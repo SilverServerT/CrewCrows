@@ -2224,6 +2224,13 @@ function registerIpc() {
   const NET_FETCH_MAX_RESPONSE = 12 * 1024 * 1024;
   const NET_FETCH_MAX_HEADERS = 32;
   const NET_FETCH_HEADER_NAME = /^[A-Za-z0-9-]+$/;
+  // Running requests that carry an id, so that the renderer can drop one.
+  const NET_FETCH_ID = /^[A-Za-z0-9-]{1,64}$/;
+  const netFetches = new Map();
+  ipcHandle("net:fetch-cancel", async (_event, requestId) => {
+    if (typeof requestId !== "string" || !NET_FETCH_ID.test(requestId)) return;
+    netFetches.get(requestId)?.abort();
+  });
   ipcHandle("net:fetch", async (_event, args) => {
     const codedError = (code) => {
       const err = new Error(code);
@@ -2233,7 +2240,13 @@ function registerIpc() {
     if (!args || typeof args !== "object" || Array.isArray(args)) {
       throw codedError("net:bad-args");
     }
-    const { url, method, headers, body, timeoutMs } = args;
+    const { url, method, headers, body, timeoutMs, requestId } = args;
+    if (
+      requestId !== undefined &&
+      (typeof requestId !== "string" || !NET_FETCH_ID.test(requestId))
+    ) {
+      throw codedError("net:bad-args");
+    }
     const responseType = args.responseType === "base64" ? "base64" : "text";
     if (typeof url !== "string" || !url || url.length > 2048) {
       throw codedError("net:bad-url");
@@ -2291,6 +2304,7 @@ function registerIpc() {
         : 15000;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
+    if (requestId) netFetches.set(requestId, controller);
     try {
       const { net } = require("electron");
       let currentUrl = parsed;
@@ -2410,6 +2424,7 @@ function registerIpc() {
       throw codedError("net:network");
     } finally {
       clearTimeout(timer);
+      if (requestId) netFetches.delete(requestId);
     }
   });
 

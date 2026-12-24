@@ -19,6 +19,7 @@ import agentAnnouncements from "../hooks/useAgentAnnouncements.ts?raw";
 import agentPresenceLib from "../lib/agentPresence.ts?raw";
 import agentRosterLib from "../lib/agentRoster.ts?raw";
 import agentRoster from "../hooks/useAgentRoster.ts?raw";
+import agentWorkLine from "./AgentWorkLine.tsx?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -97,10 +98,11 @@ describe("agent job provenance wiring", () => {
   it("passes the running job's lineage to relays, chain steps and the runner", () => {
     expect(only("relayAgentChat(")).toContain(flat("{ job, lineage, message,"));
     expect(blocksAfter("executeAgentJobSelf(")).toEqual([
-      flat("(job: CrewAgentJob, lineage: AgentJobLineage, selfName: string)"),
-      flat("(next, lineage, selfName)"),
+      flat(`(job: CrewAgentJob, lineage: AgentJobLineage, selfName: string,
+        work: AgentWorkItem)`),
+      flat("(next, lineage, selfName, work)"),
     ]);
-    expect(only("await runAgentJobForConnection(")).toContain(
+    expect(only("runAgentJobForConnection(")).toContain(
       flat(", provenance: lineage.provenance }"),
     );
     expect(only("startAgentJob(")).toContain(flat("(job, lineage, {"));
@@ -129,7 +131,7 @@ describe("agent job provenance wiring", () => {
       flat("const selfName = sessionRef.current.displayName;"),
     );
     expect(blocksAfter("executeAgentJob(")).toEqual([
-      flat("(job, lineage, selfName)"),
+      flat("(job, lineage, selfName, work)"),
     ]);
     // Running, continuing a chain and accepting all resolve the same way.
     expect(blocksAfter("resolveJobConnection(")).toEqual([
@@ -143,7 +145,7 @@ describe("agent job provenance wiring", () => {
       flat("(job.jobId, selfName)"),
     ]);
     const results = blocksAfter("buildCrewAgentResult(");
-    expect(results).toHaveLength(2); // the answer, and a version refusal
+    expect(results).toHaveLength(2); // the answer, and a fixed refusal text
     for (const result of results) {
       expect(result).toContain(flat("owner: selfName,"));
     }
@@ -206,7 +208,13 @@ describe("version check of requests from others", () => {
 
   it("answers a refused request with a fixed text, unspoken", () => {
     const body = only("const refuseAgentJob = useCallback(");
-    expect(body).toContain(flat("if (!channelId || !allowVersionRefusal(connection ?? \"\")) return;"));
+    expect(body).toContain(flat("if (!channelId || !allowRefusal(reason, connection ?? \"\")) return;"));
+    // Both kinds are throttled.
+    expect(source).toContain(
+      flat(`return reason === "ended" || reason === "closed"
+        ? allowWorkRefusal(\`\${reason} \${connection}\`)
+        : allowVersionRefusal(connection);`),
+    );
     expect(body).toContain("text:AGENT_REFUSAL_TEXT[reason]");
     expect(body).not.toContain("appendAgentResult(");
   });
@@ -248,7 +256,7 @@ describe("limits on requests from others", () => {
       "markRunHere(job.jobId, selfName)",
       "agentQueueRef.current.add(isLocalLineage(lineage),",
       "jobStarted(lineage);",
-      "executeAgentJob(job, lineage, selfName)",
+      "executeAgentJob(job, lineage, selfName, work)",
     ]);
   });
 
@@ -260,7 +268,7 @@ describe("limits on requests from others", () => {
       "admitJob(lineage)",
       "crewAgentJob: next",
       "jobStarted(lineage);",
-      "executeAgentJobSelf(next, lineage, selfName)",
+      "executeAgentJobSelf(next, lineage, selfName, work)",
     ]);
   });
 
@@ -808,5 +816,42 @@ describe("agent callbacks", () => {
     ]) {
       expect(count(source, `} = ${hook}`), hook).toBe(1);
     }
+  });
+});
+
+describe("ending work and closed agents", () => {
+  it("checks closed with the request's own root, from the call path", () => {
+    const body = only("const receiveAgentJob = useCallback(");
+    expect(body).toContain(
+      flat("const rootId = isLocalLineage(lineage) ? null : lineage.rootId;"),
+    );
+    expectOrder(body, [
+      "resolveJobConnection(job, lineage, selfName)",
+      "closed: () => agentWork.refuses(rootId)",
+      "admit: admitJob",
+      "agentWork.add({",
+      "agentQueueRef.current.add(",
+      "if (!work.start()) return;",
+    ]);
+  });
+
+  it("lets only the owner's buttons end or reopen", () => {
+    for (const call of [".endNow()", ".endAfterQueue()", ".openAgain()"]) {
+      expect(count(source, call), call).toBe(0);
+      expect(count(flat(agentWorkLine), call), call).toBe(1);
+    }
+    expect(count(source, "<AgentWorkLine/>")).toBe(1);
+  });
+
+  it("hands the run's stop signal to the runner and checks it after", () => {
+    const run = only("const executeAgentJob = useCallback(");
+    expectOrder(run, [
+      "work.signal.throwIfAborted();",
+      "signal: work.signal",
+      "await abortable(run, work.signal)",
+      "if (abandoned()) return;",
+      "if (work.signal.aborted)",
+      "buildCrewAgentResult(",
+    ]);
   });
 });

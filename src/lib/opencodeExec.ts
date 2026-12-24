@@ -408,7 +408,8 @@ async function interruptV2(
         body: "{}",
         timeoutMs: 2_000,
       },
-      deps,
+      // The run's own signal may be what brought us here.
+      { ...deps, signal: undefined },
     );
   } catch {
     // Interrupt is best-effort cleanup; the caller reports the real error.
@@ -515,6 +516,8 @@ async function runV2(
   remaining: () => number,
   pollIntervalMs: number,
   sleep: (ms: number) => Promise<void>,
+  /** Told which session the prompt goes to, so that it can be interrupted. */
+  onSession: (sessionId: string) => void,
 ): Promise<string> {
   let cached = sessions.get(key);
   if (cached && cached.baseUrl === base && cached.version === "v2") {
@@ -555,6 +558,7 @@ async function runV2(
   } | null = null;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    onSession(sessionId);
     const res = await agentRequest(
       {
         url: `${base}/api/session/${encodeURIComponent(sessionId)}/prompt`,
@@ -858,18 +862,30 @@ export async function runOpenCodeJob(
     const modelRef = model
       ? await resolveV2ModelRef(base, model, authHeaders, deps, remaining)
       : null;
-    return runV2(
-      base,
-      sessions,
-      key,
-      input.prompt,
-      modelRef,
-      authHeaders,
-      deps,
-      remaining,
-      pollIntervalMs,
-      sleep,
-    );
+    // Ended by the owner: stop the turn on the server too. v1 has no call
+    // for that here, so there only the request is dropped.
+    let sessionId = "";
+    const interrupt = () => {
+      if (sessionId) void interruptV2(base, sessionId, authHeaders, deps);
+    };
+    deps.signal?.addEventListener("abort", interrupt, { once: true });
+    try {
+      return await runV2(
+        base,
+        sessions,
+        key,
+        input.prompt,
+        modelRef,
+        authHeaders,
+        deps,
+        remaining,
+        pollIntervalMs,
+        sleep,
+        (id) => (sessionId = id),
+      );
+    } finally {
+      deps.signal?.removeEventListener("abort", interrupt);
+    }
   }
 
   const modelRef = model

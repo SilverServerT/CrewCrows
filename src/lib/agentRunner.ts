@@ -98,6 +98,8 @@ export type RunAgentJobForConnectionDeps = AgentTransportDeps & {
   mcpToolDeps?: AgentToolDeps;
   /** Built-in tools exposed alongside MCP tools. */
   builtinTools?: AgentToolset;
+  // `signal` (from the transport deps) ends the run: no further model turn or
+  // tool call starts.
 };
 
 export const OPENAI_COMPAT_TIMEOUT_MS = 120_000;
@@ -257,6 +259,7 @@ async function runOllamaAdapter(
   let totalToolCalls = 0;
 
   for (let iteration = 0; iteration < MAX_AGENT_TOOL_ITERATIONS; iteration += 1) {
+    deps.signal?.throwIfAborted();
     const body: Record<string, unknown> = {
       model,
       stream: false,
@@ -317,6 +320,7 @@ async function runOllamaAdapter(
         })),
       });
       for (const call of toolCalls) {
+        deps.signal?.throwIfAborted();
         let resultText: string;
         if (totalToolCalls >= MAX_AGENT_TOOL_CALLS) {
           resultText = toolLimitText();
@@ -545,6 +549,7 @@ async function runOpenAiCompatAdapter(
   let totalToolCalls = 0;
 
   for (let iteration = 0; iteration < MAX_AGENT_TOOL_ITERATIONS; iteration += 1) {
+    deps.signal?.throwIfAborted();
     const body: Record<string, unknown> = {
       model,
       messages,
@@ -618,6 +623,7 @@ async function runOpenAiCompatAdapter(
         tool_calls: assistantToolCalls,
       });
       for (const call of assistantToolCalls) {
+        deps.signal?.throwIfAborted();
         let resultText: string;
         if (totalToolCalls >= MAX_AGENT_TOOL_CALLS) {
           resultText = toolLimitText();
@@ -682,6 +688,7 @@ async function runAnthropicAdapter(
   let totalToolCalls = 0;
 
   for (let iteration = 0; iteration < MAX_AGENT_TOOL_ITERATIONS; iteration += 1) {
+    deps.signal?.throwIfAborted();
     const body: Record<string, unknown> = {
       model,
       max_tokens: 2048,
@@ -741,6 +748,7 @@ async function runAnthropicAdapter(
       messages.push({ role: "assistant", content: assistantBlocks });
       const toolResults: Array<Record<string, unknown>> = [];
       for (const block of toolUses) {
+        deps.signal?.throwIfAborted();
         const rawId = typeof block.id === "string" && block.id.trim()
           ? block.id.trim()
           : "";
@@ -780,6 +788,7 @@ export async function runAgentJobForConnection(
   input: RunAgentJobForConnectionInput,
   deps: RunAgentJobForConnectionDeps = {},
 ): Promise<string> {
+  deps.signal?.throwIfAborted();
   const { connection, secret, prompt } = input;
   const template = resolveTemplate(connection, deps);
   const adapter = connectionExecAdapter(connection, template);
@@ -847,6 +856,8 @@ export async function runAgentJobForConnection(
         {
           fetchFn: deps.fetchFn,
           netFetchFn: deps.netFetchFn,
+          signal: deps.signal,
+          netCancelFn: deps.netCancelFn,
           timeoutMs: deps.timeoutMs ?? OPENCODE_EXEC_TIMEOUT_MS,
           pollIntervalMs: deps.pollIntervalMs,
           now: deps.now,

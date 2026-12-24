@@ -77,6 +77,8 @@ Scenarios:
                           or MCP tools; an unshared agent stays private
   sync-agent-one-answer   An answer finished while the owner is elsewhere stays
                           one row on both sides, also after a restart
+  sync-agent-end          The owner ends B's request, refuses the next one and
+                          answers again after Open again
   sync-peer-versions      Both apps learn each other's version; an older one is
                           marked and its agent request refused until it updates
   sync-hot-build          Live builds: B gets one chat line and tab for A's build,
@@ -2332,6 +2334,68 @@ const SCENARIOS = [
             restarted[0] === 1 && restarted[1] === 1,
             "Still one row on each side after both apps restart",
             { rows: restarted },
+          ),
+        );
+      } finally {
+        await fake.close();
+      }
+    },
+  },
+  {
+    id: "sync-agent-end",
+    title:
+      "The owner ends a peer's request, turns the next one away and takes questions again",
+    async run(ctx) {
+      const fake = await startFakeAgentServer();
+      try {
+        await pairWithSharedAgent(ctx, fake);
+        const rows = (needle) => ctx.cdpB.eval(CHAT_ROWS(needle));
+        const seen = (needle) =>
+          waitFor(ctx.cdpB, `${CHAT_ROWS(needle)} >= 1`, 10000);
+        const press = (label) =>
+          clickByText(ctx.cdpA, ".agent-work button", label, { exact: true });
+        const ENDED = "Ended by the owner before it finished.";
+        const CLOSED = "Not taking questions right now.";
+
+        fake.hold();
+        await typeChat(ctx.cdpB, "@sharedbot qa-end");
+        const line = await waitFor(
+          ctx.cdpA,
+          `(document.querySelector(".agent-work")?.textContent || "").includes("is answering")`,
+          10000,
+        );
+        await press("End now");
+        const ended = await seen(ENDED);
+        fake.release();
+        await sleep(2000);
+        ctx.check(
+          assert(
+            line && ended && (await rows(ENDED)) === 1 &&
+              (await rows("QA answer for")) === 0 && fake.requests.length === 1,
+            "End now: Peer B reads the ended text once, gets no answer, and the model gets no second turn",
+            { line, ended, rows: await rows(ENDED), requests: fake.requests.length },
+          ),
+        );
+
+        await typeChat(ctx.cdpB, "@sharedbot qa-closed");
+        const refused = await seen(CLOSED);
+        await sleep(2000);
+        ctx.check(
+          assert(
+            refused && (await rows(CLOSED)) === 1 && fake.requests.length === 1,
+            "A new request is refused once and never reaches the model",
+            { refused, rows: await rows(CLOSED), requests: fake.requests.length },
+          ),
+        );
+
+        await press("Open again");
+        await typeChat(ctx.cdpB, "@sharedbot qa-open");
+        const answered = await seen("QA answer for qa-open");
+        ctx.check(
+          assert(
+            answered && fake.requests.length === 2,
+            "After Open again Peer B gets an answer",
+            { answered, requests: fake.requests.length },
           ),
         );
       } finally {

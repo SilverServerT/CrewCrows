@@ -335,13 +335,18 @@ export class PeerVersionTracker {
 }
 
 /** What the asker reads when a job is not run. Fixed texts, no peer data. */
-export const AGENT_REFUSAL_TEXT: Record<
-  Exclude<AgentVersionGate, "run">,
-  string
-> = {
+export type AgentRefusalReason =
+  | Exclude<AgentVersionGate, "run">
+  /** The owner ended the job, or takes no requests from others. */
+  | "ended"
+  | "closed";
+
+export const AGENT_REFUSAL_TEXT: Record<AgentRefusalReason, string> = {
   update: "Update CrewCrows to use shared agents here.",
   retry:
     "Couldn't check your CrewCrows version yet. Please ask again in a few seconds.",
+  ended: "Ended by the owner before it finished.",
+  closed: "Not taking questions right now.",
 };
 
 /** Refusals in the room: one per connection per gap, few in total. */
