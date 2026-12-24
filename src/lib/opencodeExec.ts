@@ -2,6 +2,7 @@ import { AgentExecError } from "./agentExec";
 import { connectionAuthHeaders } from "./connections";
 import { templateById } from "./connectionTemplates";
 import { agentRequest, type AgentTransportDeps } from "./agentTransport";
+import type { AgentJobProvenance } from "./agentJobAuth";
 
 /**
  * OpenCode server execution adapter.
@@ -22,8 +23,11 @@ import { agentRequest, type AgentTransportDeps } from "./agentTransport";
  * Older servers (v1) are detected via GET /global/health returning JSON
  * (v2 serves the web app HTML there) and use /session + /session/{id}/message.
  *
- * Session policy: reuse one session per connection id in module memory;
- * recreate when the server answers 404 on the stale session. Permission
+ * Session policy: jobs of this device's user reuse one session per
+ * connection id in module memory, recreated when the server answers 404 on
+ * the stale session. Every other job gets a fresh session that is never
+ * stored, so requesters cannot read or steer each other's conversation.
+ * Permission
  * prompts are never auto-approved: hitting one returns a clear error and
  * best-effort interrupts the turn (interactive approval is a follow-up).
  */
@@ -37,6 +41,8 @@ export type RunOpenCodeJobInput = {
   model?: string;
   secret?: string;
   username?: string;
+  /** Only "local" jobs may continue the stored session. */
+  provenance?: AgentJobProvenance;
 };
 
 export type RunOpenCodeJobDeps = AgentTransportDeps & {
@@ -56,10 +62,13 @@ export type CachedOpenCodeSession = {
   sessionId: string;
 };
 
-const sessionCache = new Map<string, CachedOpenCodeSession>();
+type SessionStore = Map<string, CachedOpenCodeSession>;
+
+/** Sessions of this device's user; other jobs use a throwaway store. */
+const localSessions: SessionStore = new Map();
 
 export function clearOpenCodeSessionCache(): void {
-  sessionCache.clear();
+  localSessions.clear();
 }
 
 function openCodeAuthHeaders(
@@ -497,6 +506,7 @@ function v2ResultFromMessages(
 
 async function runV2(
   base: string,
+  sessions: SessionStore,
   key: string,
   prompt: string,
   modelRef: V2ModelRef | null,
@@ -506,7 +516,7 @@ async function runV2(
   pollIntervalMs: number,
   sleep: (ms: number) => Promise<void>,
 ): Promise<string> {
-  let cached = sessionCache.get(key);
+  let cached = sessions.get(key);
   if (cached && cached.baseUrl === base && cached.version === "v2") {
     if (cached.sessionId && modelRef) {
       const status = await switchV2Model(
@@ -518,7 +528,7 @@ async function runV2(
         remaining,
       );
       if (status === 404) {
-        sessionCache.delete(key);
+        sessions.delete(key);
         cached = undefined;
       }
     }
@@ -536,7 +546,7 @@ async function runV2(
       deps,
       remaining,
     );
-    sessionCache.set(key, { baseUrl: base, version: "v2", sessionId });
+    sessions.set(key, { baseUrl: base, version: "v2", sessionId });
   }
 
   let promptResult: {
@@ -558,7 +568,7 @@ async function runV2(
     if (res.status === 401 || res.status === 403) throw authError(res.status);
     if (res.status === 404 && attempt === 0) {
       // Stale cached session (server restarted or deleted it): recreate once.
-      sessionCache.delete(key);
+      sessions.delete(key);
       sessionId = await createSession(
         base,
         "v2",
@@ -567,7 +577,7 @@ async function runV2(
         deps,
         remaining,
       );
-      sessionCache.set(key, { baseUrl: base, version: "v2", sessionId });
+      sessions.set(key, { baseUrl: base, version: "v2", sessionId });
       continue;
     }
     if (res.status === 404) {
@@ -649,7 +659,7 @@ async function runV2(
       throw authError(msgRes.status);
     }
     if (msgRes.status === 404) {
-      sessionCache.delete(key);
+      sessions.delete(key);
       throw new AgentExecError(
         "http",
         "The OpenCode session disappeared before the job finished.",
@@ -729,6 +739,7 @@ function v1TextFrom(value: unknown): string | null {
 
 async function runV1(
   base: string,
+  sessions: SessionStore,
   key: string,
   prompt: string,
   modelRef: V1ModelRef | null,
@@ -736,7 +747,7 @@ async function runV1(
   deps: RunOpenCodeJobDeps,
   remaining: () => number,
 ): Promise<string> {
-  let cached = sessionCache.get(key);
+  let cached = sessions.get(key);
   if (!cached || cached.baseUrl !== base || cached.version !== "v1") {
     cached = undefined;
   }
@@ -750,7 +761,7 @@ async function runV1(
       deps,
       remaining,
     );
-    sessionCache.set(key, { baseUrl: base, version: "v1", sessionId });
+    sessions.set(key, { baseUrl: base, version: "v1", sessionId });
   }
 
   const payload: Record<string, unknown> = {
@@ -771,7 +782,7 @@ async function runV1(
     );
     if (res.status === 401 || res.status === 403) throw authError(res.status);
     if (res.status === 404 && attempt === 0) {
-      sessionCache.delete(key);
+      sessions.delete(key);
       sessionId = await createSession(
         base,
         "v1",
@@ -780,7 +791,7 @@ async function runV1(
         deps,
         remaining,
       );
-      sessionCache.set(key, { baseUrl: base, version: "v1", sessionId });
+      sessions.set(key, { baseUrl: base, version: "v1", sessionId });
       continue;
     }
     if (res.status === 404) {
@@ -831,13 +842,15 @@ export async function runOpenCodeJob(
     deps.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const key = input.connectionId || base;
+  const sessions: SessionStore =
+    input.provenance === "local" ? localSessions : new Map();
   const model = input.model?.trim() ?? "";
 
-  let cached = sessionCache.get(key);
+  let cached = sessions.get(key);
   if (!cached || cached.baseUrl !== base) {
     const version = await detectVersion(base, authHeaders, deps, remaining);
     cached = { baseUrl: base, version, sessionId: "" };
-    sessionCache.set(key, cached);
+    sessions.set(key, cached);
   }
   const version = cached.version;
 
@@ -847,6 +860,7 @@ export async function runOpenCodeJob(
       : null;
     return runV2(
       base,
+      sessions,
       key,
       input.prompt,
       modelRef,
@@ -861,5 +875,14 @@ export async function runOpenCodeJob(
   const modelRef = model
     ? await resolveV1ModelRef(base, model, authHeaders, deps, remaining)
     : null;
-  return runV1(base, key, input.prompt, modelRef, authHeaders, deps, remaining);
+  return runV1(
+    base,
+    sessions,
+    key,
+    input.prompt,
+    modelRef,
+    authHeaders,
+    deps,
+    remaining,
+  );
 }

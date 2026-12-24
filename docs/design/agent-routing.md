@@ -32,6 +32,9 @@ guests, so it answered `@openrouter` / `@gemini-free` / `@cloudflare-workers-ai`
    that answered in this channel within `AGENT_FOLLOWUP_WINDOW_MS` = 2 min)
    or a room default agent can answer plain follow-ups; never a broadcast.
    Follow-up takes precedence over default agent; offline targets ignored.
+   Only answers to this user's own jobs count. With "ask B, then C" on other
+   people's devices, C's step is started by B's device, so the follow-up
+   target stays B.
 6. **One answer per agent per message**, owner-device execution only, results
    rendered as `[AI] owner: @handle · model`.
 

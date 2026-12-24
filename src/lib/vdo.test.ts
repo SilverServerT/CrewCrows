@@ -118,6 +118,7 @@ describe("buildVdoUrl", () => {
       },
       aspectRatio: "landscape",
       faceCrop: true,
+      startMuted: true,
     });
     expect(href.length).toBeLessThan(7500);
   });
@@ -408,6 +409,28 @@ describe("chat-first joins", () => {
     expect(camOnly.searchParams.get("audiodevice")).toBe("0");
     expect(camOnly.searchParams.has("videodevice")).toBe(false);
     expect(camOnly.searchParams.has("webcam")).toBe(true);
+  });
+
+  it("starts the guest muted when asked, with the mic on or off", () => {
+    for (const micEnabled of [true, false]) {
+      const url = new URL(
+        buildVdoUrl({
+          displayName: "Sam",
+          channel: video,
+          micEnabled,
+          startMuted: true,
+        }),
+      );
+      expect(url.searchParams.has("mute")).toBe(true);
+    }
+    // Links for people without the app must stay able to talk.
+    expect(
+      new URL(buildVdoUrl({ displayName: "Sam", channel: video })).searchParams
+        .has("mute"),
+    ).toBe(false);
+    expect(
+      new URL(buildStandaloneVdoLink({ channel: video })).searchParams.has("mute"),
+    ).toBe(false);
   });
 
   it("stays media-off for voice channels too (auto-join privacy)", () => {

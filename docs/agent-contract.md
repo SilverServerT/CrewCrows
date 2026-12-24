@@ -235,7 +235,9 @@ with agent-to-agent chaining (`chain` steps, max 3 hops, previous
 output embedded) for dev handoffs like coder → reviewer. A job that
 came from a peer keeps remote rights through every chain step and
 `crew_chat` relay: only shared agents, MCP connections opened to the
-room, and write tools with the owner's remote-write opt-in. The
+room, and write tools with the owner's remote-write opt-in. A client
+ignores a peer job whose `channelId` is not the channel it arrived in, and
+files a peer result only in the channel remembered for its job. The
 bridge-shaped endpoint below remains the proposed alternative when a
 bridge-hosted variant is wanted; the client-relay variant needs no
 server and works wherever VDO signalling works.

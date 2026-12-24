@@ -12,6 +12,7 @@ import {
   type ConnectionTemplate,
 } from "./connectionTemplates";
 import type { ConnectionSecret } from "./connectionSecrets";
+import type { AgentJobProvenance } from "./agentJobAuth";
 import { agentRequest, type AgentTransportDeps } from "./agentTransport";
 import {
   AGENT_TOOL_NAME_MAX_LENGTH,
@@ -64,6 +65,8 @@ export type RunAgentJobForConnectionInput = {
   crewName?: string;
   /** Optional bounded extra system context (e.g. repo shared knowledge). */
   systemContext?: string;
+  /** Who started the job; anything but "local" gets no stored session. */
+  provenance?: AgentJobProvenance;
 };
 
 type RunAgentIdentity = {
@@ -839,6 +842,7 @@ export async function runAgentJobForConnection(
           model: connection.model?.trim() || undefined,
           secret: secret?.secret,
           username: secret?.username,
+          provenance: input.provenance,
         },
         {
           fetchFn: deps.fetchFn,

@@ -261,7 +261,7 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
 
 | Symptom | Cause | Fix / lesson |
 |---|---|---|
-| 4th camera blocked with only 3 cameras | Cap counted **streams** (audio-only seats + own disabled preview) | Count `videoVisible` streams per group; audio-only seat on deny (mic live) |
+| 4th camera blocked with only 3 cameras | Cap counted **streams** (audio-only seats + own disabled preview) | Count `videoVisible` streams per group; on deny the camera stays off and the mic is left alone |
 | Mic went live after cam toggle | Deferred audio-seat effect re-fired from stale counts | Arm effect only at join; disarm after first evaluation |
 | Backdrop hidden while joining / own cam off | Overlay keyed on "any video" incl. self preview | Key on video counts (`<=1` + connecting state) |
 | Transparent guest painted white | Electron OOPIF alpha doesn't composite over parent iframe | Opaque guest + overlay backdrop; verify on real display |

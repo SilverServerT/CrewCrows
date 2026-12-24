@@ -146,3 +146,34 @@ function normalizeCount(value: number | null | undefined): number | null {
   if (!Number.isFinite(value) || value < 0) return null;
   return Math.floor(value);
 }
+
+/** Notice when the user turns the mic or camera on and the cap refuses. */
+export function mediaNoticeFor(reason: MediaCapReason): string {
+  switch (reason) {
+    case "video-cam-cap":
+      return `${VIDEO_CAM_CAP}-camera limit — your camera stays off.`;
+    case "video-publisher-cap":
+      return `${VIDEO_PUBLISHER_HARD_CAP}-publisher limit reached — mic stays off.`;
+    case "voice-cam-cap":
+      return `${VOICE_CAM_CAP}-camera limit — your camera stays off.`;
+    case "voice-publisher-cap":
+      return `${VOICE_PUBLISHER_HARD_CAP}-publisher limit reached — mic stays off.`;
+    default:
+      return "Media limit reached — mic and camera stay off.";
+  }
+}
+
+/** Notice after joining a full channel, or null. A join never turns media on. */
+export function joinNoticeFor(reason: MediaCapReason): string | null {
+  switch (reason) {
+    case "video-cam-cap":
+      return `${VIDEO_CAM_CAP}-camera limit — you joined without a camera and are muted.`;
+    case "voice-cam-cap":
+      return `${VOICE_CAM_CAP}-camera limit — you joined without a camera and are muted.`;
+    case "video-publisher-cap":
+    case "voice-publisher-cap":
+      return mediaNoticeFor(reason);
+    default:
+      return null;
+  }
+}

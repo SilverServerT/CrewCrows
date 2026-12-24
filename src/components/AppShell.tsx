@@ -77,7 +77,6 @@ import {
   type AgentShareSettings,
   type CrewAgentJob,
   type CrewAgentResult,
-  shouldAppendAgentResult,
 } from "../lib/agentJobs";
 import {
   KNOWLEDGE_AGENTS_FILE,
@@ -150,7 +149,8 @@ import {
 } from "../lib/crews";
 import {
   decideMediaPublish,
-  type MediaCapReason,
+  joinNoticeFor,
+  mediaNoticeFor,
 } from "../lib/mediaCaps";
 import { shouldPlayBurstChime } from "../lib/intakeLimits";
 import {
@@ -253,6 +253,13 @@ import {
   type AgentJobProvenance,
   type RouteAgentChat,
 } from "../lib/agentJobAuth";
+import {
+  AgentJobLedger,
+  agentResultKey,
+  placeOwnAgentResult,
+  placePeerAgentResult,
+  type AgentResultPlacement,
+} from "../lib/agentResults";
 import { summarizeForSpeech } from "../lib/tts";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
@@ -2133,10 +2140,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const agentJobDedupeRef = useRef(new IdDedupe());
   const agentResultDedupeRef = useRef(new IdDedupe());
-  // Job ids started by THIS device's local dispatch/chain path. Remote
-  // echoes of these must not be re-evaluated as remote jobs; forged remote
-  // jobs with the owner's display name are NOT in this set.
-  const localJobIdsRef = useRef(new IdDedupe());
+  // Jobs sent by THIS device (their room echoes must not be re-evaluated as
+  // remote jobs) and jobs received from peers. Decides what a result may do.
+  const agentJobLedgerRef = useRef(new AgentJobLedger());
   const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
     null,
   );
@@ -2172,20 +2178,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   const appendAgentResult = useCallback(
-    (result: CrewAgentResult) => {
-      // Failures/statuses (HTTP 402/500, timeouts, permission, empty) never
-      // enter chat history — only successful non-empty agent responses do.
-      if (!shouldAppendAgentResult(result)) return;
-      // Replies carry the requesting channel so a late result still lands
-      // in its origin channel's history after a channel switch.
-      const channelId = result.channelId ?? channelIdRef.current;
-      if (!channelId) return;
-      // Follow-up window: remember which agent answered most recently here.
-      lastAgentAnswerRef.current[channelId] = {
-        agent: result.from,
-        owner: result.owner,
-        ts: Date.now(),
-      };
+    (result: CrewAgentResult, placement: AgentResultPlacement) => {
+      const { channelId, executedHere, followUp } = placement;
+      // Follow-up window: remember which agent last answered this user here.
+      if (followUp) {
+        lastAgentAnswerRef.current[channelId] = {
+          agent: result.from,
+          owner: result.owner,
+          ts: Date.now(),
+        };
+      }
       appendChat(
         {
           text: result.text,
@@ -2202,30 +2204,43 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         },
         channelId,
       );
-      if (result.owner === sessionRef.current.displayName) {
+      if (executedHere) {
         playSound("whisper");
+        agentSpeechRef.current?.(result);
       }
-      agentSpeechRef.current?.(result);
     },
     [appendChat, playSound],
+  );
+
+  /** The connection that runs this job here, if any; records the run. */
+  const claimAgentJob = useCallback(
+    (job: CrewAgentJob, provenance: AgentJobProvenance, selfName: string) => {
+      const conn = resolveAgentJobConnection(job, {
+        local: provenance === "local",
+        selfName,
+        crewId: crewRef.current.id,
+        agentShare: agentShareRef.current,
+        connections: loadConnections(),
+      });
+      if (conn) agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
+      return conn;
+    },
+    [],
   );
 
   const executeAgentJob = useCallback(
     async function executeAgentJobSelf(
       job: CrewAgentJob,
       provenance: AgentJobProvenance,
+      // Name the job was accepted under: a rename while it waits or runs must
+      // not change who answers it, or the asker drops the answer.
+      selfName: string,
     ) {
       const allConns = loadConnections();
       // Provenance comes ONLY from the call site (local send path/chain) —
       // never from job.from/job.origin, which remote peers control.
       const local = provenance === "local";
-      const conn = resolveAgentJobConnection(job, {
-        local,
-        selfName: sessionRef.current.displayName,
-        crewId: crewRef.current.id,
-        agentShare: agentShareRef.current,
-        connections: allConns,
-      });
+      const conn = claimAgentJob(job, provenance, selfName);
       if (!conn) return;
       const sharedDetail = buildSharedAgentDetail({
         name: agentDisplayName(conn),
@@ -2582,6 +2597,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               agentName: agentDisplayName(conn),
               crewName: crewRef.current.name,
               ...(systemContext ? { systemContext } : {}),
+              provenance,
             },
             { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
           );
@@ -2596,7 +2612,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const result = buildCrewAgentResult({
         jobId: job.jobId,
         from: agentDisplayName(conn),
-        owner: sessionRef.current.displayName,
+        owner: selfName,
         handle: agentHandleFor(conn),
         model: conn.model?.trim() || undefined,
         channelId: job.channelId,
@@ -2606,7 +2622,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         hops: job.hops,
       });
       if (!result) return;
-      agentResultDedupeRef.current.add(job.jobId);
+      agentResultDedupeRef.current.add(agentResultKey(result));
       try {
         bridgeRef.current?.send({
           sendData: { crewAgentResult: result },
@@ -2614,20 +2630,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       } catch {
         // Broadcast is best-effort; local row still renders.
       }
-      appendAgentResult(result);
+      const placement = placeOwnAgentResult(
+        result,
+        agentJobLedgerRef.current.get(job.jobId),
+        channelIdRef.current,
+      );
+      if (placement) appendAgentResult(result, placement);
       if (!errorText) {
         const next = nextJobAfterResult(job, text);
         if (next) {
-          // Keep local provenance on chain steps; remember local job ids
-          // so remote echoes/forgeries cannot use the local path.
-          const nextConn = resolveAgentJobConnection(next, {
-            local,
-            selfName: sessionRef.current.displayName,
-            crewId: crewRef.current.id,
-            agentShare: agentShareRef.current,
-            connections: loadConnections(),
-          });
-          if (local) localJobIdsRef.current.add(next.jobId);
+          // Chain steps keep the provenance of the job that started them.
+          const nextConn = claimAgentJob(next, provenance, selfName);
+          agentJobLedgerRef.current.rememberOwn(next, provenance);
           if (nextConn) agentJobDedupeRef.current.add(next.jobId);
           try {
             bridgeRef.current?.send({ sendData: { crewAgentJob: next } });
@@ -2638,12 +2652,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             // Local/eligible shared chain: execute inline instead of relying
             // on VDO loopback delivery of our own job envelope back to this
             // client (rig-verified lossy). Dedupe first so loopback is ignored.
-            await executeAgentJobSelf(next, provenance);
+            await executeAgentJobSelf(next, provenance, selfName);
           }
         }
       }
     },
-    [appendAgentResult, appendChat, desktop, sendAgentStatus],
+    [appendAgentResult, appendChat, claimAgentJob, desktop, sendAgentStatus],
   );
 
   // Re-announce our shared agent periodically while in a channel:
@@ -2711,17 +2725,28 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const receiveAgentJob = useCallback(
     (job: CrewAgentJob, provenance: AgentJobProvenance) => {
       if (!agentJobDedupeRef.current.add(job.jobId)) return;
+      const selfName = sessionRef.current.displayName;
+      // Claimed before it queues, so a result in our name is refused already.
+      if (!claimAgentJob(job, provenance, selfName)) return;
       agentChainRef.current = agentChainRef.current
-        .then(() => executeAgentJob(job, provenance))
+        .then(() => executeAgentJob(job, provenance, selfName))
         .catch(() => undefined);
     },
-    [executeAgentJob],
+    [claimAgentJob, executeAgentJob],
   );
 
   const receiveAgentResult = useCallback(
-    (result: CrewAgentResult) => {
-      if (!agentResultDedupeRef.current.add(result.jobId)) return;
-      appendAgentResult(result);
+    (result: CrewAgentResult, currentChannelId: string) => {
+      const placement = placePeerAgentResult(result, {
+        known: agentJobLedgerRef.current.get(result.jobId),
+        ranHereAs: agentJobLedgerRef.current.ranHereAs(result.jobId),
+        selfName: sessionRef.current.displayName,
+        currentChannelId,
+      });
+      // Validate before deduping: a dropped result must not block the real one.
+      if (!placement) return;
+      if (!agentResultDedupeRef.current.add(agentResultKey(result))) return;
+      appendAgentResult(result, placement);
     },
     [appendAgentResult],
   );
@@ -3568,7 +3593,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           channelId,
         );
       }
-      localJobIdsRef.current.add(job.jobId);
+      agentJobLedgerRef.current.rememberOwn(job, provenance);
       // Run here too when this device owns the shared agent: dedupe by
       // jobId makes a room-echoed copy harmless, and own agents work even
       // if VDO doesn't loop sendData back to self.
@@ -3752,11 +3777,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const { speakPublic, stopVoice, voiceError } = useAgentVoice(
     channel ? `${crew.id}:${channel.id}` : null,
   );
+  // Only called for results executed on this device (appendAgentResult).
   const handleAgentSpeech = useCallback(
     (result: CrewAgentResult) => {
       const text = result.text?.trim();
       if (!text) return;
-      if (result.owner !== sessionRef.current.displayName) return;
       // Voice gets a short summary (first 1-2 sentences); chat keeps the full reply.
       const spoken = summarizeForSpeech(text) || text;
       if (result.public) {
@@ -4132,27 +4157,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [],
   );
 
-  function mediaNoticeFor(reason: MediaCapReason): string {
-    switch (reason) {
-      case "video-cam-cap":
-        return "4-camera limit — you're audio-only here.";
-      case "video-publisher-cap":
-        return "6-publisher limit reached — mic stays off.";
-      case "voice-cam-cap":
-        return "12-camera limit — you're audio-only here.";
-      case "voice-publisher-cap":
-        return "24-publisher limit reached — mic stays off.";
-      default:
-        return "Media limit reached — you stay audio-only here.";
-    }
-  }
-
-  // Channel id for which the camera-cap audio seat was already offered
-  // this join (see the roomCounts effect below); reset per join.
-  const capMicOfferedForRef = useRef<string | null>(null);
-  // Armed at join; the deferred audio-seat effect disarms after its
-  // first evaluation with landed counts (never re-fires on toggles).
-  const capSeatArmedForRef = useRef<string | null>(null);
+  // Armed at join while the camera count may still be missing; the effect
+  // below disarms it after its first look at landed counts.
+  const capNoticeArmedForRef = useRef<string | null>(null);
 
   // Other publishers with visible video in a channel (director
   // videoVisible counts), excluding self when our cam is on. Null
@@ -4170,6 +4177,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const joinChannel = useCallback(
     (next: Channel) => {
+      // Already here: the bridge effect would not re-run for the same
+      // channel, so tearing the bridge down would cut chat and peers.
+      if (channelIdRef.current === next.id) return;
       teardownBridge();
       if (desktop && stagePopped) {
         void desktop.closeStage();
@@ -4224,35 +4234,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       prefsRef.current.camEnabled = false;
       setChannel(next);
       saveLastChannelId(crew.id, next.id);
-      capMicOfferedForRef.current = null;
-      capSeatArmedForRef.current = next.id;
-      // Per-channel media caps: if this channel is already at its
-      // camera cap, say so now (joins always start audio-only anyway).
-      const joinDecision = decideMediaPublish({
-        mode: next.mode,
-        presenceCount: roomCountsRef.current?.[next.id] ?? null,
-        otherVideoCount: otherVideoCountFor(next.id),
-        selfPublishing: false,
-        selfIncluded: false,
-      });
-      if (joinDecision.reason === "video-cam-cap") {
-        setMediaNotice("4-camera limit — you joined audio-only.");
-        // Live audio-only seat right away (mic on), not a silent presence.
-        if (joinDecision.allowMic) {
-          setMicEnabled(true);
-          setMicMuted(false);
-          prefsRef.current.micMuted = false;
-        }
-      } else if (joinDecision.reason === "voice-cam-cap") {
-        setMediaNotice(mediaNoticeFor(joinDecision.reason));
-        if (joinDecision.allowMic) {
-          setMicEnabled(true);
-          setMicMuted(false);
-          prefsRef.current.micMuted = false;
-        }
-      } else if (!joinDecision.allowMic) {
-        setMediaNotice(mediaNoticeFor(joinDecision.reason));
-      }
+      // Per-channel media caps: if this channel is already at its camera
+      // cap, say so now. The join itself never turns the mic or camera on.
+      const joinNotice = joinNoticeFor(
+        decideMediaPublish({
+          mode: next.mode,
+          presenceCount: roomCountsRef.current?.[next.id] ?? null,
+          otherVideoCount: otherVideoCountFor(next.id),
+          selfPublishing: false,
+          selfIncluded: false,
+        }).reason,
+      );
+      if (joinNotice) setMediaNotice(joinNotice);
+      capNoticeArmedForRef.current = joinNotice ? null : next.id;
     },
     [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead],
   );
@@ -4369,6 +4363,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       audioDevice: micSelection?.deviceId ?? undefined,
       videoDevice: mainCamDeviceId,
       micEnabled,
+      startMuted: true,
       camEnabled,
       audioFilters,
       aspectRatio: videoAspect ?? undefined,
@@ -4419,6 +4414,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             ? mainCamDeviceId
             : (overrides.videoDevice ?? undefined),
         micEnabled: overrides.micEnabled ?? micEnabled,
+        startMuted: true,
         camEnabled: overrides.camEnabled ?? camEnabled,
         audioFilters,
         aspectRatio: videoAspect ?? undefined,
@@ -4550,38 +4546,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
   }, [roomCounts, channel, channels, customChannels, notify]);
 
-  // Camera-cap audio seat (deferred path): joinChannel's synchronous
-  // decision can miss when the director's count hasn't arrived yet
-  // (fail-open). Armed only at join: evaluates exactly once, when the
-  // first post-join counts land, then disarms — later cam toggles can
-  // never re-trigger it (stale counts must not live-mic anyone).
+  // Camera-cap notice (deferred path): joinChannel's synchronous decision
+  // can miss when the director's count hasn't arrived yet (fail-open).
+  // Armed only at join: evaluates exactly once, when the first post-join
+  // counts land, then disarms. It only informs; it never touches the mic.
   useEffect(() => {
-    if (!channel || capSeatArmedForRef.current !== channel.id) return;
+    if (!channel || capNoticeArmedForRef.current !== channel.id) return;
     if (roomVideoCounts == null) return; // counts not landed yet: stay armed
-    capSeatArmedForRef.current = null;
+    capNoticeArmedForRef.current = null;
     if (camEnabled || micEnabled) return;
-    if (capMicOfferedForRef.current === channel.id) return;
     const decision = decideMediaPublish({
       mode: channel.mode,
       presenceCount: roomCounts?.[channel.id] ?? null,
       otherVideoCount: otherVideoCountFor(channel.id),
       selfPublishing: false,
     });
-    if (
-      (decision.reason === "video-cam-cap" ||
-        decision.reason === "voice-cam-cap") &&
-      decision.allowMic
-    ) {
-      capMicOfferedForRef.current = channel.id;
-      setMediaNotice(
-        decision.reason === "video-cam-cap"
-          ? "4-camera limit — you joined audio-only."
-          : mediaNoticeFor(decision.reason),
-      );
-      setMicEnabled(true);
-      setMicMuted(false);
-      prefsRef.current.micMuted = false;
-    }
+    const notice = decision.allowCam ? null : joinNoticeFor(decision.reason);
+    if (notice) setMediaNotice(notice);
   }, [roomCounts, roomVideoCounts, channel, camEnabled, micEnabled]);
 
   // Prune expired typing indicators.
@@ -4604,10 +4585,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
     appliedMicRef.current = null;
     appliedCamRef.current = null;
+    // Every guest starts muted (startMuted): apply the user's mute state on
+    // join, or at the first other sign of a joined guest if that was missed.
+    let micStateApplied = false;
+    const applyMicState = () => {
+      micStateApplied = true;
+      bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
+    };
     const handlers = {
       onCameraStream: cameraStack ? setCameraStreamId : undefined,
       onPeers: (next: VdoPeer[]) => {
-        if (next.length > 0) setConnected(true);
+        if (next.length > 0) {
+          setConnected(true);
+          if (!micStateApplied) applyMicState();
+        }
         // Hide our own presence-director observer from the member list.
         const visible = next.filter((p) => p.label !== "CrewPresence");
         // Loudness matching uses the FULL room peer list (all groups):
@@ -4655,6 +4646,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Loudness only flows after room join — also a join signal if
         // joined-room-complete was missed (fast cache load race).
         setConnected(true);
+        if (!micStateApplied) applyMicState();
         // Remember the self streamID when unambiguous (exactly one key
         // matching no visible peer), so onPeers pruning can keep it while
         // dropping pre-reload stale keys once the ID rotates.
@@ -4939,11 +4931,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Everything arriving through the bridge is remote provenance.
         // Drop echoes of jobs this device started itself; never trust the
         // payload's from/origin label.
-        if (localJobIdsRef.current.has(job.jobId)) return;
-        receiveAgentJob(job, "remote");
+        const ledger = agentJobLedgerRef.current;
+        if (ledger.isOwn(job.jobId)) return;
+        const accepted = ledger.acceptPeer(job, channel.id);
+        if (accepted) receiveAgentJob(accepted, "remote");
       },
       onAgentResult: (result: CrewAgentResult) => {
-        receiveAgentResult(result);
+        receiveAgentResult(result, channel.id);
       },
       onHotBuild: (build: CrewHotBuild) => {
         receiveHotBuild(build);
@@ -5080,7 +5074,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         bridgeRef.current?.send({ getLoudness: true });
         bridgeRef.current?.send({ getDeviceList: true, cib: "crew-devices" });
         // Re-apply preferences in case the connection reloaded internally.
-        bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
+        applyMicState();
         bridgeRef.current?.setSpeakerMuted(prefsRef.current.speakerMuted);
         appliedPeerVolumesRef.current.clear();
         applyPeerVolumes(
@@ -5363,8 +5357,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         );
         return;
       }
-      // Per-channel camera cap: at the cap, stay audio-only (the
-      // existing videodevice=0 path) with a clear notice.
+      // Per-channel camera cap: at the cap the camera stays off with a
+      // clear notice, and the mic stays as the user left it.
       const decision = decideMediaPublish({
         mode: channel.mode,
         presenceCount: roomCountsRef.current?.[channel.id] ?? null,
@@ -5373,21 +5367,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       });
       if (!decision.allowCam) {
         setMediaNotice(mediaNoticeFor(decision.reason));
-        // Audio-only seat: camera denied at the cap, so go live on mic
-        // instead of leaving the peer silent (publisher cap still
-        // gates this via decision.allowMic).
-        if (decision.allowMic) {
-          if (!micEnabled) {
-            setMicEnabled(true);
-            setMicMuted(false);
-            prefsRef.current.micMuted = false;
-            if (stagePopped) void repopStage({ micEnabled: true });
-          } else if (micMuted) {
-            setMicMuted(false);
-            prefsRef.current.micMuted = false;
-            bridgeRef.current?.setMicMuted(false);
-          }
-        }
         return;
       }
     }
@@ -5424,6 +5403,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           audioDevice: micSelection?.deviceId ?? undefined,
           videoDevice: mainCamDeviceId,
           micEnabled,
+          startMuted: true,
           camEnabled,
           audioFilters,
           aspectRatio: videoAspect ?? undefined,

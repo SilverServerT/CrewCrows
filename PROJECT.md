@@ -97,7 +97,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   probe, fetch-models, main-process fetch proxy (CORS-proof).
   Shared-agent exec adapters: Ollama, OpenAI-compatible (LM Studio, llama.cpp,
   vLLM, OpenAI, Groq, OpenRouter, Together, Gemini-compat, GitHub Models),
-  Anthropic, OpenCode (v2, reused sessions; permission prompts not yet
+  Anthropic, OpenCode (v2; own jobs reuse a session, remote jobs get a fresh one; permission prompts not yet
   interactive). MCP client: streamable HTTP + stdio (`stdio://…`), handshake +
   tools/list (+ callMcpTool helper); GitHub MCP + GitHub Models templates.
   **AI image generation** (owner-only, local key; `useChatImageGen` hook):
@@ -132,9 +132,8 @@ Done and committed (verify via `git log` in each repo; recent first):
   Claude; no LAN binding and no agent-side VDO client.
 - **Camera cap done right:** counts *actual cameras* via director
   `videoVisible` (not raw streams), 4-cam cap per video channel; at cap,
-  cam is denied and the peer gets a **live audio-only seat** (mic on)
-  instead of silence — on toggle and on join (incl. deferred when counts
-  land late). Code: `src/lib/mediaCaps.ts`, `parsePresenceVideoCounts`.
+  cam is denied with a notice — on toggle and on join (incl. deferred when
+  counts land late). The mic never goes live by itself. Code: `src/lib/mediaCaps.ts`, `parsePresenceVideoCounts`.
 - **Stage/backdrop:** 4 fixed crow-slot rows (unconditional `repeat(4,1fr)`);
   backdrop covers until a *remote* camera is live (incl. while connecting);
   bundled-first paint → GitHub swap (no load flash); per-tile holders
@@ -266,7 +265,7 @@ Owner decisions open:
 
 - `src/lib/vdo.ts` — URL builder, theme CSS (incl. layout grids), presence
   parsers (`parsePresenceCounts/VideoVisible/VideoCounts/StreamGroups`).
-- `src/lib/mediaCaps.ts` — camera/publisher caps + audio-only seat logic.
+- `src/lib/mediaCaps.ts` — camera/publisher caps + their notices.
 - `src/lib/connections.ts` (+`connectionTemplates.ts`, `connectionSecrets.ts`)
   — registry, validation, probe, fetch-models, export.
 - `src/lib/agentJobs.ts` / `agentExec.ts` — shared-agent envelopes + Ollama exec.

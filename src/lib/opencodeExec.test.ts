@@ -132,6 +132,7 @@ describe("runOpenCodeJob: v2 flow", () => {
       {
         baseUrl: "http://127.0.0.1:4096/",
         connectionId: "conn-1",
+        provenance: "local",
         prompt: "first",
         secret: "pw",
       },
@@ -143,6 +144,7 @@ describe("runOpenCodeJob: v2 flow", () => {
       {
         baseUrl: "http://127.0.0.1:4096/",
         connectionId: "conn-1",
+        provenance: "local",
         prompt: "second",
         secret: "pw",
       },
@@ -296,6 +298,7 @@ describe("runOpenCodeJob: v2 flow", () => {
       {
         baseUrl: "http://127.0.0.1:4096",
         connectionId: "stale-conn",
+        provenance: "local",
         prompt: "hello",
         secret: "pw",
       },
@@ -310,6 +313,7 @@ describe("runOpenCodeJob: v2 flow", () => {
       {
         baseUrl: "http://127.0.0.1:4096",
         connectionId: "stale-conn",
+        provenance: "local",
         prompt: "hello again",
         secret: "pw",
       },
@@ -374,6 +378,7 @@ describe("runOpenCodeJob: v2 flow", () => {
       {
         baseUrl: "http://127.0.0.1:4096",
         connectionId: "model-conn",
+        provenance: "local",
         prompt: "one",
         model: "opencode/big-pickle",
         secret: "pw",
@@ -393,6 +398,7 @@ describe("runOpenCodeJob: v2 flow", () => {
       {
         baseUrl: "http://127.0.0.1:4096",
         connectionId: "model-conn",
+        provenance: "local",
         prompt: "two",
         model: "opencode/big-pickle",
         secret: "pw",
@@ -680,4 +686,77 @@ describe("runOpenCodeJob: v1 detection fallback", () => {
       ),
     ).rejects.toMatchObject({ code: "bad-response" });
   });
+});
+
+describe("OpenCode session isolation between requesters", () => {
+  const servers = {
+    v2: (call: Call, created: () => string): MockResult => {
+      if (call.url.endsWith("/api/info")) {
+        return { status: 200, body: { version: "2.4.2" } };
+      }
+      if (call.url.endsWith("/api/session")) {
+        return { status: 200, body: { data: { id: created() } } };
+      }
+      if (call.url.endsWith("/prompt")) {
+        return {
+          status: 200,
+          body: { data: { id: "msg_u1", time: { created: 1000 } } },
+        };
+      }
+      if (call.url.endsWith("/permission")) {
+        return { status: 200, body: { data: [] } };
+      }
+      return { status: 200, body: v2Messages(1, "ok") };
+    },
+    v1: (call: Call, created: () => string): MockResult => {
+      if (call.url.endsWith("/api/info")) return { status: 404, raw: "no" };
+      if (call.url.endsWith("/global/health")) {
+        return { status: 200, body: { healthy: true } };
+      }
+      if (call.url.endsWith("/session")) {
+        return { status: 200, body: { id: created() } };
+      }
+      return {
+        status: 200,
+        body: { parts: [{ type: "text", text: "ok" }] },
+      };
+    },
+  };
+
+  it.each(["v2", "v1"] as const)(
+    "gives every job that is not local its own session (%s)",
+    async (version) => {
+      let count = 0;
+      const { fetchFn, calls } = makeFetch((call) =>
+        servers[version](call, () => `ses_${(count += 1)}`),
+      );
+      for (const provenance of [
+        "remote",
+        "local",
+        "remote",
+        undefined,
+        "local",
+      ] as const) {
+        await runAgentJobForConnection(
+          {
+            connection: {
+              id: "shared-conn",
+              name: "OpenCode",
+              kind: "agent",
+              url: "http://127.0.0.1:4096",
+              templateId: "opencode",
+            },
+            prompt: "hi",
+            provenance,
+          },
+          { fetchFn, pollIntervalMs: 1 },
+        );
+      }
+      const prompted = calls
+        .filter((c) => c.method === "POST")
+        .map((c) => /session\/(ses_\d+)\/(?:prompt|message)$/.exec(c.url)?.[1])
+        .filter(Boolean);
+      expect(prompted).toEqual(["ses_1", "ses_2", "ses_3", "ses_4", "ses_2"]);
+    },
+  );
 });

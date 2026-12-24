@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { decideMediaPublish } from "./mediaCaps";
+import {
+  decideMediaPublish,
+  joinNoticeFor,
+  mediaNoticeFor,
+} from "./mediaCaps";
 
 describe("decideMediaPublish", () => {
   it("video: allows cam below the 4-camera cap", () => {
@@ -145,5 +149,31 @@ describe("decideMediaPublish join-time selfIncluded", () => {
       selfIncluded: false,
     });
     expect(atCamCap.allowCam).toBe(false);
+  });
+});
+
+describe("media cap notices", () => {
+  it("tells someone who joins a full room that they are muted without camera", () => {
+    expect(joinNoticeFor("video-cam-cap")).toBe(
+      "4-camera limit — you joined without a camera and are muted.",
+    );
+    expect(joinNoticeFor("voice-cam-cap")).toBe(
+      "12-camera limit — you joined without a camera and are muted.",
+    );
+  });
+
+  it("says nothing on join while there is room", () => {
+    expect(joinNoticeFor("ok")).toBeNull();
+    expect(joinNoticeFor("unknown-count")).toBeNull();
+    expect(joinNoticeFor("idle")).toBeNull();
+  });
+
+  it("does not promise a live mic when the camera is refused", () => {
+    expect(mediaNoticeFor("video-cam-cap")).toBe(
+      "4-camera limit — your camera stays off.",
+    );
+    expect(mediaNoticeFor("voice-cam-cap")).toBe(
+      "12-camera limit — your camera stays off.",
+    );
   });
 });

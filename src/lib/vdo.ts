@@ -138,6 +138,12 @@ export type BuildVdoUrlOptions = {
   videoDevice?: string;
   /** Publish microphone at all (default true). False = chat-only join. */
   micEnabled?: boolean;
+  /**
+   * Start with the mic muted (VDO &mute) until the `mic` command unmutes it.
+   * The app always sets this, so no reload can publish audio before the
+   * mute state is applied, and toggling mute never changes the URL.
+   */
+  startMuted?: boolean;
   /** Publish camera in video channels (default true). False = chat-only join. */
   camEnabled?: boolean;
   /** Join the channel group immediately (default true). False = lobby/waiting. */
@@ -550,6 +556,7 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
     }
     if (!micOn) url.searchParams.set("audiodevice", "0");
   }
+  if (opts.startMuted) url.searchParams.set("mute", "");
 
   return url.toString();
 }
