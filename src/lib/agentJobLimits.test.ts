@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createKeyedThrottle,
   createJobQueue,
   createThrottle,
   REMOTE_FOLLOW_UPS_PER_REQUEST,
@@ -123,5 +124,30 @@ describe("createJobQueue", () => {
       "own 2",
       "remote 2",
     ]);
+  });
+});
+
+describe("createKeyedThrottle", () => {
+  const setupKeyed = () => {
+    let time = 0;
+    const allow = createKeyedThrottle(
+      { gapMs: 3_000, max: 3, windowMs: 10_000 },
+      () => time,
+    );
+    return { allow, advance: (ms: number) => void (time += ms) };
+  };
+
+  it("answers a second person at once, the same one after the gap", () => {
+    const { allow, advance } = setupKeyed();
+    expect([allow("a"), allow("b"), allow("a")]).toEqual([true, true, false]);
+    advance(3_000);
+    expect(allow("a")).toBe(true);
+  });
+
+  it("bounds all keys together and recovers", () => {
+    const { allow, advance } = setupKeyed();
+    expect(["a", "b", "c", "d"].map(allow)).toEqual([true, true, true, false]);
+    advance(10_000);
+    expect(allow("d")).toBe(true);
   });
 });

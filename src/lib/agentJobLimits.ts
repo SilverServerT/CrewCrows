@@ -99,6 +99,28 @@ export function createThrottle(
 }
 
 /**
+ * Returns true at most once per `gapMs` for the same key, and at most `max`
+ * times per `windowMs` for all keys together. `gapMs` must not exceed
+ * `windowMs`, so only the calls inside the window need to be remembered.
+ */
+export function createKeyedThrottle(
+  limits: { gapMs: number; max: number; windowMs: number },
+  now: () => number = monotonicNow,
+): (key: string) => boolean {
+  let allowed: Array<{ key: string; at: number }> = [];
+  return (key) => {
+    const at = now();
+    allowed = allowed.filter((entry) => at - entry.at < limits.windowMs);
+    if (allowed.length >= limits.max) return false;
+    if (allowed.some((e) => e.key === key && at - e.at < limits.gapMs)) {
+      return false;
+    }
+    allowed = [...allowed, { key, at }];
+    return true;
+  };
+}
+
+/**
  * Runs jobs one at a time. The owner's jobs go before waiting jobs of
  * others, so a full queue of theirs delays the owner by one job at most.
  */

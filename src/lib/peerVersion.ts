@@ -344,5 +344,5 @@ export const AGENT_REFUSAL_TEXT: Record<
     "Couldn't check your CrewCrows version yet. Please ask again in a few seconds.",
 };
 
-/** At most one refusal in the room per gap. */
-export const REFUSAL_GAP_MS = 3_000;
+/** Refusals in the room: one per connection per gap, few in total. */
+export const REFUSAL_LIMITS = { gapMs: 3_000, max: 5, windowMs: 10_000 };

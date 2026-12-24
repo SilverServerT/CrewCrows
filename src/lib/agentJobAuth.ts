@@ -8,6 +8,7 @@ import {
 import { isConnectionEnabled, type ConnectionEntry } from "./connections";
 import { isConnectionRunnable } from "./agentRunner";
 import type { AgentShareSettings } from "./agentJobs";
+import type { AgentVersionGate } from "./peerVersion";
 
 /**
  * Who started the work a job belongs to: "local" for this device's user,
@@ -119,17 +120,51 @@ export function resolveAgentJobConnection(
   return conn;
 }
 
+/**
+ * Whether a job may be queued here. A peer's job also needs "run" from the
+ * version check of the connection it came on; without an answer it is refused.
+ */
+export function acceptAgentJob(
+  job: CrewAgentJob,
+  lineage: AgentJobLineage,
+  versionGate: AgentVersionGate = "retry",
+  deps: {
+    isNew: (jobId: string) => boolean;
+    resolve: () => ConnectionEntry | undefined;
+    refuse: (
+      conn: ConnectionEntry,
+      reason: Exclude<AgentVersionGate, "run">,
+    ) => void;
+    admit: (lineage: AgentJobLineage) => boolean;
+  },
+): boolean {
+  if (!deps.isNew(job.jobId)) return false;
+  const conn = deps.resolve();
+  if (!conn) return false;
+  if (!isLocalLineage(lineage) && versionGate !== "run") {
+    deps.refuse(conn, versionGate);
+    return false;
+  }
+  return deps.admit(lineage);
+}
+
 /** Start a job built on this device: send it to the room and queue it here. */
 export function startAgentJob(
   job: CrewAgentJob,
   lineage: AgentJobLineage,
   deps: {
     broadcast: (job: CrewAgentJob) => void;
-    receive: (job: CrewAgentJob, lineage: AgentJobLineage) => void;
+    receive: (
+      job: CrewAgentJob,
+      lineage: AgentJobLineage,
+      versionGate: AgentVersionGate,
+    ) => void;
   },
 ): void {
   deps.broadcast(job);
-  deps.receive(job, lineage);
+  // Built here: by the user, or by a job that passed the version check when it
+  // arrived. Only that check is settled; the lineage and its limits stay.
+  deps.receive(job, lineage, "run");
 }
 
 export type RouteAgentChatOptions = {

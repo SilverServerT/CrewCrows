@@ -165,6 +165,7 @@ import {
 } from "../lib/mediaCaps";
 import {
   createJobQueue,
+  createKeyedThrottle,
   createThrottle,
   LIMIT_NOTICE_GAP_MS,
   LIMIT_STATUS_GAP_MS,
@@ -172,7 +173,7 @@ import {
 } from "../lib/agentJobLimits";
 import {
   AGENT_REFUSAL_TEXT,
-  REFUSAL_GAP_MS,
+  REFUSAL_LIMITS,
   type AgentVersionGate,
   type CrewVersionMessage,
 } from "../lib/peerVersion";
@@ -283,6 +284,7 @@ import {
   relayAgentChat,
   resolveAgentJobConnection,
   startAgentJob,
+  acceptAgentJob,
   LOCAL_LINEAGE,
   isLocalLineage,
   type AgentJobLineage,
@@ -463,7 +465,7 @@ function loadSpeakerMuted(): boolean {
 const remoteJobLimiter = new RemoteJobLimiter();
 const allowLimitNotice = createThrottle(LIMIT_NOTICE_GAP_MS);
 const allowLimitStatus = createThrottle(LIMIT_STATUS_GAP_MS);
-const allowVersionRefusal = createThrottle(REFUSAL_GAP_MS);
+const allowVersionRefusal = createKeyedThrottle(REFUSAL_LIMITS);
 
 /** Shared by all shells of this run: a crew switch mounts a new one. */
 const whisperLedger = createWhisperLedger();
@@ -2876,9 +2878,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       conn: ConnectionEntry,
       selfName: string,
       reason: keyof typeof AGENT_REFUSAL_TEXT,
+      connection: string | null,
     ) => {
       const { channelId } = job;
-      if (!channelId || !allowVersionRefusal()) return;
+      if (!channelId || !allowVersionRefusal(connection ?? "")) return;
       const result = buildCrewAgentResult({
         jobId: job.jobId,
         from: agentDisplayName(conn),
@@ -2912,24 +2915,25 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   );
 
   /**
-   * Queue a job if it runs here; false when it was not accepted. A peer's job
-   * also needs "run" from the version check of the connection it came on.
+   * Queue a job if it runs here; false when it was not accepted. For a peer's
+   * job, `versionGate` is the version check of the `connection` it came on.
    */
   const receiveAgentJob = useCallback(
     (
       job: CrewAgentJob,
       lineage: AgentJobLineage,
-      versionGate: AgentVersionGate = "retry",
+      versionGate?: AgentVersionGate,
+      connection: string | null = null,
     ): boolean => {
-      if (!agentJobDedupeRef.current.add(job.jobId)) return false;
       const selfName = sessionRef.current.displayName;
-      const conn = resolveJobConnection(job, lineage, selfName);
-      if (!conn) return false;
-      if (!isLocalLineage(lineage) && versionGate !== "run") {
-        refuseAgentJob(job, conn, selfName, versionGate);
-        return false;
-      }
-      if (!admitJob(lineage)) return false;
+      const accepted = acceptAgentJob(job, lineage, versionGate, {
+        isNew: (jobId) => agentJobDedupeRef.current.add(jobId),
+        resolve: () => resolveJobConnection(job, lineage, selfName),
+        refuse: (conn, reason) =>
+          refuseAgentJob(job, conn, selfName, reason, connection),
+        admit: admitJob,
+      });
+      if (!accepted) return false;
       // Marked before it queues, so a result in our name is refused already.
       agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
       agentQueueRef.current.add(isLocalLineage(lineage), () => {
@@ -5205,6 +5209,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               accepted,
               { provenance: "remote", rootId },
               versionGate,
+              uuid,
             )
           ) {
             remoteJobLimiter.closeRoot(rootId);

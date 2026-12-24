@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  acceptAgentJob,
   agentChatPeers,
   relayAgentChat,
   resolveAgentJobConnection,
@@ -21,8 +22,10 @@ import {
 } from "../lib/agentJobs";
 import {
   REMOTE_FOLLOW_UPS_PER_REQUEST,
+  REMOTE_RUNS_PER_HOUR,
   RemoteJobLimiter,
 } from "../lib/agentJobLimits";
+import type { AgentVersionGate } from "../lib/peerVersion";
 import { allowsAgentWriteTools } from "../lib/buildRoomAccess";
 import {
   mcpConnectionsForJob,
@@ -130,6 +133,28 @@ function rig(
     if (next && takeFollowUp(lineage)) execute(next, lineage);
   };
 
+  const seen = new Set<string>();
+  const refusals: string[] = [];
+  /** receiveAgentJob of AppShell, with an empty queue. */
+  const receive = (
+    job: CrewAgentJob,
+    lineage: AgentJobLineage,
+    versionGate?: AgentVersionGate,
+  ) => {
+    const local = lineage?.provenance === "local";
+    const accepted = acceptAgentJob(job, lineage, versionGate, {
+      isNew: (id) => !seen.has(id) && Boolean(seen.add(id)),
+      resolve: () => resolveAgentJobConnection(job, auth(local)),
+      refuse: (conn, reason) =>
+        refusals.push(`${agentDisplayName(conn)}: ${reason}`),
+      admit: (from) =>
+        from?.provenance === "local" || limiter.admit(from?.rootId) === "ok",
+    });
+    if (!accepted) return;
+    if (!local) limiter.started();
+    execute(job, lineage);
+  };
+
   let captured: ReturnType<typeof useAgentChat> | undefined;
   function Probe() {
     captured = useAgentChat({
@@ -151,7 +176,7 @@ function rig(
         if (!job) throw new Error("job invalid");
         startAgentJob(job, lineage, {
           broadcast: (j) => sent.push(j),
-          receive: execute,
+          receive,
         });
       },
       setMediaNotice: () => undefined,
@@ -191,7 +216,23 @@ function rig(
           : provenance,
     );
   };
-  return { runs, sent, dispatchChannels, notes, hook, start, auth };
+  /** A job from a peer; without a gate nobody checked its connection. */
+  const arrive = (versionGate?: AgentVersionGate) => {
+    const job = buildCrewAgentJob({
+      jobId: newAgentJobId(),
+      from: SELF,
+      origin: SELF,
+      agent: "Front",
+      channelId: CHANNEL,
+      prompt: "hello",
+    });
+    if (!job) throw new Error("job invalid");
+    receive(job, { provenance: "remote", rootId: limiter.openRoot() }, versionGate);
+  };
+  return {
+    runs, sent, dispatchChannels, notes, hook, start, auth,
+    arrive, refusals, limiter,
+  };
 }
 
 beforeEach(() => {
@@ -325,6 +366,51 @@ describe("crew_chat relay provenance", () => {
     expect(r.runs).toHaveLength(1);
     expect(r.notes[0]).toContain("hop limit");
   });
+});
+
+describe("version check of a peer's request and its relays", () => {
+  const says = { Front: "@helper hi" };
+
+  it("lets a checked request relay to another own shared agent, still remote", () => {
+    const r = rig([FRONT, HELPER, MCP], { says });
+    r.arrive("run");
+    expect(r.refusals).toEqual([]);
+    expect(r.runs).toEqual([
+      { agent: "Front", mcp: [], write: false, hops: 0 },
+      { agent: "Helper", mcp: [], write: false, hops: 1 },
+    ]);
+  });
+
+  it("counts that relay against the limits on others", () => {
+    const r = rig([FRONT, HELPER], { says });
+    const used = r.limiter.openRoot();
+    for (let i = 0; i < REMOTE_RUNS_PER_HOUR - 1; i += 1) {
+      expect(r.limiter.admit(used)).toBe("ok");
+      r.limiter.started();
+    }
+    // One run is left: the request itself takes it, its relay gets none.
+    r.arrive("run");
+    expect(r.runs.map((x) => x.agent)).toEqual(["Front"]);
+  });
+
+  it("does not relay to an own agent that is not shared", () => {
+    const r = rig([FRONT, PRIVATE], { says: { Front: "@private hi" } });
+    r.arrive("run");
+    expect(r.runs.map((x) => x.agent)).toEqual(["Front"]);
+  });
+
+  it.each([undefined, "retry", "update"] as const)(
+    "refuses a peer's request when the check says %s",
+    (gate) => {
+      const r = rig([FRONT, HELPER], { says });
+      r.arrive(gate);
+      expect(r.runs).toEqual([]);
+      expect(r.sent).toEqual([]);
+      expect(r.refusals).toEqual([`Front: ${gate ?? "retry"}`]);
+      // Refused before it could use up a run.
+      expect(r.limiter.admit(r.limiter.openRoot())).toBe("ok");
+    },
+  );
 });
 
 describe("agentChatPeers", () => {

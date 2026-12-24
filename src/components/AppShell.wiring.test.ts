@@ -109,7 +109,7 @@ describe("agent job provenance wiring", () => {
     );
     expect(handler).toContain(flat("ledger.acceptPeer(job, channel.id)"));
     expect(blocksAfter("receiveAgentJob(")).toEqual([
-      flat('(accepted, { provenance: "remote", rootId }, versionGate)'),
+      flat('(accepted, { provenance: "remote", rootId }, versionGate, uuid)'),
     ]);
     expect(count(source, '"remote"')).toBe(1);
     // The root is made here, never read from the message, and given back
@@ -121,7 +121,7 @@ describe("agent job provenance wiring", () => {
       "versionTracker.gateAgentJob(uuid, (versionGate) => {",
       "const rootId = remoteJobLimiter.openRoot();",
       `if (!receiveAgentJob(accepted, { provenance: "remote", rootId },
-        versionGate)) {`,
+        versionGate, uuid)) {`,
       "remoteJobLimiter.closeRoot(rootId);",
     ]);
     expect(count(source, ".openRoot()")).toBe(1);
@@ -145,11 +145,9 @@ describe("agent job provenance wiring", () => {
 describe("version check of requests from others", () => {
   it("refuses before anything is reserved, queued or relayed", () => {
     expectOrder(only("const receiveAgentJob = useCallback("), [
-      'versionGate: AgentVersionGate = "retry"',
-      "const conn = resolveJobConnection(job, lineage, selfName);",
-      'if (!isLocalLineage(lineage) && versionGate !== "run") {',
-      "refuseAgentJob(job, conn, selfName, versionGate); return false; }",
-      "admitJob(lineage)",
+      "acceptAgentJob(job, lineage, versionGate, {",
+      "refuseAgentJob(job, conn, selfName, reason, connection)",
+      "if (!accepted) return false;",
       "agentQueueRef.current.add(",
     ]);
     expect(count(source, ".gateAgentJob(")).toBe(1);
@@ -157,7 +155,7 @@ describe("version check of requests from others", () => {
 
   it("answers a refused request with a fixed text, unspoken", () => {
     const body = only("const refuseAgentJob = useCallback(");
-    expect(body).toContain(flat("if (!channelId || !allowVersionRefusal()) return;"));
+    expect(body).toContain(flat("if (!channelId || !allowVersionRefusal(connection ?? \"\")) return;"));
     expect(body).toContain("text:AGENT_REFUSAL_TEXT[reason]");
     expect(body).not.toContain("appendAgentResult(");
   });
@@ -177,9 +175,11 @@ describe("version check of requests from others", () => {
 describe("limits on requests from others", () => {
   it("dedupes, resolves and admits a job before queueing it", () => {
     expectOrder(only("const receiveAgentJob = useCallback("), [
-      "agentJobDedupeRef.current.add(job.jobId)",
+      // acceptAgentJob runs these in this order (see agentRelay.test.ts).
+      "agentJobDedupeRef.current.add(jobId)",
       "resolveJobConnection(job, lineage, selfName)",
-      "if (!admitJob(lineage)) return false;",
+      "admit: admitJob",
+      "if (!accepted) return false;",
       "markRunHere(job.jobId, selfName)",
       "agentQueueRef.current.add(isLocalLineage(lineage),",
       "jobStarted(lineage);",
