@@ -184,10 +184,13 @@ export function useScreenShare({
       return;
     }
     // The hidden guest asks as soon as it loads, so arm first.
-    void desktop.armScreenShare("share").then(open, () => {
+    const notStarted = () => {
       resetScreenShare();
       setMediaNotice("Screen share didn't start. Try again.");
-    });
+    };
+    void desktop
+      .armScreenShare("share")
+      .then((armed) => (armed ? open() : notStarted()), notStarted);
   }, [channel, desktop, resetScreenShare, setMediaNotice]);
 
   // Active screen share (own or remote) → label + stream ID for the

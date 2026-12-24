@@ -161,3 +161,31 @@ At the end of the audit fixes:
 - **Lint:** 4 baseline warnings; generic build green; secret scan clean
 - **Releases:** v1.24.0 published; follow-up hardening on `main` through
   `a8abd02` awaiting next tag.
+
+---
+
+## 7. Recheck of 24 December 2026 (evening)
+
+Covered what changed since section 1 (`1e7a706..0d2c8b3`, 100 commits) and the
+parts that were only sampled then: agent requests, the Claude Code connection,
+new desktop features, the Worker, hotload, landing, and a secret scan of all
+391 commits with gitleaks 8.30.1 (19 hits, all setting names or test values).
+
+| Area | Risk | Root cause | Fix / tests |
+| --- | --- | --- | --- |
+| Screen recorded without a click | Medium | `getUserMedia` with `chromeMediaSource: "desktop"` skips the display media handler; its `display-capture` permission was given to any trusted page. Needs control of the VDO.Ninja page or Crew's own page. Reproduced on X11 in an isolated app; not tested on Wayland or Windows | `mediaPermissions.cjs`: that permission is given once per click on a share button, to the page the click was for. `screen:arm` works only within 2 seconds of a real click or key press, as told by Electron (`createClickWatch`). `mediaPermissions.check.cjs`, `screenShare.check.cjs`, `sync-screen-share` |
+| Shared agents read secret files | Medium | Repo tools refused only `.git`; Claude Code already refused `.env*`, keys and logins | One list for both in `secretFiles.cjs`, checked on the asked and the real path, for reading and writing. Windows short names, streams and dropped endings are refused there (also closes `GIT~1`; from reading, not run on Windows). `.env.example` stays available. `secretFiles.check.cjs` |
+| Verify could run with changed packages | Low | Agents could write in `node_modules`, which verify copies | Writing there is refused. An approved build command can still change it |
+| Worker socket after a token moved | Low | Giving a token to another owner did not close the first owner's socket | `handleAdminUsers` closes it. `hub.check.mjs`. **Works only after the Worker is deployed** |
+| Screen chosen without asking | Low | One Wayland variable was enough to skip Crew's chooser | `systemPicksSource` needs every sign of Wayland, else Crew asks |
+
+Held up: a peer's request can't pass as the owner's after the `AppShell` split;
+Claude Code refuses links out of its folder and links to `.env`; linked
+pictures can't reach the local network; no new problems in landing or hotload.
+
+Still open: a hostile VDO.Ninja page or injected script can wait for a real
+click and use that moment for the older call, which on X11 and Windows skips
+Crew's chooser; Electron reports both calls alike, so the permission step can't
+tell them apart. The list of secret files is names only, so a password in an ordinary
+file can still be read; approved builds are not sandboxed; the test with two
+real computers has not been done.

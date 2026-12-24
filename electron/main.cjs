@@ -8,10 +8,15 @@ const imagePush = require("./imagePush.cjs");
 const verifyPackages = require("./verifyPackages.cjs");
 const { createUpdateCheck } = require("./updateCheck.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
-const { createScreenShare, systemPicksSource } = require("./screenShare.cjs");
+const {
+  createClickWatch,
+  createScreenShare,
+  systemPicksSource,
+} = require("./screenShare.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
 const { createClaudeCode } = require("./claudeCode.cjs");
+const { createPermissionRules } = require("./mediaPermissions.cjs");
 const { createDirectoryPicker } = require("./directoryPicker.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
 const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
@@ -271,14 +276,20 @@ function installPermissionHandlers() {
   ses.setDisplayMediaRequestHandler((request, callback) => {
     void screenShare.handle(request, callback);
   });
-  const allowed = new Set(["media", "display-capture"]);
-  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    if (permission === "notifications") {
-      callback(isTrustedRequest(details || {}));
-      return;
-    }
-    callback(allowed.has(permission) && isTrustedRequest(details || {}));
+  const rules = createPermissionRules({
+    isTrustedUrl: (url) => isTrustedRequest({ url }),
+    isVdoUrl: isVdoOriginUrl,
+    isMainContents: (contents) =>
+      Boolean(mainWindow) &&
+      !mainWindow.isDestroyed() &&
+      contents === mainWindow.webContents,
+    takeCapture: (purpose) => screenShare.takeCapture(purpose),
   });
+  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(rules.mayUse(webContents, permission, details));
+  });
+  // Only answers "could this page ask?"; a recording still needs the request.
+  const allowed = new Set(["media", "display-capture"]);
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (permission === "notifications") {
       const url = (details && details.requestingUrl) || requestingOrigin || "";
@@ -328,10 +339,15 @@ async function chooseShareSource(sources) {
   return sources[response] ?? null;
 }
 
+const clickWatch = createClickWatch();
 const screenShare = createScreenShare({
   getSources: (opts) => desktopCapturer.getSources(opts),
   chooseSource: chooseShareSource,
-  systemPicks: systemPicksSource({ platform: process.platform, env: process.env }),
+  systemPicks: systemPicksSource({
+    platform: process.platform,
+    env: process.env,
+    ozone: app.commandLine.getSwitchValue("ozone-platform"),
+  }),
   isAllowedFrame: isShareFrame,
   onResult: (result) => sendToWindow(mainWindow, "screen:share-result", result),
 });
@@ -565,6 +581,7 @@ function createMainWindow(pinned) {
     claudeCode?.cancelAll();
   });
   // A reload or a dead renderer leaves nobody to take the answer.
+  win.webContents.on("input-event", (_event, input) => clickWatch.seen(input));
   win.webContents.on("did-navigate", () => claudeCode?.cancelAll());
   win.webContents.on("render-process-gone", () => claudeCode?.cancelAll());
 
@@ -2206,6 +2223,7 @@ function registerIpc() {
   ipcHandle("window:isPinned", () => mainPinned);
   ipcHandle("screen:arm", (_event, purpose) => {
     if (purpose !== "share" && purpose !== "still") return false;
+    if (!clickWatch.isRecent()) return false;
     return screenShare.arm(purpose);
   });
   ipcHandle("screen:disarm", () => screenShare.disarm());

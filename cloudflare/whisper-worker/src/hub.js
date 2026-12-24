@@ -180,10 +180,12 @@ export class WhisperHub {
 
       // If this token hash was attached to a different owner, clean that index entry.
       const existingRecord = users[tokenHash];
+      let previousOwnerKey = null;
       if (isPlainObject(existingRecord)) {
         const existingKey = ownerKeyFor(existingRecord.crewId, existingRecord.ownerName);
         if (existingKey !== ownerKey) {
           delete ownerIndex[existingKey];
+          previousOwnerKey = existingKey;
         }
       }
 
@@ -201,6 +203,8 @@ export class WhisperHub {
       // Token rotation / permission changes must not leave the old open
       // WebSocket receiving whispers: drop and close it after saving.
       this.closeOwnerSocket(ownerKey, "updated");
+      // The token now belongs to someone else, so its old owner has none.
+      if (previousOwnerKey) this.closeOwnerSocket(previousOwnerKey, "removed");
 
       // Never echo the token or its hash.
       return jsonResponse(

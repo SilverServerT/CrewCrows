@@ -8,13 +8,37 @@ const PICK_MS = 120_000;
 const MAX_CHOICES = 12;
 const PURPOSES = new Set(["share", "still"]);
 
-/** Wayland shows its own chooser inside getSources; elsewhere Crew must ask. */
-function systemPicksSource({ platform, env }) {
+/**
+ * Wayland shows its own chooser inside getSources; elsewhere Crew must ask.
+ * Only when everything points to Wayland: a wrong yes would share the whole
+ * screen unasked, a wrong no is one question too many. `ozone` is the
+ * --ozone-platform switch.
+ */
+function systemPicksSource({ platform, env, ozone = "" }) {
   return (
     platform === "linux" &&
     env.CREW_OZONE !== "x11" &&
-    (env.XDG_SESSION_TYPE === "wayland" || Boolean(env.WAYLAND_DISPLAY))
+    ozone !== "x11" &&
+    env.XDG_SESSION_TYPE === "wayland" &&
+    Boolean(env.WAYLAND_DISPLAY)
   );
+}
+
+const CLICK_MS = 2000;
+const CLICKS = /^(mouse(Down|Up)|rawKeyDown|key(Down|Up)|touch(Start|End)|gestureTap)$/;
+
+/**
+ * Remembers when the owner last really clicked or pressed a key in Crew's
+ * window. Told by Electron, so a script in the page can't pretend it.
+ */
+function createClickWatch({ now = Date.now, withinMs = CLICK_MS } = {}) {
+  let last = -Infinity;
+  return {
+    seen: (input) => {
+      if (CLICKS.test(input?.type)) last = now();
+    },
+    isRecent: () => now() - last <= withinMs,
+  };
 }
 
 function withTimeout(promise, ms) {
@@ -48,7 +72,17 @@ function createScreenShare({
       armed = null;
       onResult({ purpose, status: "timeout" });
     }, armMs);
-    armed = { purpose, timer };
+    armed = { purpose, timer, captureTaken: false };
+    return true;
+  }
+
+  /**
+   * Whether a page may be given the screen capture permission now. Once per
+   * click; the click itself stays for the display media request that follows.
+   */
+  function takeCapture(purpose) {
+    if (!armed || armed.purpose !== purpose || armed.captureTaken) return false;
+    armed = { ...armed, captureTaken: true };
     return true;
   }
 
@@ -90,7 +124,7 @@ function createScreenShare({
     onResult({ purpose, status });
   }
 
-  return { arm, disarm, handle };
+  return { arm, disarm, handle, takeCapture };
 }
 
-module.exports = { createScreenShare, systemPicksSource };
+module.exports = { createClickWatch, createScreenShare, systemPicksSource };

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createScreenShare, systemPicksSource } = require("./screenShare.cjs");
+const { createClickWatch, createScreenShare, systemPicksSource } = require("./screenShare.cjs");
 
 const SCREEN = { id: "screen:1:0", name: "Entire screen" };
 const WINDOW = { id: "window:2:0", name: "Editor" };
@@ -87,10 +87,39 @@ test("a click expires, can be withdrawn and needs a known purpose", async () => 
   assert.equal(await ask(), null);
 });
 
-test("only a Wayland session brings its own chooser", () => {
-  const wayland = { XDG_SESSION_TYPE: "wayland" };
-  assert.equal(systemPicksSource({ platform: "linux", env: wayland }), true);
-  assert.equal(systemPicksSource({ platform: "linux", env: { ...wayland, CREW_OZONE: "x11" } }), false);
-  assert.equal(systemPicksSource({ platform: "linux", env: {} }), false);
-  assert.equal(systemPicksSource({ platform: "win32", env: {} }), false);
+test("only a real Wayland session brings its own chooser", () => {
+  const wayland = { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" };
+  const picks = (env, ozone = "", platform = "linux") =>
+    systemPicksSource({ platform, env, ozone });
+  assert.equal(picks(wayland), true);
+  assert.equal(picks(wayland, "wayland"), true);
+  assert.equal(picks({ ...wayland, CREW_OZONE: "x11" }), false);
+  assert.equal(picks({}), false);
+  assert.equal(picks(wayland, "", "win32"), false);
+});
+
+test("when in doubt Crew asks which screen itself", () => {
+  const picks = (env, ozone) =>
+    systemPicksSource({ platform: "linux", env, ozone });
+  assert.equal(picks({ XDG_SESSION_TYPE: "x11", WAYLAND_DISPLAY: "wayland-0" }), false);
+  assert.equal(picks({ WAYLAND_DISPLAY: "wayland-0" }), false);
+  assert.equal(picks({ XDG_SESSION_TYPE: "wayland" }), false);
+  assert.equal(
+    picks({ XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" }, "x11"),
+    false,
+  );
+});
+
+test("only a recent real click or key press counts as the owner", () => {
+  let time = 1000;
+  const watch = createClickWatch({ now: () => time, withinMs: 1500 });
+  assert.equal(watch.isRecent(), false);
+  for (const type of ["mouseMove", "mouseWheel", "mouseEnter"]) watch.seen({ type });
+  assert.equal(watch.isRecent(), false);
+  for (const type of ["mouseDown", "mouseUp", "rawKeyDown", "keyUp", "gestureTap", "touchEnd"]) {
+    watch.seen({ type });
+    assert.equal(watch.isRecent(), true, type);
+    time += 1501;
+    assert.equal(watch.isRecent(), false, type);
+  }
 });

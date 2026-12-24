@@ -2551,13 +2551,26 @@ const SCENARIOS = [
     title: "Share window reaches the other app live and stops again; a still arrives in chat",
     async run(ctx) {
       await pairFresh(ctx, { layoutA: "stack" });
-      const click = (label) =>
-        ctx.cdpA.eval(`(() => {
-          const b = [...document.querySelectorAll("button")].find(
-            (el) => (el.getAttribute("aria-label") || el.textContent).trim() === ${JSON.stringify(label)} && !el.disabled);
-          b?.click();
-          return Boolean(b);
+      // A real click: Crew only shares the screen right after one.
+      const clickAt = async (find) => {
+        const spot = await ctx.cdpA.eval(`(() => {
+          const el = ${find};
+          if (!el || el.disabled) return null;
+          el.scrollIntoView({ block: "nearest" });
+          const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         })()`);
+        if (!spot) return false;
+        for (const type of ["mousePressed", "mouseReleased"]) {
+          await ctx.cdpA.send("Input.dispatchMouseEvent", {
+            type, ...spot, button: "left", clickCount: 1,
+          });
+        }
+        return true;
+      };
+      const click = (label) =>
+        clickAt(`[...document.querySelectorAll("button")].find(
+          (el) => (el.getAttribute("aria-label") || el.textContent).trim() === ${JSON.stringify(label)})`);
       const until = async (cdp, expr, ms) => {
         const end = Date.now() + ms;
         while (Date.now() < end) {
@@ -2567,6 +2580,9 @@ const SCENARIOS = [
         return false;
       };
       const seen = 'Boolean(document.querySelector(".chat__screenshare"))';
+      await sleep(2500);
+      const faked = await ctx.cdpA.eval('window.crewDesktop.armScreenShare("still")');
+      ctx.check(assert(faked === false, "A script can't pretend the owner clicked", faked));
       ctx.check(assert(await click("Share window"), "Peer A clicks Share window", null));
       const live = await until(ctx.cdpB, seen, 30000);
       ctx.check(assert(live, "Peer B sees the shared screen", {
@@ -2582,7 +2598,7 @@ const SCENARIOS = [
       const before = await ctx.cdpB.eval(images);
       await ctx.cdpA.eval(`document.querySelector('[title="Image, AI image or Screenshot"]').click()`);
       await sleep(300);
-      await ctx.cdpA.eval(`document.querySelector('.chat__plus-item[aria-label="Screenshot"]').click()`);
+      await clickAt(`document.querySelector('.chat__plus-item[aria-label="Screenshot"]')`);
       ctx.check(assert(await until(ctx.cdpB, `${images} > ${before}`, 20000), "A still of the screen arrives in Peer B's chat", {
         a: await ctx.cdpA.eval('document.querySelector(".shell__notices")?.textContent ?? ""'),
       }));

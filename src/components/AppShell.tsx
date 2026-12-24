@@ -1742,7 +1742,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     void (async () => {
       let stream: MediaStream;
       try {
-        await desktop.armScreenShare("still");
+        if (!(await desktop.armScreenShare("still"))) {
+          setMediaNotice("Screenshot didn't start. Try again.");
+          return;
+        }
         stream = await navigator.mediaDevices.getDisplayMedia({
           video: true,
           audio: false,
