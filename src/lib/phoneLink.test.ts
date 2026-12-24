@@ -9,45 +9,68 @@ const guestLink = buildStandaloneVdoLink({
   accent: "green",
   layout: "stack",
 });
-const phone = new URL(buildPhoneLink(guestLink));
-const guest = new URL(guestLink);
+const link = buildPhoneLink(guestLink);
+const phone = new URL(link);
+/** VDO.Ninja reads the part after `#` the same way as normal parameters. */
+const params = new URLSearchParams(phone.hash.slice(1));
+const guest = new URL(guestLink).searchParams;
 
 describe("buildPhoneLink", () => {
   it("joins the same room and channel", () => {
-    for (const key of ["room", "password", "group"]) {
-      expect(phone.searchParams.get(key)).toBe(guest.searchParams.get(key));
-    }
+    expect(params.get("r")).toBe(guest.get("room"));
+    expect(params.get("p")).toBe(guest.get("password"));
+    expect(params.get("group")).toBe(guest.get("group"));
+    expect(params.has("gm")).toBe(guest.has("groupmode"));
+  });
+
+  it("keeps the room and password away from the web server", () => {
+    expect(phone.origin + phone.pathname + phone.search).toBe("https://vdo.ninja/");
   });
 
   it("starts with the mic and camera off", () => {
-    expect(phone.searchParams.has("mute")).toBe(true);
-    expect(phone.searchParams.has("videomute")).toBe(true);
+    expect(params.has("m")).toBe(true);
+    expect(params.has("vm")).toBe(true);
   });
 
   it("shows VDO's buttons and chat, which the desktop link hides", () => {
-    expect(phone.searchParams.has("cleanoutput")).toBe(false);
-    expect(phone.searchParams.has("hidechat")).toBe(false);
+    expect(params.has("cleanoutput")).toBe(false);
+    expect(params.has("hidechat")).toBe(false);
+    expect(params.has("base64css")).toBe(false);
   });
 
   it("keeps peers' websites and files out", () => {
-    expect(phone.searchParams.has("nif")).toBe(true);
-    expect(phone.searchParams.has("nofiles")).toBe(true);
+    expect(params.has("nif")).toBe(true);
+    expect(params.has("nofiles")).toBe(true);
   });
 
-  it("uses little mobile data", () => {
-    expect(phone.searchParams.get("quality")).toBe("2");
-    expect(phone.searchParams.get("mvb")).toBe("600");
+  it("uses little mobile data, and sends no silence while muted", () => {
+    expect(params.get("q")).toBe("2");
+    expect(params.get("mvb")).toBe("600");
+    expect(params.has("dtx")).toBe(true);
   });
 
-  it("fits a QR code a phone can still read, also with a long room and password", () => {
-    // Version 27 is 125 dots wide.
-    expect(phoneQr(phone.href)?.size).toBeLessThanOrEqual(125);
+  it("carries a room and password with special characters intact", () => {
+    const odd = new URL(guestLink);
+    odd.searchParams.set("room", "a+b c&d");
+    odd.searchParams.set("password", "p#1?%=é");
+    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href)).hash.slice(1));
+    expect(read.get("r")).toBe("a+b c&d");
+    expect(read.get("p")).toBe("p#1?%=é");
   });
 
-  it("sizes only the pictures, not VDO's hidden video that covers voice rooms", () => {
-    const css = atob(phone.searchParams.get("base64css") ?? "");
-    expect(css).toContain("#gridlayout video");
-    expect(css).not.toMatch(/(^|[,}])video\b/);
+  it("uses only characters every phone camera accepts in a link", () => {
+    expect(link).toMatch(/^https:\/\/vdo\.ninja\/#[A-Za-z0-9\-._~!$&'()*+,;=:@/%]+$/);
+  });
+
+  it("fits a small QR code, also with a long room and password", () => {
+    // Version 17 is 85 dots wide.
+    expect(phoneQr(link)?.size).toBeLessThanOrEqual(85);
+  });
+
+  it("puts the chat below the pictures only while the phone is upright", () => {
+    expect(params.get("css")).toMatch(/^@media\(orientation:portrait\)\{.*#chatModule\{.*\}\}$/);
+    // Without this VDO.Ninja puts a single picture behind the chat.
+    expect(params.has("controlbarspace")).toBe(true);
   });
 });
 

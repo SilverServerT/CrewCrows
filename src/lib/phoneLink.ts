@@ -3,37 +3,76 @@ import { videoQualityPreset } from "./vdo";
 
 /**
  * "Join from phone" (trial, 2026-12-24): the normal guest link with a small
- * phone look. The look must stay short, because the whole link has to fit in
- * a QR code. To remove the trial: this file, its test, `PhoneJoinModal`, its
- * button in `Sidebar` and the `qrcode-generator` package.
+ * phone look. The whole link has to fit in a QR code, so it uses VDO.Ninja's
+ * short names and almost no styling. To remove the trial: this file, its
+ * test, `PhoneJoinModal`, its button in `Sidebar` and the `qrcode-generator`
+ * package.
  */
-const PHONE_CSS = [
-  "body,#main{background:#101814!important}",
-  "#header,#head1,#mutespeakerbutton,#settingsbutton{display:none!important}",
-  "#gridlayout{position:fixed!important;inset:8px 8px 68px!important;width:auto!important;height:auto!important;display:grid!important;grid-auto-rows:1fr;gap:8px}",
-  "#gridlayout>*,.holder,#gridlayout video{position:relative!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important}",
-  "#subControlButtons{position:fixed;inset:auto 0 12px!important;display:flex!important;gap:16px;justify-content:center;background:0!important}",
-  ".float{width:44px!important;height:44px!important;border-radius:50%!important;font-size:18px!important}",
-  "#chatModule{bottom:64px!important}",
-  "#chatModule *{background:#16261f!important;color:#e8f2ed!important}",
-  "@media(orientation:landscape){#gridlayout{grid-auto-flow:column;grid-auto-columns:1fr}}",
-].join("");
+
+/**
+ * Upright: chat in view under the pictures. The padding makes VDO.Ninja's own
+ * layout leave room for it, and a closed chat needs all three rules to show.
+ * Sideways VDO.Ninja's own page stays: large pictures and a chat button.
+ */
+const PHONE_CSS =
+  "@media(orientation:portrait){" +
+  "#subControlButtons{padding-top:58vh!important;background:0!important}" +
+  "#chatModule{display:flex!important;visibility:visible;opacity:1;inset:auto 0 62px!important;min-width:100%;height:56vh}" +
+  "#chatBody{flex:1}" +
+  "#chatbutton,#closeChat{display:none!important}}";
+
+const SHORT_NAMES: Record<string, string> = {
+  room: "r",
+  password: "p",
+  label: "l",
+  groupmode: "gm",
+  autostart: "as",
+  quality: "q",
+  maxframerate: "mfr",
+  showlabels: "sl",
+  webcam: "wc",
+  mute: "m",
+  videomute: "vm",
+};
+
+const DESKTOP_ONLY = ["base64css", "cleanoutput", "hidechat", "getloudness"];
+
+/** Percent-encodes only what a link may not hold, so the code stays small. */
+function encodeValue(value: string): string {
+  return encodeURIComponent(value)
+    .replace(/%20/g, "+")
+    .replace(/%(3A|3B|2C|40|2F)/g, (code) => decodeURIComponent(code));
+}
 
 export function buildPhoneLink(guestLink: string): string {
   const url = new URL(guestLink);
-  for (const key of ["cleanoutput", "hidechat", "getloudness"]) {
-    url.searchParams.delete(key);
-  }
   const small = videoQualityPreset("360p");
-  url.searchParams.set("label", "Phone");
-  url.searchParams.set("quality", small.quality);
-  url.searchParams.set("ovb", small.ovb);
-  url.searchParams.set("mvb", small.mvb);
-  url.searchParams.set("rbr", small.rbr);
-  url.searchParams.set("mute", "");
-  url.searchParams.set("videomute", "");
-  url.searchParams.set("base64css", btoa(PHONE_CSS));
-  return url.toString();
+  const params = new Map([
+    ...url.searchParams,
+    ["label", "Phone"],
+    ["quality", small.quality],
+    ["ovb", small.ovb],
+    ["mvb", small.mvb],
+    ["rbr", small.rbr],
+    ["mute", ""],
+    ["videomute", ""],
+    // Send no sound while it is silent: a muted phone otherwise uploads about 130 kbit/s per person.
+    ["dtx", ""],
+    // No own picture, header, speaker or settings button.
+    ["np", ""],
+    ["hh", ""],
+    ["nsb", ""],
+    ["ns", ""],
+    // Keeps the pictures above the button bar, and so above the chat.
+    ["controlbarspace", ""],
+    ["css", PHONE_CSS],
+  ]);
+  for (const key of DESKTOP_ONLY) params.delete(key);
+  const text = [...params]
+    .map(([key, value]) => (SHORT_NAMES[key] ?? key) + (value ? `=${encodeValue(value)}` : ""))
+    .join("&");
+  // After the `#`, so the browser does not send the room and password to the web server.
+  return `${url.origin}${url.pathname}#${text}`;
 }
 
 /** The most bytes the largest QR code holds at its lowest error correction. */
