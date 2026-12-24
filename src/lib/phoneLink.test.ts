@@ -82,6 +82,12 @@ describe("buildPhoneLink", () => {
     expect(link).toMatch(/^https:\/\/vdo\.ninja\/\?crew=1#[A-Za-z0-9\-._~!$&'()*+,;=:@/%]+$/);
   });
 
+  it("does not look like a fake address, which scanners show as plain text", () => {
+    // ZXing's check: a name and an @ after a colon, as in https://bank.com@evil.com.
+    expect(link).not.toMatch(/:\/*([^/@]+)@[^/]+/);
+    expect(link).not.toContain("@");
+  });
+
   it("fits a small QR code, also with a long room and password", () => {
     // Version 22 is 105 dots wide.
     expect(phoneQr(link)?.size).toBeLessThanOrEqual(105);

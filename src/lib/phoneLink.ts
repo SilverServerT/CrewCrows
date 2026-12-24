@@ -56,11 +56,14 @@ const SHORT_NAMES: Record<string, string> = {
 
 const DESKTOP_ONLY = ["base64css", "cleanoutput", "hidechat", "getloudness"];
 
-/** Percent-encodes only what a link may not hold, so the code stays small. */
+/**
+ * Percent-encodes only what a link may not hold, so the code stays small, and
+ * `@`: after a colon, scanners take it for a fake address and show plain text.
+ */
 function encodeValue(value: string): string {
   return encodeURIComponent(value)
     .replace(/%20/g, "+")
-    .replace(/%(3A|3B|2C|40|2F)/g, (code) => decodeURIComponent(code));
+    .replace(/%(3A|3B|2C|2F)/g, (code) => decodeURIComponent(code));
 }
 
 /**
