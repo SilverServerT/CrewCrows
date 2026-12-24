@@ -53,7 +53,10 @@ function loadMain() {
     }),
     ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: () => {} },
     dialog: {
-      showOpenDialogSync: () => (pickedFolder ? [pickedFolder] : undefined),
+      showOpenDialog: async () => ({
+        canceled: !pickedFolder,
+        filePaths: pickedFolder ? [pickedFolder] : [],
+      }),
       showMessageBoxSync: (_win, options) => {
         dialogs.push(options);
         onDialog();

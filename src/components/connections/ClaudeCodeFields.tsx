@@ -34,9 +34,21 @@ function useProjectFolder(connectionId: string) {
     };
   }, [connectionId]);
 
+  const [picking, setPicking] = useState(false);
   const pick = async () => {
-    const result = await getDesktop()?.claudeCodePickFolder?.(connectionId);
-    if (result) show(connectionId, result);
+    setPicking(true);
+    try {
+      const result = await getDesktop()?.claudeCodePickFolder?.(connectionId);
+      if (result) show(connectionId, result);
+    } catch {
+      show(connectionId, {
+        ok: false,
+        code: "failed",
+        error: "Couldn't open the folder window.",
+      });
+    } finally {
+      setPicking(false);
+    }
   };
 
   const current = state.id === connectionId;
@@ -44,6 +56,7 @@ function useProjectFolder(connectionId: string) {
     name: current ? state.name : null,
     error: current ? state.error : null,
     pick,
+    picking,
   };
 }
 
@@ -110,7 +123,7 @@ export function ClaudeCodeFields({ controller }: Props) {
             <button
               type="button"
               className="btn btn--ghost connections__btn"
-              disabled={!desktop}
+              disabled={!desktop || folder.picking}
               onClick={() => void folder.pick()}
             >
               {folder.name ? "Change folder" : "Choose folder"}

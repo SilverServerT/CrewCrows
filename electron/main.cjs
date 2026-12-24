@@ -11,6 +11,7 @@ const { createMicShortcut } = require("./micShortcut.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
 const { createClaudeCode } = require("./claudeCode.cjs");
+const { createDirectoryPicker } = require("./directoryPicker.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
 const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const chatImageStore = require("./chatImageStore.cjs");
@@ -288,6 +289,10 @@ function installPermissionHandlers() {
 // Main window
 // ---------------------------------------------------------------------------
 let mainWindow = null;
+const pickDirectory = createDirectoryPicker({
+  dialog,
+  parentWindow: () => mainWindow,
+});
 let stageWindow = null;
 let whisperIntake = null;
 let cloudWhisperConfig = null;
@@ -906,18 +911,15 @@ function registerIpc() {
     if (!channel.ok) {
       return { ok: false, error: "Unknown room for repo binding." };
     }
-    const picked = dialog.showOpenDialogSync({
-      properties: ["openDirectory"],
-      title: "Choose this device's clone of the project repo",
-    });
-    if (!picked || picked.length === 0) return { ok: true, status: null };
+    const picked = await pickDirectory("Choose this device's clone of the project repo");
+    if (!picked) return { ok: true, status: null };
     try {
-      const status = await gitRunner.introspect(picked[0]);
+      const status = await gitRunner.introspect(picked);
       const binds = loadBinds();
       const key = channel.channelId
         ? bindKey(crewId, channel.channelId)
         : crewId;
-      binds[key] = picked[0];
+      binds[key] = picked;
       saveBinds(binds);
       return { ok: true, status };
     } catch (err) {
@@ -951,14 +953,11 @@ function registerIpc() {
           error: projectSetup.messageForCode("invalid-url"),
         };
       }
-      const picked = dialog.showOpenDialogSync({
-        properties: ["openDirectory"],
-        title: "Choose a folder to clone into",
-      });
-      if (!picked || picked.length === 0) {
+      const picked = await pickDirectory("Choose a folder to clone into");
+      if (!picked) {
         return { ok: true, status: null, cancelled: true };
       }
-      const parentDir = picked[0];
+      const parentDir = picked;
       const resolved = await projectSetup.resolveCloneDestination(
         parentDir,
         repoUrl,
@@ -1894,13 +1893,10 @@ function registerIpc() {
     const slug = validHotSlug(slugRaw);
     if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
     if (!slug) return { ok: false, error: "Pick a valid topic slug first." };
-    const picked = dialog.showOpenDialogSync({
-      properties: ["openDirectory"],
-      title: "Choose the build folder to hotload (needs index.html at its top)",
-    });
-    if (!picked || picked.length === 0) return { ok: true, session: null };
+    const picked = await pickDirectory("Choose the build folder to hotload (needs index.html at its top)");
+    if (!picked) return { ok: true, session: null };
     try {
-      const dir = await resolveHotDir(crewId, slug, picked[0], true);
+      const dir = await resolveHotDir(crewId, slug, picked, true);
       const entry = await startHotSession(crewId, slug, dir);
       persistHotDesignated(crewId, slug, dir);
       return { ok: true, session: publicHotSession(entry) };
@@ -2225,11 +2221,7 @@ function registerIpc() {
   claudeCode = createClaudeCode({
     userDataDir: app.getPath("userData"),
     homeDir: os.homedir(),
-    pickDirectory: () =>
-      dialog.showOpenDialogSync({
-        properties: ["openDirectory"],
-        title: "Choose the folder Claude Code may read",
-      })?.[0] ?? null,
+    pickDirectory: () => pickDirectory("Choose the folder Claude Code may read"),
   });
   ipcHandle("claude-code:folder", (_event, id) => claudeCode.folder(id));
   ipcHandle("claude-code:pick-folder", (_event, id) => claudeCode.pickFolder(id));
