@@ -93,7 +93,8 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `scripts/extract_brand_assets.py` | Reproducible asset extraction (Pillow; asserts source sizes) |
 | `scripts/ui-smoke.mjs` | Read-only CDP UI smoke (`npm run smoke:ui -- --port <cdp-port>`); required port (no default), never clicks/types, prints URL-redacted output (origin+pathname only) |
 | `scripts/ui-qa/capture-docs.mjs` | Isolated Electron docs-screenshot capture into `docs/images/` using the UI QA harness + fake seed data (own Xvfb/HOME, never live profile; not part of the QA gate) |
-| `electron/main.cjs` | Windows, pin, tray, pop-out stage IPC, downloads, media permissions, external-link handler |
+| `electron/main.cjs` | Windows, pin, tray, pop-out stage IPC, downloads, media permissions, external-link handler, sender check (`registerIpc`) |
+| `electron/ipc/*.cjs` | The other channels, one file per area: projects, landing, buildRoom, hotload, skills, net, mcp, secrets, media, whispers. Each gets the checked `ipcHandle`/`ipcOn`/`ipcRepoChange`; `ipcMain` stays in main |
 | `electron/preload.cjs` | `window.crewDesktop` bridge (theme injection preload was tried and removed — see §8) |
 | `electron/stage.html`, `stage-preload.cjs`, `stage.js` | Pop-out stage window hosting the VDO iframe |
 | `docs/passkey-lobby-plan.md` | Passkey lobby design + guardian spike + rate limits (not yet implemented) |

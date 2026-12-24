@@ -282,7 +282,7 @@ Owner decisions open:
 
 The file overview lives in one place: `docs/TECHNICAL.md` §2. Start points: `AppShell.tsx`
 (wiring), `src/hooks/` (chat, live builds, agents, screen share), `src/lib/vdo.ts` (media
-URLs and events), `electron/main.cjs` (windows and IPC).
+URLs and events), `electron/main.cjs` (windows) and `electron/ipc/` (requests, one file per area).
 
 ## 10. Recent changes (newest first)
 
