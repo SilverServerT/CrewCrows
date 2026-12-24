@@ -475,21 +475,24 @@ export default [
       checks.push(assert(tested, "Test says a folder is needed"));
 
       await ctx.clickByText("button", "Add connection", { exact: true });
-      await ctx.sleep(300);
+      await ctx.waitForSelector(".connections__row", 5000);
       const stored = await ctx.readStorage("crew.connections.v1");
       const row = await ctx.evaluate(
         `document.querySelector(".connections__row")?.textContent || ""`,
       );
+      const formError = await ctx.evaluate(
+        `document.querySelector("#connections-form-error")?.textContent ?? null`,
+      );
       checks.push(
         assert(
-          stored.length === 1 &&
+          stored?.length === 1 &&
             stored[0].templateId === "claude-code" &&
             stored[0].kind === "agent" &&
             stored[0].shared === undefined &&
             row.includes("Only you") &&
             !row.includes("claude-code://"),
           "The connection is saved unshared and listed without an address",
-          { stored, row },
+          { stored, row, formError },
         ),
       );
 
