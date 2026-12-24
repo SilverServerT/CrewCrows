@@ -60,11 +60,7 @@ export function buildAgentRoster({
     });
   }
   if (ownSharedLabel) {
-    const ownConn = findOwnSharedConnection(
-      connections,
-      agentShare,
-      ownSharedLabel,
-    );
+    const ownConn = findOwnSharedConnection(connections, agentShare);
     ownSharedEntries.push({
       owner: displayName,
       agent: ownConn ? agentDisplayName(ownConn) : ownSharedLabel,

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  agentDisplayName,
   loadAgentShareSettings,
   saveAgentShareSettings,
   type AgentShareSettings,
 } from "../lib/agentJobs";
+import { ownShareLabel } from "../lib/agentPresence";
 import { loadConnections } from "../lib/connections";
 
 /** This device's Agent-share setting (the one-connection opt-in). */
-export function useAgentShare() {
+export function useAgentShare(crewId: string) {
   const [agentShare, setAgentShare] = useState<AgentShareSettings>(() =>
     loadAgentShareSettings(),
   );
@@ -16,13 +16,10 @@ export function useAgentShare() {
   useEffect(() => {
     agentShareRef.current = agentShare;
   }, [agentShare]);
-  const ownSharedLabel = (() => {
-    if (!agentShare.enabled) return null;
-    const conn = loadConnections().find(
-      (c) => c.id === agentShare.connectionId,
-    );
-    return conn ? agentDisplayName(conn) : null;
-  })();
+  // Null in a crew the share was not chosen for; settings still shows it.
+  const ownSharedLabel = agentShare.enabled
+    ? ownShareLabel(agentShare, crewId, loadConnections())
+    : null;
   const ownSharedLabelRef = useRef(ownSharedLabel);
   useEffect(() => {
     ownSharedLabelRef.current = ownSharedLabel;

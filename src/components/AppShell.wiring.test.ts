@@ -798,7 +798,7 @@ describe("agent callbacks", () => {
 
   it("takes the hook results apart instead of depending on them", () => {
     for (const hook of [
-      "useAgentShare();",
+      "useAgentShare(crew.id);",
       "useAgentJobDesk({",
       "useAgentExecutor({",
       "useAgentJobIntake({",

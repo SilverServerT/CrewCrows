@@ -3,6 +3,7 @@ import {
   agentDisplayName,
   agentHandleFor,
   agentMatchesLabel,
+  agentShareCoversCrew,
   type CrewAgentJob,
 } from "./agentJobs";
 import { isConnectionEnabled, type ConnectionEntry } from "./connections";
@@ -58,7 +59,7 @@ export function isConnectionSharedWithRoom(
   return (
     (agentShare.enabled &&
       conn.id === agentShare.connectionId &&
-      (!agentShare.crewId || agentShare.crewId === crewId)) ||
+      agentShareCoversCrew(agentShare, crewId)) ||
     (conn.shared === true && (!conn.crewId || conn.crewId === crewId))
   );
 }
@@ -90,7 +91,7 @@ export function resolveAgentJobConnection(
       runnable(sharedConn) &&
       isConnectionEnabled(sharedConn) &&
       agentMatchesLabel(sharedConn, job.agent) &&
-      (!settings.crewId || settings.crewId === input.crewId)
+      agentShareCoversCrew(settings, input.crewId)
     ) {
       conn = sharedConn;
     }

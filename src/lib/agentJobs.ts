@@ -138,6 +138,14 @@ const EMPTY_SHARE: AgentShareSettings = {
   crewId: "",
 };
 
+/** Whether the Agent share applies in this crew; no choice means every crew. */
+export function agentShareCoversCrew(
+  settings: AgentShareSettings,
+  crewId: string,
+): boolean {
+  return !settings.crewId || settings.crewId === crewId;
+}
+
 export function loadAgentShareSettings(
   storage: CrewStorage | null = defaultStorage(),
 ): AgentShareSettings {

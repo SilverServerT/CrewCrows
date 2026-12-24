@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentExecutor } from "./useAgentExecutor";
 import { remoteJobLimiter, useAgentJobDesk } from "./useAgentJobDesk";
 import { useAgentJobIntake } from "./useAgentJobIntake";
+import { useAgentShare } from "./useAgentShare";
 import { LOCAL_LINEAGE, type AgentJobLineage } from "../lib/agentJobAuth";
 import type { CrewAgentJob } from "../lib/agentJobs";
 
@@ -327,5 +328,23 @@ describe("agent job hooks", () => {
     release();
     await settle();
     expect(runs).toHaveLength(1);
+  });
+});
+
+describe("the Agent share setting", () => {
+  it.each([
+    ["its own crew", "here", "Open"],
+    ["another crew", "there", null],
+  ])("is listed in %s only when chosen", (_name, crewId, label) => {
+    const r = rig();
+    r.stored["crew.agentshare.v1"] = JSON.stringify({
+      enabled: true,
+      connectionId: "Open",
+      crewId: "here",
+    });
+    const share = render(() => useAgentShare(crewId));
+    expect(share.ownSharedLabel).toBe(label);
+    // Settings still sees and edits it everywhere.
+    expect(share.agentShare.connectionId).toBe("Open");
   });
 });

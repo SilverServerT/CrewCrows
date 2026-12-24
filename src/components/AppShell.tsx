@@ -1611,7 +1611,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ownSharedLabel,
     ownSharedLabelRef,
     saveAgentShare,
-  } = useAgentShare();
+  } = useAgentShare(crew.id);
   const {
     lastAgentAnswerRef,
     sharedAgentsRef,

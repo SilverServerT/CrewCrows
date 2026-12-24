@@ -1,4 +1,9 @@
-import { agentDisplayName, agentHandleFor, agentMatchesLabel, type AgentShareSettings } from "./agentJobs";
+import {
+  agentDisplayName,
+  agentHandleFor,
+  agentShareCoversCrew,
+  type AgentShareSettings,
+} from "./agentJobs";
 import { isAgentStatusFresh, type CrewAgentStatus } from "./agentStatus";
 import { loadConnections, type ConnectionEntry } from "./connections";
 import {
@@ -23,17 +28,28 @@ export function connectionSharedDetail(conn: ConnectionEntry): string {
   });
 }
 
-/** The connection behind the Agent-share label: by id when on, else by name. */
+/**
+ * The Agent-share connection. By id only: another connection with the same
+ * name was not shared.
+ */
 export function findOwnSharedConnection(
   connections: ConnectionEntry[],
   settings: AgentShareSettings,
-  label: string,
 ): ConnectionEntry | undefined {
-  return (
-    (settings.enabled
-      ? connections.find((c) => c.id === settings.connectionId)
-      : undefined) ?? connections.find((c) => agentMatchesLabel(c, label))
-  );
+  return settings.enabled
+    ? connections.find((c) => c.id === settings.connectionId)
+    : undefined;
+}
+
+/** Name the Agent share is announced and listed under in this crew, if any. */
+export function ownShareLabel(
+  settings: AgentShareSettings,
+  crewId: string,
+  connections: ConnectionEntry[],
+): string | null {
+  if (!agentShareCoversCrew(settings, crewId)) return null;
+  const conn = findOwnSharedConnection(connections, settings);
+  return conn ? agentDisplayName(conn) : null;
 }
 
 /** Announcement of the Agent-share connection, by its label if it is gone. */
@@ -41,7 +57,7 @@ export function ownSharedDetail(
   label: string,
   settings: AgentShareSettings,
 ): string {
-  const conn = findOwnSharedConnection(loadConnections(), settings, label);
+  const conn = findOwnSharedConnection(loadConnections(), settings);
   return buildSharedAgentDetail({
     name: conn ? agentDisplayName(conn) : label,
     handle: conn ? agentHandleFor(conn) : undefined,
