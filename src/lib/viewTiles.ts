@@ -1,5 +1,6 @@
 import { config } from "../config";
 import { VIDEO_CAM_CAP } from "./mediaCaps";
+import { isScreenShareLabel } from "./vdo";
 
 /**
  * Per-peer VDO view-link tiles (opt-in `tiles` layout preset).
@@ -52,15 +53,26 @@ export type TilePeerInput = {
 };
 
 /**
+ * Limits for our `viewonly` pages (kbps, percent). Such a page ignores the
+ * room budget, so without its own `videobitrate` it gets the sender's maximum.
+ */
+const TILE_KBPS = "400";
+const SCREEN_PREVIEW_KBPS = "600";
+const SCREEN_PREVIEW_SCALE = "30";
+
+/**
  * Proven per-peer tile URL (viewlinks spike, 2026-12-22): the room +
  * `viewonly` form is mandatory for room publishers, `volume=0` +
  * `videoonly` keeps the tile silent (the group guest is the only
  * audio path), and `scale=60` pins the receive decode size.
+ * A shared screen gets a large tile, so it keeps the sender's full bitrate.
  */
 export function buildTileUrl(opts: {
   room?: string;
   password?: string;
   streamID: string;
+  /** Required, so a caller cannot forget that this may be a screen. */
+  label: string | undefined;
 }): string {
   const url = new URL(config.vdoOrigin + "/");
   url.searchParams.set("room", opts.room ?? config.vdoRoom);
@@ -72,6 +84,9 @@ export function buildTileUrl(opts: {
   url.searchParams.set("volume", "0");
   url.searchParams.set("videoonly", "");
   url.searchParams.set("scale", "60");
+  if (!isScreenShareLabel(opts.label)) {
+    url.searchParams.set("videobitrate", TILE_KBPS);
+  }
   // No embedded peer websites or file offers in a view tile (short
   // aliases of noiframe/nofileshare; saves URL characters).
   url.searchParams.set("nif", "");
@@ -81,14 +96,14 @@ export function buildTileUrl(opts: {
 
 /**
  * Silent view URL for the dedicated screenshare feed: no labels, no audio.
- * The chat preview passes `scale: 60` (compact 60% receive scale); the
- * pop-out screen window omits `scale` for full-resolution viewing.
+ * The small chat preview sets `preview` for a reduced size and bitrate; the
+ * pop-out screen window leaves it out and gets the full picture.
  */
 export function buildScreenFeedUrl(opts: {
   room?: string;
   password?: string;
   streamID: string;
-  scale?: number;
+  preview?: boolean;
 }): string {
   const url = new URL(config.vdoOrigin + "/");
   url.searchParams.set("room", opts.room ?? config.vdoRoom);
@@ -98,7 +113,10 @@ export function buildScreenFeedUrl(opts: {
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("volume", "0");
   url.searchParams.set("videoonly", "");
-  if (opts.scale !== undefined) url.searchParams.set("scale", String(opts.scale));
+  if (opts.preview) {
+    url.searchParams.set("scale", SCREEN_PREVIEW_SCALE);
+    url.searchParams.set("videobitrate", SCREEN_PREVIEW_KBPS);
+  }
   // No embedded peer websites or file offers in a screen feed.
   url.searchParams.set("nif", "");
   url.searchParams.set("nofiles", "");

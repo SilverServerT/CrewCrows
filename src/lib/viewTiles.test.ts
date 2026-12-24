@@ -4,6 +4,7 @@ import {
   LAYOUT_PRESETS,
   loadLayoutPreset,
   saveLayoutPreset,
+  screenShareLabel,
 } from "./vdo";
 import { TILE_ABSENT_GRACE_MS, TILE_SLOT_CAP, buildTileUrl, reconcileTileSlots, stackLayout, tileShouldMount, type TileSlot, buildScreenFeedUrl } from "./viewTiles";
 
@@ -27,7 +28,7 @@ function reconcile(
 describe("buildTileUrl", () => {
   it("uses the proven room+viewonly form, muted, scale-pinned", () => {
     const url = new URL(
-      buildTileUrl({ room: "room42", password: "pw", streamID: "abc123" }),
+      buildTileUrl({ room: "room42", password: "pw", streamID: "abc123", label: "Bob" }),
     );
     expect(url.origin).toBe("https://vdo.ninja");
     expect(url.searchParams.get("room")).toBe("room42");
@@ -41,6 +42,22 @@ describe("buildTileUrl", () => {
     expect(url.searchParams.get("volume")).toBe("0");
     expect(url.searchParams.has("videoonly")).toBe(true);
     expect(url.searchParams.get("scale")).toBe("60");
+    // A view page ignores the room budget, so it needs its own limit.
+    expect(url.searchParams.get("videobitrate")).toBe("400");
+  });
+
+  it("does not put the small camera limit on the large screen tile", () => {
+    const url = new URL(
+      buildTileUrl({
+        room: "room42",
+        password: "pw",
+        streamID: "abc123",
+        label: screenShareLabel("Bob"),
+      }),
+    );
+    expect(url.searchParams.has("videobitrate")).toBe(false);
+    expect(url.searchParams.get("scale")).toBe("60");
+    expect(url.searchParams.get("volume")).toBe("0");
   });
 });
 
@@ -327,5 +344,18 @@ describe("buildScreenFeedUrl", () => {
     expect(url.searchParams.has("videoonly")).toBe(true);
     expect(url.searchParams.has("showlabels")).toBe(false);
     expect(url.searchParams.has("scale")).toBe(false);
+    // The pop-out must never get the preview's limit.
+    expect(url.searchParams.has("videobitrate")).toBe(false);
+  });
+
+  it("limits size and bitrate together for the small chat preview", () => {
+    const url = new URL(
+      buildScreenFeedUrl({ streamID: "abc123", preview: true }),
+    );
+    expect(url.searchParams.get("scale")).toBe("30");
+    expect(url.searchParams.get("videobitrate")).toBe("600");
+    expect(url.searchParams.get("volume")).toBe("0");
+    expect(url.searchParams.has("nif")).toBe(true);
+    expect(url.searchParams.has("nofiles")).toBe(true);
   });
 });

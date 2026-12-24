@@ -228,7 +228,7 @@ export function useScreenShare({
         room: crew.room,
         password: crew.password,
         streamID: activeScreenShare.streamID,
-        scale: 60,
+        preview: true,
       }),
     };
   }, [activeScreenShare, crew.room, crew.password]);

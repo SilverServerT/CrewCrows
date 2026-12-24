@@ -3,6 +3,8 @@ import type { Channel } from "../config";
 import {
   VdoPeerTracker,
   type VdoChatMessage,
+  ROOM_RECEIVE_KBPS,
+  VIDEO_QUALITIES,
   buildPresenceUrl,
   buildStandaloneVdoLink,
   buildVdoThemeCss,
@@ -49,7 +51,7 @@ describe("buildVdoUrl", () => {
     expect(url.searchParams.get("ovb")).toBe("1000");
     expect(url.searchParams.get("mvb")).toBe("1200");
     expect(url.searchParams.get("rbr")).toBe("1000");
-    expect(url.searchParams.get("trb")).toBe("3000");
+    expect(url.searchParams.get("trb")).toBe(ROOM_RECEIVE_KBPS);
     // Full received resolution by default (forced view): no &scale=.
     expect(url.searchParams.has("scale")).toBe(false);
     expect(url.searchParams.has("autostart")).toBe(true);
@@ -63,14 +65,12 @@ describe("buildVdoUrl", () => {
     );
     expect(hi.searchParams.get("quality")).toBe("0");
     expect(hi.searchParams.get("ovb")).toBe("2500");
-    expect(hi.searchParams.get("trb")).toBe("6000");
 
     const lo = new URL(
       buildVdoUrl({ displayName: "Sam", channel: video, quality: "360p" }),
     );
     expect(lo.searchParams.get("quality")).toBe("2");
     expect(lo.searchParams.get("ovb")).toBe("500");
-    expect(lo.searchParams.get("trb")).toBe("1500");
 
     const scaled = new URL(
       buildVdoUrl({
@@ -80,6 +80,30 @@ describe("buildVdoUrl", () => {
       }),
     );
     expect(scaled.searchParams.get("scale")).toBe("80");
+  });
+
+  it("asks for the same room budget as the presence page in every tier", () => {
+    // The first director's trb replaces every guest's own value, so a
+    // different number here would only look like it does something.
+    const presence = new URL(buildPresenceUrl()).searchParams.get("trb");
+    expect(presence).toBe(ROOM_RECEIVE_KBPS);
+    for (const { id } of VIDEO_QUALITIES) {
+      const url = new URL(
+        buildVdoUrl({ displayName: "Sam", channel: video, quality: id }),
+      );
+      expect(url.searchParams.get("trb")).toBe(presence);
+    }
+  });
+
+  it("splits the room budget into a full tile for two and small ones for four", () => {
+    const budget = Number(ROOM_RECEIVE_KBPS);
+    // Two people: the sender's own 720p limit (1000) still decides.
+    expect(budget).toBeGreaterThanOrEqual(1000);
+    // Three people: above 600, where VDO.Ninja halves the picture size.
+    expect(Math.floor(budget / 2)).toBeGreaterThan(600);
+    // Four people: about 400 each, and at least 350 (below that it shrinks more).
+    expect(Math.floor(budget / 3)).toBeGreaterThanOrEqual(350);
+    expect(Math.floor(budget / 3)).toBeLessThanOrEqual(420);
   });
 
   it("injects the Crew theme via base64css", () => {
@@ -509,7 +533,7 @@ describe("lobby joins", () => {
     expect(url.searchParams.has("director")).toBe(true);
     expect(url.searchParams.has("cleanoutput")).toBe(true);
     expect(url.searchParams.has("pauseinvisible")).toBe(true);
-    expect(url.searchParams.get("trb")).toBe("3000");
+    expect(url.searchParams.get("trb")).toBe(ROOM_RECEIVE_KBPS);
     // The presence page keeps its claim on the room.
     expect(url.searchParams.has("noclaim")).toBe(false);
     // Reads getDetails only — never needs to pull anyone's audio.
@@ -1433,6 +1457,8 @@ describe("OBS second-guest screen fallback", () => {
     expect(url.searchParams.has("push")).toBe(true);
     expect(url.searchParams.get("audiodevice")).toBe("0");
     expect(url.searchParams.get("quality")).toBe("0");
+    // Keeps text at full size; the preview page limits its own rate.
+    expect(url.searchParams.get("contenthint")).toBe("detail");
     expect(url.searchParams.has("screenshare")).toBe(false);
     expect(url.searchParams.has("base64css")).toBe(false);
     expect(url.toString().length).toBeLessThan(1500);

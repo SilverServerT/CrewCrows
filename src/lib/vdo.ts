@@ -254,11 +254,20 @@ function layoutDefaultStorage(): LayoutStorage | null {
 }
 
 /**
- * Capture-quality tiers (publisher side). VDO's `quality` param is
+ * Video each person asks for in total (kbps, VDO `trb`), split evenly over
+ * the visible cameras: 1210 with two people, 605 with three, 403 with four.
+ * The sender's own tier can still lower it. The first director's value replaces every guest's own, so the
+ * presence page and all guests must use this one number.
+ * 1210, not 1200: at 600 or less per camera VDO.Ninja halves the picture.
+ */
+export const ROOM_RECEIVE_KBPS = "1210";
+
+/**
+ * Capture-quality tiers (publisher side): capture size and the most we send
+ * per viewer. Viewers ask for their share of ROOM_RECEIVE_KBPS, so 1080p
+ * reaches at most 1210 per viewer. VDO's `quality` param is
  * inverted: 0 = up to 1080p, 1 = 720p, 2 = 360p (verified in live
- * lib.js). Bitrate caps per tier keep small-tile stacks cheap while
- * the 1080p tier gives pop-out/fullscreen tiles sharp source to
- * upscale from. Default 720p balanced, unchanged from pre-setting era.
+ * lib.js). Default 720p balanced, unchanged from pre-setting era.
  */
 export const VIDEO_QUALITIES = [
   {
@@ -268,7 +277,6 @@ export const VIDEO_QUALITIES = [
     ovb: "2500",
     mvb: "3000",
     rbr: "2500",
-    trb: "6000",
   },
   {
     id: "720p",
@@ -277,7 +285,6 @@ export const VIDEO_QUALITIES = [
     ovb: "1000",
     mvb: "1200",
     rbr: "1000",
-    trb: "3000",
   },
   {
     id: "360p",
@@ -286,7 +293,6 @@ export const VIDEO_QUALITIES = [
     ovb: "500",
     mvb: "600",
     rbr: "500",
-    trb: "1500",
   },
 ] as const;
 
@@ -502,18 +508,16 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   // Right-size publish/receive for small tiles (docs: bitrate params):
   // capture tier per VIDEO_QUALITIES (default 720p30), per-feed outbound
   // target/caps, total receive budget split across visible feeds.
-  // Receiver view resolution is FORCED FULL by default: no &scale=
-  // param, so tiles render/decode the publisher's full frame (the CSS
-  // compositor scales it to the tile box). Capture stays 720p — the
-  // bandwidth saving comes from publisher-side tier/caps, not from
-  // throwing away received pixels. receiverScale overrides if set.
+  // No &scale= by default: VDO.Ninja then asks each sender for the size of
+  // the tile, so a small tile gets a small picture. receiverScale overrides
+  // if set, and switches that automatic sizing off.
   const qPreset = videoQualityPreset(opts.quality);
   url.searchParams.set("quality", qPreset.quality);
   url.searchParams.set("maxframerate", "30");
   url.searchParams.set("ovb", qPreset.ovb);
   url.searchParams.set("mvb", qPreset.mvb);
   url.searchParams.set("rbr", qPreset.rbr);
-  url.searchParams.set("trb", qPreset.trb);
+  url.searchParams.set("trb", ROOM_RECEIVE_KBPS);
   if (opts.receiverScale !== undefined && opts.receiverScale !== 100) {
     url.searchParams.set("scale", String(Math.round(opts.receiverScale)));
   }
@@ -715,6 +719,9 @@ export function buildObsShareUrl(opts: {
   url.searchParams.set("audiodevice", "0");
   url.searchParams.set("quality", "0");
   url.searchParams.set("maxframerate", "30");
+  // Keep text at full size and drop frames instead. Only together with the
+  // preview limit in buildScreenFeedUrl: alone it makes previews heavier.
+  url.searchParams.set("contenthint", "detail");
   url.searchParams.set("ovb", "2500");
   url.searchParams.set("mvb", "3000");
   url.searchParams.set("rbr", "2500");
@@ -779,10 +786,9 @@ export function buildPresenceUrl(opts?: { room?: string; password?: string }): s
   url.searchParams.set("cleanoutput", "");
   url.searchParams.set("autostart", "");
   url.searchParams.set("pauseinvisible", "");
-  // Pin the room budget to the same value guest links use, so a
-  // connected director can't drag everyone to the 500 kbps default.
-  // Known limit: guests take this over their own quality preset's budget.
-  url.searchParams.set("trb", "3000");
+  // Guests take the first director's budget over their own, so this is the
+  // value that counts. Without it everyone drops to the 500 kbps default.
+  url.searchParams.set("trb", ROOM_RECEIVE_KBPS);
   // Presence only reads getDetails; it never needs to hear anyone. `noaudio`
   // stops this hidden page pulling ~131 kbps of audio from every guest.
   // (Not `novideo`: that would break per-group camera counts.)

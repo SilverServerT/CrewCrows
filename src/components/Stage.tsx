@@ -244,6 +244,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
                       room: tileRoom,
                       password: tilePassword,
                       streamID: slot.streamID,
+                      label: slot.label,
                     })}
                     streamID={slot.streamID}
                     title={`VDO.Ninja view · ${slot.label ?? slot.streamID}`}
