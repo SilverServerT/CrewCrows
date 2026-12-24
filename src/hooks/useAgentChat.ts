@@ -49,13 +49,15 @@ import type { Session } from "../lib/invite";
 import { prepareLocalGpuFor } from "../lib/localGpu";
 import { loadModelFavorites } from "../lib/modelPrefs";
 
-type AgentDispatchContext = {
+export type AgentDispatchContext = {
   /** Relay hop count for agent-to-agent chat (bounded by AGENT_JOB_MAX_HOPS). */
   hops?: number;
   /** Root requester display name preserved across relay hops. */
   origin?: string;
   /** Display name of the agent that relayed the job (for agent-to-agent). */
   from?: string;
+  /** Channel the job belongs to; defaults to the one on screen. */
+  channelId?: string;
 };
 
 type Args = {
@@ -787,6 +789,7 @@ export function useAgentChat({
             ...(typeof opts.hops === "number" ? { hops: opts.hops } : {}),
             ...(opts.origin ? { origin: opts.origin } : {}),
             ...(opts.fromAgent?.name ? { from: opts.fromAgent.name } : {}),
+            ...(opts.channelId ? { channelId: opts.channelId } : {}),
           },
         );
       }

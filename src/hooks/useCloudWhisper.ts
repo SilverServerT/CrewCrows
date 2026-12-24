@@ -3,6 +3,7 @@ import type { WhisperIntakeJob } from "../lib/desktop";
 import { getDesktop, type CrewDesktop } from "../lib/desktop";
 import {
   buildCloudWhisperSocketUrl,
+  createCloudWhisperAck,
   parseCloudWhisperMessage,
   type CloudWhisperStatus,
 } from "../lib/cloudWhisper";
@@ -53,7 +54,8 @@ export function useCloudWhisper({
   onJob,
 }: {
   room: string;
-  onJob: (job: WhisperIntakeJob) => void;
+  /** Must call `ack` once the whisper was played or dropped. */
+  onJob: (job: WhisperIntakeJob, ack: () => void) => void;
 }): {
   status: CloudWhisperConnectionStatus;
   error: string | null;
@@ -190,16 +192,12 @@ export function useCloudWhisper({
         }
         if (message.type === "whisper") {
           try {
-            onJobRef.current(message.job);
+            onJobRef.current(
+              message.job,
+              createCloudWhisperAck(ws, message.job.id),
+            );
           } catch {
             // Keep the socket alive even if the local handler throws.
-          }
-          try {
-            if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: "ack", id: message.job.id }));
-            }
-          } catch {
-            // Socket closed while acking; onclose handles reconnect.
           }
           return;
         }

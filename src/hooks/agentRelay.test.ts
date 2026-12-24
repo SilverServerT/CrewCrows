@@ -77,6 +77,7 @@ function rig(
   expect(saveConnections(connections)).not.toBe(false);
   const runs: Run[] = [];
   const sent: CrewAgentJob[] = [];
+  const dispatchChannels: Array<string | undefined> = [];
   const notes: string[] = [];
   const agentShare = opts.agentShare ?? SHARE_OFF;
   const auth = (local: boolean) => ({
@@ -126,6 +127,7 @@ function rig(
       appendChat: () => undefined,
       refreshConnections: () => undefined,
       dispatchAgentJob: (provenance, target, prompt, _step, _echo, owner, ctx) => {
+        dispatchChannels.push(ctx?.channelId);
         const job = buildCrewAgentJob({
           jobId: newAgentJobId(),
           from: ctx?.from ?? SELF,
@@ -172,7 +174,7 @@ function rig(
     if (!job) throw new Error("job invalid");
     execute(job, provenance);
   };
-  return { runs, sent, notes, hook, start, auth };
+  return { runs, sent, dispatchChannels, notes, hook, start, auth };
 }
 
 beforeEach(() => {
@@ -263,6 +265,12 @@ describe("crew_chat relay provenance", () => {
     const r = rig([FRONT, PRIVATE, MCP], { says: { Front: "@private hi" } });
     r.start(undefined as unknown as AgentJobProvenance);
     expect(r.runs).toEqual([{ agent: "Front", mcp: [], write: false, hops: 0 }]);
+  });
+
+  it("names the originating channel for the relayed job", () => {
+    const r = rig([FRONT, HELPER], { says: { Front: "@helper hi" } });
+    r.start("local");
+    expect(r.dispatchChannels).toEqual([CHANNEL]);
   });
 
   it("stops relaying at the hop limit", () => {

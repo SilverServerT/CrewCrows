@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FifoQueue } from "../lib/audioQueue";
 import { synthesizeReadySpeech } from "../lib/tts";
+import type { SpeechStopped } from "../lib/whisperInbox";
 
-export type SpeakMessageResult = { ok: boolean; error?: string };
+export type SpeakMessageResult = {
+  ok: boolean;
+  error?: string;
+  /** Stopped or replaced instead of played to the end; not an error. */
+  stopped?: SpeechStopped;
+};
+
+const UNHEARD: SpeakMessageResult = { ok: true, stopped: "unheard" };
+const PLAY_ERROR = "Couldn't play the audio.";
 
 /**
  * Owner-only chat speech: calls ElevenLabs with this device's saved key,
@@ -61,7 +70,7 @@ export function useChatTts() {
       opts: { silent?: boolean },
       epoch: number,
     ): Promise<SpeakMessageResult> => {
-      if (epochRef.current !== epoch) return { ok: true };
+      if (epochRef.current !== epoch) return UNHEARD;
       const text = typeof rawText === "string" ? rawText.trim() : "";
       if (!text) {
         const error = "Nothing to speak.";
@@ -71,12 +80,13 @@ export function useChatTts() {
       setTtsError(null);
       if (messageId !== null) setSpeakingMessageId(messageId);
       const result = await synthesizeReadySpeech(text);
-      if (epochRef.current !== epoch) return { ok: true };
+      if (epochRef.current !== epoch) return UNHEARD;
       if (!result.ok) {
         if (messageId !== null) setSpeakingMessageId(null);
         if (!opts.silent) setTtsError(result.error);
         return { ok: false, error: result.error };
       }
+      let failed = false;
       const audio = new Audio(`data:audio/mpeg;base64,${result.audioBase64}`);
       audioRef.current = audio;
       let resolveDone: (() => void) | null = null;
@@ -102,10 +112,11 @@ export function useChatTts() {
         finish();
       };
       audio.onerror = () => {
+        failed = true;
         if (epochRef.current === epoch && audioRef.current === audio) {
           audioRef.current = null;
           setSpeakingMessageId(null);
-          if (!opts.silent) setTtsError("Couldn't play the audio.");
+          if (!opts.silent) setTtsError(PLAY_ERROR);
         }
         finish();
       };
@@ -115,15 +126,19 @@ export function useChatTts() {
         if (epochRef.current === epoch && audioRef.current === audio) {
           audioRef.current = null;
           setSpeakingMessageId(null);
-          if (!opts.silent) setTtsError("Couldn't play the audio.");
+          if (!opts.silent) setTtsError(PLAY_ERROR);
         }
         finish();
-        return { ok: false, error: "Couldn't play the audio." };
+        // stop() during start-up also rejects play().
+        if (epochRef.current !== epoch) return UNHEARD;
+        return { ok: false, error: PLAY_ERROR };
       }
       // Always wait for playback to end: the FIFO queue starts the next
       // utterance only after this one finishes.
       await donePromise;
       if (pendingFinishRef.current === finish) pendingFinishRef.current = null;
+      if (failed) return { ok: false, error: PLAY_ERROR };
+      if (epochRef.current !== epoch) return { ok: true, stopped: "cut" };
       return { ok: true };
     },
     [],

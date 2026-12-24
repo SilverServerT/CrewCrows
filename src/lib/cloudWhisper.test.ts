@@ -1,11 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildCloudWhisperHttpBase,
   buildCloudWhisperSocketUrl,
+  createCloudWhisperAck,
   normalizeCloudWhisperUrl,
   parseCloudWhisperMessage,
   validateCloudWhisperDraft,
 } from "./cloudWhisper";
+
+describe("createCloudWhisperAck", () => {
+  it("sends the ack only when called, and only on an open socket", () => {
+    const socket: { readyState: 1 | 3; send: (data: string) => void } = {
+      readyState: 1,
+      send: vi.fn(),
+    };
+    const ack = createCloudWhisperAck(socket, "job-1");
+    expect(socket.send).not.toHaveBeenCalled();
+    ack();
+    expect(socket.send).toHaveBeenCalledWith('{"type":"ack","id":"job-1"}');
+    socket.readyState = 3;
+    ack();
+    expect(socket.send).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("normalizeCloudWhisperUrl", () => {
   it("maps http/https to ws/wss", () => {

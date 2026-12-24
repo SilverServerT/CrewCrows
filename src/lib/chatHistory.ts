@@ -226,6 +226,23 @@ export function loadChatHistory(
   return loadAllChatHistory(storage)[channelId] ?? [];
 }
 
+/** Highest entry id in use: `lastUsed`, or a higher one in `entries`. */
+export function lastChatEntryId(lastUsed: number, entries: ChatEntry[]): number {
+  return entries.reduce(
+    (max, e) => (Number.isSafeInteger(e.id) && e.id > max ? e.id : max),
+    lastUsed,
+  );
+}
+
+/**
+ * Id for a new entry in the channel that holds `entries`. Ids identify the
+ * entry in later updates, so they must be new to the stored history, which
+ * may hold higher ids than this session has used.
+ */
+export function nextChatEntryId(lastUsed: number, entries: ChatEntry[]): number {
+  return lastChatEntryId(lastUsed, entries) + 1;
+}
+
 /** Drop one channel's persisted history (e.g. when the room is deleted). */
 export function clearChatHistory(
   channelId: string,

@@ -226,7 +226,10 @@ describe("AgentVoicePublisher", () => {
       paused.publisher.dispose();
       paused.release();
 
-      await expect(speaking).resolves.toEqual({ ok: true });
+      await expect(speaking).resolves.toEqual({
+        ok: true,
+        stopped: "unheard",
+      });
       expect(paused.audios[0].ctx.close).toHaveBeenCalled();
       expect(paused.audios[0].source.start).not.toHaveBeenCalled();
       const sdk = paused.sdks[0];
@@ -251,7 +254,10 @@ describe("AgentVoicePublisher", () => {
     expect(paused.sdks[0].disconnect).toHaveBeenCalled();
     // The real SDK rejects a cancelled connect; that is not a voice error.
     paused.fail();
-    await expect(speaking).resolves.toEqual({ ok: true });
+    await expect(speaking).resolves.toEqual({
+        ok: true,
+        stopped: "unheard",
+      });
   });
 
   it("speaks again in another channel after a dispose during setup", async () => {
@@ -264,7 +270,7 @@ describe("AgentVoicePublisher", () => {
       "new channel",
     );
     paused.release();
-    await expect(stale).resolves.toEqual({ ok: true });
+    await expect(stale).resolves.toEqual({ ok: true, stopped: "unheard" });
     await expect(fresh).resolves.toEqual({ ok: true });
     expect(paused.sdks).toHaveLength(2);
     expect(paused.sdks[0].publish).not.toHaveBeenCalled();
@@ -310,7 +316,27 @@ describe("AgentVoicePublisher", () => {
     await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(2));
     paused.publisher.dispose();
     failDecode();
-    await expect(speaking).resolves.toEqual({ ok: true });
+    await expect(speaking).resolves.toEqual({
+        ok: true,
+        stopped: "unheard",
+      });
     expect(source.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a reply that dispose cut off as stopped, not as played", async () => {
+    const audio = setupAudio({ autoEnd: false });
+    const publisher = new AgentVoicePublisher({
+      createSdk: async () => setupSdk(),
+      createAudioContext: () => audio.ctx as unknown as AudioContext,
+      synthesize: async () => ({
+        ok: true,
+        audioBase64: btoa("mp3"),
+        connection: {} as never,
+      }),
+    });
+    const speaking = publisher.speak(target, "long reply");
+    await vi.waitFor(() => expect(audio.source.start).toHaveBeenCalled());
+    publisher.dispose();
+    await expect(speaking).resolves.toEqual({ ok: true, stopped: "cut" });
   });
 });

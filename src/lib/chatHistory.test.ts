@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clearChatHistory,
   loadChatHistory,
+  nextChatEntryId,
   saveChatHistory,
   type ChatEntry,
   type ChatStorage,
@@ -183,6 +184,24 @@ describe("uid and system schema fields", () => {
     expect(loaded[2]?.uid).toBe("ok-uid");
     expect(loaded[2]?.system).toBeUndefined();
     expect(loaded[3]?.uid).toBeUndefined();
+  });
+});
+
+describe("nextChatEntryId", () => {
+  it("continues after the ids stored in a channel not opened yet", () => {
+    const s = fakeStorage();
+    saveChatHistory("dev", [entry(1), entry(41), entry(7)], s);
+    // Only two ids were used since the app started.
+    expect(nextChatEntryId(2, loadChatHistory("dev", s))).toBe(42);
+  });
+
+  it("never returns an id already used in this session", () => {
+    expect(nextChatEntryId(50, [entry(3)])).toBe(51);
+    expect(nextChatEntryId(0, [])).toBe(1);
+  });
+
+  it("ignores stored ids that cannot be counted up from", () => {
+    expect(nextChatEntryId(0, [entry(1e300), entry(2.5), entry(4)])).toBe(5);
   });
 });
 

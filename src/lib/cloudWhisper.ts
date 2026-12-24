@@ -81,6 +81,21 @@ export function buildCloudWhisperSocketUrl(base: unknown): string {
   return `${normalized}/crew`;
 }
 
+/**
+ * Acknowledgement of one delivered whisper. The worker keeps the whisper and
+ * sends it again on the next connection until this went out.
+ */
+export function createCloudWhisperAck(
+  socket: Pick<WebSocket, "readyState" | "send">,
+  id: string,
+): () => void {
+  return () => {
+    // 1 = WebSocket.OPEN
+    if (socket.readyState !== 1) return;
+    socket.send(JSON.stringify({ type: "ack", id }));
+  };
+}
+
 export function validateCloudWhisperDraft(
   draft: CloudWhisperConfig,
 ): CloudWhisperDraftResult {

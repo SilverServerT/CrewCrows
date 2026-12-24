@@ -13,7 +13,10 @@ import {
   type ChannelPreset,
   type RoomProject,
 } from "../config";
-import { useAgentChat } from "../hooks/useAgentChat";
+import {
+  useAgentChat,
+  type AgentDispatchContext,
+} from "../hooks/useAgentChat";
 import {
   isImageConnectionReady,
   useChatImageGen,
@@ -154,6 +157,13 @@ import {
 } from "../lib/mediaCaps";
 import { shouldPlayBurstChime } from "../lib/intakeLimits";
 import {
+  createWhisperInbox,
+  createWhisperLedger,
+  speechOutcome,
+  type WhisperInbox,
+  type WhisperPlay,
+} from "../lib/whisperInbox";
+import {
   loadUiSoundSettings,
   playUiSound,
   saveUiSoundSettings,
@@ -219,8 +229,10 @@ import { CodePanel, type HotTabView } from "./CodePanel";
 import {
   clearChatHistory,
   isValidChatUid,
+  lastChatEntryId,
   loadAllChatHistory,
   loadChatHistory,
+  nextChatEntryId,
   saveChatHistory,
   MAX_STORED_PER_CHANNEL,
   type ChatAiImageMeta,
@@ -419,6 +431,9 @@ function loadSpeakerMuted(): boolean {
   }
 }
 
+
+/** Shared by all shells of this run: a crew switch mounts a new one. */
+const whisperLedger = createWhisperLedger();
 
 export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onRotateCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
@@ -1586,11 +1601,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (!merged.changed) return;
       customChannelsRef.current = merged.customChannels;
       setCustomChannels(merged.customChannels);
-      onUpdateCrew({
+      // The ref otherwise refreshes on render: too late for the next edit.
+      const nextCrew: Crew = {
         ...current,
         channels: merged.channels,
         customChannels: merged.customChannels,
-      });
+      };
+      crewRef.current = nextCrew;
+      onUpdateCrew(nextCrew);
     },
     [onUpdateCrew],
   );
@@ -1620,11 +1638,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           (c) => !nextChannels.some((b) => b.id === c.id),
         ),
       ]);
-      onUpdateCrew({
+      const nextCrew: Crew = {
         ...current,
         channels: nextChannels,
         customChannels: nextCustom,
-      });
+      };
+      crewRef.current = nextCrew;
+      onUpdateCrew(nextCrew);
     },
     [onUpdateCrew, sendRoomCatalog],
   );
@@ -1714,15 +1734,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       channelId: string,
       crewId: string = crewRef.current.id,
     ) => {
-      chatIdRef.current += 1;
+      const storageKey = `${crewId}:${channelId}`;
+      const visible =
+        crewRef.current.id === crewId && channelId === channelIdRef.current;
+      // chatIdRef already covers the open channel's history (joinChannel).
+      const existing = visible ? [] : loadChatHistory(storageKey);
+      chatIdRef.current = nextChatEntryId(chatIdRef.current, existing);
       const full: ChatEntry = {
         ...entry,
         uid: isValidChatUid(entry.uid) ? entry.uid : newChatUid(),
         id: chatIdRef.current,
       };
-      const storageKey = `${crewId}:${channelId}`;
-      const visible =
-        crewRef.current.id === crewId && channelId === channelIdRef.current;
       if (visible) {
         setChatMessages((prev) => {
           // Same cap as persistence (100/channel): the live list must not
@@ -1741,7 +1763,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // Async result for a channel that is not on screen (e.g. an agent
       // reply or generated image finishing after a channel switch):
       // persist to that channel's history without polluting the visible list.
-      const existing = loadChatHistory(storageKey);
       const next = [...existing.slice(-(MAX_STORED_PER_CHANNEL - 1)), full];
       saveChatHistory(storageKey, next);
       bumpUnread();
@@ -2147,8 +2168,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     null,
   );
   const routeAgentChatRef = useRef<RouteAgentChat>(null);
-  const whisperSeenRef = useRef<Set<string>>(new Set());
-  const whisperQueueRef = useRef<Promise<void>>(Promise.resolve());
   // Burst protection for external/agent whisper sounds: at most one chime
   // every few seconds so image bursts don't overlap dozens of chimes.
   const intakeChimeLastRef = useRef<number | null>(null);
@@ -3567,9 +3586,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       chainStep?: { agent: string; prompt: string; targetOwner?: string },
       echo = true,
       targetOwner?: string,
-      context?: { hops?: number; origin?: string; from?: string },
+      context?: AgentDispatchContext,
     ) => {
-      const channelId = channelIdRef.current;
+      const channelId = context?.channelId ?? channelIdRef.current;
       const job = buildCrewAgentJob({
         jobId: newAgentJobId(),
         from: context?.from ?? sessionRef.current.displayName,
@@ -3810,147 +3829,121 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     };
   }, [handleAgentSpeech]);
 
-  const handleIntakeWhisper = useCallback(
-    (job: WhisperIntakeJob) => {
-      if (!job || typeof job.id !== "string") return;
-      if (job.text !== undefined && typeof job.text !== "string") return;
-      if (job.image !== undefined && typeof job.image !== "string") return;
-      if (whisperSeenRef.current.has(job.id)) return;
-      whisperSeenRef.current.add(job.id);
-      const text = typeof job.text === "string" ? job.text.trim() : "";
-      const hasImage = Boolean(
-        job.image && job.image.startsWith("data:image/"),
-      );
-      if (!text && !hasImage) return;
-      const work = async () => {
-        const now = Date.now();
-        if (shouldPlayBurstChime(now, intakeChimeLastRef.current)) {
-          intakeChimeLastRef.current = now;
-          playSound("whisper");
+  const playWhisper: WhisperPlay = async (job, { firstTry, isOpen }) => {
+    const text = typeof job.text === "string" ? job.text.trim() : "";
+    const image =
+      typeof job.image === "string" && job.image.startsWith("data:image/")
+        ? job.image
+        : null;
+    if (!text && !image) return "dropped";
+    const now = Date.now();
+    if (firstTry && shouldPlayBurstChime(now, intakeChimeLastRef.current)) {
+      intakeChimeLastRef.current = now;
+      playSound("whisper");
+    }
+    if (!image) {
+      const channelId = job.channelId ?? channelIdRef.current;
+      if (job.public && channelId) {
+        const currentCrew = crewRef.current;
+        const res = await speakPublic(
+          {
+            room: currentCrew.room,
+            password: currentCrew.password,
+            channelId,
+            agentName: job.sender || "Agent",
+          },
+          text,
+          true,
+        );
+        if (!res.ok && isOpen()) {
+          return speechOutcome(await speakAuto(text, false, true));
         }
-        try {
-          if (hasImage && job.image) {
-            try {
-              const dataUrl = await dataUrlToChatImage(job.image);
-              const stamp = new Date()
-                .toISOString()
-                .replace(/[:.]/g, "-")
-                .slice(0, 19);
-              const name =
-                job.imageName || `agent-image-${stamp}.jpg`;
-              const sender = job.sender || "Agent";
-              const activeChannel = channelIdRef.current;
-              const targetChannel =
-                job.channelId ||
-                activeChannel ||
-                loadLastChannelId(crewRef.current.id) ||
-                crewRef.current.channels[0]?.id ||
-                null;
-              if (targetChannel && targetChannel === activeChannel) {
-                sendChatImage(
-                  dataUrl,
-                  name,
-                  { connection: sender },
-                  text || undefined,
-                );
-              } else if (targetChannel) {
-                const crewId = crewRef.current.id;
-                const entry: Omit<ChatEntry, "id"> = {
-                  text,
-                  from: sender,
-                  self: false,
-                  time: Date.now(),
-                  image: dataUrl,
-                  imageName: name,
-                  agent: { name: sender },
-                };
-                const messageId = appendChat(entry, targetChannel, crewId);
-                void persistChatImage(dataUrl).then((imageRef) => {
-                  if (imageRef !== dataUrl) {
-                    replaceChatImage(
-                      messageId,
-                      imageRef,
-                      targetChannel,
-                      crewId,
-                      entry,
-                    );
-                  }
-                });
-                setMediaNotice(
-                  "Agent image saved to that channel's history (it isn't the active channel).",
-                );
-              } else {
-                setMediaNotice("Agent image couldn't be posted — no channel found.");
-              }
-            } catch {
-              setMediaNotice("Agent image couldn't be decoded.");
-            }
-          }
-          if (text && !hasImage) {
-            if (job.public) {
-              const channelId = job.channelId ?? channelIdRef.current;
-              const currentCrew = crewRef.current;
-              if (channelId) {
-                const res = await speakPublic(
-                  {
-                    room: currentCrew.room,
-                    password: currentCrew.password,
-                    channelId,
-                    agentName: job.sender || "Agent",
-                  },
-                  text,
-                  true,
-                );
-                if (!res.ok) await speakAuto(text, false, true);
-              } else {
-                await speakAuto(text, false, true);
-              }
-            } else {
-              await speakAuto(text, false, true);
-            }
-          }
-        } finally {
-          try {
-            await desktop?.ackWhisper(job.id);
-          } catch {
-            // Ack is best-effort.
-          }
-        }
-      };
-      const queued = whisperQueueRef.current.then(work, work);
-      whisperQueueRef.current = queued.catch(() => {});
-      void queued;
-    },
-    [
-      appendChat,
-      desktop,
-      playSound,
-      replaceChatImage,
-      sendChatImage,
-      setMediaNotice,
-      speakAuto,
-      speakPublic,
-    ],
-  );
-
+        return speechOutcome(res);
+      }
+      return speechOutcome(await speakAuto(text, false, true));
+    }
+    let dataUrl: string;
+    try {
+      dataUrl = await dataUrlToChatImage(image);
+    } catch {
+      setMediaNotice("Agent image couldn't be decoded.");
+      return "dropped";
+    }
+    if (!isOpen()) return "unheard";
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const name = job.imageName || `agent-image-${stamp}.jpg`;
+    const sender = job.sender || "Agent";
+    const crewId = crewRef.current.id;
+    const activeChannel = channelIdRef.current;
+    const targetChannel =
+      job.channelId ||
+      activeChannel ||
+      loadLastChannelId(crewId) ||
+      crewRef.current.channels[0]?.id ||
+      null;
+    if (!targetChannel) {
+      setMediaNotice("Agent image couldn't be posted — no channel found.");
+      return "dropped";
+    }
+    if (targetChannel === activeChannel) {
+      sendChatImage(dataUrl, name, { connection: sender }, text || undefined);
+      return "played";
+    }
+    const entry: Omit<ChatEntry, "id"> = {
+      text,
+      from: sender,
+      self: false,
+      time: Date.now(),
+      image: dataUrl,
+      imageName: name,
+      agent: { name: sender },
+    };
+    const messageId = appendChat(entry, targetChannel, crewId);
+    void persistChatImage(dataUrl).then((imageRef) => {
+      if (imageRef !== dataUrl) {
+        replaceChatImage(messageId, imageRef, targetChannel, crewId, entry);
+      }
+    });
+    setMediaNotice(
+      "Agent image saved to that channel's history (it isn't the active channel).",
+    );
+    return "played";
+  };
+  const playWhisperRef = useRef(playWhisper);
   useEffect(() => {
-    if (!desktop || typeof desktop.onWhisperJob !== "function") return;
-    const off = desktop.onWhisperJob(handleIntakeWhisper);
+    playWhisperRef.current = playWhisper;
+  });
+
+  // One inbox per shell. Closing it on unmount leaves unplayed whispers
+  // unacknowledged, so the next shell gets them instead of both playing them.
+  const whisperInboxRef = useRef<WhisperInbox | null>(null);
+  useEffect(() => {
+    const inbox = createWhisperInbox({
+      ledger: whisperLedger,
+      play: (job, context) => playWhisperRef.current(job, context),
+      onGiveUp: () =>
+        setMediaNotice("A whisper couldn't be played and was dropped."),
+    });
+    whisperInboxRef.current = inbox;
+    const receive = (job: WhisperIntakeJob) =>
+      inbox.receive(job, () => desktop?.ackWhisper(job.id));
+    const off = desktop?.onWhisperJob?.(receive);
     void desktop
-      .getPendingWhispers()
+      ?.getPendingWhispers?.()
       .then((jobs) => {
-        if (!Array.isArray(jobs)) return;
-        for (const job of jobs) handleIntakeWhisper(job);
+        if (Array.isArray(jobs)) jobs.forEach(receive);
       })
       .catch(() => {});
     return () => {
-      if (typeof off === "function") off();
+      off?.();
+      inbox.close();
+      if (whisperInboxRef.current === inbox) whisperInboxRef.current = null;
     };
-  }, [desktop, handleIntakeWhisper]);
+  }, [desktop]);
 
   useCloudWhisper({
     room: crew.room,
-    onJob: handleIntakeWhisper,
+    onJob: (job, ack) => whisperInboxRef.current?.receive(job, ack),
   });
   // Consented screenshot sharing (desktop only): explicit composer
   // click → Chromium getDisplayMedia picker (the reliable path on
@@ -4213,10 +4206,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     resetScreenShare();
     setWatchSharedScreen(false);
       const history = loadChatHistory(`${crew.id}:${next.id}`);
-      chatIdRef.current = Math.max(
-        chatIdRef.current,
-        history.reduce((max, e) => Math.max(max, e.id), 0),
-      );
+      chatIdRef.current = lastChatEntryId(chatIdRef.current, history);
       setChatMessages(history);
       lastSentChatRef.current = null;
       lastTypingSentRef.current = 0;
@@ -4579,6 +4569,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return () => window.clearInterval(iv);
   }, []);
 
+  const rearmMicStateRef = useRef<(() => void) | null>(null);
   // Attach bridge whenever the channel or stage location changes.
   useEffect(() => {
     if (!channel) return;
@@ -4588,6 +4579,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // Every guest starts muted (startMuted): apply the user's mute state on
     // join, or at the first other sign of a joined guest if that was missed.
     let micStateApplied = false;
+    // A guest reloaded in place starts muted again without this effect
+    // running again. The load event also covers signals of the old page that
+    // arrive after the new URL was set.
+    const rearmMicState = () => {
+      micStateApplied = false;
+    };
+    rearmMicStateRef.current = rearmMicState;
     const applyMicState = () => {
       micStateApplied = true;
       bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
@@ -5091,6 +5089,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     };
 
     let bridge: VdoBridge | null = null;
+    let inlineGuest: HTMLIFrameElement | null = null;
     if (stagePopped && desktop) {
       bridge = createVdoBridgeForTransport(
         {
@@ -5103,11 +5102,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const iframe = iframeRef.current;
       if (!iframe) return;
       bridge = createVdoBridge(iframe, handlers);
+      inlineGuest = iframe;
+      inlineGuest.addEventListener("load", rearmMicState);
     }
     if (!bridge) return;
     bridgeRef.current = bridge;
 
     return () => {
+      inlineGuest?.removeEventListener("load", rearmMicState);
       bridge?.destroy();
       if (bridgeRef.current === bridge) {
         bridgeRef.current = null;
@@ -5411,6 +5413,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
               quality: videoQuality,
         })
       : null;
+
+  // Mic, camera, device and layout changes reload the guest in place.
+  useEffect(() => {
+    rearmMicStateRef.current?.();
+  }, [iframeSrc]);
 
   // Self level: prefer the learned self streamID (from our own peer
   // entry); fall back to the one loudness key matching no visible peer
@@ -6146,8 +6153,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       <AgentsRoom
         open={agentsRoomOpen}
         onClose={closeAgentsRoom}
-        onAsk={(agent, prompt) =>
-          dispatchAgentJob("local", agent, prompt, undefined, false)
+        onAsk={(agent, prompt, owner) =>
+          dispatchAgentJob(
+            "local",
+            agent,
+            prompt,
+            undefined,
+            false,
+            // Own agents are listed without an owner.
+            owner || sessionRef.current.displayName,
+          )
         }
         connected={connected}
         selfName={session.displayName}

@@ -11,6 +11,7 @@
 
 import { FifoQueue } from "./audioQueue";
 import { agentVoiceLabel } from "./vdo";
+import type { SpeechStopped } from "./whisperInbox";
 import {
   synthesizeReadySpeech,
   type ReadySpeechResult,
@@ -22,6 +23,13 @@ export type PublicSpeechTarget = {
   password: string;
   channelId: string;
   agentName: string;
+};
+
+export type PublicSpeechResult = {
+  ok: boolean;
+  error?: string;
+  /** Stopped by dispose() instead of played to the end; not an error. */
+  stopped?: SpeechStopped;
 };
 
 export type VdoVoiceSdkLike = {
@@ -66,6 +74,8 @@ type VoiceSession = {
 type ClosableSession = Pick<VoiceSession, "ctx" | "source"> & {
   sdk: VdoVoiceSdkLike | null;
 };
+
+const UNHEARD: PublicSpeechResult = { ok: true, stopped: "unheard" };
 
 async function defaultCreateSdk(options: {
   room: string;
@@ -186,7 +196,7 @@ export class AgentVoicePublisher {
     target: PublicSpeechTarget,
     text: string,
     _waitForEnd = false,
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<PublicSpeechResult> {
     const epoch = this.epoch;
     // Public agent replies/whispers are queued FIFO: each utterance plays
     // to completion before the next starts (never cutting off the previous).
@@ -197,28 +207,28 @@ export class AgentVoicePublisher {
     target: PublicSpeechTarget,
     text: string,
     epoch: number,
-  ): Promise<{ ok: boolean; error?: string }> {
-    if (epoch !== this.epoch) return { ok: true };
+  ): Promise<PublicSpeechResult> {
+    if (epoch !== this.epoch) return UNHEARD;
     const synthesize = this.deps.synthesize ?? synthesizeReadySpeech;
     const speech = await synthesize(text);
-    if (epoch !== this.epoch) return { ok: true };
+    if (epoch !== this.epoch) return UNHEARD;
     if (!speech.ok) return speech;
     let session: VoiceSession;
     try {
       session = await this.ensureSession(target, epoch);
     } catch {
-      if (epoch !== this.epoch) return { ok: true };
+      if (epoch !== this.epoch) return UNHEARD;
       return {
         ok: false,
         error: "Couldn't join the VDO room for public agent voice.",
       };
     }
-    if (epoch !== this.epoch) return { ok: true };
+    if (epoch !== this.epoch) return UNHEARD;
     try {
       const audioBuffer = await session.ctx.decodeAudioData(
         base64ToArrayBuffer(speech.audioBase64),
       );
-      if (epoch !== this.epoch) return { ok: true };
+      if (epoch !== this.epoch) return UNHEARD;
       if (session.source) {
         try {
           session.source.stop();
@@ -232,7 +242,7 @@ export class AgentVoicePublisher {
       source.connect(session.destination);
       session.source = source;
       await session.ctx.resume().catch(() => {});
-      if (epoch !== this.epoch) return { ok: true };
+      if (epoch !== this.epoch) return UNHEARD;
       const ended = new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {
@@ -254,9 +264,10 @@ export class AgentVoicePublisher {
       source.start();
       await ended;
       if (session.source === source) session.source = null;
+      if (epoch !== this.epoch) return { ok: true, stopped: "cut" };
       return { ok: true };
     } catch {
-      if (epoch !== this.epoch) return { ok: true };
+      if (epoch !== this.epoch) return UNHEARD;
       return {
         ok: false,
         error: "Couldn't decode ElevenLabs audio for the room.",

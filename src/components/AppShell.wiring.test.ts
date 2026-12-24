@@ -107,11 +107,65 @@ describe("agent job provenance wiring", () => {
     );
     expect(localCalls).toEqual([
       flat('("local", agent, prompt, chainStep, true, targetOwner)'),
-      flat('("local", agent, prompt, undefined, false)'),
+      flat(`("local", agent, prompt, undefined, false,
+        owner || sessionRef.current.displayName)`),
     ]);
     const checks = count(source, 'provenance === "local"');
     expect(checks).toBe(2);
     expect(count(source, '"local"')).toBe(localCalls.length + checks);
+  });
+});
+
+describe("agent job addressing", () => {
+  it("sends an Ask to the chosen owner", () => {
+    expect(count(source, "onAsk={(agent, prompt, owner) =>")).toBe(1);
+  });
+
+  it("files a job under its originating channel when it has one", () => {
+    const dispatch = only("const dispatchAgentJob = useCallback(");
+    expect(dispatch).toContain(
+      flat("const channelId = context?.channelId ?? channelIdRef.current;"),
+    );
+    expect(count(dispatch, "channelIdRef.current")).toBe(1);
+  });
+});
+
+describe("crew edits", () => {
+  it.each(["receiveRoomCatalog", "updateRoomProject"])(
+    "%s lets the next edit in the same tick build on it",
+    (name) => {
+      expectOrder(only(`const ${name} = useCallback(`), [
+        "crewRef.current = nextCrew;",
+        "onUpdateCrew(nextCrew);",
+      ]);
+    },
+  );
+});
+
+describe("chat ids", () => {
+  it("counts up from the stored history of a channel that is not open", () => {
+    expectOrder(only("const appendChat = useCallback("), [
+      "const existing = visible ? [] : loadChatHistory(storageKey);",
+      "nextChatEntryId(chatIdRef.current, existing)",
+    ]);
+    expect(count(source, "chatIdRef.current += 1")).toBe(0);
+  });
+});
+
+describe("whisper wiring", () => {
+  it("opens one inbox per shell and closes it on unmount", () => {
+    const [effect] = blocksAfter("useEffect(").filter((body) =>
+      body.includes("createWhisperInbox("),
+    );
+    expect(effect).toContain(flat("return () => { off?.(); inbox.close();"));
+    expect(effect).toMatch(/,\[desktop\]\)$/);
+    expect(count(source, "createWhisperInbox(")).toBe(1);
+  });
+
+  it("starts nothing for a closed shell", () => {
+    // After decoding an image, and before the private fallback.
+    expect(count(source, 'if (!isOpen()) return "unheard";')).toBe(1);
+    expect(count(source, "if (!res.ok && isOpen())")).toBe(1);
   });
 });
 
@@ -208,6 +262,15 @@ describe("microphone privacy", () => {
     expect(only("onLevels: (next: Record<string, number>) => {")).toContain(
       flat("if (!micStateApplied) applyMicState();"),
     );
+  });
+
+  it("restores the mute state again after the guest is reloaded in place", () => {
+    const wired = [
+      "const rearmMicState = () => { micStateApplied = false; };",
+      'addEventListener("load", rearmMicState)',
+      "useEffect(() => { rearmMicStateRef.current?.(); }, [iframeSrc]);",
+    ];
+    expect(wired.map((part) => count(source, part))).toEqual([1, 1, 1]);
   });
 
   it("starts every join with mic and camera off", () => {
