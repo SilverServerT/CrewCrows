@@ -15,7 +15,6 @@ import {
 } from "../config";
 import {
   useAgentChat,
-  type AgentDispatchContext,
 } from "../hooks/useAgentChat";
 import {
   isImageConnectionReady,
@@ -23,6 +22,9 @@ import {
 } from "../hooks/useChatImageGen";
 import { useChatTts } from "../hooks/useChatTts";
 import { useAgentVoice } from "../hooks/useAgentVoice";
+import { useAgentDispatch } from "../hooks/useAgentDispatch";
+import { useAgentJobIntake } from "../hooks/useAgentJobIntake";
+import { useAgentSpeech } from "../hooks/useAgentSpeech";
 import { useAgentExecutor } from "../hooks/useAgentExecutor";
 import { remoteJobLimiter, useAgentJobDesk } from "../hooks/useAgentJobDesk";
 import { useAgentShare } from "../hooks/useAgentShare";
@@ -78,9 +80,6 @@ import {
   agentDisplayName,
   agentHandleFor,
   agentMatchesLabel,
-  buildCrewAgentJob,
-  buildCrewAgentResult,
-  newAgentJobId,
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
@@ -149,12 +148,6 @@ import {
   mediaNoticeFor,
 } from "../lib/mediaCaps";
 import {
-  createKeyedThrottle,
-} from "../lib/agentJobLimits";
-import {
-  AGENT_REFUSAL_TEXT,
-  REFUSAL_LIMITS,
-  type AgentVersionGate,
   type CrewVersionMessage,
 } from "../lib/peerVersion";
 import { shouldPlayBurstChime } from "../lib/intakeLimits";
@@ -227,17 +220,8 @@ import { newChatUid, type CrewChatSync } from "../lib/chatSync";
 import type { ChannelUnread } from "../lib/chatRead";
 import { persistChatImage } from "../lib/chatImageStore";
 import {
-  startAgentJob,
-  acceptAgentJob,
   LOCAL_LINEAGE,
-  isLocalLineage,
-  type AgentJobLineage,
 } from "../lib/agentJobAuth";
-import {
-  agentResultKey,
-  placePeerAgentResult,
-} from "../lib/agentResults";
-import { summarizeForSpeech } from "../lib/tts";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
@@ -394,7 +378,6 @@ function loadSpeakerMuted(): boolean {
 }
 
 
-const allowVersionRefusal = createKeyedThrottle(REFUSAL_LIMITS);
 
 /** Shared by all shells of this run: a crew switch mounts a new one. */
 const whisperLedger = createWhisperLedger();
@@ -1771,104 +1754,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return () => window.clearInterval(interval);
   }, [sharedConnectionsSig, channel, sendAgentStatus]);
 
-  /** Tell a peer in chat why its job does not run here. */
-  const refuseAgentJob = useCallback(
-    (
-      job: CrewAgentJob,
-      conn: ConnectionEntry,
-      selfName: string,
-      reason: keyof typeof AGENT_REFUSAL_TEXT,
-      connection: string | null,
-    ) => {
-      const { channelId } = job;
-      if (!channelId || !allowVersionRefusal(connection ?? "")) return;
-      const result = buildCrewAgentResult({
-        jobId: job.jobId,
-        from: agentDisplayName(conn),
-        owner: selfName,
-        handle: agentHandleFor(conn),
-        channelId,
-        text: AGENT_REFUSAL_TEXT[reason],
-        hops: job.hops,
-      });
-      if (!result) return;
-      agentResultDedupeRef.current.add(agentResultKey(result));
-      try {
-        bridgeRef.current?.send({ sendData: { crewAgentResult: result } });
-      } catch {
-        // Best-effort, like every result.
-      }
-      // Shown here too, but it is no agent answer: no chime and no speech.
-      const { from: name, handle, owner, text, ts } = result;
-      appendChat(
-        {
-          text,
-          from: owner,
-          agent: { name, ...(handle ? { handle } : {}) },
-          self: false,
-          time: ts,
-        },
-        channelId,
-      );
-    },
-    [appendChat, agentResultDedupeRef],
-  );
-
-  /**
-   * Queue a job if it runs here; false when it was not accepted. For a peer's
-   * job, `versionGate` is the version check of the `connection` it came on.
-   */
-  const receiveAgentJob = useCallback(
-    (
-      job: CrewAgentJob,
-      lineage: AgentJobLineage,
-      versionGate?: AgentVersionGate,
-      connection: string | null = null,
-    ): boolean => {
-      const selfName = sessionRef.current.displayName;
-      const accepted = acceptAgentJob(job, lineage, versionGate, {
-        isNew: (jobId) => agentJobDedupeRef.current.add(jobId),
-        resolve: () => resolveJobConnection(job, lineage, selfName),
-        refuse: (conn, reason) =>
-          refuseAgentJob(job, conn, selfName, reason, connection),
-        admit: admitJob,
-      });
-      if (!accepted) return false;
-      // Marked before it queues, so a result in our name is refused already.
-      agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
-      agentQueueRef.current.add(isLocalLineage(lineage), () => {
-        jobStarted(lineage);
-        return executeAgentJob(job, lineage, selfName);
-      });
-      return true;
-    },
-    [
-      admitJob,
-      executeAgentJob,
-      jobStarted,
-      refuseAgentJob,
-      resolveJobConnection,
-      agentJobDedupeRef,
-      agentJobLedgerRef,
-      agentQueueRef,
-    ],
-  );
-
-  const receiveAgentResult = useCallback(
-    (result: CrewAgentResult, currentChannelId: string) => {
-      const placement = placePeerAgentResult(result, {
-        known: agentJobLedgerRef.current.get(result.jobId),
-        ranHereAs: agentJobLedgerRef.current.ranHereAs(result.jobId),
-        selfName: sessionRef.current.displayName,
-        currentChannelId,
-      });
-      // Validate before deduping: a dropped result must not block the real one.
-      if (!placement) return;
-      if (!agentResultDedupeRef.current.add(agentResultKey(result))) return;
-      appendAgentResult(result, placement);
-    },
-    [appendAgentResult, agentJobLedgerRef, agentResultDedupeRef],
-  );
+  const { receiveAgentJob, receiveAgentResult } = useAgentJobIntake({
+    sessionRef,
+    bridgeRef,
+    appendChat,
+    executeAgentJob,
+    agentJobDedupeRef,
+    agentResultDedupeRef,
+    agentJobLedgerRef,
+    agentQueueRef,
+    resolveJobConnection,
+    admitJob,
+    jobStarted,
+    appendAgentResult,
+  });
 
   const {
     hotBuilds,
@@ -1957,57 +1856,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     clearPeerHotBuilds,
   });
 
-  const dispatchAgentJob = useCallback(
-    (
-      lineage: AgentJobLineage,
-      agent: string,
-      prompt: string,
-      chainStep?: { agent: string; prompt: string; targetOwner?: string },
-      echo = true,
-      targetOwner?: string,
-      context?: AgentDispatchContext,
-    ) => {
-      const channelId = context?.channelId ?? channelIdRef.current;
-      const job = buildCrewAgentJob({
-        jobId: newAgentJobId(),
-        from: context?.from ?? sessionRef.current.displayName,
-        origin: context?.origin,
-        agent,
-        targetOwner,
-        channelId: channelId ?? undefined,
-        prompt,
-        hops: context?.hops ?? 0,
-        chain: chainStep ? [chainStep] : undefined,
-      });
-      if (!job) return;
-      if (echo && channelId) {
-        appendChat(
-          {
-            text: `[${agent}] ${prompt}`,
-            from: sessionRef.current.displayName,
-            self: true,
-            time: job.ts,
-          },
-          channelId,
-        );
-      }
-      agentJobLedgerRef.current.rememberOwn(job, lineage.provenance);
-      // Run here too when this device owns the shared agent: dedupe by
-      // jobId makes a room-echoed copy harmless, and own agents work even
-      // if VDO doesn't loop sendData back to self.
-      startAgentJob(job, lineage, {
-        broadcast: (started) => {
-          try {
-            bridgeRef.current?.send({ sendData: { crewAgentJob: started } });
-          } catch {
-            setMediaNotice("Couldn't reach the shared agent right now.");
-          }
-        },
-        receive: receiveAgentJob,
-      });
-    },
-    [appendChat, receiveAgentJob, agentJobLedgerRef],
-  );
+  const { dispatchAgentJob, sendAgentJob } = useAgentDispatch({
+    channelIdRef,
+    sessionRef,
+    bridgeRef,
+    appendChat,
+    agentJobLedgerRef,
+    receiveAgentJob,
+    setMediaNotice,
+  });
 
   const { handleLocalModelChat, routeChat, routeAgentChat } = useAgentChat({
     appendChat,
@@ -2027,17 +1884,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     routeAgentChatRef.current = routeAgentChat;
   }, [routeAgentChat, routeAgentChatRef]);
-
-  const sendAgentJob = useCallback(
-    (
-      agent: string,
-      prompt: string,
-      chainStep?: { agent: string; prompt: string; targetOwner?: string },
-      targetOwner?: string,
-    ) =>
-      dispatchAgentJob(LOCAL_LINEAGE, agent, prompt, chainStep, true, targetOwner),
-    [dispatchAgentJob],
-  );
 
   const sendChat = useCallback(
     (text: string) => {
@@ -2176,38 +2022,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const { speakPublic, stopVoice, voiceError } = useAgentVoice(
     channel ? `${crew.id}:${channel.id}` : null,
   );
-  // Only called for results executed on this device (appendAgentResult).
-  const handleAgentSpeech = useCallback(
-    (result: CrewAgentResult) => {
-      const text = result.text?.trim();
-      if (!text) return;
-      // Voice gets a short summary (first 1-2 sentences); chat keeps the full reply.
-      const spoken = summarizeForSpeech(text) || text;
-      if (result.public) {
-        const channelId = result.channelId ?? channelIdRef.current;
-        if (!channelId) return;
-        const currentCrew = crewRef.current;
-        void speakPublic(
-          {
-            room: currentCrew.room,
-            password: currentCrew.password,
-            channelId,
-            agentName: result.from,
-          },
-          spoken,
-        );
-      } else {
-        void speakAuto(spoken);
-      }
-    },
-    [speakAuto, speakPublic],
-  );
-  useEffect(() => {
-    agentSpeechRef.current = handleAgentSpeech;
-    return () => {
-      agentSpeechRef.current = null;
-    };
-  }, [handleAgentSpeech, agentSpeechRef]);
+  useAgentSpeech({
+    speakAuto,
+    speakPublic,
+    channelIdRef,
+    crewRef,
+    agentSpeechRef,
+  });
 
   const playWhisper: WhisperPlay = async (
     job,

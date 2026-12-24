@@ -11,6 +11,9 @@ import agentShare from "../hooks/useAgentShare.ts?raw";
 import agentJobDesk from "../hooks/useAgentJobDesk.ts?raw";
 import agentExecutor from "../hooks/useAgentExecutor.ts?raw";
 import agentRepoCallbacks from "../lib/agentRepoCallbacks.ts?raw";
+import agentJobIntake from "../hooks/useAgentJobIntake.ts?raw";
+import agentDispatch from "../hooks/useAgentDispatch.ts?raw";
+import agentSpeech from "../hooks/useAgentSpeech.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -34,6 +37,9 @@ const source = [
   agentJobDesk,
   agentExecutor,
   agentRepoCallbacks,
+  agentJobIntake,
+  agentDispatch,
+  agentSpeech,
   raw,
 ]
   .map(flat)
@@ -170,8 +176,9 @@ describe("agent job provenance wiring", () => {
       flat(`(LOCAL_LINEAGE, agent, prompt, undefined, false,
         owner || sessionRef.current.displayName)`),
     ]);
-    // One import, then only these calls; no hand-written "local" anywhere.
-    expect(count(source, "LOCAL_LINEAGE")).toBe(1 + localCalls.length);
+    // One import in each of the two files that call, then only these calls;
+    // no hand-written "local" anywhere.
+    expect(count(source, "LOCAL_LINEAGE")).toBe(2 + localCalls.length);
     expect(count(source, '"local"')).toBe(0);
   });
 });
@@ -718,6 +725,18 @@ describe("agent callbacks", () => {
     ],
     ["refuseAgentJob", ["agentResultDedupeRef", "appendChat", "bridgeRef"]],
     [
+      "dispatchAgentJob",
+      [
+        "agentJobLedgerRef",
+        "appendChat",
+        "bridgeRef",
+        "channelIdRef",
+        "receiveAgentJob",
+        "sessionRef",
+        "setMediaNotice",
+      ],
+    ],
+    [
       "receiveAgentJob",
       [
         "admitJob",
@@ -753,6 +772,8 @@ describe("agent callbacks", () => {
       "useAgentShare();",
       "useAgentJobDesk({",
       "useAgentExecutor({",
+      "useAgentJobIntake({",
+      "useAgentDispatch({",
     ]) {
       expect(count(source, `} = ${hook}`), hook).toBe(1);
     }
