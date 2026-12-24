@@ -59,7 +59,7 @@ function phoneJoin(width, height, themeMode) {
         assert(rowFits(row), "the four buttons fit their row", row),
         assert(copied && rowFits(copied), "they still fit while Invite says Copied!", copied),
         assert(open.modal === "true" && open.title === "Join General from your phone", "the dialog names the channel", open),
-        assert(open.text.includes("password") && open.text.includes("muted"), "it warns about the password and says you start muted", open),
+        assert(open.text.includes("password") && open.text.includes("mic and camera start off"), "it warns about the password and says mic and camera start off", open),
         assert(open.fits && open.allInside && open.scrolls <= 0, "everything fits without scrolling", open),
         assert(open.qr && open.qr[0] === open.qr[1] && open.dotPx >= 2.5, "the code is square and large enough to scan", open),
         assert(open.colors?.join() === "rgb(255, 255, 255),rgb(0, 0, 0)", "the code is black on white in every theme", open),
