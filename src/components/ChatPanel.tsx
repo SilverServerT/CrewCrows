@@ -214,7 +214,9 @@ export function ChatPanel({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(120, Math.max(36, el.scrollHeight))}px`;
+    // scrollHeight leaves out the border, which the height includes.
+    const border = el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.min(120, Math.max(36, el.scrollHeight + border))}px`;
   }, [draft]);
 
   // A resize drag registers window listeners outside React's lifecycle;

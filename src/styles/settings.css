@@ -175,6 +175,7 @@
 
 /* Hide scrollbars everywhere scrolling is internal (scroll still works). */
 .chat__messages,
+.chat__input,
 .sidebar,
 .member-list,
 .start-panel,
@@ -183,6 +184,7 @@
 }
 
 .chat__messages::-webkit-scrollbar,
+.chat__input::-webkit-scrollbar,
 .sidebar::-webkit-scrollbar,
 .member-list::-webkit-scrollbar,
 .start-panel::-webkit-scrollbar,

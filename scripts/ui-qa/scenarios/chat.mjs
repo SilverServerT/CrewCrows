@@ -180,6 +180,44 @@ export default [
     },
   },
   {
+    id: "chat-input-no-scrollbar",
+    title: "Message box fits its text and shows no scrollbar behind the emoji button",
+    async run(ctx) {
+      await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), {
+        width: 1440,
+        height: 900,
+      });
+      const box = '.chat__form textarea[aria-label="Chat message"]';
+      const measure = async (text) => {
+        await ctx.fill(box, text);
+        return ctx.evaluate(`(() => {
+          const el = document.querySelector(${JSON.stringify(box)});
+          return {
+            height: el.offsetHeight,
+            hidden: el.scrollHeight - el.clientHeight,
+            scrollbar: el.offsetWidth - el.clientWidth - 2,
+            styled: getComputedStyle(el).scrollbarWidth,
+          };
+        })()`);
+      };
+      const one = await measure("Hi");
+      const three = await measure("one\ntwo\nthree");
+      const long = await measure("line\n".repeat(20));
+      return {
+        checks: [
+          assert(one.hidden <= 0, "one line fits in the box", one),
+          assert(three.hidden <= 0 && three.height > one.height, "three lines fit in the box", three),
+          assert(long.hidden > 0 && long.height <= 121, "a long text scrolls inside the box", long),
+          assert(
+            [one, three, long].every((m) => m.scrollbar <= 0 && m.styled === "none"),
+            "no scrollbar beside the text",
+            { one, three, long },
+          ),
+        ],
+      };
+    },
+  },
+  {
     id: "chat-composer-1180x760",
     title:
       "Composer stays compact at 1180x760: input + icon buttons + Send on one row, AI panel opens",

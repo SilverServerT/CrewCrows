@@ -454,6 +454,8 @@
 
 .chat__input-wrap textarea {
   width: 100%;
+  /* One line plus the border fits the row height. */
+  padding-block: 0.48rem;
 }
 
 .chat__emoji-toggle {
