@@ -33,6 +33,9 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/components/AppShell.tsx` | Main shell: channel join/leave, VDO bridge effect, mic/cam, presence, pop-out stage, room catalog, accent/theme state. Chat, live builds, agents, screen share, speech, whispers and image generation live in the hooks below |
 | `src/hooks/useChatStore.ts`, `useChatSync.ts` (+ `src/lib/chatStore.ts`, `chatKeys.ts`) | Chat list, stored histories, unread; catch-up between peers; when two rows are the same message |
 | `src/hooks/useHotSessions.ts`, `usePeerHotBuilds.ts`, `useHotBuildActions.ts`, `useOwnHotBuild.ts` (+ `src/lib/hotSessions.ts`, `hotTabs.ts`) | Live builds: local preview sessions, builds of others, open/follow/reload, publishing your own, tab views |
+| `src/hooks/useRoomCatalog.ts`, `useBuildRoomAccess.ts` | Added rooms, room list and project sync with peers (their commands wait for Accept); per-device agent access to a room's repo |
+| `src/hooks/useProjectRepo.ts` | The repo bound to the open room: status, branches, sync, bind and unbind |
+| `src/hooks/usePeerVolumes.ts` (+ `src/components/PeerVolumeMenu.tsx`) | Playback volume per person and its popup |
 | `src/hooks/useAgentShare.ts`, `useAgentJobDesk.ts`, `useAgentJobIntake.ts`, `useAgentExecutor.ts`, `useAgentDispatch.ts`, `useAgentSpeech.ts` | Shared agents: setting; job records, queue and limits; receiving; running; sending; speaking answers |
 | `src/hooks/useAgentPresence.ts`, `useAgentAnnouncements.ts`, `useAgentRoster.ts` | Agent status of peers, 15 s re-announce, the agent lists |
 | `src/lib/agentWork.ts`, `src/components/AgentWorkLine.tsx` | What agents run on this device; End now / End after queue / Open again |

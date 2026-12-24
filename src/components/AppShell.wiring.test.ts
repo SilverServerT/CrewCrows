@@ -21,6 +21,7 @@ import agentRosterLib from "../lib/agentRoster.ts?raw";
 import agentRoster from "../hooks/useAgentRoster.ts?raw";
 import agentWorkLine from "./AgentWorkLine.tsx?raw";
 import peerVolumes from "../hooks/usePeerVolumes.ts?raw";
+import roomCatalog from "../hooks/useRoomCatalog.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -52,6 +53,7 @@ const source = [
   agentPresenceLib,
   agentRosterLib,
   agentRoster,
+  roomCatalog,
   raw,
 ]
   .map(flat)
@@ -384,11 +386,21 @@ describe("callbacks of the moved hooks", () => {
   const stable = [
     "applyPeerVolumes",
     "bridgeRef",
+    "channelsRef",
+    "crewRef",
+    "customChannelsRef",
+    "onUpdateCrew",
+    "sendRoomCatalog",
+    "sessionRef",
+    "setCustomChannels",
     "visibleHumanPeersRef",
   ];
   it.each([
     ["usePeerVolumes", "applyPeerVolumes", peerVolumes],
     ["usePeerVolumes", "reapplyPeerVolumes", peerVolumes],
+    ["useRoomCatalog", "sendRoomCatalog", roomCatalog],
+    ["useRoomCatalog", "receiveRoomCatalog", roomCatalog],
+    ["useRoomCatalog", "announceRoomCatalog", roomCatalog],
   ])("%s keeps %s stable", (_file, name, text) => {
     const block = only(`const ${name} = useCallback(`, flat(text));
     const deps = block.match(/,\[([^[\]]*)\]\)$/);

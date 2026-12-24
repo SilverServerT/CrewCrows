@@ -11,7 +11,6 @@ import {
   type Channel,
   type ChannelMode,
   type ChannelPreset,
-  type RoomProject,
 } from "../config";
 import {
   useAgentChat,
@@ -22,6 +21,7 @@ import {
 } from "../hooks/useChatImageGen";
 import { useChatTts } from "../hooks/useChatTts";
 import { useAgentVoice } from "../hooks/useAgentVoice";
+import { useBuildRoomAccess } from "../hooks/useBuildRoomAccess";
 import { useAgentAnnouncements } from "../hooks/useAgentAnnouncements";
 import { useAgentPresence } from "../hooks/useAgentPresence";
 import { useAgentRoster } from "../hooks/useAgentRoster";
@@ -43,6 +43,7 @@ import { useHotBuildActions } from "../hooks/useHotBuildActions";
 import { useHotSessions } from "../hooks/useHotSessions";
 import { useOwnHotBuild } from "../hooks/useOwnHotBuild";
 import { useProjectRepo } from "../hooks/useProjectRepo";
+import { useCustomChannels, useRoomCatalog } from "../hooks/useRoomCatalog";
 import { usePeerHotBuilds } from "../hooks/usePeerHotBuilds";
 import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
@@ -69,20 +70,6 @@ import {
   type JoinAnnouncementState,
 } from "../lib/joinAnnouncements";
 import { presenceHeadFor } from "../lib/projectBind";
-import {
-  buildCrewRoomCatalog,
-  mergeRoomCatalog,
-  type CrewRoomCatalog,
-  type RoomCommandSuggestions,
-} from "../lib/roomCatalog";
-import {
-  getBuildRoomAccess,
-  loadBuildRoomAccess,
-  saveBuildRoomAccess,
-  setBuildRoomAccess,
-  type BuildRoomAgentAccess,
-  type BuildRoomAccessMap,
-} from "../lib/buildRoomAccess";
 import { isVirtualCamera } from "../lib/obsCamera";
 import {
   type CrewAgentJob,
@@ -92,6 +79,7 @@ import { mergeLevels } from "../lib/levels";
 import {
   loadConnections,
 } from "../lib/connections";
+import type { CrewRoomCatalog } from "../lib/roomCatalog";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import { AgentWorkLine } from "./AgentWorkLine";
 import { AgentsRoom } from "./AgentsRoom";
@@ -502,11 +490,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // preset so switching to Tiles mid-call shows slots immediately.
   const [presenceStreamVideo, setPresenceStreamVideo] = useState<Record<string, boolean> | null>(null);
   const [tileSlots, setTileSlots] = useState<TileSlot[]>([]);
-  const [customChannels, setCustomChannels] = useState<Channel[]>(crew.customChannels);
-  const customChannelsRef = useRef<Channel[]>(customChannels);
-  useEffect(() => {
-    customChannelsRef.current = customChannels;
-  }, [customChannels]);
+  const { customChannels, setCustomChannels, customChannelsRef } =
+    useCustomChannels(crew.customChannels);
   const [micDevices, setMicDevices] = useState<VdoDevice[]>(loadCachedMicDevices);
   const [micSelection, setMicSelection] = useState<MicSelection | null>(loadMicSelection);
   const [videoDevices, setVideoDevices] = useState<VdoDevice[]>(loadCachedVideoDevices);
@@ -1043,258 +1028,34 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return out;
   }, [unreadByCrew]);
 
-  const [buildRoomAccessMap, setBuildRoomAccessMap] =
-    useState<BuildRoomAccessMap>(() => loadBuildRoomAccess());
-  const [roomCommandSuggestions, setRoomCommandSuggestions] = useState<
-    Record<string, RoomCommandSuggestions>
-  >({});
-  const dismissedCommandSuggestionsRef = useRef<Set<string>>(new Set());
-  const buildRoomAccessRef = useRef(buildRoomAccessMap);
-  useEffect(() => {
-    buildRoomAccessRef.current = buildRoomAccessMap;
-  }, [buildRoomAccessMap]);
-  const activeRoomAccess: BuildRoomAgentAccess =
-    channel?.mode === "code"
-      ? getBuildRoomAccess(buildRoomAccessMap, crew.id, channel.id)
-      : { read: false, write: false, allowRemoteWrite: false };
-  const setActiveRoomAccess = useCallback((next: BuildRoomAgentAccess) => {
-    const channelId = channelIdRef.current;
-    if (!channelId) return;
-    setBuildRoomAccessMap((prev) => {
-      const map = setBuildRoomAccess(
-        prev,
-        crewRef.current.id,
-        channelId,
-        next,
-      );
-      saveBuildRoomAccess(map);
-      return map;
+  const { activeRoomAccess, setActiveRoomAccess, buildRoomAccessRef } =
+    useBuildRoomAccess({
+      crewId: crew.id,
+      channel,
+      channelIdRef,
+      crewRef,
     });
-  }, []);
-
-  // Live room catalog sync: announce rooms + per-room project configs on
-  // join/change; merge incoming additions/config updates (LWW by
-  // project.updatedAt). Commands still need local approval before running.
-  const sendRoomCatalog = useCallback((roomsOverride?: Channel[]) => {
-    const rooms = roomsOverride ?? channelsRef.current;
-    const catalog = buildCrewRoomCatalog({
-      from: sessionRef.current.displayName,
-      rooms: rooms.map((c) => ({
-        id: c.id,
-        name: c.name,
-        mode: c.mode,
-        ...(c.preset ? { preset: c.preset } : {}),
-        ...(c.project ? { project: c.project } : {}),
-      })),
-    });
-    if (!catalog) return;
-    try {
-      bridgeRef.current?.send({ sendData: { crewRooms: catalog } });
-    } catch {
-      // Transport not ready yet; re-announced on join/change/interval.
-    }
-  }, []);
-
-  const roomsCatalogSig = useMemo(
-    () =>
-      JSON.stringify(
-        [
-          ...crew.channels,
-          ...customChannels.filter(
-            (c) => !crew.channels.some((cfg) => cfg.id === c.id),
-          ),
-        ].map((c) => [
-          c.id,
-          c.name,
-          c.mode,
-          c.preset ?? "",
-          c.project?.repoUrl ?? "",
-          c.project?.defaultBranch ?? "",
-          c.project?.buildCommand ?? "",
-          c.project?.outputDir ?? "",
-          c.project?.verifyCommand ?? "",
-          c.project?.updatedAt ?? 0,
-        ]),
-      ),
-    [crew.channels, customChannels],
-  );
-  const lastRoomCatalogSigRef = useRef("");
-  useEffect(() => {
-    if (!connected) {
-      lastRoomCatalogSigRef.current = "";
-      return;
-    }
-    if (lastRoomCatalogSigRef.current !== roomsCatalogSig) {
-      lastRoomCatalogSigRef.current = roomsCatalogSig;
-      sendRoomCatalog();
-    }
-    // VDO sendData only reaches peers in the active channel group, so
-    // re-announce periodically while connected: late joiners or peers
-    // switching into this channel get the current rooms/configs without
-    // needing a change event.
-    const interval = window.setInterval(() => sendRoomCatalog(), 10_000);
-    return () => window.clearInterval(interval);
-  }, [connected, roomsCatalogSig, sendRoomCatalog]);
-
-  const receiveRoomCatalog = useCallback(
-    (catalog: CrewRoomCatalog) => {
-      if (catalog.from === sessionRef.current.displayName) return;
-      const current = crewRef.current;
-      const merged = mergeRoomCatalog(
-        {
-          channels: current.channels,
-          customChannels: customChannelsRef.current,
-        },
-        catalog,
-      );
-      // Peer commands are suggestions only: keep them out of the room
-      // project until the owner explicitly accepts them.
-      if (merged.suggestions.length > 0) {
-        setRoomCommandSuggestions((prev) => {
-          let next: Record<string, RoomCommandSuggestions> | null = null;
-          for (const suggestion of merged.suggestions) {
-            const existingRoom = (next ?? prev)[suggestion.roomId] ?? {};
-            const updatedRoom: RoomCommandSuggestions = { ...existingRoom };
-            let roomDirty = false;
-            for (const field of ["buildCommand", "verifyCommand"] as const) {
-              const command = suggestion[field];
-              if (!command) continue;
-              const dismissKey = `${suggestion.roomId}|${field}|${command}`;
-              if (dismissedCommandSuggestionsRef.current.has(dismissKey)) {
-                continue;
-              }
-              const existing = existingRoom[field];
-              if (
-                existing &&
-                existing.command === command &&
-                existing.ts >= suggestion.ts
-              ) {
-                continue;
-              }
-              updatedRoom[field] = {
-                command,
-                from: suggestion.from,
-                ts: suggestion.ts,
-              };
-              roomDirty = true;
-            }
-            if (roomDirty) {
-              if (!next) next = { ...prev };
-              next[suggestion.roomId] = updatedRoom;
-            }
-          }
-          return next ?? prev;
-        });
-      }
-      if (!merged.changed) return;
-      customChannelsRef.current = merged.customChannels;
-      setCustomChannels(merged.customChannels);
-      // The ref otherwise refreshes on render: too late for the next edit.
-      const nextCrew: Crew = {
-        ...current,
-        channels: merged.channels,
-        customChannels: merged.customChannels,
-      };
-      crewRef.current = nextCrew;
-      onUpdateCrew(nextCrew);
-    },
-    [onUpdateCrew],
-  );
-
-  // Per-room project config (shared with the crew as room metadata) and
-  // owner-device AI repo access toggles (never synced).
-  const updateRoomProject = useCallback(
-    (channelId: string, project: RoomProject) => {
-      const current = crewRef.current;
-      const custom = customChannelsRef.current;
-      const isBuiltin = current.channels.some((c) => c.id === channelId);
-      const nextChannels = isBuiltin
-        ? current.channels.map((c) =>
-            c.id === channelId ? { ...c, project } : c,
-          )
-        : current.channels;
-      const nextCustom = isBuiltin
-        ? custom
-        : custom.map((c) => (c.id === channelId ? { ...c, project } : c));
-      customChannelsRef.current = nextCustom;
-      setCustomChannels(nextCustom);
-      // Announce immediately with the fresh config (same-group peers may
-      // not be connected when the post-render effect fires).
-      sendRoomCatalog([
-        ...nextChannels,
-        ...nextCustom.filter(
-          (c) => !nextChannels.some((b) => b.id === c.id),
-        ),
-      ]);
-      const nextCrew: Crew = {
-        ...current,
-        channels: nextChannels,
-        customChannels: nextCustom,
-      };
-      crewRef.current = nextCrew;
-      onUpdateCrew(nextCrew);
-    },
-    [onUpdateCrew, sendRoomCatalog],
-  );
-
-  const acceptRoomCommandSuggestion = useCallback(
-    (
-      channelId: string,
-      field: "buildCommand" | "verifyCommand",
-      command: string,
-    ) => {
-      const current = crewRef.current;
-      const room = [...current.channels, ...customChannelsRef.current].find(
-        (c) => c.id === channelId,
-      );
-      const project: RoomProject = {
-        ...(room?.project ?? {}),
-        [field]: command,
-        updatedAt: Date.now(),
-      };
-      updateRoomProject(channelId, project);
-      setRoomCommandSuggestions((prev) => {
-        const existing = prev[channelId];
-        if (!existing) return prev;
-        const nextRoom: RoomCommandSuggestions = { ...existing };
-        delete nextRoom[field];
-        const next = { ...prev };
-        if (nextRoom.buildCommand || nextRoom.verifyCommand) {
-          next[channelId] = nextRoom;
-        } else {
-          delete next[channelId];
-        }
-        return next;
-      });
-    },
-    [updateRoomProject],
-  );
-
-  const dismissRoomCommandSuggestion = useCallback(
-    (
-      channelId: string,
-      field: "buildCommand" | "verifyCommand",
-      command: string,
-    ) => {
-      dismissedCommandSuggestionsRef.current.add(
-        `${channelId}|${field}|${command}`,
-      );
-      setRoomCommandSuggestions((prev) => {
-        const existing = prev[channelId];
-        if (!existing) return prev;
-        const nextRoom: RoomCommandSuggestions = { ...existing };
-        delete nextRoom[field];
-        const next = { ...prev };
-        if (nextRoom.buildCommand || nextRoom.verifyCommand) {
-          next[channelId] = nextRoom;
-        } else {
-          delete next[channelId];
-        }
-        return next;
-      });
-    },
-    [],
-  );
+  const {
+    roomCommandSuggestions,
+    sendRoomCatalog,
+    announceRoomCatalog,
+    receiveRoomCatalog,
+    updateRoomProject,
+    acceptRoomCommandSuggestion,
+    dismissRoomCommandSuggestion,
+    persistCustomChannels,
+  } = useRoomCatalog({
+    crewChannels: crew.channels,
+    customChannels,
+    setCustomChannels,
+    customChannelsRef,
+    connected,
+    bridgeRef,
+    channelsRef,
+    sessionRef,
+    crewRef,
+    onUpdateCrew,
+  });
 
   const lastSentChatRef = useRef<{ text: string; ts: number } | null>(null);
   const lastSentChatImagesRef = useRef<Array<{ dataUrl: string; ts: number }>>(
@@ -2223,18 +1984,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     };
   }, [crew.id, crew.channels, customChannels, joinChannel]);
 
-  const persistCustomChannels = useCallback(
-    (next: Channel[]) => {
-      // Like updateRoomProject: a catalog may arrive before the next render.
-      const nextCrew: Crew = { ...crewRef.current, customChannels: next };
-      customChannelsRef.current = next;
-      crewRef.current = nextCrew;
-      setCustomChannels(next);
-      onUpdateCrew(nextCrew);
-    },
-    [onUpdateCrew],
-  );
-
   const createRoom = useCallback(
     (name: string, mode: ChannelMode, preset?: ChannelPreset) => {
       const trimmed = name.trim().slice(0, 40);
@@ -2258,7 +2007,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       persistCustomChannels([...custom, channel]);
       joinChannel(channel);
     },
-    [joinChannel, persistCustomChannels, sendRoomCatalog],
+    [joinChannel, persistCustomChannels, sendRoomCatalog, customChannelsRef],
   );
 
   const deleteRoom = useCallback(
@@ -2281,6 +2030,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       leaveChannel,
       persistCustomChannels,
       pruneChatImages,
+      customChannelsRef,
     ],
   );
 
@@ -2977,11 +2727,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
         // Catch up the active channel's text chat from connected peers.
         requestChatSync(channel.id, { coalesce: true });
-        // Announce the room catalog (rooms + per-room project configs) so
-        // a room added/changed on one device appears for everyone. Reset
-        // the dedupe sig: a (re)join into a group must always announce.
-        lastRoomCatalogSigRef.current = "";
-        sendRoomCatalog();
+        // Announce the room catalog so a room added or changed on one
+        // device appears for everyone.
+        announceRoomCatalog();
         // Announce our shared agent (if enabled) so peers can ask it jobs.
         announceSharedAgents({
           label: ownSharedLabelRef.current,
@@ -3086,7 +2834,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     receiveHotBuild,
     receiveHotViewing,
     receiveRoomCatalog,
-    sendRoomCatalog,
+    announceRoomCatalog,
     announceOwnHot,
     ownHotRef,
     sendAgentStatus,
