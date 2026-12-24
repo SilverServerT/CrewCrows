@@ -30,6 +30,7 @@ import {
   runOpenCodeJob,
 } from "./opencodeExec";
 import { composeAgentSystemPrompt } from "./agentIdentity";
+import { runClaudeCodeJob, type ClaudeCodeBridge } from "./claudeCode";
 
 export type {
   AgentMcpServer,
@@ -51,7 +52,8 @@ export type AgentExecAdapter =
   | "ollama"
   | "openai-compat"
   | "anthropic"
-  | "opencode";
+  | "opencode"
+  | "claude-code";
 
 export type ConnectionExecAdapter = AgentExecAdapter | "mcp" | "gemini-image" | null;
 
@@ -67,6 +69,9 @@ export type RunAgentJobForConnectionInput = {
   systemContext?: string;
   /** Who started the job; anything but "local" gets no stored session. */
   provenance?: AgentJobProvenance;
+  /** Claude Code only: the job's id, and whether the owner typed it. */
+  jobId?: string;
+  ownerTyped?: boolean;
 };
 
 type RunAgentIdentity = {
@@ -98,6 +103,8 @@ export type RunAgentJobForConnectionDeps = AgentTransportDeps & {
   mcpToolDeps?: AgentToolDeps;
   /** Built-in tools exposed alongside MCP tools. */
   builtinTools?: AgentToolset;
+  /** Desktop bridge override (tests). */
+  claudeCode?: ClaudeCodeBridge;
   // `signal` (from the transport deps) ends the run: no further model turn or
   // tool call starts.
 };
@@ -137,7 +144,7 @@ export function connectionAllowsEmptyModel(
     templateOverride !== undefined
       ? templateOverride
       : templateById(connection.templateId);
-  return template?.exec === "opencode";
+  return template?.exec === "opencode" || template?.exec === "claude-code";
 }
 
 /** Whether a connection can execute shared-agent jobs (share picker). */
@@ -148,7 +155,9 @@ export function isConnectionRunnable(
   if (connection.kind !== "llm" && connection.kind !== "agent") return false;
   const adapter = connectionExecAdapter(connection, templateOverride);
   if (adapter === null || adapter === "mcp") return false;
-  if (connection.kind === "agent" && adapter !== "opencode") return false;
+  if (connection.kind === "agent") {
+    return adapter === "opencode" || adapter === "claude-code";
+  }
   return true;
 }
 
@@ -864,6 +873,28 @@ export async function runAgentJobForConnection(
           now: deps.now,
           sleep: deps.sleep,
         },
+      );
+    }
+    case "claude-code": {
+      // Checked once more right at the run.
+      if (input.provenance !== "local" || input.ownerTyped !== true) {
+        throw new AgentExecError(
+          "permission",
+          "Only you can ask this agent, by typing a message.",
+        );
+      }
+      const identityPrompt = composeAgentSystemPrompt({
+        agentName: input.agentName,
+        crewName: input.crewName,
+      });
+      return runClaudeCodeJob(
+        {
+          connectionId: connection.id,
+          jobId: input.jobId ?? "",
+          prompt: identityPrompt ? `${identityPrompt}\n\n${prompt}` : prompt,
+          model: connection.model?.trim() || undefined,
+        },
+        { bridge: deps.claudeCode, signal: deps.signal },
       );
     }
     case "mcp":

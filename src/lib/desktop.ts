@@ -7,7 +7,34 @@ import type {
  * Renderer-side handle to the Electron main process (injected by
  * electron/preload.cjs). `null` in a plain browser tab.
  */
+export type ClaudeCodeFailure = { ok: false; code: string; error: string };
+/** `name` is the folder's name only; the path stays in the main process. */
+export type ClaudeCodeFolderResult =
+  | { ok: true; name: string | null }
+  | ClaudeCodeFailure;
+export type ClaudeCodeTestResult =
+  | { ok: true; version: string; folder: string }
+  | ClaudeCodeFailure;
+export type ClaudeCodeRunResult =
+  | { ok: true; text: string }
+  | ClaudeCodeFailure;
+
 export type CrewDesktop = {
+  claudeCodeFolder: (connectionId: string) => Promise<ClaudeCodeFolderResult>;
+  /** Native folder dialog. */
+  claudeCodePickFolder: (
+    connectionId: string,
+  ) => Promise<ClaudeCodeFolderResult>;
+  claudeCodeForget: (connectionId: string) => Promise<void>;
+  /** Program, version, login and folder; asks no question. */
+  claudeCodeTest: (connectionId: string) => Promise<ClaudeCodeTestResult>;
+  claudeCodeRun: (request: {
+    connectionId: string;
+    jobId: string;
+    prompt: string;
+    model?: string;
+  }) => Promise<ClaudeCodeRunResult>;
+  claudeCodeCancel: (jobId: string) => Promise<void>;
   isDesktop: true;
   platform: string;
   /** True only when launched with --test-hook / CREW_TEST_HOOK=1. */

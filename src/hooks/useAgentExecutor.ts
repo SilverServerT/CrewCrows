@@ -10,7 +10,10 @@ import { abortable } from "../lib/abortable";
 import { AgentExecError } from "../lib/agentExec";
 import {
   agentChatPeers,
+  followUpLineage,
   isLocalLineage,
+  isOwnerTyped,
+  lineageMayRun,
   type AgentJobLineage,
 } from "../lib/agentJobAuth";
 import {
@@ -33,6 +36,7 @@ import {
   type BuildRoomAccessMap,
 } from "../lib/buildRoomAccess";
 import type { AgentWorkItem } from "../lib/agentWork";
+import { isOwnerOnlyConnection } from "../lib/claudeCode";
 import { loadChatHistory, type ChatEntry } from "../lib/chatHistory";
 import { loadConnections, mcpConnectionsForJob } from "../lib/connections";
 import { getSecret } from "../lib/connectionSecrets";
@@ -121,10 +125,12 @@ export function useAgentExecutor({
       // Provenance comes ONLY from the call site (local send path/chain) —
       // never from job.from/job.origin, which remote peers control.
       const local = isLocalLineage(lineage);
-      // A peer's job ends with the owner's stay in the crew.
-      const abandoned = () => !local && !inCrewRef.current;
       const conn = resolveJobConnection(job, lineage, selfName);
-      if (!conn) return;
+      if (!conn || !lineageMayRun(conn, lineage)) return;
+      // A peer's job ends with the owner's stay in the crew, and so does a
+      // run of an owner-only connection (it is a program on this computer).
+      const ownerOnly = isOwnerOnlyConnection(conn);
+      const abandoned = () => (!local || ownerOnly) && !inCrewRef.current;
       const sharedDetail = buildSharedAgentDetail({
         name: agentDisplayName(conn),
         handle: agentHandleFor(conn),
@@ -145,9 +151,9 @@ export function useAgentExecutor({
           // MCP tools/secrets follow job provenance: remote shared-agent
           // jobs (and their chain follow-ups, which inherit local=false)
           // get none unless the owner explicitly allowed that connection.
-          const mcpConnections = mcpConnectionsForJob(
-            loadConnections(),
-            local,
+          // Claude Code reads its own folder and gets none of Crew's tools.
+          const mcpConnections = (
+            ownerOnly ? [] : mcpConnectionsForJob(loadConnections(), local)
           ).map((c) => ({ connection: c, secret: getSecret(c.id) }));
           // Build-room repo tools (opt-in per room on THIS device): the
           // agent job carries its origin channel; only code rooms with
@@ -155,7 +161,7 @@ export function useAgentExecutor({
           let builtinTools: ReturnType<typeof buildCrewRepoToolset> | undefined;
           let systemContext: string | undefined;
           const jobChannelId = job.channelId ?? channelIdRef.current ?? "";
-          if (desktop && jobChannelId) {
+          if (desktop && jobChannelId && !ownerOnly) {
             const crewIdNow = crewRef.current.id;
             const room = [
               ...crewRef.current.channels,
@@ -260,6 +266,7 @@ export function useAgentExecutor({
           // Left or ended while the tools were gathered: do not call the model.
           if (abandoned()) return;
           work.signal.throwIfAborted();
+          if (!lineageMayRun(conn, lineage)) return;
           const run = runAgentJobForConnection(
             {
               connection: conn,
@@ -269,6 +276,8 @@ export function useAgentExecutor({
               crewName: crewRef.current.name,
               ...(systemContext ? { systemContext } : {}),
               provenance: lineage.provenance,
+              jobId: job.jobId,
+              ownerTyped: isOwnerTyped(lineage),
             },
             {
               mcpConnections,
@@ -290,6 +299,8 @@ export function useAgentExecutor({
       // Ended by the owner: the answer is discarded and no chain step follows.
       if (work.signal.aborted) return sendAgentStatus("done", sharedDetail);
       sendAgentStatus(errorText ? "error" : "done", sharedDetail);
+      // Errors never enter chat, so the owner is told why here.
+      if (ownerOnly && errorText) setMediaNotice(errorText);
       const result = buildCrewAgentResult({
         jobId: job.jobId,
         from: agentDisplayName(conn),
@@ -320,10 +331,12 @@ export function useAgentExecutor({
       if (!errorText) {
         const next = nextJobAfterResult(job, text);
         if (next && takeFollowUp(lineage)) {
-          // Chain steps keep the lineage of the job that started them.
-          const nextConn = resolveJobConnection(next, lineage, selfName);
+          // Chain steps keep the lineage of the job that started them, but
+          // nobody typed them.
+          const stepLineage = followUpLineage(lineage);
+          const nextConn = resolveJobConnection(next, stepLineage, selfName);
           if (nextConn && !admitJob(lineage)) return;
-          agentJobLedgerRef.current.rememberOwn(next, lineage.provenance);
+          agentJobLedgerRef.current.rememberOwn(next, stepLineage.provenance);
           if (nextConn) {
             agentJobLedgerRef.current.markRunHere(next.jobId, selfName);
             agentJobDedupeRef.current.add(next.jobId);
@@ -339,7 +352,7 @@ export function useAgentExecutor({
             // client (rig-verified lossy). Dedupe first so loopback is ignored.
             jobStarted(lineage);
             work.step({ job: next, conn: nextConn });
-            await executeAgentJobSelf(next, lineage, selfName, work);
+            await executeAgentJobSelf(next, stepLineage, selfName, work);
           }
         }
       }

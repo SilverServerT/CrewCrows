@@ -49,7 +49,15 @@ export type ConnectionTemplate = {
   auth: TemplateAuth;
   probe: { method: "GET" | "POST"; path: string };
   modelsPath?: string;
-  exec: "ollama" | "openai-compat" | "anthropic" | "opencode" | "mcp" | "gemini-image" | null;
+  exec:
+    | "ollama"
+    | "openai-compat"
+    | "anthropic"
+    | "opencode"
+    | "claude-code"
+    | "mcp"
+    | "gemini-image"
+    | null;
   /** Override chat path for openai-compat/agent templates whose base isn't .../v1 (e.g. GitHub Models). */
   execPath?: string;
   /** Default (cheapest/free) model prefilled when picking this provider. */
@@ -362,6 +370,18 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     probe: { method: "GET", path: "/api/info" },
     exec: "opencode",
     hint: "Basic auth: user “opencode”, password = the server password. Prefer a server you trust — shared-agent jobs run against it on this device.",
+  },
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    summary: "Your own Claude Code, read-only, only you can ask",
+    group: "agent",
+    kind: "agent",
+    defaultUrl: "claude-code://local",
+    auth: { type: "none" },
+    probe: { method: "GET", path: "" },
+    exec: "claude-code",
+    modelHint: "optional, e.g. sonnet",
   },
   // --- MCP servers -------------------------------------------------------
   {

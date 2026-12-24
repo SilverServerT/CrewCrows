@@ -10,6 +10,7 @@ const { createUpdateCheck } = require("./updateCheck.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
+const { createClaudeCode } = require("./claudeCode.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
 const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const chatImageStore = require("./chatImageStore.cjs");
@@ -514,7 +515,11 @@ function createMainWindow(pinned) {
     // Identity-checked: a replaced window closing late must not clear
     // the reference to its successor.
     if (mainWindow === win) mainWindow = null;
+    claudeCode?.cancelAll();
   });
+  // A reload or a dead renderer leaves nobody to take the answer.
+  win.webContents.on("did-navigate", () => claudeCode?.cancelAll());
+  win.webContents.on("render-process-gone", () => claudeCode?.cancelAll());
 
   // A failed load (missing dist, dead dev server) rejects here; an
   // unhandled rejection would crash the main process.
@@ -663,6 +668,8 @@ function closeScreenWindow() {
 // IPC
 // ---------------------------------------------------------------------------
 let ipcRegistered = false;
+// Set in registerIpc; the window and quit handlers end its programs.
+let claudeCode = null;
 
 function registerIpc() {
   // ipcMain.handle throws on a duplicate channel registration.
@@ -2213,6 +2220,24 @@ function registerIpc() {
     }
   });
 
+  // The "Claude Code" connection. The renderer sends ids, a prompt and a model
+  // name; claudeCode.cjs checks them and owns the folder, program and arguments.
+  claudeCode = createClaudeCode({
+    userDataDir: app.getPath("userData"),
+    homeDir: os.homedir(),
+    pickDirectory: () =>
+      dialog.showOpenDialogSync({
+        properties: ["openDirectory"],
+        title: "Choose the folder Claude Code may read",
+      })?.[0] ?? null,
+  });
+  ipcHandle("claude-code:folder", (_event, id) => claudeCode.folder(id));
+  ipcHandle("claude-code:pick-folder", (_event, id) => claudeCode.pickFolder(id));
+  ipcHandle("claude-code:forget", (_event, id) => claudeCode.forget(id));
+  ipcHandle("claude-code:test", (_event, id) => claudeCode.test(id));
+  ipcHandle("claude-code:run", (_event, request) => claudeCode.run(request));
+  ipcHandle("claude-code:cancel", (_event, jobId) => claudeCode.cancel(jobId));
+
   // CORS-proof fetch proxy for connection probes / model lists: the
   // renderer fetch is CORS-bound against LAN servers (LM Studio,
   // OpenCode), the main process is not. Explicit-click only (Settings
@@ -3420,6 +3445,7 @@ if (!hasLock) {
   });
 
   app.on("will-quit", () => {
+    claudeCode?.killAllNow();
     try {
       globalShortcut.unregisterAll();
     } catch {

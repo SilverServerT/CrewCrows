@@ -1,5 +1,10 @@
 import type { CrewStorage } from "./crews";
 import {
+  CLAUDE_CODE_MODEL_PATTERN,
+  CLAUDE_CODE_URL,
+  isClaudeCode,
+} from "./claudeCode";
+import {
   connectionAuthHeaders,
   templateById,
   type ConnectionTemplate,
@@ -176,13 +181,21 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
   if (!(CONNECTION_KINDS as readonly string[]).includes(input.kind)) {
     return { ok: false, error: "Pick a connection kind." };
   }
-  const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
+  // Claude Code has no address and is never shared, whatever is stored.
+  const claudeCode = isClaudeCode(input);
+  const rawUrl = claudeCode
+    ? CLAUDE_CODE_URL
+    : typeof input.url === "string"
+      ? input.url.trim()
+      : "";
   if (!rawUrl) return { ok: false, error: "URL is required." };
   if (rawUrl.length > URL_MAX_LENGTH) {
     return { ok: false, error: `URL is too long (max ${URL_MAX_LENGTH}).` };
   }
   let normalizedUrl: string;
-  if (/^stdio:/i.test(rawUrl)) {
+  if (claudeCode) {
+    normalizedUrl = CLAUDE_CODE_URL;
+  } else if (/^stdio:/i.test(rawUrl)) {
     if (!/^stdio:\/\//i.test(rawUrl)) {
       return {
         ok: false,
@@ -238,6 +251,13 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
   if ("error" in crewId) return { ok: false, error: crewId.error };
   const model = cleanOptional(input.model, MODEL_MAX_LENGTH, "Model");
   if ("error" in model) return { ok: false, error: model.error };
+
+  if (claudeCode && model.value && !CLAUDE_CODE_MODEL_PATTERN.test(model.value)) {
+    return {
+      ok: false,
+      error: "Model: letters, numbers, dots, dashes and underscores only.",
+    };
+  }
 
   let templateId: string | undefined;
   if (input.templateId !== undefined) {
@@ -343,7 +363,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     ok: true,
     value: {
       name,
-      kind: input.kind,
+      kind: claudeCode ? "agent" : input.kind,
       url: normalizedUrl,
       ...(note.value ? { note: note.value } : {}),
       ...(crewId.value ? { crewId: crewId.value } : {}),
@@ -353,7 +373,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(enabledOff ? { enabled: false } : {}),
       ...(agentHandle ? { agentHandle } : {}),
       ...(agentName ? { agentName } : {}),
-      ...(sharedOn ? { shared: true } : {}),
+      ...(sharedOn && !claudeCode ? { shared: true } : {}),
       ...(publicSpeechOn ? { publicSpeech: true } : {}),
       ...(allowRemoteToolsOn ? { allowRemoteTools: true } : {}),
     },
@@ -496,7 +516,7 @@ export function saveConnections(
 
 const RANDOM_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
-function newConnectionId(existingIds: Iterable<string>): string {
+export function newConnectionId(existingIds: Iterable<string>): string {
   const taken = new Set(existingIds);
   for (;;) {
     const bytes = new Uint8Array(10);
@@ -521,6 +541,8 @@ export type ConnectionMutation =
 export function addConnection(
   connections: ConnectionEntry[],
   input: ConnectionInput,
+  /** An id made earlier with `newConnectionId`, if the form already used one. */
+  draftId?: string,
 ): ConnectionMutation {
   const checked = validateConnection(input);
   if (!checked.ok) return checked;
@@ -535,7 +557,10 @@ export function addConnection(
     };
   }
   const connection: ConnectionEntry = {
-    id: newConnectionId(connections.map((c) => c.id)),
+    id:
+      draftId && !connections.some((c) => c.id === draftId)
+        ? draftId
+        : newConnectionId(connections.map((c) => c.id)),
     ...checked.value,
   };
   return { ok: true, connections: [...connections, connection], connection };

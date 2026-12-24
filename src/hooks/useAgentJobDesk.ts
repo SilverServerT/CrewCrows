@@ -15,6 +15,7 @@ import {
 } from "../lib/agentJobLimits";
 import {
   isLocalLineage,
+  isOwnerTyped,
   resolveAgentJobConnection,
   type AgentJobLineage,
   type RouteAgentChat,
@@ -153,6 +154,7 @@ export function useAgentJobDesk({
     (job: CrewAgentJob, lineage: AgentJobLineage, selfName: string) =>
       resolveAgentJobConnection(job, {
         local: isLocalLineage(lineage),
+        typed: isOwnerTyped(lineage),
         selfName,
         crewId: crewRef.current.id,
         agentShare: agentShareRef.current,

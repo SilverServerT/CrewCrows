@@ -15,6 +15,7 @@ import {
   type RouteAgentChatOptions,
 } from "../lib/agentJobAuth";
 import { connectionAvailability } from "../lib/agentAvailability";
+import { isOwnerOnlyConnection } from "../lib/claudeCode";
 import {
   parseModelChatCommand,
   type ConnectionModelCommand,
@@ -557,7 +558,11 @@ export function useAgentChat({
     [agentShareRef, crewRef],
   );
 
-  const buildAgentDirectory = useCallback((provenance: AgentJobProvenance) => {
+  const buildAgentDirectory = useCallback((
+    provenance: AgentJobProvenance,
+    // False for text an agent wrote: owner-only connections are not offered.
+    typed: boolean,
+  ) => {
     const directory: Array<{
       agent: string;
       handle: string;
@@ -579,6 +584,7 @@ export function useAgentChat({
       directory.push(entry);
     };
     for (const c of localAgentConnections(provenance)) {
+      if (!typed && isOwnerOnlyConnection(c)) continue;
       const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
       const displayName = agentDisplayName(c);
       const handle = agentHandleFor(c);
@@ -626,7 +632,7 @@ export function useAgentChat({
   const routeChat = useCallback(
     (trimmed: string) => {
       const channelId = channelIdRef.current;
-      const directory = buildAgentDirectory("local");
+      const directory = buildAgentDirectory("local", true);
       const localConnections = localAgentConnections("local");
       const broadcast = parseCrowsBroadcast(trimmed);
       if (broadcast.broadcast) {
@@ -737,7 +743,7 @@ export function useAgentChat({
         };
       }
       const provenance = isLocalLineage(opts.lineage) ? "local" : "remote";
-      const directory = buildAgentDirectory(provenance);
+      const directory = buildAgentDirectory(provenance, false);
       const localConnections = localAgentConnections(provenance);
       const route = routeChatMessage({
         text: trimmed,

@@ -20,15 +20,15 @@ describe("connection template catalog", () => {
       expect(["none", "bearer", "apiKey", "basic"]).toContain(t.auth.type);
       expect(
         t.exec === null ||
-          ["ollama", "openai-compat", "anthropic", "opencode", "mcp", "gemini-image"].includes(
+          ["ollama", "openai-compat", "anthropic", "opencode", "claude-code", "mcp", "gemini-image"].includes(
             t.exec,
           ),
       ).toBe(true);
     }
   });
 
-  it("covers the catalog (22 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(22);
+  it("covers the catalog (23 templates)", () => {
+    expect(CONNECTION_TEMPLATES).toHaveLength(23);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");

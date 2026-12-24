@@ -1,4 +1,5 @@
 import { connectionAvailability, knownPeerAgents } from "./agentAvailability";
+import { isOwnerOnlyConnection } from "./claudeCode";
 import {
   agentDisplayName,
   agentHandleFor,
@@ -118,6 +119,7 @@ export function buildAgentRoster({
       online: availability.online,
       shared:
         (conn as ConnectionEntry & { shared?: boolean }).shared === true &&
+        !isOwnerOnlyConnection(conn) &&
         isConnectionEnabled(conn) &&
         isConnectionRunnable(conn),
       ...(availability.reason ? { offlineReason: availability.reason } : {}),

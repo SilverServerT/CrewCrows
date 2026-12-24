@@ -5,6 +5,7 @@ import {
   type AgentShareSettings,
 } from "./agentJobs";
 import { isAgentStatusFresh, type CrewAgentStatus } from "./agentStatus";
+import { isOwnerOnlyConnection } from "./claudeCode";
 import { loadConnections, type ConnectionEntry } from "./connections";
 import {
   buildSharedAgentDetail,
@@ -37,7 +38,9 @@ export function findOwnSharedConnection(
   settings: AgentShareSettings,
 ): ConnectionEntry | undefined {
   return settings.enabled
-    ? connections.find((c) => c.id === settings.connectionId)
+    ? connections.find(
+        (c) => c.id === settings.connectionId && !isOwnerOnlyConnection(c),
+      )
     : undefined;
 }
 

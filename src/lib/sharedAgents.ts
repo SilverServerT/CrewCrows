@@ -3,6 +3,7 @@ import {
   type ConnectionEntry,
 } from "./connections";
 import { isConnectionRunnable } from "./agentRunner";
+import { isOwnerOnlyConnection } from "./claudeCode";
 import {
   defaultAgentHandle,
   normalizeAgentHandle,
@@ -181,6 +182,7 @@ export function sharedConnectionsForCrew(
   return connections.filter(
     (c) =>
       c.shared === true &&
+      !isOwnerOnlyConnection(c) &&
       isConnectionEnabled(c) &&
       (c.kind === "llm" || c.kind === "agent") &&
       isConnectionRunnable(c) &&

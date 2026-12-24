@@ -8,6 +8,7 @@ import {
 } from "./agentJobs";
 import { isConnectionEnabled, type ConnectionEntry } from "./connections";
 import { isConnectionRunnable } from "./agentRunner";
+import { isOwnerOnlyConnection } from "./claudeCode";
 import type { AgentShareSettings } from "./agentJobs";
 import type { AgentVersionGate } from "./peerVersion";
 
@@ -25,11 +26,34 @@ export type AgentJobProvenance = "local" | "remote";
  * (RemoteJobLimiter.openRoot) and is never read from a message.
  */
 export type AgentJobLineage =
-  | { provenance: "local" }
+  // `typed`: the owner wrote this very job. Chain steps and relays of a local
+  // job stay local without it.
+  | { provenance: "local"; typed?: boolean }
   | { provenance: "remote"; rootId: string };
 
 /** Only for a direct action of this device's user. */
-export const LOCAL_LINEAGE: AgentJobLineage = { provenance: "local" };
+export const LOCAL_LINEAGE: AgentJobLineage = {
+  provenance: "local",
+  typed: true,
+};
+
+/** A message the owner typed, as opposed to anything a job went on to send. */
+export function isOwnerTyped(lineage: AgentJobLineage): boolean {
+  return lineage?.provenance === "local" && lineage.typed === true;
+}
+
+/** The lineage of a chain step or relay: the same, but not typed by anyone. */
+export function followUpLineage(lineage: AgentJobLineage): AgentJobLineage {
+  return isLocalLineage(lineage) ? { provenance: "local" } : lineage;
+}
+
+/** Owner-only connections take typed messages; all others take any job. */
+export function lineageMayRun(
+  conn: ConnectionEntry,
+  lineage: AgentJobLineage,
+): boolean {
+  return !isOwnerOnlyConnection(conn) || isOwnerTyped(lineage);
+}
 
 export function isLocalLineage(
   lineage: AgentJobLineage,
@@ -40,6 +64,8 @@ export function isLocalLineage(
 export type AgentJobAuthInput = {
   /** Provenance from the CALL SITE, never derived from the job payload. */
   local: boolean;
+  /** Also from the call site: the owner typed this very job. */
+  typed?: boolean;
   selfName: string;
   crewId: string;
   agentShare: AgentShareSettings;
@@ -55,6 +81,7 @@ export function isConnectionSharedWithRoom(
   input: Pick<AgentJobAuthInput, "crewId" | "agentShare">,
 ): boolean {
   if (!runnable(conn) || !isConnectionEnabled(conn)) return false;
+  if (isOwnerOnlyConnection(conn)) return false;
   const { agentShare, crewId } = input;
   return (
     (agentShare.enabled &&
@@ -72,6 +99,8 @@ export function isConnectionSharedWithRoom(
  * jobs arrive through onAgentJob, stay remote at every hop, and must NEVER use `job.from`/`job.origin` to impersonate the owner and reach
  * unshared connections. Remote jobs can only run connections explicitly
  * shared via per-connection `shared: true` or legacy Agent share.
+ * Owner-only connections (Claude Code) are never shared, whatever is stored,
+ * and run only when `local` and `typed` are both true.
  */
 export function resolveAgentJobConnection(
   job: CrewAgentJob,
@@ -80,7 +109,10 @@ export function resolveAgentJobConnection(
   if (job.targetOwner && job.targetOwner !== input.selfName) {
     return undefined;
   }
-  const allConns = input.connections;
+  const ownerTyped = input.local && input.typed === true;
+  const allConns = input.connections.filter(
+    (c) => ownerTyped || !isOwnerOnlyConnection(c),
+  );
   let conn: ConnectionEntry | undefined;
   const settings = input.agentShare;
   // Explicit legacy Agent-share allowlist (one connection).
@@ -88,6 +120,7 @@ export function resolveAgentJobConnection(
     const sharedConn = allConns.find((c) => c.id === settings.connectionId);
     if (
       sharedConn &&
+      !isOwnerOnlyConnection(sharedConn) &&
       runnable(sharedConn) &&
       isConnectionEnabled(sharedConn) &&
       agentMatchesLabel(sharedConn, job.agent) &&
@@ -104,6 +137,7 @@ export function resolveAgentJobConnection(
         runnable(c) &&
         isConnectionEnabled(c) &&
         c.shared === true &&
+        !isOwnerOnlyConnection(c) &&
         agentMatchesLabel(c, job.agent) &&
         (!c.crewId || c.crewId === input.crewId),
     );
@@ -144,6 +178,7 @@ export function acceptAgentJob(
   if (!deps.isNew(job.jobId)) return false;
   const conn = deps.resolve();
   if (!conn) return false;
+  if (!lineageMayRun(conn, lineage)) return false;
   if (!isLocalLineage(lineage)) {
     if (versionGate !== "run") {
       deps.refuse(conn, versionGate);
@@ -210,7 +245,7 @@ export function relayAgentChat(
     return "Message posted. Mention relay skipped: hop limit reached.";
   }
   const routed = route?.(input.message, {
-    lineage,
+    lineage: followUpLineage(lineage),
     hops: job.hops + 1,
     origin: job.origin,
     channelId: input.channelId,
@@ -240,6 +275,7 @@ export function agentChatPeers(
     .filter(
       (c) =>
         c.id !== self.id &&
+        !isOwnerOnlyConnection(c) &&
         runnable(c) &&
         isConnectionEnabled(c) &&
         (input.local || isConnectionSharedWithRoom(c, input)) &&

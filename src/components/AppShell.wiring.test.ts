@@ -103,21 +103,28 @@ describe("agent job provenance wiring", () => {
     expect(blocksAfter("executeAgentJobSelf(")).toEqual([
       flat(`(job: CrewAgentJob, lineage: AgentJobLineage, selfName: string,
         work: AgentWorkItem)`),
-      flat("(next, lineage, selfName, work)"),
+      flat("(next, stepLineage, selfName, work)"),
     ]);
     expect(only("runAgentJobForConnection(")).toContain(
-      flat(", provenance: lineage.provenance }"),
+      flat(`, provenance: lineage.provenance, jobId: job.jobId,
+        ownerTyped: isOwnerTyped(lineage) }`),
     );
     expect(only("startAgentJob(")).toContain(flat("(job, lineage, {"));
     expect(blocksAfter(".rememberOwn(")).toEqual([
-      flat("(next, lineage.provenance)"),
+      flat("(next, stepLineage.provenance)"),
       flat("(job, lineage.provenance)"),
     ]);
   });
 
+  it("never passes the owner's typing on to a chain step", () => {
+    expect(source).toContain(
+      flat("const stepLineage = followUpLineage(lineage);"),
+    );
+  });
+
   it("gates the MCP and write tools on the job's own provenance", () => {
     const run = only("const executeAgentJob = useCallback(");
-    expect(run).toContain(flat("mcpConnectionsForJob(loadConnections(), local)"));
+    expect(run).toContain(flat("ownerOnly ? [] : mcpConnectionsForJob(loadConnections(), local)"));
     expect(run).toContain(
       flat("const canWriteTools = allowsAgentWriteTools(access, local);"),
     );
@@ -139,7 +146,7 @@ describe("agent job provenance wiring", () => {
     // Running, continuing a chain and accepting all resolve the same way.
     expect(blocksAfter("resolveJobConnection(")).toEqual([
       flat("(job, lineage, selfName)"),
-      flat("(next, lineage, selfName)"),
+      flat("(next, stepLineage, selfName)"),
       flat("(job, lineage, selfName)"),
     ]);
     // Marked as run here once accepted, and only then.
@@ -153,7 +160,8 @@ describe("agent job provenance wiring", () => {
       expect(result).toContain(flat("owner: selfName,"));
     }
     expect(only("const resolveJobConnection = useCallback(")).toContain(
-      flat("local: isLocalLineage(lineage), selfName,"),
+      flat(`local: isLocalLineage(lineage), typed: isOwnerTyped(lineage),
+        selfName,`),
     );
     expect(count(source, "resolveAgentJobConnection(")).toBe(1);
   });
@@ -267,11 +275,11 @@ describe("limits on requests from others", () => {
     expectOrder(only("const executeAgentJob = useCallback("), [
       "nextJobAfterResult(job, text)",
       "takeFollowUp(lineage)",
-      "resolveJobConnection(next, lineage, selfName)",
+      "resolveJobConnection(next, stepLineage, selfName)",
       "admitJob(lineage)",
       "crewAgentJob: next",
       "jobStarted(lineage);",
-      "executeAgentJobSelf(next, lineage, selfName, work)",
+      "executeAgentJobSelf(next, stepLineage, selfName, work)",
     ]);
   });
 

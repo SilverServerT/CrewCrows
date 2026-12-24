@@ -310,6 +310,24 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   mcpStdioTools: (args) => ipcRenderer.invoke("mcp:stdio-tools", args),
   /** Local stdio MCP server: call one tool (explicit click only; no shell). */
   mcpStdioCall: (args) => ipcRenderer.invoke("mcp:stdio-call", args),
+  /** Claude Code connection: ids, prompt and model name only (no paths). */
+  claudeCodeFolder: (connectionId) =>
+    ipcRenderer.invoke("claude-code:folder", String(connectionId || "")),
+  claudeCodePickFolder: (connectionId) =>
+    ipcRenderer.invoke("claude-code:pick-folder", String(connectionId || "")),
+  claudeCodeForget: (connectionId) =>
+    ipcRenderer.invoke("claude-code:forget", String(connectionId || "")),
+  claudeCodeTest: (connectionId) =>
+    ipcRenderer.invoke("claude-code:test", String(connectionId || "")),
+  claudeCodeRun: (request) =>
+    ipcRenderer.invoke("claude-code:run", {
+      connectionId: String(request?.connectionId || ""),
+      jobId: String(request?.jobId || ""),
+      prompt: String(request?.prompt || ""),
+      model: String(request?.model || ""),
+    }),
+  claudeCodeCancel: (jobId) =>
+    ipcRenderer.invoke("claude-code:cancel", String(jobId || "")),
   /** Owner-only LAN whisper intake (external agents -> ElevenLabs speech). */
   getWhisperIntake: () => ipcRenderer.invoke("whisper:intake:get"),
   setWhisperIntake: (opts) =>
