@@ -9,7 +9,7 @@ const guestLink = buildStandaloneVdoLink({
   accent: "green",
   layout: "stack",
 });
-const link = buildPhoneLink(guestLink, "Alex");
+const link = buildPhoneLink(guestLink, "Alex", { accent: "green", theme: "dark" });
 const phone = new URL(link);
 /** VDO.Ninja reads the part after `#` the same way as normal parameters. */
 const params = new URLSearchParams(phone.hash.slice(1));
@@ -66,7 +66,7 @@ describe("buildPhoneLink", () => {
     const odd = new URL(guestLink);
     odd.searchParams.set("room", "a+b c&d");
     odd.searchParams.set("password", "p#1?%=é");
-    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href, "Zoë & co")).hash.slice(1));
+    const read = new URLSearchParams(new URL(buildPhoneLink(odd.href, "Zoë & co", { accent: "green", theme: "dark" })).hash.slice(1));
     expect(read.get("r")).toBe("a+b c&d");
     expect(read.get("p")).toBe("p#1?%=é");
     expect(read.get("l")).toBe("Zoë & co (phone)");
@@ -77,12 +77,23 @@ describe("buildPhoneLink", () => {
   });
 
   it("fits a small QR code, also with a long room and password", () => {
-    // Version 17 is 85 dots wide.
-    expect(phoneQr(link)?.size).toBeLessThanOrEqual(85);
+    // Version 22 is 105 dots wide.
+    expect(phoneQr(link)?.size).toBeLessThanOrEqual(105);
   });
 
-  it("puts the chat below the pictures only while the phone is upright", () => {
-    expect(params.get("css")).toMatch(/^@media\(orientation:portrait\)\{.*#chatModule\{.*\}\}$/);
+  it("uses Crew's own colours, dark or light", () => {
+    const css = (accent: string, theme: "dark" | "light") =>
+      new URLSearchParams(new URL(buildPhoneLink(guestLink, "Alex", { accent, theme })).hash.slice(1)).get("css");
+    expect(css("ocean", "dark")).toContain("#2f7fc4");
+    expect(css("green", "dark")).toContain("#2f9a74");
+    expect(css("green", "light")).not.toBe(css("green", "dark"));
+  });
+
+  it("puts the chat below the pictures on a narrow page, also with the keyboard open", () => {
+    const css = params.get("css") ?? "";
+    expect(css).toMatch(/@media\(max-width:600px\)\{.*#chatModule\{.*\}\}$/);
+    // An open keyboard makes an upright phone count as landscape.
+    expect(css).not.toContain("orientation");
     // Without this VDO.Ninja puts a single picture behind the chat.
     expect(params.has("controlbarspace")).toBe(true);
   });

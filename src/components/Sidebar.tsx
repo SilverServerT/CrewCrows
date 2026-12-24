@@ -11,7 +11,7 @@ import {
   encodeCrewInvite,
   type Crew,
 } from "../lib/crews";
-import type { ThemeMode } from "../lib/theme";
+import { resolveTheme, type ThemeMode } from "../lib/theme";
 import type { VideoQualityId } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
 import crewLogo from "../assets/brand/crew-server-logo.webp";
@@ -647,6 +647,8 @@ export function Sidebar({
           <PhoneJoinModal
             guestLink={copyLink}
             displayName={selfName}
+            accent={accent}
+            theme={resolveTheme(themeMode)}
             channelName={(channels.find((c) => c.id === activeChannelId) ?? channels[0])?.name ?? ""}
             onClose={() => setPhoneJoinOpen(false)}
           />

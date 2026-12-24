@@ -1,4 +1,6 @@
 import qrcode from "qrcode-generator";
+import { accentPreset, backgroundVarsFor } from "./accent";
+import type { ResolvedTheme } from "./theme";
 import { phoneLabel, videoQualityPreset } from "./vdo";
 
 /**
@@ -10,16 +12,33 @@ import { phoneLabel, videoQualityPreset } from "./vdo";
  */
 
 /**
- * Upright: chat in view under the pictures. The padding makes VDO.Ninja's own
- * layout leave room for it, and a closed chat needs all three rules to show.
- * Sideways VDO.Ninja's own page stays: large pictures and a chat button.
+ * Narrow (a phone held upright): chat in view under the pictures. The padding
+ * makes VDO.Ninja's own layout leave room for it, and a closed chat needs all
+ * three rules to show. Wide (held sideways) VDO.Ninja's own page stays: large
+ * pictures and a chat button. The width decides, not `orientation`: an open
+ * keyboard makes the page lower, which counts as landscape and closed the chat.
  */
-const PHONE_CSS =
-  "@media(orientation:portrait){" +
+const LAYOUT_CSS =
+  "@media(max-width:600px){" +
   "#subControlButtons{padding-top:58vh!important;background:0!important}" +
   "#chatModule{display:flex!important;visibility:visible;opacity:1;inset:auto 0 62px!important;min-width:100%;height:56vh}" +
   "#chatBody{flex:1}" +
   "#chatbutton,#closeChat{display:none!important}}";
+
+export type PhoneLook = { accent: string; theme: ResolvedTheme };
+
+/** Crew's colours, as few as possible: every rule makes the code larger. */
+function colourCss({ accent, theme }: PhoneLook): string {
+  const preset = accentPreset(accent);
+  const vars = backgroundVarsFor(preset, theme);
+  const text = theme === "dark" ? "#e8f2ed" : "#16241f";
+  return (
+    `body{background:${vars["--bg-deep"]}!important}` +
+    `#chatModule{background:${vars["--bg-panel"]}!important}` +
+    `#chatModule *{background:0;color:${text}!important}` +
+    `#chatModule .outMessage,#chatModule button{background:${theme === "dark" ? preset.strong : preset.light}!important}`
+  );
+}
 
 const SHORT_NAMES: Record<string, string> = {
   room: "r",
@@ -45,7 +64,7 @@ function encodeValue(value: string): string {
 }
 
 /** The phone is the camera of `displayName`: their only one, or a second one. */
-export function buildPhoneLink(guestLink: string, displayName: string): string {
+export function buildPhoneLink(guestLink: string, displayName: string, look: PhoneLook): string {
   const url = new URL(guestLink);
   const small = videoQualityPreset("360p");
   const params = new Map([
@@ -65,7 +84,7 @@ export function buildPhoneLink(guestLink: string, displayName: string): string {
     ["ms", ""],
     // Keeps the pictures above the button bar, and so above the chat.
     ["controlbarspace", ""],
-    ["css", PHONE_CSS],
+    ["css", colourCss(look) + LAYOUT_CSS],
   ]);
   for (const key of DESKTOP_ONLY) params.delete(key);
   const text = [...params]
