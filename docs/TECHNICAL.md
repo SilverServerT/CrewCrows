@@ -81,6 +81,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/lib/accent.ts` | 15 accent presets, background-ramp derivation, apply/load/save |
 | `src/lib/theme.ts` | Auto/Dark/Light resolution (follows OS in Auto) |
 | `src/lib/avatar.ts` | Name→avatar index hash |
+| `src/lib/pictureLink.ts`, `components/ChatPictureCard.tsx`, `electron/pictureLink.cjs` | Picture links in chat: parser and click-only card in the renderer, guarded fetch in main (§4) |
 | `src/lib/links.ts` | Chat link tokenizer (URLs, www, emails) |
 | `src/lib/chatHistory.ts`, `chatImageStore.ts`, `image.ts`, `insertText.ts`, `desktop.ts` | Chat persistence, local chat-image refs, image downscale, cursor insert, Electron bridge typing |
 | `src/branding.ts` | `APP_NAME` / `APP_TAGLINE` single source |
@@ -164,6 +165,21 @@ Chat catch-up & read state:** `src/lib/chatSync.ts` builds/parses bounded `crewC
 **Presence counts:** hidden director iframe (`&director=<room>`, label `CrewPresence`, `&pauseinvisible`) polls `getDetails` every 8s + on guest events; per-stream `group` arrays → per-channel counts. The director also receives lobby guests' chat (basis of the old lobby flow and the future passkey design). VDO peer-connection events are **room-wide**, so bridge peers are filtered to the current channel’s group via the director’s stream/label→group map (`parsePresenceStreamGroups`): guests provisioned into other channels (e.g. bots in their home channels) must never appear in this channel’s member list, join announcements, or @mention suggestions. Peers the director hasn’t mapped yet fail open (shown) until the next poll.
 
 **Crew settings → Rotate room key & pass:** owner-only (crews created/migrated on this device; joined crews are `owned:false`). Two-step inline confirmation warns everyone needs new invites + disconnect, requires an acknowledgment checkbox, then cycles room id + password (identity/channels/custom rooms preserved), disconnects the active channel and closes a popped-out stage. Rotating an invite code does **not** rotate already-issued passkeys (passkey feature not built yet).
+
+### Picture links in chat
+
+`![alt](https://…)` in a message is drawn as a card (alt text, host, **Show picture**, the link), never as a picture. Nothing loads until this viewer clicks, because a load tells the site the viewer's IP address and that the message was read; the choice is not stored or sent to peers. Without the desktop app only the link is shown.
+
+A click calls `loadPictureLink` (IPC `picture-link:load`, sender-checked) and `electron/pictureLink.cjs`:
+
+- https, default port, no user info, at most 2048 characters;
+- every resolved address must be public (`isPublicAddress`), including none on this computer's own subnets; one bad answer refuses the name. The connection is pinned to the checked address;
+- at most 3 redirects, each checked the same way; no cookies, credentials or referrer; user agent `Mozilla/5.0`;
+- 10 s and 10 MB limits, at most 3 loads at once; png, jpeg, webp or gif by first bytes, and at most 16384 px a side and 40 million pixels by the header.
+
+The renderer re-encodes the bytes with `fileToChatImage` (JPEG, 960 px, white behind transparency, first frame of an animation), so only a local data URL reaches an `<img>`. It is shown with "From <host>", without the AI image mark. System proxies are not used.
+
+Chat agents are told they cannot make or post pictures (`CHAT_AGENT_RULES` in `src/lib/agentIdentity.ts`; Claude Code has the same in `electron/claudeCodeRules.cjs`).
 
 ## 5. Invite codes
 

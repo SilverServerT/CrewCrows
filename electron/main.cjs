@@ -773,6 +773,9 @@ function registerIpc() {
   ipcHandle("chat-image:prune", (_event, refs) =>
     chatImageStore.pruneChatImages(app.getPath("userData"), refs),
   );
+  // A picture linked in chat, on this viewer's click only (pictureLink.cjs).
+  const loadPicture = require("./pictureLink.cjs").createPictureLoader();
+  ipcHandle("picture-link:load", (_event, url) => loadPicture(url));
   // Image "Download": one native Save dialog from main, then write the
   // validated bytes directly. Avoids anchor-download paths (which opened
   // duplicate save dialogs through will-download) and keeps the dialog

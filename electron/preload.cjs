@@ -378,6 +378,9 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       "chat-image:prune",
       Array.isArray(refs) ? refs.slice(0, 5000) : [],
     ),
+  /** Load one https picture linked in chat; only ever on a click. */
+  loadPictureLink: (url) =>
+    ipcRenderer.invoke("picture-link:load", typeof url === "string" ? url : ""),
   /** Save an image via one native Save dialog (validated data URL + name). */
   saveImageAs: (args) =>
     ipcRenderer.invoke("image:save-as", {

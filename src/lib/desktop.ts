@@ -19,6 +19,10 @@ export type ClaudeCodeRunResult =
   | { ok: true; text: string }
   | ClaudeCodeFailure;
 
+export type PictureLinkResult =
+  | { ok: true; mime: string; bytes: Uint8Array<ArrayBuffer> }
+  | { ok: false; error: string };
+
 export type CrewDesktop = {
   claudeCodeFolder: (connectionId: string) => Promise<ClaudeCodeFolderResult>;
   /** Native folder dialog. */
@@ -319,6 +323,8 @@ export type CrewDesktop = {
   ) => Promise<CloudWhisperConfigStatus>;
   /** Persist a bounded chat image data URL locally; returns a crew-image:// ref. */
   saveChatImage: (dataUrl: string) => Promise<ChatImageSaveResult>;
+  /** A picture linked in chat, fetched by main on a click; absent on older shells. */
+  loadPictureLink?: (url: string) => Promise<PictureLinkResult>;
   /** Delete local chat image files not referenced by the given refs. */
   pruneChatImages: (
     refs: string[],

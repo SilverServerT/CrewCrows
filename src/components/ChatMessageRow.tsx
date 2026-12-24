@@ -3,12 +3,10 @@ import crowMark from "../assets/brand/crow-mark.webp";
 import type { ChatEntry } from "../lib/chatHistory";
 import type { ChatRowState } from "../lib/chatRow";
 import { shortBuildId } from "../lib/hotload";
-import {
-  isSafeLinkHref,
-  shortenLinkText,
-  tokenizeMessageLinks,
-} from "../lib/links";
+import { isSafeLinkHref, shortenLinkText } from "../lib/links";
+import { tokenizeMessage } from "../lib/pictureLink";
 import { formatChatTime } from "../lib/timeFormat";
+import { ChatPictureCard } from "./ChatPictureCard";
 import { CrowAvatar } from "./CrowAvatar";
 
 export type ChatLightboxImage = {
@@ -46,7 +44,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   actions,
 }: Props) {
   const chunks = useMemo(
-    () => (message.text ? tokenizeMessageLinks(message.text) : []),
+    () => (message.text ? tokenizeMessage(message.text) : []),
     [message.text],
   );
   if (message.system) {
@@ -274,7 +272,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       ) : message.text ? (
         <span className="chat__text">
           {chunks.map((chunk, i) =>
-            chunk.type === "link" && isSafeLinkHref(chunk.href) ? (
+            chunk.type === "picture" ? (
+              <ChatPictureCard
+                key={`${i}:${chunk.href}`}
+                alt={chunk.alt}
+                href={chunk.href}
+                onImageLoad={actions.imageLoaded}
+              />
+            ) : chunk.type === "link" && isSafeLinkHref(chunk.href) ? (
               <a
                 key={i}
                 className="chat__link"

@@ -45,6 +45,7 @@ function canvasToDataUrl(
   width: number,
   height: number,
   quality: number,
+  background?: string,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const canvas = document.createElement("canvas");
@@ -54,6 +55,11 @@ function canvasToDataUrl(
     if (!ctx) {
       reject(new Error("Canvas unavailable"));
       return;
+    }
+    // JPEG has no transparency: without a fill, clear pixels turn black.
+    if (background) {
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, width, height);
     }
     ctx.drawImage(source, 0, 0, width, height);
     canvas.toBlob(
@@ -75,13 +81,20 @@ function canvasToDataUrl(
 
 async function encodeBounded(
   source: ImageBitmap | HTMLImageElement,
+  background?: string,
 ): Promise<string> {
   const srcW = source.width;
   const srcH = source.height;
   let last = "";
   for (const attempt of ATTEMPTS) {
     const { width, height } = computeTargetSize(srcW, srcH, attempt.maxDim);
-    last = await canvasToDataUrl(source, width, height, attempt.quality);
+    last = await canvasToDataUrl(
+      source,
+      width,
+      height,
+      attempt.quality,
+      background,
+    );
     if (last.length <= MAX_IMAGE_DATAURL_LENGTH) return last;
   }
   throw new Error(
@@ -93,11 +106,14 @@ async function encodeBounded(
  * Resize/encode an image file to a bounded JPEG data URL.
  * Tries progressively smaller encodings until under the size cap.
  */
-export async function fileToChatImage(file: File): Promise<string> {
+export async function fileToChatImage(
+  file: File,
+  background?: string,
+): Promise<string> {
   if (!file.type.startsWith("image/")) {
     throw new Error("That file is not an image.");
   }
-  return encodeBounded(await loadBitmap(file));
+  return encodeBounded(await loadBitmap(file), background);
 }
 
 /**
