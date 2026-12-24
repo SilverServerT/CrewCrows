@@ -33,3 +33,6 @@ release
 *.njsproj
 *.sln
 *.sw?
+
+# Local tickets and specs (docs/agents/issue-tracker.md)
+.scratch/
