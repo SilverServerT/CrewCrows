@@ -22,7 +22,7 @@ const copy = (tracked, limits) =>
   copyInstalledPackages({ repoPath: repo, scratchPath: scratch, tracked, limits });
 
 beforeEach(() => {
-  base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "crew-pkgs-")));
+  base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "crew-pkgs-")));
   repo = path.join(base, "repo");
   scratch = path.join(base, "scratch");
   both("package.json", '{"dependencies":{"a":"1"}}');
