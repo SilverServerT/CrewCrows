@@ -1481,4 +1481,65 @@ describe("commitPaths (single-file chat image pushes)", () => {
       );
     });
   });
+
+  const IMAGE = ".crewcrows/images/logo.webp";
+  const writeImage = async (repo, text) => {
+    await fs.promises.mkdir(path.join(repo, ".crewcrows", "images"), {
+      recursive: true,
+    });
+    await fs.promises.writeFile(path.join(repo, IMAGE), text);
+  };
+  const stageOwnWork = async (repo) => {
+    await fs.promises.writeFile(path.join(repo, "secret.txt"), "staged\n");
+    await fs.promises.writeFile(path.join(repo, "file1.txt"), "staged\n");
+    await git(repo, ["add", "secret.txt", "file1.txt"]);
+    await fs.promises.writeFile(path.join(repo, "file1.txt"), "newer\n");
+  };
+
+  it("never commits work the owner had already staged", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      await stageOwnWork(cloneA);
+      const before = await git(cloneA, ["ls-files", "-s", "secret.txt", "file1.txt"]);
+      await writeImage(cloneA, "image");
+      const result = await commitPaths(cloneA, [IMAGE], "Add image");
+      assert.equal(result.files, 1);
+      const names = await git(cloneA, ["show", "--pretty=format:", "--name-only", "HEAD"]);
+      assert.equal(names.trim(), IMAGE);
+      assert.equal(
+        await git(cloneA, ["ls-files", "-s", "secret.txt", "file1.txt"]),
+        before,
+      );
+      // Only the owner's staged work is left, so this is a clean no-op.
+      assert.equal((await commitPaths(cloneA, [IMAGE], "Again")).clean, true);
+      assert.equal(await readText(cloneA, "file1.txt"), "newer\n");
+    });
+  });
+
+  it("leaves the index as it was when the commit fails", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      await stageOwnWork(cloneA);
+      const hook = path.join(cloneA, ".git", "hooks", "pre-commit");
+      await fs.promises.mkdir(path.dirname(hook), { recursive: true });
+      await fs.promises.writeFile(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      const head = await headOf(cloneA);
+      await writeImage(cloneA, "first");
+      // Once with the path untracked, once with an older version staged.
+      for (const text of ["first", "second"]) {
+        const before = await git(cloneA, ["ls-files", "-s"]);
+        await writeImage(cloneA, text);
+        await assertRejectCode(commitPaths(cloneA, [IMAGE], "x"), "commit-failed");
+        assert.equal(await git(cloneA, ["ls-files", "-s"]), before);
+        await git(cloneA, ["add", IMAGE]);
+      }
+      assert.equal(await headOf(cloneA), head);
+    });
+  });
+
+  it("takes paths literally, never as patterns", async () => {
+    await withRig({ "file1.txt": "one\n" }, async ({ cloneA }) => {
+      await fs.promises.writeFile(path.join(cloneA, "other.txt"), "x\n");
+      await assertRejectCode(commitPaths(cloneA, ["*.txt"], "x"), "commit-failed");
+      assert.match(await git(cloneA, ["status", "--porcelain"]), /\?\? other\.txt/);
+    });
+  });
 });

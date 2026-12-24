@@ -4,6 +4,7 @@ const path = require("node:path");
 const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, Tray, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const gitRunner = require("./gitRunner.cjs");
+const verifyPackages = require("./verifyPackages.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
 const hotloadServer = require("./hotloadServer.cjs");
 const mcpStdio = require("./mcpStdio.cjs");
@@ -859,11 +860,14 @@ function registerIpc() {
       : { ok: false, channelId: "" };
   };
   const bindKey = (crewId, channelId) => `${crewId}:${channelId}`;
+  // Marks a room as unbound while a legacy crew binding still serves others.
+  const UNBOUND = "";
   // Per-room (per-channel) binding with legacy crew-only fallback.
   const boundRepo = (crewId, channelId) => {
     const binds = loadBinds();
     if (channelId) {
       const compound = binds[bindKey(crewId, channelId)];
+      if (compound === UNBOUND) return null;
       if (typeof compound === "string" && compound) return compound;
     }
     const legacy = binds[crewId];
@@ -1119,8 +1123,11 @@ function registerIpc() {
       return { ok: false, error: "Unknown room for repo binding." };
     }
     const binds = loadBinds();
-    if (channel.channelId) delete binds[bindKey(crewId, channel.channelId)];
-    else delete binds[crewId];
+    const key = channel.channelId
+      ? bindKey(crewId, channel.channelId)
+      : crewId;
+    if (channel.channelId && binds[crewId]) binds[key] = UNBOUND;
+    else delete binds[key];
     saveBinds(binds);
     return { ok: true, status: null };
   });
@@ -1312,38 +1319,50 @@ function registerIpc() {
     const argvText = verifyArgv
       ? commandApproval.formatCommandArgv(verifyArgv)
       : String(argvRaw ?? "");
-    if (
-      !confirmLocalCommandOnce(
-        repoCommandKey(
-          "verify",
-          repoKey,
-          argvKey,
-          // A new commit can carry changed scripts: ask per commit.
-          head,
-        ),
-        argvText,
-        {
-          full: true,
-          title: "Approve verify command",
-          message: head
-            ? `Allow CrewCrows to run this verify command on commit ${head.slice(0, 10)}?`
-            : "Allow CrewCrows to run this verify command in the bound repo's working tree?",
-        },
-      )
-    ) {
-      return { ok: false, code: "denied", error: "Command was not approved." };
-    }
     let scratch = null;
-    try {
-      let cwd = repoPath;
-      if (head) {
-        scratch = await gitRunner.createScratchWorktree(
-          repoPath,
-          "verify",
-          head,
-        );
-        cwd = scratch.path;
+    // Everything up to the command itself. For a commit this runs under the
+    // repo guard, so the packages it copies cannot change after the approval.
+    const prepare = async () => {
+      if (
+        !confirmLocalCommandOnce(
+          repoCommandKey(
+            "verify",
+            repoKey,
+            argvKey,
+            // A new commit can carry changed scripts: ask per commit.
+            head,
+          ),
+          argvText,
+          {
+            full: true,
+            title: "Approve verify command",
+            message: head
+              ? `Allow CrewCrows to run this verify command on commit ${head.slice(0, 10)}?`
+              : "Allow CrewCrows to run this verify command in the bound repo's working tree?",
+          },
+        )
+      ) {
+        return { ok: false, code: "denied", error: "Command was not approved." };
       }
+      if (!head) return { ok: true, cwd: repoPath, note: "" };
+      scratch = await gitRunner.createScratchWorktree(repoPath, "verify", head);
+      const { reason } = await verifyPackages.copyInstalledPackages({
+        repoPath,
+        scratchPath: scratch.path,
+        tracked: await gitRunner.listDependencyFiles(scratch.path),
+      });
+      return {
+        ok: true,
+        cwd: scratch.path,
+        note: verifyPackages.noteFor(reason),
+      };
+    };
+    try {
+      const prepared = head
+        ? await repoGuard.runCommand(repoKey, prepare)
+        : await prepare();
+      if (!prepared.ok) return prepared;
+      const { cwd, note } = prepared;
       const result = await gitRunner.runVerify(cwd, argvRaw, timeoutMsRaw);
       const passed =
         result.ok === true &&
@@ -1364,7 +1383,8 @@ function registerIpc() {
         exitCode: result.exitCode,
         timedOut: result.timedOut,
         durationMs: result.durationMs,
-        output: result.output,
+        output:
+          note && !passed ? `${result.output}\n${note}` : result.output,
         truncated: result.truncated,
         ...(verifyProof ? { verifyProof } : {}),
       };
@@ -1627,6 +1647,94 @@ function registerIpc() {
       }
     },
   );
+  // Off trunk, chat images go to one branch that every crew member pushes to.
+  const IMAGE_BRANCH = "crew-images";
+  const IMAGE_PUSH_REASONS = {
+    "non-fast-forward":
+      "The branch has newer commits on the remote. Sync the repo, then push the image again.",
+    "push-rejected":
+      "The remote refused the push or couldn't be reached. Check the connection, your access and the branch rules, then try again.",
+  };
+  /**
+   * Writes an image into the repo unless it is already there. Resolves to a
+   * function that takes back exactly what this call wrote or created.
+   */
+  const writeRepoImage = async (repoPath, relPath, buf) => {
+    // Validate before creating directories: a `.crewcrows` or `images`
+    // symlink pointing at .git must be rejected before mkdir follows it.
+    buildRoom.resolveSafePath(repoPath, relPath, { forWrite: true });
+    const repoRoot = await fs.promises.realpath(repoPath);
+    const imagesDir = path.join(repoRoot, path.dirname(relPath));
+    const madeDir = await fs.promises.mkdir(imagesDir, { recursive: true });
+    const target = path.join(imagesDir, path.basename(relPath));
+    const tmp = path.join(
+      imagesDir,
+      `.crew-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`,
+    );
+    const replaceTarget = async (contents) => {
+      try {
+        await fs.promises.writeFile(tmp, contents, { mode: 0o644, flag: "wx" });
+        await fs.promises.rename(tmp, target);
+      } catch (err) {
+        await fs.promises.rm(tmp, { force: true });
+        throw err;
+      }
+    };
+    const removeMadeDirs = async () => {
+      if (!madeDir) return;
+      // rmdir refuses folders that hold anything else.
+      for (const dir of [imagesDir, path.dirname(imagesDir)]) {
+        if (dir.startsWith(madeDir)) await fs.promises.rmdir(dir);
+      }
+    };
+    let previous = null;
+    try {
+      // Re-validate after mkdir so the real directory (including symlinks)
+      // still stays inside the repo and never resolves into .git.
+      buildRoom.resolveSafePath(repoPath, relPath, { forWrite: true });
+      const realImagesDir = await fs.promises.realpath(imagesDir);
+      if (!realImagesDir.startsWith(repoRoot + path.sep)) {
+        throw new Error("outside-repo");
+      }
+      const existing = await fs.promises.lstat(target).catch((err) => {
+        if (err?.code === "ENOENT") return null;
+        throw err;
+      });
+      if (existing) {
+        if (!existing.isFile()) throw new Error("bad-target");
+        previous = await fs.promises.readFile(target);
+        if (previous.equals(buf)) return async () => {};
+      }
+      await replaceTarget(buf);
+    } catch (err) {
+      await removeMadeDirs().catch(() => {});
+      throw err;
+    }
+    return async () => {
+      try {
+        if (previous) {
+          await replaceTarget(previous);
+          return;
+        }
+        await fs.promises.rm(target, { force: true });
+        await removeMadeDirs();
+      } catch (err) {
+        console.error(
+          `[project:push-chat-image:undo] ${err?.code || "failed"}`,
+        );
+      }
+    };
+  };
+  const pushImageBranch = async (repoPath, shared) => {
+    try {
+      return await gitRunner.pushCurrentBranch(repoPath);
+    } catch (err) {
+      if (!shared || err?.code !== "non-fast-forward") throw err;
+      // A crew mate pushed in the meantime: catch up once and try again.
+      await gitRunner.switchToSharedBranch(repoPath, IMAGE_BRANCH);
+      return gitRunner.pushCurrentBranch(repoPath);
+    }
+  };
   // Push one chat image into the bound Build Room repo as a git commit on a
   // working branch (auto-creates/switches off protected trunk), then pushes
   // it. Renderer supplies only the bounded image data URL + display name.
@@ -1661,42 +1769,33 @@ function registerIpc() {
         .slice(0, 8);
       const fileName = `${base}-${hash}.${ext}`;
       const relPath = `.crewcrows/images/${fileName}`;
+      let branch;
+      let shared;
       try {
-        // Validate before creating directories: a `.crewcrows` or `images`
-        // symlink pointing at .git must be rejected before mkdir follows it.
-        buildRoom.resolveSafePath(bound.repoPath, relPath, {
-          forWrite: true,
-        });
-        const repoRoot = await fs.promises.realpath(bound.repoPath);
-        const imagesDir = path.join(repoRoot, ".crewcrows", "images");
-        await fs.promises.mkdir(imagesDir, { recursive: true });
-        // Re-validate after mkdir so the real directory (including symlinks)
-        // still stays inside the repo and never resolves into .git.
-        buildRoom.resolveSafePath(bound.repoPath, relPath, {
-          forWrite: true,
-        });
-        const realImagesDir = await fs.promises.realpath(imagesDir);
-        if (!realImagesDir.startsWith(repoRoot + path.sep)) {
-          throw new Error("outside-repo");
+        const status = await gitRunner.introspect(bound.repoPath);
+        shared =
+          !status.branch ||
+          status.branch === IMAGE_BRANCH ||
+          gitRunner.isProtectedTrunkName(status.branch);
+        branch = shared ? IMAGE_BRANCH : status.branch;
+        // Before the file is written: an untracked copy would block the switch.
+        if (shared) {
+          await gitRunner.switchToSharedBranch(bound.repoPath, IMAGE_BRANCH);
         }
-        const target = path.join(realImagesDir, fileName);
-        try {
-          const existing = await fs.promises.lstat(target);
-          if (!existing.isFile() || existing.isSymbolicLink()) {
-            throw new Error("bad-target");
-          }
-        } catch (err) {
-          if (!err || err.code !== "ENOENT") throw err;
-        }
-        const tmp = path.join(
-          realImagesDir,
-          `.crew-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`,
+      } catch (err) {
+        return landingFailure(
+          "project:push-chat-image",
+          err,
+          "Couldn't push the image to the repo.",
         );
-        await fs.promises.writeFile(tmp, prepared.buf, {
-          mode: 0o644,
-          flag: "wx",
-        });
-        await fs.promises.rename(tmp, target);
+      }
+      let undoWrite;
+      try {
+        undoWrite = await writeRepoImage(
+          bound.repoPath,
+          relPath,
+          prepared.buf,
+        );
       } catch (err) {
         console.error(
           `[project:push-chat-image:write] ${err?.code || "failed"}`,
@@ -1707,60 +1806,48 @@ function registerIpc() {
           error: "Couldn't save the image into the repo.",
         };
       }
+      let commit;
       try {
-        let status = await gitRunner.introspect(bound.repoPath);
-        if (!status.branch || gitRunner.isProtectedTrunkName(status.branch)) {
-          await gitRunner.createOrSwitchBranch(bound.repoPath, "crew-images");
-          status = await gitRunner.introspect(bound.repoPath);
-        }
-        const branch = status.branch || "crew-images";
-        let commit;
-        try {
-          commit = await gitRunner.commitPaths(
-            bound.repoPath,
-            [relPath],
-            `Add chat image ${fileName}`,
-          );
-        } catch (err) {
-          return landingFailure(
-            "project:push-chat-image:commit",
-            err,
-            "Couldn't commit the image to the repo.",
-          );
-        }
-        try {
-          const pushed = await gitRunner.pushCurrentBranch(bound.repoPath);
-          return {
-            ok: true,
-            path: relPath,
-            branch: pushed.branch,
-            remote: pushed.remote,
-            commit: commit.head || pushed.head,
-            clean: commit.clean,
-          };
-        } catch (err) {
-          const code =
-            typeof err?.code === "string" && err.code
-              ? err.code
-              : "push-failed";
-          console.error(`[project:push-chat-image:push] ${code}`);
-          return {
-            ok: false,
-            code,
-            error:
-              `Saved ${relPath} in the repo, but couldn't push it to git yet — check the repo connection/credentials and try again.`,
-            saved: true,
-            path: relPath,
-            branch,
-            commit: commit.head,
-          };
-        }
-      } catch (err) {
-        return landingFailure(
-          "project:push-chat-image",
-          err,
-          "Couldn't push the image to the repo.",
+        commit = await gitRunner.commitPaths(
+          bound.repoPath,
+          [relPath],
+          `Add chat image ${fileName}`,
         );
+      } catch (err) {
+        await undoWrite();
+        return landingFailure(
+          "project:push-chat-image:commit",
+          err,
+          "Couldn't commit the image to the repo.",
+        );
+      }
+      try {
+        const pushed = await pushImageBranch(bound.repoPath, shared);
+        return {
+          ok: true,
+          path: relPath,
+          branch: pushed.branch,
+          remote: pushed.remote,
+          commit: commit.head || pushed.head,
+          clean: commit.clean,
+        };
+      } catch (err) {
+        const code =
+          typeof err?.code === "string" && err.code
+            ? err.code
+            : "push-failed";
+        console.error(`[project:push-chat-image:push] ${code}`);
+        return {
+          ok: false,
+          code,
+          error: `Saved ${relPath} on branch ${branch} on this device, but it isn't on the remote yet. ${
+            IMAGE_PUSH_REASONS[code] || gitRunner.messageForCode(code)
+          }`,
+          saved: true,
+          path: relPath,
+          branch,
+          commit: commit.head,
+        };
       }
     },
   );

@@ -81,6 +81,10 @@ const LANDING_MESSAGES = {
     "That topic branch isn't merged into the trunk yet — nothing was deleted.",
   conflict:
     "This topic conflicts with the current trunk — nothing was landed.",
+  "branch-conflict":
+    "The shared branch and this device's copy of it changed the same files — the update was undone. Merge them outside CrewCrows, then retry.",
+  "merge-failed":
+    "Couldn't bring the branch up to date with the remote — nothing was overwritten.",
   "conflict-check-unavailable":
     "This device's git is too old for a safe conflict check — update git, then retry.",
   "scratch-failed":
@@ -142,6 +146,15 @@ const MAX_REMOTE_BRANCHES = MAX_BRANCHES;
 const PROTECTED_TRUNK_NAMES = new Set(["main", "master"]);
 const FULL_SHA_RE = /^[0-9a-f]{40,64}$/;
 const REQUESTED_SHA_RE = /^[0-9a-fA-F]{40,64}$/;
+const DEPENDENCY_FILES = [
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb",
+];
 const VERIFY_MAX_ARGS = 16;
 const VERIFY_MAX_ARG_LENGTH = 256;
 const VERIFY_MIN_TIMEOUT_MS = 50;
@@ -183,7 +196,8 @@ function runGitStatus(repoPath, args, options = {}) {
       {
         timeout: timeoutMs,
         maxBuffer: MAX_OUTPUT_BYTES,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        // Error text is matched in English, whatever the owner's language.
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LANGUAGE: "en" },
         shell: false,
       },
       (error, stdout, stderr) => {
@@ -311,12 +325,28 @@ function isValidBranchArg(branch) {
   );
 }
 
+/** Full HEAD sha, or "" when the current branch has no commits yet. */
+async function readHead(repoPath) {
+  try {
+    return await runGit(repoPath, ["rev-parse", "HEAD"]);
+  } catch (err) {
+    if (err?.code !== "git-failed") throw err;
+    const ref = (
+      await runGitStatus(repoPath, ["symbolic-ref", "--quiet", "HEAD"])
+    ).stdout.trim();
+    if (!ref.startsWith("refs/heads/")) throw err;
+    const known = await runGit(repoPath, ["for-each-ref", "--count=1", ref]);
+    if (known.trim()) throw err;
+    return "";
+  }
+}
+
 /**
  * Introspect a picked repo directory (read-only). Resolves to the public
  * status shape shared with the renderer — deliberately WITHOUT the full
  * path (display name only), so presence can never leak a filesystem
- * location. Throws coded errors: not-a-repo / not-root / git-missing /
- * timeout / git-failed.
+ * location. `head` is "" in a repo without commits. Throws coded errors:
+ * not-a-repo / not-root / git-missing / timeout / git-failed.
  */
 async function introspect(repoPath) {
   let stat;
@@ -348,11 +378,11 @@ async function introspect(repoPath) {
     runGit(repoPath, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(
       () => "",
     ),
-    runGit(repoPath, ["rev-parse", "HEAD"]),
+    readHead(repoPath),
     runGit(repoPath, ["status", "--porcelain=v1", "--untracked-files=normal"]),
   ]);
   const head = headOut.trim();
-  if (!/^[0-9a-f]{40,64}$/.test(head)) {
+  if (head && !/^[0-9a-f]{40,64}$/.test(head)) {
     throw gitError("git-failed", "Couldn't read HEAD for that repo.");
   }
 
@@ -1282,7 +1312,8 @@ async function removeScratchWorktree(repoPath, dir) {
     );
     removed = result.exitCode === 0;
   } catch (err) {
-    if (err?.code === "git-missing" || err?.code === "timeout") throw err;
+    // After a timeout (large trees) the direct removal below finishes the job.
+    if (err?.code === "git-missing") throw err;
   }
   let stillExists = true;
   try {
@@ -1678,6 +1709,27 @@ async function gitConfigHas(repoPath, key) {
   return result.exitCode === 0 && result.stdout.trim().length > 0;
 }
 
+/** `-c` flags with a fallback identity for what git config leaves unset. */
+async function identityArgs(repoPath) {
+  const [hasName, hasEmail] = await Promise.all([
+    gitConfigHas(repoPath, "user.name"),
+    gitConfigHas(repoPath, "user.email"),
+  ]);
+  return [
+    ...(hasName ? [] : ["-c", "user.name=CrewCrows Agent"]),
+    ...(hasEmail ? [] : ["-c", "user.email=crewagent@localhost"]),
+  ];
+}
+
+/** Parse `git ls-files -s -z` into [{mode, sha, stage, path}]. */
+function parseIndexEntries(text) {
+  return String(text || "")
+    .split("\0")
+    .map((line) => /^(\d+) ([0-9a-f]+) (\d)\t([\s\S]+)$/.exec(line))
+    .filter(Boolean)
+    .map(([, mode, sha, stage, file]) => ({ mode, sha, stage, path: file }));
+}
+
 async function currentBranchHasUpstream(repoPath) {
   let result;
   try {
@@ -1771,13 +1823,7 @@ async function commitAll(repoPath, message) {
     .split(/\r?\n/)
     .filter((line) => line.length > 0).length;
   const files = Math.min(stagedCount, MAX_COMMIT_FILES);
-  const [hasName, hasEmail] = await Promise.all([
-    gitConfigHas(repoPath, "user.name"),
-    gitConfigHas(repoPath, "user.email"),
-  ]);
-  const commitArgs = [];
-  if (!hasName) commitArgs.push("-c", "user.name=CrewCrows Agent");
-  if (!hasEmail) commitArgs.push("-c", "user.email=crewagent@localhost");
+  const commitArgs = await identityArgs(repoPath);
   commitArgs.push("commit", "-m", trimmed);
   try {
     await runGit(repoPath, commitArgs, { timeoutMs: COMMIT_TIMEOUT_MS });
@@ -1793,8 +1839,9 @@ async function commitAll(repoPath, message) {
 }
 
 /**
- * Stage only the given repo-relative paths and commit them on the current
- * branch. Leaves unrelated worktree changes untouched (unlike commitAll).
+ * Commit only the given repo-relative paths on the current branch. Unlike
+ * commitAll it leaves every other change alone, staged or not. When nothing
+ * is committed, the index entries of the paths go back to what they were.
  */
 async function commitPaths(repoPath, relPaths, message) {
   await validateRepoRootLite(repoPath);
@@ -1833,81 +1880,88 @@ async function commitPaths(repoPath, relPaths, message) {
   }
   const fail = () =>
     gitError("commit-failed", LANDING_MESSAGES["commit-failed"]);
-  try {
-    await runGit(repoPath, ["add", "--", ...cleanPaths], {
+  const run = (args) =>
+    runGitStatus(repoPath, ["--literal-pathspecs", ...args], {
       timeoutMs: COMMIT_TIMEOUT_MS,
     });
-  } catch (err) {
-    const env = envError(err);
-    if (env) throw env;
-    throw fail();
-  }
-  let diffResult;
-  try {
-    diffResult = await runGitStatus(
-      repoPath,
-      ["diff", "--cached", "--quiet"],
-      { timeoutMs: COMMIT_TIMEOUT_MS },
+  const mustRun = async (args) => {
+    const result = await run(args);
+    if (result.exitCode !== 0) throw fail();
+    return result.stdout;
+  };
+  const indexed = async () =>
+    parseIndexEntries(
+      await mustRun(["ls-files", "-s", "-z", "--", ...cleanPaths]),
     );
-  } catch (err) {
-    const env = envError(err);
-    if (env) throw env;
-    throw fail();
-  }
-  if (diffResult.exitCode === 0) {
+  let before = null;
+  let headBefore = "";
+  const restoreIndex = async () => {
+    // Once HEAD moved the paths are committed and the new entries are right.
+    if (!before || (await shortHeadOrEmpty(repoPath)) !== headBefore) return;
+    const kept = new Set(before.map((entry) => entry.path));
+    const added = (await indexed())
+      .map((entry) => entry.path)
+      .filter((file) => !kept.has(file));
+    if (added.length > 0) {
+      await mustRun(["update-index", "--force-remove", "--", ...added]);
+    }
+    if (before.length > 0) {
+      await mustRun([
+        "update-index",
+        "--add",
+        ...before.flatMap(({ mode, sha, path: file }) => [
+          "--cacheinfo",
+          `${mode},${sha},${file}`,
+        ]),
+      ]);
+    }
+  };
+  try {
+    headBefore = await shortHeadOrEmpty(repoPath);
+    const entries = await indexed();
+    // An unmerged path has no single entry to go back to.
+    if (entries.some((entry) => entry.stage !== "0")) throw fail();
+    before = entries;
+    await mustRun(["add", "--", ...cleanPaths]);
+    const diff = ["diff", "--cached", "--name-only", "-z"];
+    const names = await mustRun([...diff, "--", ...cleanPaths]);
+    const files = names.split("\0").filter(Boolean).length;
+    if (files === 0) {
+      await restoreIndex();
+      return { clean: true, head: headBefore, subject: "", files: 0 };
+    }
+    const identity = await identityArgs(repoPath);
+    // --only: whatever else the owner has staged stays staged, uncommitted.
+    await mustRun([
+      ...identity,
+      "commit",
+      "--only",
+      "-m",
+      trimmed,
+      "--",
+      ...cleanPaths,
+    ]);
     const head = await shortHeadOrEmpty(repoPath);
-    return { clean: true, head, subject: "", files: 0 };
-  }
-  if (diffResult.exitCode !== 1) throw fail();
-  let namesOut;
-  try {
-    namesOut = await runGit(repoPath, ["diff", "--cached", "--name-only"], {
-      timeoutMs: COMMIT_TIMEOUT_MS,
-    });
+    if (!head) throw fail();
+    const subject = trimmed.split(/\r?\n/)[0].slice(0, 200);
+    return {
+      clean: false,
+      head,
+      subject,
+      files: Math.min(files, MAX_COMMIT_FILES),
+    };
   } catch (err) {
-    const env = envError(err);
-    if (env) throw env;
-    throw fail();
+    try {
+      await restoreIndex();
+    } catch {
+      // The commit error below is the one to report.
+    }
+    throw envError(err) || fail();
   }
-  const stagedCount = String(namesOut)
-    .split(/\r?\n/)
-    .filter((line) => line.length > 0).length;
-  const files = Math.min(stagedCount, MAX_COMMIT_FILES);
-  const [hasName, hasEmail] = await Promise.all([
-    gitConfigHas(repoPath, "user.name"),
-    gitConfigHas(repoPath, "user.email"),
-  ]);
-  const commitArgs = [];
-  if (!hasName) commitArgs.push("-c", "user.name=CrewCrows Agent");
-  if (!hasEmail) commitArgs.push("-c", "user.email=crewagent@localhost");
-  commitArgs.push("commit", "-m", trimmed);
-  try {
-    await runGit(repoPath, commitArgs, { timeoutMs: COMMIT_TIMEOUT_MS });
-  } catch (err) {
-    const env = envError(err);
-    if (env) throw env;
-    throw fail();
-  }
-  const head = await shortHeadOrEmpty(repoPath);
-  if (!head) throw fail();
-  const subject = trimmed.split(/\r?\n/)[0].slice(0, 200);
-  return { clean: false, head, subject, files };
 }
 
-/**
- * Push the current branch (never protected trunk) to its upstream remote
- * when one exists, else origin. Uses pushTopic's explicit refspec (no
- * force) and best-effort sets upstream when the branch has none.
- */
-async function pushCurrentBranch(repoPath) {
-  await validateRepoRootLite(repoPath);
-  const branch = await currentBranchName(repoPath);
-  if (!branch) {
-    throw gitError("detached", LANDING_MESSAGES.detached);
-  }
-  if (isProtectedTrunkName(branch)) {
-    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
-  }
+/** The remote a branch pushes to: its upstream's when it has one, else origin. */
+async function pushRemoteFor(repoPath, branch) {
   let remote = "origin";
   let upstreamOut;
   try {
@@ -1915,7 +1969,7 @@ async function pushCurrentBranch(repoPath) {
       "rev-parse",
       "--abbrev-ref",
       "--symbolic-full-name",
-      "@{upstream}",
+      `${branch}@{upstream}`,
     ]);
   } catch (err) {
     const env = envError(err);
@@ -1939,6 +1993,24 @@ async function pushCurrentBranch(repoPath) {
       if (remotes.includes(candidate)) remote = candidate;
     }
   }
+  return remote;
+}
+
+/**
+ * Push the current branch (never protected trunk) to its upstream remote
+ * when one exists, else origin. Uses pushTopic's explicit refspec (no
+ * force) and best-effort sets upstream when the branch has none.
+ */
+async function pushCurrentBranch(repoPath) {
+  await validateRepoRootLite(repoPath);
+  const branch = await currentBranchName(repoPath);
+  if (!branch) {
+    throw gitError("detached", LANDING_MESSAGES.detached);
+  }
+  if (isProtectedTrunkName(branch)) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
+  }
+  const remote = await pushRemoteFor(repoPath, branch);
   const pushed = await pushTopic(repoPath, remote, branch);
   let hasUpstream = false;
   try {
@@ -2173,6 +2245,122 @@ async function createOrSwitchBranch(repoPath, branchRaw) {
   return { branch, created, status };
 }
 
+/**
+ * Switch to a branch that several devices push to and bring it up to date,
+ * before anything is added to it. The remote's commits are merged in: local
+ * commits are never rewritten, and nothing is forced. When that conflicts the
+ * merge is undone, the clone goes back to where it was, and this throws
+ * branch-conflict. Uncommitted tracked changes are never carried to another
+ * existing branch (code dirty).
+ */
+async function switchToSharedBranch(repoPath, branch) {
+  if (!isValidTopicArg(branch) || isProtectedTrunkName(branch)) {
+    throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"]);
+  }
+  const status = await introspectForSync(repoPath);
+  if (await detectInProgress(repoPath)) {
+    throw gitError("in-progress", LANDING_MESSAGES["in-progress"]);
+  }
+  const remote = await pushRemoteFor(repoPath, branch);
+  await ensureRemoteExists(repoPath, remote);
+  let remoteSha = null;
+  try {
+    remoteSha = (await fetchRefSha(repoPath, remote, branch)).sha;
+  } catch (err) {
+    if (err?.code !== "ref-not-found") throw err;
+  }
+  const switchTo = async (args) => {
+    try {
+      await runGit(repoPath, ["switch", "--quiet", ...args], {
+        timeoutMs: SWITCH_TIMEOUT_MS,
+      });
+    } catch (err) {
+      throw syncOpError(err, "switch-failed");
+    }
+  };
+  const isLocal = await revParseExists(repoPath, `refs/heads/${branch}`);
+  if (!isLocal && !remoteSha) {
+    // A repo without commits can already be on the still unborn branch.
+    if (status.branch !== branch) await switchTo(["-c", branch]);
+    return;
+  }
+  if (status.branch !== branch && status.trackedDirty) {
+    throw gitError("dirty", LANDING_MESSAGES.dirty);
+  }
+  if (!isLocal) {
+    await switchTo(["--no-track", "-c", branch, remoteSha]);
+    return;
+  }
+  const back = status.branch
+    ? ["--", status.branch]
+    : ["--detach", await resolveCommitRef(repoPath, "HEAD")];
+  if (status.branch !== branch) await switchTo(["--", branch]);
+  if (!remoteSha || (await isAncestor(repoPath, remoteSha, "HEAD"))) return;
+  try {
+    await mergeRemoteCommit(repoPath, remoteSha, status.trackedDirty);
+  } catch (err) {
+    if (status.branch !== branch) await switchTo(back);
+    throw err;
+  }
+}
+
+/** Merge a fetched commit into the current branch, or leave it as it was. */
+async function mergeRemoteCommit(repoPath, sha, trackedDirty) {
+  // A fast-forward keeps uncommitted changes or refuses; a merge needs none.
+  if (trackedDirty && !(await isAncestor(repoPath, "HEAD", sha))) {
+    throw gitError("dirty", LANDING_MESSAGES.dirty);
+  }
+  const identity = await identityArgs(repoPath);
+  let failure;
+  try {
+    await runGit(
+      repoPath,
+      [
+        ...identity,
+        "-c",
+        "merge.autoStash=false",
+        "merge",
+        "--quiet",
+        "--ff",
+        "--no-edit",
+        sha,
+      ],
+      { timeoutMs: MERGE_TIMEOUT_MS },
+    );
+    return;
+  } catch (err) {
+    failure = err;
+  }
+  const stopped = await detectInProgress(repoPath);
+  if (stopped) {
+    try {
+      await runGit(repoPath, ["merge", "--abort"], {
+        timeoutMs: MERGE_TIMEOUT_MS,
+      });
+    } catch {
+      // The probe below decides what surfaces.
+    }
+    if (await detectInProgress(repoPath)) {
+      throw gitError("in-progress", LANDING_MESSAGES["in-progress"]);
+    }
+  }
+  const code = stopped ? "branch-conflict" : "merge-failed";
+  throw envError(failure) || gitError(code, LANDING_MESSAGES[code]);
+}
+
+/** package.json and lock files tracked in a worktree, outside node_modules. */
+async function listDependencyFiles(repoPath) {
+  const out = await runGit(repoPath, [
+    "ls-files",
+    "-z",
+    "--",
+    ...DEPENDENCY_FILES.map((name) => `:(glob)**/${name}`),
+  ]);
+  return out
+    .split("\0")
+    .filter((file) => file && !file.split("/").includes("node_modules"));
+}
+
 module.exports = {
   introspect,
   parseAheadBehind,
@@ -2209,6 +2397,8 @@ module.exports = {
   pullCurrentBranch,
   recentCommits,
   createOrSwitchBranch,
+  switchToSharedBranch,
+  listDependencyFiles,
   parseRecentCommits,
   messageForCode,
   LANDING_MESSAGES,

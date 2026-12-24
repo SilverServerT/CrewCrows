@@ -16,6 +16,16 @@ const userData = path.join(base, "user-data");
 const handlers = new Map();
 const dialogs = [];
 let onDialog = () => {};
+let pickedFolder = null;
+
+// The owner's git config must not leak in; clone URLs map to local remotes.
+const gitConfig = path.join(base, "gitconfig");
+fs.writeFileSync(
+  gitConfig,
+  `[init]\n\tdefaultBranch = main\n[url "${base}/remotes/"]\n\tinsteadOf = https://example.invalid/\n`,
+);
+process.env.GIT_CONFIG_GLOBAL = gitConfig;
+process.env.GIT_CONFIG_NOSYSTEM = "1";
 
 /** Accepts any property read, call or construction. */
 function anything() {
@@ -41,6 +51,7 @@ function loadMain() {
     }),
     ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: () => {} },
     dialog: {
+      showOpenDialogSync: () => (pickedFolder ? [pickedFolder] : undefined),
       showMessageBoxSync: (_win, options) => {
         dialogs.push(options);
         onDialog();
@@ -270,5 +281,298 @@ describe("commands and repo changes on one repo", () => {
     const result = await call("project:run-build", stubborn, 5000);
     assert.equal(result.timedOut, true);
     assert.equal((await call("project:write-file", "a.txt", "x")).ok, true);
+  });
+});
+
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(24, 1),
+]);
+const pushImage = (name, bytes = PNG) =>
+  call(
+    "project:push-chat-image",
+    `data:image/png;base64,${bytes.toString("base64")}`,
+    `${name}.png`,
+  );
+const imagesOn = (dir, ref) =>
+  git(dir, "ls-tree", "-r", "--name-only", ref, ".crewcrows")
+    .split("\n")
+    .filter(Boolean);
+
+describe("project:push-chat-image", () => {
+  let remote;
+  let peer;
+  const identify = (dir) => {
+    git(dir, "config", "user.name", "T");
+    git(dir, "config", "user.email", "t@localhost");
+  };
+  /** A crew mate adds a file to the shared branch. */
+  const peerPush = (file, text) => {
+    git(peer, "fetch", "--quiet", "origin");
+    const exists = git(peer, "branch", "-r").includes("origin/crew-images");
+    git(peer, "switch", "--quiet", "-C", "crew-images", exists ? "origin/crew-images" : "origin/main");
+    fs.mkdirSync(path.join(peer, path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(peer, file), text);
+    git(peer, "add", "-A");
+    git(peer, "commit", "--quiet", "-m", "peer");
+    git(peer, "push", "--quiet", "origin", "crew-images");
+    return git(peer, "rev-parse", "HEAD");
+  };
+  const status = () => git(repo, "status", "--porcelain");
+  const branch = () => git(repo, "branch", "--show-current");
+
+  beforeEach(() => {
+    remote = path.join(base, `remote-${count}.git`);
+    peer = path.join(base, `peer-${count}`);
+    git(base, "init", "--quiet", "--bare", "-b", "main", remote);
+    commit("one");
+    git(repo, "remote", "add", "origin", remote);
+    git(repo, "push", "--quiet", "-u", "origin", "main");
+    git(base, "clone", "--quiet", remote, peer);
+    identify(peer);
+  });
+
+  it("builds on a crew-images branch that exists only on the remote", async () => {
+    const theirs = peerPush(".crewcrows/images/peer.png", "peer");
+    const result = await pushImage("mine");
+    assert.equal(result.ok, true, result.error);
+    assert.equal(git(remote, "rev-parse", "crew-images^"), theirs);
+    assert.deepEqual(imagesOn(remote, "crew-images"), [
+      result.path,
+      ".crewcrows/images/peer.png",
+    ]);
+  });
+
+  it("catches up when the local branch is behind, on it or on main", async () => {
+    assert.equal((await pushImage("a")).ok, true);
+    const theirs = peerPush("peer.txt", "1");
+    assert.equal((await pushImage("b")).ok, true);
+    git(repo, "merge-base", "--is-ancestor", theirs, "crew-images");
+    git(repo, "switch", "--quiet", "main");
+    peerPush("peer.txt", "2");
+    assert.equal((await pushImage("c")).ok, true);
+    assert.equal(imagesOn(remote, "crew-images").length, 3);
+  });
+
+  it("keeps unpushed local commits when both sides moved", async () => {
+    assert.equal((await pushImage("a")).ok, true);
+    fs.writeFileSync(path.join(repo, "local.txt"), "local");
+    git(repo, "add", "-A");
+    git(repo, "commit", "--quiet", "-m", "local");
+    const mine = git(repo, "rev-parse", "HEAD");
+    const theirs = peerPush("peer.txt", "1");
+    const result = await pushImage("b");
+    assert.equal(result.ok, true, result.error);
+    for (const sha of [mine, theirs]) {
+      git(remote, "merge-base", "--is-ancestor", sha, "crew-images");
+    }
+  });
+
+  it("catches up once more when a mate pushes just before our push", async () => {
+    const first = await pushImage("a");
+    assert.equal(first.ok, true);
+    // The mate's commit reaches the remote between our commit and our push.
+    const theirs = peerPush("peer.txt", "1");
+    git(remote, "update-ref", "refs/heads/crew-images", `${theirs}^`);
+    const hook = path.join(repo, ".git", "hooks", "post-commit");
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(
+      hook,
+      `#!/bin/sh\nunset GIT_DIR GIT_INDEX_FILE\ngit -C "${peer}" push --quiet origin crew-images\n`,
+      { mode: 0o755 },
+    );
+    const result = await pushImage("b");
+    assert.equal(result.ok, true, result.error);
+    git(remote, "merge-base", "--is-ancestor", theirs, "crew-images");
+    assert.equal(imagesOn(remote, "crew-images").length, 2);
+  });
+
+  it("undoes a conflicting update and says so", async () => {
+    assert.equal((await pushImage("a")).ok, true);
+    fs.writeFileSync(path.join(repo, "same.txt"), "mine");
+    git(repo, "add", "-A");
+    git(repo, "commit", "--quiet", "-m", "local");
+    const mine = git(repo, "rev-parse", "HEAD");
+    const theirs = peerPush("same.txt", "theirs");
+    git(repo, "switch", "--quiet", "main");
+    const result = await pushImage("b");
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "branch-conflict");
+    assert.doesNotMatch(result.error, /credential|login/i);
+    assert.equal(branch(), "main");
+    assert.equal(status(), "");
+    assert.equal(git(repo, "rev-parse", "crew-images"), mine);
+    assert.equal(git(remote, "rev-parse", "crew-images"), theirs);
+  });
+
+  it("pushes the same image again from main and leaves nothing behind", async () => {
+    const first = await pushImage("a");
+    git(repo, "switch", "--quiet", "main");
+    const again = await pushImage("a");
+    assert.equal(again.ok, true, again.error);
+    assert.equal(again.clean, true);
+    assert.equal(again.commit, first.commit);
+    git(repo, "switch", "--quiet", "main");
+    assert.equal(status(), "");
+    assert.equal((await pushImage("b")).ok, true);
+  });
+
+  it("removes only its own file when the commit fails", async () => {
+    const hook = path.join(repo, ".git", "hooks", "pre-commit");
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    git(repo, "switch", "--quiet", "-c", "work");
+    fs.writeFileSync(path.join(repo, "own.txt"), "own");
+    const failed = await pushImage("a");
+    assert.equal(failed.code, "commit-failed");
+    assert.equal(status(), "?? own.txt");
+    assert.equal(fs.existsSync(path.join(repo, ".crewcrows")), false);
+
+    fs.rmSync(hook);
+    const pushed = await pushImage("a");
+    fs.writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    git(repo, "switch", "--quiet", "main");
+    git(repo, "switch", "--quiet", "work");
+    assert.equal((await pushImage("a")).ok, true, "nothing new to commit");
+    fs.writeFileSync(path.join(repo, "loose.png"), "x");
+    assert.equal((await pushImage("b")).code, "commit-failed");
+    assert.equal(fs.existsSync(path.join(repo, pushed.path)), true);
+    assert.equal(status(), "?? loose.png\n?? own.txt");
+  });
+
+  it("does not switch away from uncommitted work, and publishes none of it", async () => {
+    assert.equal((await pushImage("a")).ok, true);
+    git(repo, "switch", "--quiet", "main");
+    fs.writeFileSync(path.join(repo, "task.js"), "unfinished");
+    git(repo, "add", "task.js");
+    const result = await pushImage("b");
+    assert.equal(result.code, "dirty");
+    assert.equal(branch(), "main");
+    assert.equal(status(), "M  task.js");
+  });
+
+  it("explains a refused push without blaming the login", async () => {
+    git(repo, "switch", "--quiet", "-c", "crew/work");
+    git(repo, "push", "--quiet", "origin", "crew/work");
+    git(peer, "fetch", "--quiet", "origin");
+    git(peer, "switch", "--quiet", "crew/work");
+    fs.writeFileSync(path.join(peer, "p.txt"), "p");
+    git(peer, "add", "-A");
+    git(peer, "commit", "--quiet", "-m", "p");
+    git(peer, "push", "--quiet", "origin", "crew/work");
+    const result = await pushImage("a");
+    assert.equal(result.code, "non-fast-forward");
+    assert.equal(result.saved, true);
+    assert.doesNotMatch(result.error, /credential|login/i);
+    assert.match(result.error, /newer commits/);
+  });
+});
+
+describe("project binding", () => {
+  const binds = () =>
+    JSON.parse(fs.readFileSync(path.join(userData, "projectbinds.json"), "utf8"));
+  const save = (value) =>
+    fs.writeFileSync(path.join(userData, "projectbinds.json"), JSON.stringify(value));
+  const other = (channel) =>
+    handlers.get("project:status")({}, "crew", channel);
+
+  it("unbinds a room that a legacy crew binding also serves", async () => {
+    commit("one");
+    for (const value of [{ crew: repo }, { crew: repo, "crew:room": repo }]) {
+      save(value);
+      assert.ok((await call("project:status")).status);
+      assert.equal((await call("project:unbind")).ok, true);
+      assert.equal((await call("project:status")).status, null);
+      assert.equal((await call("project:write-file", "a.txt", "x")).code, "not-bound");
+      assert.ok((await other("other-room")).status, "other rooms keep their repo");
+    }
+    pickedFolder = repo;
+    assert.equal((await call("project:pick")).ok, true);
+    assert.ok((await call("project:status")).status);
+  });
+
+  it("leaves no trace of the room without a legacy binding", async () => {
+    commit("one");
+    await call("project:unbind");
+    assert.deepEqual(binds(), {});
+  });
+
+  it("clones and binds an empty repo", async () => {
+    const remotes = path.join(base, "remotes");
+    fs.mkdirSync(remotes, { recursive: true });
+    git(remotes, "init", "--quiet", "--bare", "-b", "main", "empty.git");
+    save({});
+    pickedFolder = fs.mkdtempSync(path.join(base, "parent-"));
+    const result = await call(
+      "project:clone-repo",
+      "https://example.invalid/empty.git",
+    );
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.status.branch, "main");
+    assert.equal(result.status.head, "");
+    assert.equal(result.status.dirty, false);
+    assert.ok(fs.existsSync(path.join(pickedFolder, "empty", ".git")));
+    assert.equal((await call("project:status")).status.name, "empty");
+    assert.equal((await call("project:write-file", "a.txt", "x")).ok, true);
+    assert.equal((await call("project:agent-commit", "first")).ok, true);
+    assert.match((await call("project:status")).status.head, /^[0-9a-f]{12}$/);
+  });
+});
+
+describe("project:run-verify with installed packages", () => {
+  const CHECK = ["node", "-e", 'console.log(require("dep"))'];
+  const manifest = (version) => {
+    fs.writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ dependencies: { dep: version } }),
+    );
+    fs.writeFileSync(path.join(repo, "package-lock.json"), `lock ${version}`);
+  };
+  const dep = () => path.join(repo, "node_modules", "dep", "index.js");
+  beforeEach(() => {
+    fs.writeFileSync(path.join(repo, ".gitignore"), "node_modules\n");
+    manifest("1");
+    fs.mkdirSync(path.dirname(dep()), { recursive: true });
+    fs.writeFileSync(dep(), 'module.exports = "dep works"');
+  });
+
+  it("uses a copy, so the command cannot change the owner's packages", async () => {
+    const head = commit("one");
+    const result = await call("project:run-verify", CHECK, 20000, head);
+    assert.equal(result.passed, true, result.output);
+    assert.match(result.output, /dep works/);
+    assert.ok(result.verifyProof);
+    const vandal = [
+      "node",
+      "-e",
+      'const p=require.resolve("dep");require("fs").writeFileSync(p,"x");require("fs").rmSync("node_modules",{recursive:true})',
+    ];
+    assert.equal((await call("project:run-verify", vandal, 20000, head)).passed, true);
+    assert.match(fs.readFileSync(dep(), "utf8"), /dep works/);
+    assert.equal(git(repo, "worktree", "list").split("\n").length, 1);
+  });
+
+  it("does not test a commit against packages of another version", async () => {
+    commit("one");
+    git(repo, "switch", "--quiet", "-c", "topic");
+    manifest("2");
+    const topic = commit("bump");
+    git(repo, "switch", "--quiet", "main");
+    const result = await call("project:run-verify", CHECK, 20000, topic);
+    assert.equal(result.passed, false);
+    assert.equal(result.verifyProof, undefined);
+    assert.match(result.output, /different dependencies/);
+  });
+
+  it("refuses repo changes while the packages are being copied", async () => {
+    const head = commit("one");
+    const asked = new Promise((resolve) => {
+      onDialog = resolve;
+    });
+    const running = call("project:run-verify", CHECK, 20000, head);
+    await asked;
+    const write = await call("project:write-file", "a.txt", "x");
+    assert.equal(write.code, "repo-busy");
+    assert.equal((await running).passed, true);
   });
 });
