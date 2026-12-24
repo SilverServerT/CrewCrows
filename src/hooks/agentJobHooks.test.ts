@@ -19,12 +19,24 @@ type ModelRun = {
 };
 
 const runs: ModelRun[] = [];
+/** While set, model runs wait for it. */
+let held: Promise<void> | null = null;
+
+function holdModel(): () => void {
+  let release = () => {};
+  held = new Promise((resolve) => (release = resolve));
+  return () => {
+    held = null;
+    release();
+  };
+}
 
 vi.mock("../lib/agentRunner", async (original) => ({
   ...(await original<typeof import("../lib/agentRunner")>()),
   runAgentJobForConnection: vi.fn(
     async (input: ModelRun["input"], deps: ModelRun["deps"]) => {
       runs.push({ input, deps });
+      await held;
       return "done";
     },
   ),
@@ -113,6 +125,8 @@ function rig() {
     readProjectFile: async () => ({ ok: false, error: "no repo" }),
     getSkillLibrary: async () => ({ enabled: false, skills: [] }),
   };
+  const channelIdRef: { current: string | null } = { current: "code" };
+  let inCrewRef = { current: true };
   const hooks = render(() => {
     const desk = useAgentJobDesk({
       bridgeRef,
@@ -123,11 +137,12 @@ function rig() {
       playSound: () => {},
       setMediaNotice: () => {},
     });
+    inCrewRef = desk.inCrewRef;
     const { executeAgentJob } = useAgentExecutor({
       ...desk,
       desktop: desktop as never,
       bridgeRef,
-      channelIdRef: { current: "code" },
+      channelIdRef,
       crewRef,
       customChannelsRef: { current: [] },
       sessionRef,
@@ -149,7 +164,22 @@ function rig() {
     });
   });
   const results = () => sent.filter((d) => "crewAgentResult" in d);
-  return { ...hooks, sent, chat, results };
+  const statuses = () => sent.filter((d) => "crewAgentStatus" in d);
+  /** What unmounting the shell does: a crew switch or leaving the server. */
+  const leaveCrew = () => {
+    inCrewRef.current = false;
+  };
+  return {
+    ...hooks,
+    sent,
+    chat,
+    results,
+    statuses,
+    channelIdRef,
+    agentShareRef,
+    stored,
+    leaveCrew,
+  };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -159,6 +189,7 @@ const toolNames = (run: ModelRun) =>
 beforeEach(() => {
   vi.unstubAllGlobals();
   runs.length = 0;
+  held = null;
 });
 
 describe("agent job hooks", () => {
@@ -221,5 +252,80 @@ describe("agent job hooks", () => {
       "code",
     );
     expect(r.chat).toHaveLength(before);
+  });
+
+  it.each([
+    ["switched channel", "other"],
+    ["left the channel", null],
+  ])("still runs a peer's waiting job after the owner %s", async (_name, channel) => {
+    const r = rig();
+    const release = holdModel();
+    r.receiveAgentJob(job("running", "Open"), remote(), "run");
+    r.receiveAgentJob(job("waiting", "Open"), remote(), "run");
+    await settle();
+    r.channelIdRef.current = channel;
+    release();
+    await settle();
+    expect(runs.map((run) => run.input.prompt)).toEqual(["running", "waiting"]);
+    expect(r.results()).toHaveLength(2);
+  });
+
+  it("drops a peer's waiting job once the owner left the crew", async () => {
+    const dropped = vi.spyOn(remoteJobLimiter, "dropped");
+    const started = vi.spyOn(remoteJobLimiter, "started");
+    const r = rig();
+    const release = holdModel();
+    r.receiveAgentJob(job("mine", "Open"), LOCAL_LINEAGE, "run");
+    r.receiveAgentJob(job("theirs", "Open"), remote(), "run");
+    r.receiveAgentJob(job("mine-too", "Open"), LOCAL_LINEAGE, "run");
+    await settle();
+    r.leaveCrew();
+    release();
+    await settle();
+    // The owner's own jobs carry on.
+    expect(runs.map((run) => run.input.prompt)).toEqual(["mine", "mine-too"]);
+    expect(r.results()).toHaveLength(2);
+    expect(r.statuses()).toHaveLength(4);
+    expect(dropped).toHaveBeenCalledTimes(1);
+    expect(started).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("ignores a peer's job that arrives after the owner left the crew", async () => {
+    // As after the wait for the sender's version.
+    const r = rig();
+    r.leaveCrew();
+    expect(r.receiveAgentJob(job("late", "Open"), remote(), "run")).toBe(false);
+    expect(r.receiveAgentJob(job("old", "Open"), remote())).toBe(false);
+    await settle();
+    expect(runs).toEqual([]);
+    expect(r.sent).toEqual([]);
+  });
+
+  it("sends nothing for a peer's job still running when the owner left the crew", async () => {
+    const r = rig();
+    const release = holdModel();
+    const chain = [{ agent: "Open", prompt: "then" }];
+    r.receiveAgentJob(job("first", "Open", { chain }), remote(), "run");
+    await settle();
+    const before = r.sent.length;
+    r.leaveCrew();
+    release();
+    await settle();
+    expect(runs).toHaveLength(1);
+    expect(r.sent).toHaveLength(before);
+    expect(r.chat).toEqual([]);
+  });
+
+  it("does not run a waiting job whose agent was unshared meanwhile", async () => {
+    const r = rig();
+    const release = holdModel();
+    r.receiveAgentJob(job("running", "Open"), remote(), "run");
+    r.receiveAgentJob(job("waiting", "Open"), remote(), "run");
+    await settle();
+    r.stored["crew.connections.v1"] = JSON.stringify([connection("Open", false)]);
+    release();
+    await settle();
+    expect(runs).toHaveLength(1);
   });
 });

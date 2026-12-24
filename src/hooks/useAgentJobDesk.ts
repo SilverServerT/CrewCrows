@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   type Dispatch,
   type RefObject,
@@ -77,6 +78,15 @@ export function useAgentJobDesk({
     null,
   );
   const routeAgentChatRef = useRef<RouteAgentChat>(null);
+  // False once this crew's shell is gone (crew switch, leaving the server).
+  // Changing rooms keeps it. Set again on a StrictMode remount.
+  const inCrewRef = useRef(true);
+  useEffect(() => {
+    inCrewRef.current = true;
+    return () => {
+      inCrewRef.current = false;
+    };
+  }, []);
   // One job runs at a time; the owner's jobs go before waiting jobs of others.
   const agentQueueRef = useRef(createJobQueue());
 
@@ -178,6 +188,11 @@ export function useAgentJobDesk({
     if (!isLocalLineage(lineage)) remoteJobLimiter.started();
   }, []);
 
+  /** An admitted job will not run here after all. */
+  const jobDropped = useCallback((lineage: AgentJobLineage) => {
+    if (!isLocalLineage(lineage)) remoteJobLimiter.dropped(lineage.rootId);
+  }, []);
+
   /** Charge a relay or chain step to the request that caused it. */
   const takeFollowUp = useCallback(
     (lineage: AgentJobLineage): boolean => {
@@ -198,11 +213,13 @@ export function useAgentJobDesk({
     agentSpeechRef,
     routeAgentChatRef,
     agentQueueRef,
+    inCrewRef,
     sendAgentStatus,
     appendAgentResult,
     resolveJobConnection,
     admitJob,
     jobStarted,
+    jobDropped,
     takeFollowUp,
   };
 }

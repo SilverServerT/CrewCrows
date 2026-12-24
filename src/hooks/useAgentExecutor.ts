@@ -73,6 +73,7 @@ export function useAgentExecutor({
   agentJobDedupeRef,
   agentResultDedupeRef,
   agentJobLedgerRef,
+  inCrewRef,
   sendAgentStatus,
   appendAgentResult,
   resolveJobConnection,
@@ -96,6 +97,7 @@ export function useAgentExecutor({
   agentJobDedupeRef: Desk["agentJobDedupeRef"];
   agentResultDedupeRef: Desk["agentResultDedupeRef"];
   agentJobLedgerRef: Desk["agentJobLedgerRef"];
+  inCrewRef: Desk["inCrewRef"];
   sendAgentStatus: Desk["sendAgentStatus"];
   appendAgentResult: Desk["appendAgentResult"];
   resolveJobConnection: Desk["resolveJobConnection"];
@@ -115,6 +117,8 @@ export function useAgentExecutor({
       // Provenance comes ONLY from the call site (local send path/chain) —
       // never from job.from/job.origin, which remote peers control.
       const local = isLocalLineage(lineage);
+      // A peer's job ends with the owner's stay in the crew.
+      const abandoned = () => !local && !inCrewRef.current;
       const conn = resolveJobConnection(job, lineage, selfName);
       if (!conn) return;
       const sharedDetail = buildSharedAgentDetail({
@@ -229,6 +233,7 @@ export function useAgentExecutor({
                   channelIdRef,
                   sessionRef,
                   routeAgentChatRef,
+                  inCrewRef,
                 }),
               });
             }
@@ -248,6 +253,8 @@ export function useAgentExecutor({
             // Share one GPU: evict locally loaded ComfyUI models first.
             await prepareLocalGpuFor(conn, allConns);
           }
+          // Left while the tools were gathered: do not call the model at all.
+          if (abandoned()) return;
           text = await runAgentJobForConnection(
             {
               connection: conn,
@@ -267,6 +274,8 @@ export function useAgentExecutor({
               : "The agent failed to run on this device.";
         }
       }
+      // Left during the run: no status, answer or chain step.
+      if (abandoned()) return;
       sendAgentStatus(errorText ? "error" : "done", sharedDetail);
       const result = buildCrewAgentResult({
         jobId: job.jobId,
@@ -334,6 +343,7 @@ export function useAgentExecutor({
       agentJobLedgerRef,
       agentResultDedupeRef,
       agentShareRef,
+      inCrewRef,
       routeAgentChatRef,
       sharedAgentsRef,
       bridgeRef,

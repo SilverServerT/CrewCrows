@@ -43,9 +43,11 @@ export function useAgentJobIntake({
   agentResultDedupeRef,
   agentJobLedgerRef,
   agentQueueRef,
+  inCrewRef,
   resolveJobConnection,
   admitJob,
   jobStarted,
+  jobDropped,
   appendAgentResult,
 }: {
   sessionRef: RefObject<Session>;
@@ -57,9 +59,11 @@ export function useAgentJobIntake({
   agentResultDedupeRef: Desk["agentResultDedupeRef"];
   agentJobLedgerRef: Desk["agentJobLedgerRef"];
   agentQueueRef: Desk["agentQueueRef"];
+  inCrewRef: Desk["inCrewRef"];
   resolveJobConnection: Desk["resolveJobConnection"];
   admitJob: Desk["admitJob"];
   jobStarted: Desk["jobStarted"];
+  jobDropped: Desk["jobDropped"];
   appendAgentResult: Desk["appendAgentResult"];
 }) {
   /** Tell a peer in chat why its job does not run here. */
@@ -108,6 +112,7 @@ export function useAgentJobIntake({
   /**
    * Queue a job if it runs here; false when it was not accepted. For a peer's
    * job, `versionGate` is the version check of the `connection` it came on.
+   * A peer's job is dropped silently once the owner has left the crew.
    */
   const receiveAgentJob = useCallback(
     (
@@ -116,6 +121,8 @@ export function useAgentJobIntake({
       versionGate?: AgentVersionGate,
       connection: string | null = null,
     ): boolean => {
+      const abandoned = () => !isLocalLineage(lineage) && !inCrewRef.current;
+      if (abandoned()) return false;
       const selfName = sessionRef.current.displayName;
       const accepted = acceptAgentJob(job, lineage, versionGate, {
         isNew: (jobId) => agentJobDedupeRef.current.add(jobId),
@@ -127,7 +134,8 @@ export function useAgentJobIntake({
       if (!accepted) return false;
       // Marked before it queues, so a result in our name is refused already.
       agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
-      agentQueueRef.current.add(isLocalLineage(lineage), () => {
+      agentQueueRef.current.add(isLocalLineage(lineage), async () => {
+        if (abandoned()) return jobDropped(lineage);
         jobStarted(lineage);
         return executeAgentJob(job, lineage, selfName);
       });
@@ -136,12 +144,14 @@ export function useAgentJobIntake({
     [
       admitJob,
       executeAgentJob,
+      jobDropped,
       jobStarted,
       refuseAgentJob,
       resolveJobConnection,
       agentJobDedupeRef,
       agentJobLedgerRef,
       agentQueueRef,
+      inCrewRef,
       sessionRef,
     ],
   );

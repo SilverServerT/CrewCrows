@@ -64,7 +64,7 @@ export class RemoteJobLimiter {
     return true;
   }
 
-  /** Reserve a run here. After "ok", call `started` exactly once. */
+  /** Reserve a run here. After "ok", call `started` or `dropped` exactly once. */
   admit(rootId: string): "ok" | RemoteJobRefusal {
     if (!this.roots.has(rootId)) return "unknown-root";
     if (this.waiting >= REMOTE_MAX_WAITING) return "queue-full";
@@ -81,6 +81,12 @@ export class RemoteJobLimiter {
   started(): void {
     this.waiting = Math.max(0, this.waiting - 1);
     this.runs = [...this.runs, this.now()];
+  }
+
+  /** An admitted job will not run: no run is counted and its request ends. */
+  dropped(rootId: string): void {
+    this.waiting = Math.max(0, this.waiting - 1);
+    this.closeRoot(rootId);
   }
 }
 

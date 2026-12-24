@@ -1063,10 +1063,13 @@ async function checkHotView(ctx, cdp, name, ok, timeoutMs = 8000) {
  */
 async function startFakeAgentServer() {
   const requests = [];
+  // While held, model answers wait, so a test can act during a run.
+  let gate = null;
+  let release = () => {};
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (d) => (raw += String(d)));
-    req.on("end", () => {
+    req.on("end", async () => {
       const body = raw ? JSON.parse(raw) : {};
       const reply = (value) => {
         res.setHeader("content-type", "application/json");
@@ -1087,12 +1090,20 @@ async function startFakeAgentServer() {
         tools: (body.tools ?? []).map((t) => t.function.name).sort(),
       });
       const token = prompt.match(/qa-[a-z]+/)?.[0] ?? "unknown";
+      if (gate) await gate;
       reply({ message: { role: "assistant", content: `QA answer for ${token}` }, done: true });
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     requests,
+    hold: () => {
+      gate = new Promise((resolve) => (release = resolve));
+    },
+    release: () => {
+      release();
+      gate = null;
+    },
     url: `http://127.0.0.1:${server.address().port}`,
     close: () => {
       server.closeAllConnections();
@@ -2034,8 +2045,16 @@ const SCENARIOS = [
         });
         // Peer A: a code room agents may read and write, one shared agent,
         // one private agent and an MCP server not allowed for others.
+        const suffix = randomSuffix();
+        const [crew] = JSON.parse(makeSyncCrewSeed({ suffix })["crew.crews.v1"]);
         await pairFresh(ctx, {
+          suffix,
           extraSeedA: {
+            // A second crew of Peer A's, to switch to.
+            "crew.crews.v1": JSON.stringify([
+              crew,
+              { ...crew, id: "qa-other", name: "QA Other", room: `${crew.room}-other` },
+            ]),
             "crew.connections.v1": JSON.stringify([
               connection("conn-qa-shared", "Sharedbot", true),
               connection("conn-qa-private", "Privatebot", false),
@@ -2182,6 +2201,28 @@ const SCENARIOS = [
             same(own[0]?.tools, [...readTools, ...writeTools, "qa_mcp_tool"]),
             "Peer A's own job gets the write and MCP tools",
             own[0]?.tools,
+          ),
+        );
+
+        // Peer A leaves the crew while one request runs and one waits.
+        fake.hold();
+        await type(ctx.cdpB, "@sharedbot qa-held");
+        const heldRuns = async (n) => {
+          for (let i = 0; i < 40 && runs("qa-held").length < n; i++) await sleep(250);
+          return runs("qa-held").length === n;
+        };
+        const running = await heldRuns(1);
+        await type(ctx.cdpB, "@sharedbot qa-waiting");
+        await sleep(2000);
+        await clickElement(ctx.cdpA, '.crew-tile[aria-label^="QA Other"]');
+        await sleep(1000);
+        fake.release();
+        await sleep(3000);
+        ctx.check(
+          assert(
+            running && runs("qa-waiting").length === 0,
+            "A request still waiting when Peer A switches crew never runs",
+            { running, waiting: runs("qa-waiting").length },
           ),
         );
       } finally {

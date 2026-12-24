@@ -46,6 +46,7 @@ export function buildAgentRepoCallbacks({
   channelIdRef,
   sessionRef,
   routeAgentChatRef,
+  inCrewRef,
 }: {
   desktop: CrewDesktop;
   crewIdNow: string;
@@ -65,7 +66,15 @@ export function buildAgentRepoCallbacks({
   channelIdRef: { readonly current: string | null };
   sessionRef: { readonly current: Session };
   routeAgentChatRef: { readonly current: RouteAgentChat | null };
+  inCrewRef: { readonly current: boolean };
 }): RepoToolCallbacks {
+  /** A peer's job may not change or post anything once the owner left. */
+  const whileInCrew =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    async (...args: A) =>
+      local || inCrewRef.current
+        ? call(...args)
+        : { ok: false as const, error: "The owner has left this crew." };
   return {
     status: async () => {
       const r = await desktop.getProjectStatus(
@@ -118,7 +127,7 @@ export function buildAgentRepoCallbacks({
         ? { ok: true as const, entries: r.commits }
         : { ok: false as const, error: r.error };
     },
-    chat: async (message: string) => {
+    chat: whileInCrew(async (message: string) => {
       const from = sessionRef.current.displayName;
       const uid = newChatUid();
       const meta = {
@@ -165,7 +174,7 @@ export function buildAgentRepoCallbacks({
           routeAgentChatRef.current,
         ),
       };
-    },
+    }),
     ...(skillLibraryOn
       ? {
           listSkills: async () => {
@@ -204,7 +213,7 @@ export function buildAgentRepoCallbacks({
       : {}),
     ...(canWriteTools
       ? {
-          writeFile: async (
+          writeFile: whileInCrew(async (
             relPath: string,
             content: string,
             base?: string,
@@ -233,8 +242,8 @@ export function buildAgentRepoCallbacks({
             return r.ok
               ? { ok: true as const, path: r.path }
               : { ok: false as const, error: r.error };
-          },
-          runBuild: async () => {
+          }),
+          runBuild: whileInCrew(async () => {
             if (!project?.buildCommand) {
               return {
                 ok: false as const,
@@ -263,8 +272,8 @@ export function buildAgentRepoCallbacks({
               timedOut: r.timedOut,
               output: r.output,
             };
-          },
-          commit: async (message: string) => {
+          }),
+          commit: whileInCrew(async (message: string) => {
             const r = await desktop.commitProject(
               crewIdNow,
               jobChannelId,
@@ -279,8 +288,8 @@ export function buildAgentRepoCallbacks({
                   files: r.files,
                 }
               : { ok: false as const, error: r.error };
-          },
-          push: async () => {
+          }),
+          push: whileInCrew(async () => {
             const r = await desktop.pushProjectBranch(
               crewIdNow,
               jobChannelId,
@@ -293,8 +302,8 @@ export function buildAgentRepoCallbacks({
                   head: r.head,
                 }
               : { ok: false as const, error: r.error };
-          },
-          pull: async () => {
+          }),
+          pull: whileInCrew(async () => {
             const r = await desktop.pullProjectBranch(
               crewIdNow,
               jobChannelId,
@@ -302,8 +311,8 @@ export function buildAgentRepoCallbacks({
             return r.ok
               ? { ok: true as const, outcome: r.outcome }
               : { ok: false as const, error: r.error };
-          },
-          branch: async (branch: string) => {
+          }),
+          branch: whileInCrew(async (branch: string) => {
             const r = await desktop.branchProject(
               crewIdNow,
               jobChannelId,
@@ -316,7 +325,7 @@ export function buildAgentRepoCallbacks({
                   created: r.created,
                 }
               : { ok: false as const, error: r.error };
-          },
+          }),
         }
       : {}),
   };

@@ -47,6 +47,22 @@ describe("RemoteJobLimiter", () => {
     expect(limiter.takeFollowUp(other)).toBe(true);
   });
 
+  it("frees the slot of a dropped job without counting a run", () => {
+    const { limiter } = setup();
+    const roots = Array.from({ length: REMOTE_MAX_WAITING }, () => {
+      const root = limiter.openRoot();
+      expect(limiter.admit(root)).toBe("ok");
+      return root;
+    });
+    for (const root of roots) limiter.dropped(root);
+    expect(limiter.takeFollowUp(roots[0])).toBe(false);
+    for (let i = 0; i < REMOTE_RUNS_PER_HOUR; i += 1) {
+      expect(limiter.admit(limiter.openRoot())).toBe("ok");
+      limiter.started();
+    }
+    expect(limiter.admit(limiter.openRoot())).toBe("hourly-limit");
+  });
+
   it("caps waiting jobs across all requests", () => {
     const { limiter } = setup();
     for (let i = 0; i < REMOTE_MAX_WAITING; i += 1) {

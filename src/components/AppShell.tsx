@@ -1621,11 +1621,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     agentSpeechRef,
     routeAgentChatRef,
     agentQueueRef,
+    inCrewRef,
     sendAgentStatus,
     appendAgentResult,
     resolveJobConnection,
     admitJob,
     jobStarted,
+    jobDropped,
     takeFollowUp,
   } = useAgentJobDesk({
     bridgeRef,
@@ -1655,6 +1657,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     agentJobDedupeRef,
     agentResultDedupeRef,
     agentJobLedgerRef,
+    inCrewRef,
     sendAgentStatus,
     appendAgentResult,
     resolveJobConnection,
@@ -1681,9 +1684,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     agentResultDedupeRef,
     agentJobLedgerRef,
     agentQueueRef,
+    inCrewRef,
     resolveJobConnection,
     admitJob,
     jobStarted,
+    jobDropped,
     appendAgentResult,
   });
 

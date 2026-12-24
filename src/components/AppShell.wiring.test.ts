@@ -223,6 +223,20 @@ describe("version check of requests from others", () => {
   });
 });
 
+describe("requests from others and leaving the crew", () => {
+  it("ends them when the shell unmounts, and not on a remount", () => {
+    expect(source).toContain(
+      flat(`const inCrewRef = useRef(true);
+      useEffect(() => {
+        inCrewRef.current = true;
+        return () => { inCrewRef.current = false; };
+      }, []);`),
+    );
+    // Nothing else, such as a room change, ends them.
+    expect(count(source, "inCrewRef.current = false")).toBe(1);
+  });
+});
+
 describe("limits on requests from others", () => {
   it("dedupes, resolves and admits a job before queueing it", () => {
     expectOrder(only("const receiveAgentJob = useCallback("), [
@@ -707,6 +721,7 @@ describe("agent callbacks", () => {
     ["reportJobLimit", ["sendAgentStatus", "setMediaNotice"]],
     ["admitJob", ["reportJobLimit"]],
     ["jobStarted", []],
+    ["jobDropped", []],
     ["takeFollowUp", ["reportJobLimit"]],
     [
       "executeAgentJob",
@@ -724,6 +739,7 @@ describe("agent callbacks", () => {
         "crewRef",
         "customChannelsRef",
         "desktop",
+        "inCrewRef",
         "jobStarted",
         "resolveJobConnection",
         "routeAgentChatRef",
@@ -755,6 +771,8 @@ describe("agent callbacks", () => {
         "agentJobLedgerRef",
         "agentQueueRef",
         "executeAgentJob",
+        "inCrewRef",
+        "jobDropped",
         "jobStarted",
         "refuseAgentJob",
         "resolveJobConnection",
