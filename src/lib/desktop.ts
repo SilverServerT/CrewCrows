@@ -279,8 +279,6 @@ export type CrewDesktop = {
     slug: string,
     outputDir: string,
   ) => Promise<HotStartResult>;
-  /** Pick this device's build folder for a topic slug (native dialog), serve it. */
-  pickHotBuild: (crewId: string, slug: string) => Promise<HotStartResult>;
   /** Serve this device's local replica for a slug (designated/convention dir). */
   startHotBuild: (
     crewId: string,

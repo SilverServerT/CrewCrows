@@ -288,9 +288,6 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(slug || ""),
       typeof outputDir === "string" ? outputDir : "",
     ),
-  /** Pick+serve this device's build folder for a topic slug (native dialog). */
-  pickHotBuild: (crewId, slug) =>
-    ipcRenderer.invoke("hotload:pick", String(crewId || ""), String(slug || "")),
   /** Serve this device's local replica for a slug (designated/convention dir). */
   startHotBuild: (crewId, slug, dir, channelId, outputDir) =>
     ipcRenderer.invoke(

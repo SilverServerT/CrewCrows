@@ -18,7 +18,6 @@ const appEvents = new Map();
 const mainWindow = { name: "window" };
 let handlers;
 let sent;
-let picked;
 let binds;
 let shared;
 let projects;
@@ -61,7 +60,6 @@ beforeEach(() => {
   for (const dir of [userData, home, outside]) fs.mkdirSync(dir, { recursive: true });
   handlers = new Map();
   sent = [];
-  picked = null;
   binds = path.join(userData, "projectbinds.json");
   projects = createProjectBinds({ userDataDir: () => userData });
   shared = registerHotloadIpc({
@@ -70,7 +68,6 @@ beforeEach(() => {
       handlers.set(name, fn);
     },
     projects,
-    pickDirectory: async () => picked,
     sendToWindow: (win, channel, payload) => sent.push({ win, channel, payload }),
     getMainWindow: () => mainWindow,
   });
@@ -93,7 +90,6 @@ describe("hotload channels", () => {
   it("registers every channel and shares what publish-build needs", () => {
     assert.deepEqual([...handlers.keys()].sort(), [
       "hotload:hash",
-      "hotload:pick",
       "hotload:start",
       "hotload:status",
       "hotload:stop",
@@ -108,7 +104,7 @@ describe("hotload channels", () => {
   });
 
   it("refuses bad crews, slugs and over-long folders", async () => {
-    for (const name of ["hotload:pick", "hotload:start", "hotload:hash"]) {
+    for (const name of ["hotload:start", "hotload:hash"]) {
       assert.equal((await call(name, "__proto__", "app")).error, "Unknown crew for hotload.");
       assert.equal((await call(name, "crew", "../app")).error, "Pick a valid topic slug first.");
     }
@@ -138,14 +134,13 @@ describe("hotload channels", () => {
 });
 
 describe("hotload sessions", () => {
-  it("accepts a folder from the native dialog, remembers it and serves it", async () => {
-    assert.deepEqual(await call("hotload:pick", "crew", "app"), { ok: true, session: null });
-    picked = build(path.join(outside, "app"));
-    const { ok, session } = await call("hotload:pick", "crew", "app");
+  it("serves a named folder and remembers it", async () => {
+    const dir = build(path.join(home, "app"));
+    const { ok, session } = await call("hotload:start", "crew", "app", dir);
     assert.equal(ok, true);
     assert.match(session.url, /^http:\/\/127\.0\.0\.1:\d+\/hot\/[a-f0-9]{32}\/$/);
     assert.equal(await answers(session.url), 200);
-    assert.deepEqual(designated(), { crew: { app: picked } });
+    assert.deepEqual(designated(), { crew: { app: dir } });
     assert.equal(fs.statSync(designatedFile()).mode & 0o777, 0o600);
     const status = await call("hotload:status", "crew", "app");
     assert.deepEqual(status, {
@@ -180,6 +175,20 @@ describe("hotload sessions", () => {
     projects.saveBinds({ "crew:room": repo });
     assert.equal(await found(), ids[3]);
     assert.equal(fs.existsSync(binds), true);
+  });
+
+  it("looks further when the remembered folder is gone", async () => {
+    build(path.join(home, "crew-builds", "app"));
+    shared.persistHotDesignated("crew", "app", path.join(home, "gone"));
+    assert.equal((await call("hotload:hash", "crew", "app")).ok, true);
+  });
+
+  it("says where to set the folder when there is no build", async () => {
+    const { ok, error } = await call("hotload:start", "crew", "app");
+    assert.equal(ok, false);
+    assert.match(error, /Project tab/);
+    assert.match(error, /crew-builds\/app/);
+    assert.equal(error.includes(home), false);
   });
 
   it("runs at most four previews and stops them all on quit", async () => {

@@ -107,7 +107,6 @@ type Props = {
   hotloadError?: string | null;
   hotDetectedBuildId?: string | null;
   onHotloadPublish?: () => void;
-  onHotloadPick?: () => void;
   onHotloadStop?: () => void;
   hotloadUnavailable?: boolean;
 };
@@ -190,7 +189,6 @@ export function CodePanel({
   hotloadError,
   hotDetectedBuildId,
   onHotloadPublish,
-  onHotloadPick,
   onHotloadStop,
   hotloadUnavailable,
 }: Props) {
@@ -410,7 +408,6 @@ export function CodePanel({
           hotloadError={hotloadError}
           hotDetectedBuildId={hotDetectedBuildId}
           onHotloadPublish={onHotloadPublish}
-          onHotloadPick={onHotloadPick}
           onHotloadStop={onHotloadStop}
           hotloadUnavailable={hotloadUnavailable}
         />

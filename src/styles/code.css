@@ -252,8 +252,8 @@
   font-size: 0.82rem;
   color: var(--text-dim);
 }
-/* The text changes by itself when a build is detected. Below the buttons it
-   can't push them away under someone's click. */
+/* The text changes by itself when a build is detected. Below the button it
+   can't push it away under someone's click. */
 .codepanel__hotrow > button ~ .codepanel__error {
   order: 2;
 }

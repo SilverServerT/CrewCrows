@@ -62,8 +62,8 @@ const hotFailure = (err, fallback) => ({
   error: typeof err?.message === "string" && err.message ? err.message : fallback,
 });
 
-/** A folder named by the renderer or picked in the native dialog. */
-async function resolveExplicitDir(dirRaw, viaDialog, crewRepo) {
+/** A folder named by the renderer. */
+async function resolveExplicitDir(dirRaw, crewRepo) {
   if (!path.isAbsolute(dirRaw)) {
     throw new Error("Pick a build folder first.");
   }
@@ -73,46 +73,39 @@ async function resolveExplicitDir(dirRaw, viaDialog, crewRepo) {
   } catch {
     throw new Error("That build folder couldn't be read. Choose another folder.");
   }
-  if (!viaDialog) {
-    const roots = [];
-    for (const candidate of [os.homedir(), app.getPath("userData"), crewRepo]) {
-      if (typeof candidate !== "string" || !candidate) continue;
-      try { roots.push(await fs.promises.realpath(candidate)); } catch { /* skip */ }
-    }
-    const allowed = roots.some(
-      (root) => real === root || real.startsWith(root + path.sep),
+  const roots = [];
+  for (const candidate of [os.homedir(), app.getPath("userData"), crewRepo]) {
+    if (typeof candidate !== "string" || !candidate) continue;
+    try { roots.push(await fs.promises.realpath(candidate)); } catch { /* skip */ }
+  }
+  const allowed = roots.some(
+    (root) => real === root || real.startsWith(root + path.sep),
+  );
+  if (!allowed) {
+    throw new Error(
+      "Build folders must live in your home folder, the bound repo, or the app folder. Choose another folder.",
     );
-    if (!allowed) {
-      throw new Error(
-        "Build folders must live in your home folder, the bound repo, or the app folder. Choose another folder.",
-      );
-    }
   }
   return real;
 }
 
-/** The folder recorded for this slug on an earlier pick; null when none. */
+/** The folder last served for this slug; null when none or gone. */
 async function resolveDesignatedDir(crewId, slug) {
   const designatedDir = loadHotDesignated()[crewId]?.[slug];
-  if (typeof designatedDir === "string" && designatedDir) {
-    if (!path.isAbsolute(designatedDir)) {
-      throw new Error("Pick that build folder again.");
-    }
-    try {
-      const real = await fs.promises.realpath(designatedDir);
-      return real;
-    } catch {
-      throw new Error("That designated build folder couldn't be read. Choose another folder.");
-    }
+  if (typeof designatedDir !== "string" || !path.isAbsolute(designatedDir)) {
+    return null;
   }
-  return null;
+  try {
+    return await fs.promises.realpath(designatedDir);
+  } catch {
+    return null;
+  }
 }
 
 /** Hands out the resolver, bound to this device's project clones. */
 function createHotDirResolver({ validChannelPart, boundRepo, boundRepoForCrew }) {
-  const roomOutputDir = (crewId, viaDialog, channelIdRaw, outputDirRaw) => {
+  const roomOutputDir = (crewId, channelIdRaw, outputDirRaw) => {
     if (
-      !viaDialog &&
       typeof channelIdRaw === "string" &&
       channelIdRaw &&
       typeof outputDirRaw === "string" &&
@@ -129,25 +122,24 @@ function createHotDirResolver({ validChannelPart, boundRepo, boundRepoForCrew })
     return null;
   };
   // Resolve the local replica dir for a slug in main (the renderer
-  // supplies only crewId+slug, or an explicit dir it picked): explicit
-  // dir (validated under home / bound repo / userData, or the native
-  // dialog result) → designated record → <bound repo>/crew-builds/<slug>
+  // supplies only crewId+slug, or an explicit dir): explicit
+  // dir (validated under home / bound repo / userData) → the room's
+  // output dir → designated record → <bound repo>/crew-builds/<slug>
   // → ~/crew-builds/<slug>. Throws fixed user-safe messages only.
   return async function resolveHotDir(
     crewId,
     slug,
     dirRaw,
-    viaDialog,
     channelIdRaw,
     outputDirRaw,
   ) {
     const crewRepo = boundRepoForCrew(crewId);
     if (typeof dirRaw === "string" && dirRaw) {
-      return resolveExplicitDir(dirRaw, viaDialog, crewRepo);
+      return resolveExplicitDir(dirRaw, crewRepo);
     }
     // Build rooms (per-room project): resolve the room's configured
     // static output dir inside THIS device's clone for that room.
-    const roomDir = roomOutputDir(crewId, viaDialog, channelIdRaw, outputDirRaw);
+    const roomDir = roomOutputDir(crewId, channelIdRaw, outputDirRaw);
     if (roomDir) return roomDir;
     const designatedDir = await resolveDesignatedDir(crewId, slug);
     if (designatedDir) return designatedDir;
@@ -223,7 +215,6 @@ function createHotSessions({ sendToWindow, getMainWindow }) {
 function registerHotloadIpc({
   ipcHandle,
   projects,
-  pickDirectory,
   sendToWindow,
   getMainWindow,
 }) {
@@ -232,22 +223,6 @@ function registerHotloadIpc({
   const { hotSessions, startHotSession } = createHotSessions({
     sendToWindow,
     getMainWindow,
-  });
-  ipcHandle("hotload:pick", async (_event, crewIdRaw, slugRaw) => {
-    const crewId = validCrewId(crewIdRaw);
-    const slug = validHotSlug(slugRaw);
-    if (!crewId) return { ok: false, error: "Unknown crew for hotload." };
-    if (!slug) return { ok: false, error: "Pick a valid topic slug first." };
-    const picked = await pickDirectory("Choose the build folder to hotload (needs index.html at its top)");
-    if (!picked) return { ok: true, session: null };
-    try {
-      const dir = await resolveHotDir(crewId, slug, picked, true);
-      const entry = await startHotSession(crewId, slug, dir);
-      persistHotDesignated(crewId, slug, dir);
-      return { ok: true, session: publicHotSession(entry) };
-    } catch (err) {
-      return hotFailure(err, "Couldn't hotload that folder.");
-    }
   });
   ipcHandle(
     "hotload:start",
@@ -265,7 +240,6 @@ function registerHotloadIpc({
           crewId,
           slug,
           explicit,
-          false,
           channelIdRaw,
           outputDirRaw,
         );
@@ -273,6 +247,12 @@ function registerHotloadIpc({
         if (explicit) persistHotDesignated(crewId, slug, dir);
         return { ok: true, session: publicHotSession(entry) };
       } catch (err) {
+        if (!dirRaw && ["not-found", "missing-index"].includes(err?.code)) {
+          return {
+            ok: false,
+            error: `No build found yet. Build it first, set the output folder on the Project tab, or put the build in crew-builds/${slug}.`,
+          };
+        }
         return hotFailure(err, "Couldn't start the hotload preview.");
       }
     },
@@ -305,7 +285,6 @@ function registerHotloadIpc({
           crewId,
           slug,
           explicit,
-          false,
           channelIdRaw,
           outputDirRaw,
         );

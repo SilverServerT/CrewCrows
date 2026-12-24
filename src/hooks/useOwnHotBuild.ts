@@ -122,7 +122,7 @@ export function useOwnHotBuild({
   );
 
   const publishOwnHot = useCallback(
-    async (viaPick: boolean) => {
+    async () => {
       if (!desktop || hotloadBusy) return;
       const slug = previewSettingsRef.current.topic;
       if (!LIVE_PREVIEW_TOPIC_RE.test(slug)) {
@@ -136,18 +136,16 @@ export function useOwnHotBuild({
       let published = false;
       try {
         const cid = channelIdRef.current;
-        const result = viaPick
-          ? await desktop.pickHotBuild(crewId, slug)
-          : await desktop.startHotBuild(
-              crewId,
-              slug,
-              undefined,
-              cid ?? "",
-              roomOutputDirFor(cid),
-            );
+        const result = await desktop.startHotBuild(
+          crewId,
+          slug,
+          undefined,
+          cid ?? "",
+          roomOutputDirFor(cid),
+        );
         if (!result.ok || !result.session) {
           setHotloadError(
-            result.ok ? "No build folder selected." : result.error,
+            result.ok ? "Couldn't start the hotload preview." : result.error,
           );
           return;
         }

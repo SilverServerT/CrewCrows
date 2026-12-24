@@ -781,7 +781,6 @@ function registerIpc() {
   registerLandingIpc({ ...shared, confirmLocalCommandOnce });
   const hotload = registerHotloadIpc({
     ...shared,
-    pickDirectory,
     sendToWindow,
     getMainWindow,
   });

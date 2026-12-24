@@ -148,7 +148,7 @@ async function scanDir(dir, limits) {
   if (topNames.includes(".git") || topNames.includes("node_modules")) {
     throw hotError(
       "repo-root",
-      "That looks like a repo or project root — pick the build output folder (built output with index.html at its top).",
+      "That looks like a repo or project root — use the build output folder (built output with index.html at its top).",
     );
   }
   if (!topNames.includes("index.html")) {

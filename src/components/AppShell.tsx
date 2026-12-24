@@ -3787,10 +3787,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                       : null
                   }
                   onHotloadPublish={
-                    desktop ? () => void publishOwnHot(false) : undefined
-                  }
-                  onHotloadPick={
-                    desktop ? () => void publishOwnHot(true) : undefined
+                    desktop ? () => void publishOwnHot() : undefined
                   }
                   onHotloadStop={
                     desktop ? () => void stopOwnHot() : undefined
