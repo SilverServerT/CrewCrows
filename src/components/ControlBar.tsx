@@ -1,5 +1,5 @@
-import { useState } from "react";
 import type { Channel } from "../config";
+import { useSpeakingHold } from "../hooks/useSpeakingHold";
 import { CrowBadge } from "./CrowBadge";
 
 type Props = {
@@ -62,15 +62,7 @@ export function ControlBar({
     selfLevel === null
       ? 0
       : Math.max(0, Math.min(100, Math.round(selfLevel * 100)));
-  const volSpeakingRaw = selfLevel !== null && selfLevel > 0.08;
-  // Hold the speaking indicator ~900ms after the level drops, so
-  // normal pauses don't make the mic controls flash between states
-  // (render-adjust timestamp; loudness ticks keep re-rendering).
-  const [lastAboveAt, setLastAboveAt] = useState(0);
-  const now = Date.now();
-  if (volSpeakingRaw && now - lastAboveAt > 100) setLastAboveAt(now);
-  const volSpeaking =
-    volSpeakingRaw || (lastAboveAt > 0 && now - lastAboveAt < 900);
+  const volSpeaking = useSpeakingHold(selfLevel !== null && selfLevel > 0.08);
 
   return (
     <footer className="controls">

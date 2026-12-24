@@ -8,6 +8,7 @@ import {
   loadSecrets,
   saveSecrets,
   setSecret,
+  UNREADABLE_SECRET_RETRY_MS,
   type SecretCryptoBridge,
 } from "./connectionSecrets";
 import {
@@ -187,6 +188,19 @@ describe("connectionSecrets", () => {
     const storage = fakeStorage();
     setSecret("conn-a", { secret: "sk-a" }, storage, fakeBridge());
     expect(connectionIdsWithSecret(storage, null).size).toBe(0);
+  });
+
+  it("retries an unreadable key after a while, not on every call", () => {
+    const storage = fakeStorage();
+    const bridge = fakeBridge();
+    setSecret("conn-a", { secret: "sk-a" }, storage, bridge);
+    const sizeAt = (now: number, b: SecretCryptoBridge | null) =>
+      connectionIdsWithSecret(storage, b, now).size;
+    expect(sizeAt(0, null)).toBe(0);
+    expect(sizeAt(UNREADABLE_SECRET_RETRY_MS - 1, bridge)).toBe(0);
+    expect(sizeAt(UNREADABLE_SECRET_RETRY_MS, bridge)).toBe(1);
+    // Readable now, so it stays cached.
+    expect(sizeAt(UNREADABLE_SECRET_RETRY_MS * 9, null)).toBe(1);
   });
 
   it("reads legacy plaintext records and migrates them on read", () => {

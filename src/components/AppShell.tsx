@@ -321,6 +321,7 @@ type Props = {
   onUpdateCrew: (crew: Crew) => void;
 };
 
+const FRESHNESS_TICK_MS = 30_000;
 const MIC_DEVICES_KEY = "crew.audioDevices.v1";
 const MIC_SELECTION_KEY = "crew.micDeviceId.v1";
 
@@ -942,6 +943,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         refreshConnections,
       );
   }, [refreshConnections]);
+  // Peer agents and their status expire by age, which only a render notices.
+  // In a quiet room nothing else renders, so do it on a slow clock.
+  const [, setFreshnessTick] = useState(0);
+  useEffect(() => {
+    const interval = window.setInterval(
+      () => setFreshnessTick((n) => n + 1),
+      FRESHNESS_TICK_MS,
+    );
+    return () => window.clearInterval(interval);
+  }, []);
 
   const [agentsRoomOpen, setAgentsRoomOpen] = useState(false);
   const closeAgentsRoom = useCallback(() => setAgentsRoomOpen(false), []);

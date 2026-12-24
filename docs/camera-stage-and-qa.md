@@ -167,7 +167,7 @@ Camera assertions:
 - 772 unit tests / 67 files passed
 - 169 Electron checks passed
 - 28 worker checks passed
-- `npm run lint`: 4 known baseline warnings (no new ones)
+- `npm run lint`: 2 known baseline warnings (no new ones)
 - `npm run build`: green (larger chunk warning only from inlined artwork)
 - UI QA: **45/45** strict scenarios
 - Sync QA: **5/5** default, **7/7** with `--peer-tiles`

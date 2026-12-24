@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import raw from "./AppShell.tsx?raw";
+import controlBar from "./ControlBar.tsx?raw";
+import sidebarMembers from "./SidebarMembers.tsx?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -396,5 +398,16 @@ describe("work repeated on every render", () => {
     const loop = only("for (const conn of localAgentConnections) {");
     expect(loop).toContain("idsWithSecret.has(conn.id)");
     expect(loop).not.toContain("getSecret(");
+  });
+
+  it("does not rely on those renders to end a speaking highlight", () => {
+    for (const file of [controlBar, sidebarMembers]) {
+      expect(file).toContain("useSpeakingHold(");
+      expect(file).not.toContain("Date.now(");
+    }
+  });
+
+  it("re-checks the age of peer agents in a quiet room", () => {
+    expect(only("window.setInterval(() => setFreshnessTick(")).toBe("((n)=>n+1)");
   });
 });

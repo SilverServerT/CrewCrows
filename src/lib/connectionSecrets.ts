@@ -174,9 +174,15 @@ function encodeEntry(
 /**
  * Ids of connections with a readable key, per storage. Dropped on every write
  * below, so callers that only ask "is there a key?" (every AppShell render)
- * do not decrypt again. Holds ids only, never key material.
+ * do not decrypt again. Holds ids only, never key material. With a stored key
+ * that cannot be decrypted (keyring still locked) the result expires, so the
+ * key is noticed once the keyring opens.
  */
-const idsWithSecretCache = new WeakMap<CrewStorage, ReadonlySet<string>>();
+const idsWithSecretCache = new WeakMap<
+  CrewStorage,
+  { ids: ReadonlySet<string>; expiresAt: number }
+>();
+export const UNREADABLE_SECRET_RETRY_MS = 60_000;
 
 function readRawMap(storage: CrewStorage): Record<string, unknown> {
   try {
@@ -290,16 +296,30 @@ export function hasSecret(
   return Boolean(getSecret(id, storage, bridge)?.secret);
 }
 
+function hasUnreadableSecret(
+  storage: CrewStorage,
+  ids: ReadonlySet<string>,
+): boolean {
+  return Object.entries(readRawMap(storage)).some(
+    ([id, value]) =>
+      Boolean(id) && !ids.has(id) && parseStoredValue(value)?.kind === "sealed",
+  );
+}
+
 /** Which connections have a readable key; decrypts once per change. */
 export function connectionIdsWithSecret(
   storage: CrewStorage | null = defaultStorage(),
   bridge: SecretCryptoBridge | null = defaultBridge(),
+  now: number = Date.now(),
 ): ReadonlySet<string> {
   if (!storage) return new Set();
   const cached = idsWithSecretCache.get(storage);
-  if (cached) return cached;
+  if (cached && now < cached.expiresAt) return cached.ids;
   const ids = new Set(Object.keys(loadSecrets(storage, bridge)));
-  idsWithSecretCache.set(storage, ids);
+  const expiresAt = hasUnreadableSecret(storage, ids)
+    ? now + UNREADABLE_SECRET_RETRY_MS
+    : Infinity;
+  idsWithSecretCache.set(storage, { ids, expiresAt });
   return ids;
 }
 
