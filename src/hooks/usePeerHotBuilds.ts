@@ -22,6 +22,12 @@ import {
   type CrewHotViewing,
   type HotFollowPrefs,
 } from "../lib/hotload";
+import {
+  applyLocalChange,
+  dropSession,
+  ensureHotSession,
+  showOpened,
+} from "../lib/hotSessions";
 import type { HotLocal } from "../lib/hotTabs";
 import type { Session } from "../lib/invite";
 
@@ -38,6 +44,7 @@ export function usePeerHotBuilds({
   appendChat,
   hotSessionsRef,
   setHotSessions,
+  ownHotSlugRef,
   activeHotTabRef,
   roomOutputDirFor,
 }: {
@@ -49,6 +56,7 @@ export function usePeerHotBuilds({
   // From useHotSessions.
   hotSessionsRef: RefObject<HotSessions>;
   setHotSessions: Dispatch<SetStateAction<HotSessions>>;
+  ownHotSlugRef: RefObject<string | null>;
   activeHotTabRef: RefObject<string>;
   roomOutputDirFor: (channelId: string | null | undefined) => string;
 }) {
@@ -158,57 +166,49 @@ export function usePeerHotBuilds({
         const following = hotFollowRef.current.follow[key] === true;
         if (buildIdMatches(localId, build.buildId)) {
           const sess = hotSessionsRef.current[build.topic];
-          if (sess) {
-            if (following || activeHotTabRef.current === tabId) {
-              setHotSessions((prev) =>
-                prev[build.topic]
-                  ? {
-                      ...prev,
-                      [build.topic]: {
-                        ...prev[build.topic],
-                        buildId: build.buildId,
-                        displayedBuildId: build.buildId,
-                      },
-                    }
-                  : prev,
-              );
-              setHotPills((prev) => {
-                const next = { ...prev };
-                delete next[tabId];
-                return next;
-              });
-            } else {
+          const take =
+            following ||
+            (activeHotTabRef.current === tabId &&
+              sess?.openedFor?.[key] !== undefined);
+          if (!take) {
+            if (sess) {
               setHotPills((prev) => ({
                 ...prev,
                 [tabId]: "update available",
               }));
             }
-          } else if (following && desktop) {
+          } else if (desktop) {
             try {
               const cid = channelIdRef.current;
-              const result = await desktop.startHotBuild(
-                crewRef.current.id,
-                build.topic,
-                undefined,
-                cid ?? "",
-                roomOutputDirFor(cid),
-              );
-              if (
-                result.ok &&
-                result.session &&
-                buildIdMatches(result.session.buildId, build.buildId)
-              ) {
-                const s = result.session;
-                setHotSessions((prev) => ({
-                  ...prev,
-                  [build.topic]: {
-                    url: s.url,
-                    port: s.port,
-                    buildId: s.buildId,
-                    displayedBuildId: s.buildId,
-                    slug: build.topic,
-                  },
-                }));
+              const outcome = await ensureHotSession({
+                slug: build.topic,
+                buildId: build.buildId,
+                sessionsRef: hotSessionsRef,
+                ownSlugRef: ownHotSlugRef,
+                start: () =>
+                  desktop.startHotBuild(
+                    crewRef.current.id,
+                    build.topic,
+                    undefined,
+                    cid ?? "",
+                    roomOutputDirFor(cid),
+                  ),
+                stop: () =>
+                  desktop.stopHotBuild(crewRef.current.id, build.topic),
+              });
+              if (outcome.kind === "failed") {
+                setHotSessions((prev) => dropSession(prev, build.topic));
+              }
+              if (outcome.kind === "ready") {
+                setHotSessions((prev) =>
+                  showOpened(
+                    prev,
+                    build.topic,
+                    key,
+                    build.buildId,
+                    outcome.started,
+                  ),
+                );
                 setHotPills((prev) => {
                   const next = { ...prev };
                   delete next[tabId];
@@ -235,6 +235,7 @@ export function usePeerHotBuilds({
       refreshHotLocal,
       roomOutputDirFor,
       hotSessionsRef,
+      ownHotSlugRef,
       activeHotTabRef,
       setHotSessions,
       channelIdRef,
@@ -277,13 +278,11 @@ export function usePeerHotBuilds({
     const builders = Object.values(hotBuildsRef.current).filter(
       (b) => b.topic === slug && b.action === "publish",
     );
-    let shouldDisplay = false;
     for (const b of builders) {
       const key = hotBuildKey(b.from, b.topic);
       const tabId = foreignHotTabId(b.from, b.topic);
       const following = hotFollowRef.current.follow[key] === true;
       if (following || activeHotTabRef.current === tabId) {
-        shouldDisplay = true;
         if (buildIdMatches(changed.buildId, b.buildId)) {
           setHotPills((prev) => {
             const next = { ...prev };
@@ -303,20 +302,18 @@ export function usePeerHotBuilds({
         }));
       }
     }
-    setHotSessions((prev) => {
-      const cur = prev[slug];
-      if (!cur) return prev;
+    const viewers = builders.map((b) => {
+      const key = hotBuildKey(b.from, b.topic);
       return {
-        ...prev,
-        [slug]: {
-          ...cur,
-          buildId: changed.buildId,
-          displayedBuildId: shouldDisplay
-            ? changed.buildId
-            : cur.displayedBuildId,
-        },
+        key,
+        buildId: b.buildId,
+        following: hotFollowRef.current.follow[key] === true,
+        active: activeHotTabRef.current === foreignHotTabId(b.from, b.topic),
       };
     });
+    setHotSessions((prev) =>
+      applyLocalChange(prev, slug, changed.buildId, viewers),
+    );
   }, [activeHotTabRef, setHotSessions]);
 
   return {

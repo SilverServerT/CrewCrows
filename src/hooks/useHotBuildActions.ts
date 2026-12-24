@@ -18,8 +18,17 @@ import {
   type HotBuildCard,
   type HotFollowPrefs,
 } from "../lib/hotload";
+import {
+  dropSession,
+  ensureHotSession,
+  reloadOpened,
+  showOpened,
+} from "../lib/hotSessions";
 import type { Session } from "../lib/invite";
 import type { VdoBridge } from "../lib/vdo";
+
+const OWN_TOPIC_NOTICE =
+  "You're publishing your own build under this topic. Stop publishing to open theirs.";
 
 /**
  * What a member clicks on live builds: open, update, follow and reload. Only
@@ -34,6 +43,7 @@ export function useHotBuildActions({
   setMediaNotice,
   hotSessionsRef,
   setHotSessions,
+  ownHotSlugRef,
   setActiveHotTab,
   setHotloadError,
   roomOutputDirFor,
@@ -52,6 +62,7 @@ export function useHotBuildActions({
   // From useHotSessions.
   hotSessionsRef: RefObject<HotSessions>;
   setHotSessions: Dispatch<SetStateAction<HotSessions>>;
+  ownHotSlugRef: RefObject<string | null>;
   setActiveHotTab: Dispatch<SetStateAction<string>>;
   setHotloadError: Dispatch<SetStateAction<string | null>>;
   roomOutputDirFor: (channelId: string | null | undefined) => string;
@@ -101,50 +112,39 @@ export function useHotBuildActions({
         return false;
       }
       try {
-        const existing = hotSessionsRef.current[hb.topic];
-        if (existing && buildIdMatches(existing.buildId, hb.buildId)) {
-          setHotSessions((prev) => ({
-            ...prev,
-            [hb.topic]: { ...existing, displayedBuildId: hb.buildId },
-          }));
-        } else {
-          const cid = channelIdRef.current;
-          const result = await desktop.startHotBuild(
-            crewRef.current.id,
-            hb.topic,
-            undefined,
-            cid ?? "",
-            roomOutputDirFor(cid),
-          );
-          if (
-            !result.ok ||
-            !result.session ||
-            !buildIdMatches(result.session.buildId, hb.buildId)
-          ) {
-            try {
-              await desktop.stopHotBuild(crewRef.current.id, hb.topic);
-            } catch {
-              // Nothing was opened either way.
-            }
-            setHotPills((prev) => ({ ...prev, [tabId]: "sync needed" }));
-            setMediaNotice(
-              "Sync needed — your local copy doesn't match this build yet. Sync your clone (git sync), then Open again.",
-            );
-            setActiveHotTab(tabId);
-            return false;
-          }
-          const s = result.session;
-          setHotSessions((prev) => ({
-            ...prev,
-            [hb.topic]: {
-              url: s.url,
-              port: s.port,
-              buildId: s.buildId,
-              displayedBuildId: s.buildId,
-              slug: hb.topic,
-            },
-          }));
+        const cid = channelIdRef.current;
+        const outcome = await ensureHotSession({
+          slug: hb.topic,
+          buildId: hb.buildId,
+          sessionsRef: hotSessionsRef,
+          ownSlugRef: ownHotSlugRef,
+          start: () =>
+            desktop.startHotBuild(
+              crewRef.current.id,
+              hb.topic,
+              undefined,
+              cid ?? "",
+              roomOutputDirFor(cid),
+            ),
+          stop: () => desktop.stopHotBuild(crewRef.current.id, hb.topic),
+        });
+        if (outcome.kind === "own") {
+          setMediaNotice(OWN_TOPIC_NOTICE);
+          setActiveHotTab(tabId);
+          return false;
         }
+        if (outcome.kind === "failed") {
+          setHotSessions((prev) => dropSession(prev, hb.topic));
+          setHotPills((prev) => ({ ...prev, [tabId]: "sync needed" }));
+          setMediaNotice(
+            "Sync needed — your local copy doesn't match this build yet. Sync your clone (git sync), then Open again.",
+          );
+          setActiveHotTab(tabId);
+          return false;
+        }
+        setHotSessions((prev) =>
+          showOpened(prev, hb.topic, key, hb.buildId, outcome.started),
+        );
         // The Open click is the follow consent (design §2.3).
         setHotFollow(key, true);
         setHotPills((prev) => {
@@ -168,6 +168,7 @@ export function useHotBuildActions({
       setHotFollow,
       sendHotViewing,
       hotSessionsRef,
+      ownHotSlugRef,
       setHotSessions,
       setHotloadError,
       setActiveHotTab,
@@ -193,50 +194,37 @@ export function useHotBuildActions({
         );
         return;
       }
-      const sess = hotSessionsRef.current[entry.topic];
-      if (sess) {
-        setHotSessions((prev) =>
-          prev[entry.topic]
-            ? {
-                ...prev,
-                [entry.topic]: {
-                  ...prev[entry.topic],
-                  buildId: entry.buildId,
-                  displayedBuildId: entry.buildId,
-                },
-              }
-            : prev,
-        );
-      } else {
-        try {
-          const cid = channelIdRef.current;
-          const result = await desktop.startHotBuild(
-            crewRef.current.id,
-            entry.topic,
-            undefined,
-            cid ?? "",
-            roomOutputDirFor(cid),
-          );
-          if (
-            result.ok &&
-            result.session &&
-            buildIdMatches(result.session.buildId, entry.buildId)
-          ) {
-            const s = result.session;
-            setHotSessions((prev) => ({
-              ...prev,
-              [entry.topic]: {
-                url: s.url,
-                port: s.port,
-                buildId: s.buildId,
-                displayedBuildId: s.buildId,
-                slug: entry.topic,
-              },
-            }));
-          }
-        } catch {
-          // Pill stays below.
+      try {
+        const cid = channelIdRef.current;
+        const outcome = await ensureHotSession({
+          slug: entry.topic,
+          buildId: entry.buildId,
+          sessionsRef: hotSessionsRef,
+          ownSlugRef: ownHotSlugRef,
+          start: () =>
+            desktop.startHotBuild(
+              crewRef.current.id,
+              entry.topic,
+              undefined,
+              cid ?? "",
+              roomOutputDirFor(cid),
+            ),
+          stop: () => desktop.stopHotBuild(crewRef.current.id, entry.topic),
+        });
+        if (outcome.kind === "own") {
+          setMediaNotice(OWN_TOPIC_NOTICE);
+          return;
         }
+        if (outcome.kind === "failed") {
+          setHotSessions((prev) => dropSession(prev, entry.topic));
+          return;
+        }
+        setHotSessions((prev) =>
+          showOpened(prev, entry.topic, key, entry.buildId, outcome.started),
+        );
+      } catch {
+        // The pill stays.
+        return;
       }
       // The update click is consent to follow this builder again.
       setHotFollow(key, true);
@@ -255,6 +243,7 @@ export function useHotBuildActions({
       setHotFollow,
       sendHotViewing,
       hotSessionsRef,
+      ownHotSlugRef,
       setHotSessions,
       setActiveHotTab,
       channelIdRef,
@@ -282,27 +271,16 @@ export function useHotBuildActions({
       ...prev,
       [tabId]: (prev[tabId] ?? 0) + 1,
     }));
-    // Manual reload shows the latest local snapshot of that slug.
-    const slug =
-      tabId.startsWith("own:")
-        ? tabId.slice(4)
-        : Object.values(hotBuildsRef.current).find(
-            (b) => foreignHotTabId(b.from, b.topic) === tabId,
-          )?.topic;
-    if (slug) {
-      const sess = hotSessionsRef.current[slug];
-      if (sess) {
-        setHotSessions((prev) =>
-          prev[slug]
-            ? {
-                ...prev,
-                [slug]: { ...prev[slug], displayedBuildId: prev[slug].buildId },
-              }
-            : prev,
-        );
-      }
-    }
-  }, [hotBuildsRef, hotSessionsRef, setHotSessions]);
+    // Reloading a peer's tab shows the latest local snapshot, if it is theirs.
+    const entry = Object.values(hotBuildsRef.current).find(
+      (b) => foreignHotTabId(b.from, b.topic) === tabId,
+    );
+    if (!entry) return;
+    const key = hotBuildKey(entry.from, entry.topic);
+    setHotSessions((prev) =>
+      reloadOpened(prev, entry.topic, key, entry.buildId),
+    );
+  }, [hotBuildsRef, setHotSessions]);
 
   return {
     hotReloadNonces,

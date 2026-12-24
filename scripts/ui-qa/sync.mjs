@@ -973,12 +973,12 @@ async function ensureProjectDetailsOpen(cdp) {
 /* ------------------------------------------------------------------ */
 
 /** A tiny static build in the isolated HOME, where "Hotload this build" looks. */
-function writeHotBuild(home, slug) {
+function writeHotBuild(home, slug, title = slug) {
   const dir = path.join(home, "crew-builds", slug);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
     path.join(dir, "index.html"),
-    `<!doctype html><title>${slug}</title><h1>${slug}</h1>\n`,
+    `<!doctype html><title>${slug}</title><h1>${title}</h1>\n`,
   );
 }
 
@@ -2228,6 +2228,30 @@ const SCENARIOS = [
           theirs(view).length === 1 &&
           theirs(view)[0].label === "Alex's build · stopped" &&
           theirs(view)[0].pill === "",
+      );
+
+      // Same topic, different build: B's own preview must stay in B's tab.
+      writeHotBuild(ctx.homeB, slug, "Bella's own build");
+      await clickByText(ctx.cdpB, ".codepanel__hotrow button", "Hotload this build");
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "Peer B publishes its own build under the same topic",
+        (view) => view.frame.startsWith("http://127.0.0.1:"),
+      );
+      await clickByText(ctx.cdpB, ".codepanel__tab", "Alex's build");
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "Peer A's tab on Peer B shows no preview of Peer B's build",
+        (view) => theirs(view).length === 1 && view.frame === "",
+      );
+      await clickByText(ctx.cdpB, ".codepanel__tab", `Mine · ${slug}`);
+      await checkHotView(
+        ctx,
+        ctx.cdpB,
+        "Peer B's own tab keeps working",
+        (view) => view.frame.startsWith("http://127.0.0.1:"),
       );
     },
   },

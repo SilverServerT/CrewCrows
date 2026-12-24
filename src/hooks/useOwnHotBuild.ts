@@ -42,6 +42,7 @@ export function useOwnHotBuild({
   appendChat,
   hotSessionsRef,
   setHotSessions,
+  ownHotSlugRef,
   setActiveHotTab,
   setHotloadError,
   roomOutputDirFor,
@@ -63,6 +64,7 @@ export function useOwnHotBuild({
   // From useHotSessions.
   hotSessionsRef: RefObject<HotSessions>;
   setHotSessions: Dispatch<SetStateAction<HotSessions>>;
+  ownHotSlugRef: RefObject<string | null>;
   setActiveHotTab: Dispatch<SetStateAction<string>>;
   setHotloadError: Dispatch<SetStateAction<string | null>>;
   roomOutputDirFor: (channelId: string | null | undefined) => string;
@@ -129,6 +131,9 @@ export function useOwnHotBuild({
       }
       setHotloadBusy(true);
       setHotloadError(null);
+      const previousSlug = ownHotSlugRef.current;
+      ownHotSlugRef.current = slug;
+      let published = false;
       try {
         const cid = channelIdRef.current;
         const result = viaPick
@@ -147,6 +152,7 @@ export function useOwnHotBuild({
           return;
         }
         const s = result.session;
+        published = true;
         setOwnHot({
           slug,
           url: s.url,
@@ -190,6 +196,7 @@ export function useOwnHotBuild({
       } catch {
         setHotloadError("Couldn't start the hotload preview.");
       } finally {
+        if (!published) ownHotSlugRef.current = previousSlug;
         setHotloadBusy(false);
       }
     },
@@ -203,6 +210,7 @@ export function useOwnHotBuild({
       channelIdRef,
       previewSettingsRef,
       sessionRef,
+      ownHotSlugRef,
       setActiveHotTab,
       setHotloadError,
       setHotSessions,
@@ -266,13 +274,21 @@ export function useOwnHotBuild({
           return;
         }
       }
-      const result = await desktop.publishProjectBuild(
-        crewRef.current.id,
-        channelId,
-        slug,
-        project.outputDir,
-      );
+      const previousSlug = ownHotSlugRef.current;
+      ownHotSlugRef.current = slug;
+      const result = await desktop
+        .publishProjectBuild(
+          crewRef.current.id,
+          channelId,
+          slug,
+          project.outputDir,
+        )
+        .catch((error: unknown) => {
+          ownHotSlugRef.current = previousSlug;
+          throw error;
+        });
       if (!result.ok || !result.session) {
+        ownHotSlugRef.current = previousSlug;
         setBuildPublishError(
           result.ok ? "No build output was published." : result.error,
         );
@@ -331,6 +347,7 @@ export function useOwnHotBuild({
     customChannelsRef,
     previewSettingsRef,
     sessionRef,
+    ownHotSlugRef,
     setActiveHotTab,
     setHotSessions,
   ]);
@@ -351,6 +368,7 @@ export function useOwnHotBuild({
     } catch {
       // Local cleanup below still runs.
     }
+    ownHotSlugRef.current = null;
     setOwnHot(null);
     setHotSessions((prev) => {
       const next = { ...prev };
@@ -363,6 +381,7 @@ export function useOwnHotBuild({
     sendHotBuild,
     crewRef,
     sessionRef,
+    ownHotSlugRef,
     setActiveHotTab,
     setHotSessions,
   ]);
@@ -483,6 +502,7 @@ export function useOwnHotBuild({
         void desktop.stopHotBuild(crewRef.current.id, slug).catch(() => {});
       }
     }
+    ownHotSlugRef.current = null;
     setOwnHot(null);
     setHotSessions({});
     clearPeerHotBuilds();
@@ -494,6 +514,7 @@ export function useOwnHotBuild({
     crewRef,
     hotSessionsRef,
     ownHotRef,
+    ownHotSlugRef,
     setActiveHotTab,
     setHotSessions,
   ]);

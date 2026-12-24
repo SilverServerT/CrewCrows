@@ -18,6 +18,8 @@ export type HotSessions = Record<
     buildId: string;
     displayedBuildId: string;
     slug: string;
+    /** Peer build key to the build id its tab was opened with. */
+    openedFor?: Record<string, string>;
   }
 >;
 
@@ -34,6 +36,8 @@ export function useHotSessions({
   useEffect(() => {
     hotSessionsRef.current = hotSessions;
   }, [hotSessions]);
+  // The topic we publish. Set before the start, so peers cannot replace it.
+  const ownHotSlugRef = useRef<string | null>(null);
   const [activeHotTab, setActiveHotTab] = useState(DEV_HOT_TAB_ID);
   const activeHotTabRef = useRef(activeHotTab);
   useEffect(() => {
@@ -57,6 +61,7 @@ export function useHotSessions({
     hotSessions,
     setHotSessions,
     hotSessionsRef,
+    ownHotSlugRef,
     activeHotTab,
     setActiveHotTab,
     activeHotTabRef,

@@ -9,6 +9,7 @@ import {
   type CrewHotBuild,
   type HotFollowPrefs,
 } from "./hotload";
+import { sessionShownFor } from "./hotSessions";
 
 /** What this device's own hash of a build directory said. */
 export type HotLocal = Record<
@@ -89,13 +90,17 @@ export function buildHotTabs({
       const key = hotBuildKey(build.from, build.topic);
       const tabId = foreignHotTabId(build.from, build.topic);
       const local = hotLocal[key];
-      const sess = hotSessions[build.topic];
+      const shared = hotSessions[build.topic];
+      const sess =
+        shared && sessionShownFor(shared, key, build, hotBuilds)
+          ? shared
+          : undefined;
       const state =
         build.action !== "publish"
           ? "gone"
           : deriveHotBuildState({
               announcedBuildId: build.buildId,
-              localBuildId: local?.buildId ?? sess?.buildId ?? null,
+              localBuildId: local?.buildId ?? sess?.displayedBuildId ?? null,
               hasLocal: (local?.hasLocal ?? false) || Boolean(sess),
             });
       // The frame may lag the local dir (paused/unfollowed): that
@@ -112,7 +117,7 @@ export function buildHotTabs({
         url: sess?.url ?? null,
         displayBuildId: sess?.displayedBuildId ?? null,
         announcedBuildId: build.buildId,
-        localBuildId: local?.buildId ?? sess?.buildId ?? null,
+        localBuildId: local?.buildId ?? sess?.displayedBuildId ?? null,
         stateLabel:
           state === "gone"
             ? "stopped"
