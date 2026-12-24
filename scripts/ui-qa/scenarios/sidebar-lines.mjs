@@ -91,11 +91,12 @@ export default [
               loaded: image.naturalWidth,
               fills: Math.abs(box.left - side.left) <= 1 && box.top === side.top && side.right - box.right <= 2,
               overflow: header.scrollWidth - header.clientWidth,
+              height: Math.round(box.height),
             };
           })()`);
           checks.push(
             assert(
-              m.scene === scene && m.src.startsWith(scene) && m.loaded === 840 && m.fills && m.overflow <= 0,
+              m.scene === scene && m.src.startsWith(scene) && m.loaded === 840 && m.fills && m.overflow <= 0 && m.height <= 133,
               `${time.slice(11, 16)} shows ${scene} across the top of the sidebar`,
               m,
             ),

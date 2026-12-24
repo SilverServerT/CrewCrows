@@ -32,8 +32,6 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.35rem;
-  min-height: 140px;
   /* Fill the sidebar's padding; the text keeps its place. */
   margin: calc(-1 * var(--side-pad-y)) calc(-1 * var(--side-pad-x)) 0;
   padding: 1.25rem calc(var(--side-pad-x) + 0.5rem) 0.75rem;
@@ -52,7 +50,7 @@
 .sidebar__header .sidebar__header-row::before {
   content: "";
   float: right;
-  width: 84px;
+  width: 78px;
   height: 24px;
 }
 
@@ -80,7 +78,9 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: right 60%;
+  /* The pictures are cropped around the crows (840x340), so the header is
+     only as high as its text needs. */
+  object-position: right center;
 }
 
 .sidebar__header::after {
