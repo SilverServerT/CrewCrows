@@ -1,0 +1,350 @@
+import {
+  useCallback,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
+import type { Channel } from "../config";
+import type { useAgentJobDesk } from "./useAgentJobDesk";
+import { AgentExecError } from "../lib/agentExec";
+import {
+  agentChatPeers,
+  isLocalLineage,
+  type AgentJobLineage,
+} from "../lib/agentJobAuth";
+import {
+  agentDisplayName,
+  agentHandleFor,
+  buildCrewAgentResult,
+  nextJobAfterResult,
+  type AgentShareSettings,
+  type CrewAgentJob,
+} from "../lib/agentJobs";
+import { buildAgentRepoCallbacks } from "../lib/agentRepoCallbacks";
+import { agentResultKey, placeOwnAgentResult } from "../lib/agentResults";
+import {
+  connectionAllowsEmptyModel,
+  runAgentJobForConnection,
+} from "../lib/agentRunner";
+import {
+  allowsAgentWriteTools,
+  getBuildRoomAccess,
+  type BuildRoomAccessMap,
+} from "../lib/buildRoomAccess";
+import { loadChatHistory, type ChatEntry } from "../lib/chatHistory";
+import { loadConnections, mcpConnectionsForJob } from "../lib/connections";
+import { getSecret } from "../lib/connectionSecrets";
+import type { Crew } from "../lib/crews";
+import { buildCrewRepoToolset } from "../lib/crewTools";
+import type { CrewDesktop } from "../lib/desktop";
+import type { Session } from "../lib/invite";
+import {
+  approvedKnowledge,
+  KNOWLEDGE_FILES,
+  knowledgeForJob,
+  readKnowledge,
+} from "../lib/knowledgeApproval";
+import { localGpuBackend, prepareLocalGpuFor } from "../lib/localGpu";
+import { buildPushedImagesPrompt } from "../lib/pushedImages";
+import { buildSharedAgentDetail } from "../lib/sharedAgents";
+import { buildSharedKnowledgePrompt } from "../lib/sharedKnowledge";
+import { buildSkillCatalogPrompt } from "../lib/skillPrompt";
+import type { VdoBridge } from "../lib/vdo";
+
+type Desk = ReturnType<typeof useAgentJobDesk>;
+
+/**
+ * Run one accepted agent job with this device's keys, files and tools, send
+ * the answer and continue its chain. The job's lineage decides what it gets.
+ */
+export function useAgentExecutor({
+  desktop,
+  bridgeRef,
+  channelIdRef,
+  crewRef,
+  customChannelsRef,
+  sessionRef,
+  buildRoomAccessRef,
+  agentShareRef,
+  appendChat,
+  setMediaNotice,
+  sharedAgentsRef,
+  routeAgentChatRef,
+  agentJobDedupeRef,
+  agentResultDedupeRef,
+  agentJobLedgerRef,
+  sendAgentStatus,
+  appendAgentResult,
+  resolveJobConnection,
+  admitJob,
+  jobStarted,
+  takeFollowUp,
+}: {
+  desktop: CrewDesktop | null;
+  bridgeRef: RefObject<VdoBridge | null>;
+  channelIdRef: RefObject<string | null>;
+  crewRef: RefObject<Crew>;
+  customChannelsRef: RefObject<Channel[]>;
+  sessionRef: RefObject<Session>;
+  buildRoomAccessRef: RefObject<BuildRoomAccessMap>;
+  agentShareRef: RefObject<AgentShareSettings>;
+  appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
+  setMediaNotice: Dispatch<SetStateAction<string | null>>;
+  // From useAgentJobDesk.
+  sharedAgentsRef: Desk["sharedAgentsRef"];
+  routeAgentChatRef: Desk["routeAgentChatRef"];
+  agentJobDedupeRef: Desk["agentJobDedupeRef"];
+  agentResultDedupeRef: Desk["agentResultDedupeRef"];
+  agentJobLedgerRef: Desk["agentJobLedgerRef"];
+  sendAgentStatus: Desk["sendAgentStatus"];
+  appendAgentResult: Desk["appendAgentResult"];
+  resolveJobConnection: Desk["resolveJobConnection"];
+  admitJob: Desk["admitJob"];
+  jobStarted: Desk["jobStarted"];
+  takeFollowUp: Desk["takeFollowUp"];
+}) {
+  const executeAgentJob = useCallback(
+    async function executeAgentJobSelf(
+      job: CrewAgentJob,
+      lineage: AgentJobLineage,
+      // Name the job was accepted under: a rename while it waits or runs must
+      // not change who answers it, or the asker drops the answer.
+      selfName: string,
+    ) {
+      const allConns = loadConnections();
+      // Provenance comes ONLY from the call site (local send path/chain) —
+      // never from job.from/job.origin, which remote peers control.
+      const local = isLocalLineage(lineage);
+      const conn = resolveJobConnection(job, lineage, selfName);
+      if (!conn) return;
+      const sharedDetail = buildSharedAgentDetail({
+        name: agentDisplayName(conn),
+        handle: agentHandleFor(conn),
+        model: conn.model,
+        agentId: conn.id,
+      });
+
+      sendAgentStatus("thinking", sharedDetail);
+      let text = "";
+      let errorText: string | undefined;
+      if (!conn.model && !connectionAllowsEmptyModel(conn)) {
+        errorText =
+          "No model configured for this shared agent (set Model on its connection).";
+      } else {
+        try {
+          // Enabled MCP connections on this device become tools the
+          // model may call (OpenAI-compatible / Anthropic adapters).
+          // MCP tools/secrets follow job provenance: remote shared-agent
+          // jobs (and their chain follow-ups, which inherit local=false)
+          // get none unless the owner explicitly allowed that connection.
+          const mcpConnections = mcpConnectionsForJob(
+            loadConnections(),
+            local,
+          ).map((c) => ({ connection: c, secret: getSecret(c.id) }));
+          // Build-room repo tools (opt-in per room on THIS device): the
+          // agent job carries its origin channel; only code rooms with
+          // owner-granted access expose the bound clone's tools.
+          let builtinTools: ReturnType<typeof buildCrewRepoToolset> | undefined;
+          let systemContext: string | undefined;
+          const jobChannelId = job.channelId ?? channelIdRef.current ?? "";
+          if (desktop && jobChannelId) {
+            const crewIdNow = crewRef.current.id;
+            const room = [
+              ...crewRef.current.channels,
+              ...customChannelsRef.current,
+            ].find((c) => c.id === jobChannelId);
+            const access = getBuildRoomAccess(
+              buildRoomAccessRef.current,
+              crewIdNow,
+              jobChannelId,
+            );
+            if (room?.mode === "code" && access.read) {
+              const project = room.project;
+              // The owner's own jobs follow only notes the owner approved.
+              const notesRoom = { crewId: crewIdNow, channelId: jobChannelId };
+              const [notes, agentsNotes] = await Promise.all(
+                KNOWLEDGE_FILES.map(async (path) =>
+                  knowledgeForJob({
+                    local,
+                    current: (await readKnowledge(desktop, notesRoom, path))
+                      .text,
+                    approved: approvedKnowledge(notesRoom, path),
+                  }),
+                ),
+              );
+              if (notes.unapproved || agentsNotes.unapproved) {
+                setMediaNotice(
+                  "Your agent ran without the project notes: approve them in the Agents tab first.",
+                );
+              }
+              systemContext = buildSharedKnowledgePrompt({
+                primary: notes.text,
+                agents: agentsNotes.text,
+              });
+              let skillLibraryOn = false;
+              try {
+                const library = await desktop.getSkillLibrary();
+                if (library.enabled) {
+                  skillLibraryOn = true;
+                  const catalog = buildSkillCatalogPrompt(library.skills);
+                  if (catalog) {
+                    systemContext = systemContext
+                      ? `${systemContext}\n\n${catalog}`
+                      : catalog;
+                  }
+                }
+              } catch {
+                // Skill library is optional; ignore status errors.
+              }
+              const agentNameNow = agentDisplayName(conn);
+              const agentHandleNow = agentHandleFor(conn);
+              const agentModelNow = conn.model?.trim() || undefined;
+              const chatPeers = agentChatPeers(conn, sharedAgentsRef.current, {
+                local,
+                selfName: sessionRef.current.displayName,
+                crewId: crewIdNow,
+                agentShare: agentShareRef.current,
+                connections: loadConnections(),
+              });
+              const canWriteTools = allowsAgentWriteTools(access, local);
+              builtinTools = buildCrewRepoToolset({
+                allowWrite: canWriteTools,
+                chatPeers,
+                callbacks: buildAgentRepoCallbacks({
+                  desktop,
+                  crewIdNow,
+                  jobChannelId,
+                  job,
+                  lineage,
+                  local,
+                  notesRoom,
+                  project,
+                  agentNameNow,
+                  agentHandleNow,
+                  agentModelNow,
+                  skillLibraryOn,
+                  canWriteTools,
+                  appendChat,
+                  bridgeRef,
+                  channelIdRef,
+                  sessionRef,
+                  routeAgentChatRef,
+                }),
+              });
+            }
+            if (room?.mode === "code") {
+              const pushedContext = buildPushedImagesPrompt(
+                loadChatHistory(`${crewIdNow}:${jobChannelId}`),
+                room.project?.repoUrl,
+              );
+              if (pushedContext) {
+                systemContext = systemContext
+                  ? `${systemContext}\n\n${pushedContext}`
+                  : pushedContext;
+              }
+            }
+          }
+          if (localGpuBackend(conn) === "ollama") {
+            // Share one GPU: evict locally loaded ComfyUI models first.
+            await prepareLocalGpuFor(conn, allConns);
+          }
+          text = await runAgentJobForConnection(
+            {
+              connection: conn,
+              secret: getSecret(conn.id),
+              prompt: job.prompt,
+              agentName: agentDisplayName(conn),
+              crewName: crewRef.current.name,
+              ...(systemContext ? { systemContext } : {}),
+              provenance: lineage.provenance,
+            },
+            { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
+          );
+        } catch (err) {
+          errorText =
+            err instanceof AgentExecError
+              ? err.message
+              : "The agent failed to run on this device.";
+        }
+      }
+      sendAgentStatus(errorText ? "error" : "done", sharedDetail);
+      const result = buildCrewAgentResult({
+        jobId: job.jobId,
+        from: agentDisplayName(conn),
+        owner: selfName,
+        handle: agentHandleFor(conn),
+        model: conn.model?.trim() || undefined,
+        channelId: job.channelId,
+        public: conn.publicSpeech === true,
+        text: errorText ? undefined : text,
+        error: errorText,
+        hops: job.hops,
+      });
+      if (!result) return;
+      agentResultDedupeRef.current.add(agentResultKey(result));
+      try {
+        bridgeRef.current?.send({
+          sendData: { crewAgentResult: result },
+        });
+      } catch {
+        // Broadcast is best-effort; local row still renders.
+      }
+      const placement = placeOwnAgentResult(
+        result,
+        agentJobLedgerRef.current.get(job.jobId),
+        channelIdRef.current,
+      );
+      if (placement) appendAgentResult(result, placement);
+      if (!errorText) {
+        const next = nextJobAfterResult(job, text);
+        if (next && takeFollowUp(lineage)) {
+          // Chain steps keep the lineage of the job that started them.
+          const nextConn = resolveJobConnection(next, lineage, selfName);
+          if (nextConn && !admitJob(lineage)) return;
+          agentJobLedgerRef.current.rememberOwn(next, lineage.provenance);
+          if (nextConn) {
+            agentJobLedgerRef.current.markRunHere(next.jobId, selfName);
+            agentJobDedupeRef.current.add(next.jobId);
+          }
+          try {
+            bridgeRef.current?.send({ sendData: { crewAgentJob: next } });
+          } catch {
+            // Chain follow-up is best-effort.
+          }
+          if (nextConn) {
+            // Local/eligible shared chain: execute inline instead of relying
+            // on VDO loopback delivery of our own job envelope back to this
+            // client (rig-verified lossy). Dedupe first so loopback is ignored.
+            jobStarted(lineage);
+            await executeAgentJobSelf(next, lineage, selfName);
+          }
+        }
+      }
+    },
+    [
+      admitJob,
+      appendAgentResult,
+      appendChat,
+      desktop,
+      jobStarted,
+      resolveJobConnection,
+      sendAgentStatus,
+      takeFollowUp,
+      agentJobDedupeRef,
+      agentJobLedgerRef,
+      agentResultDedupeRef,
+      agentShareRef,
+      routeAgentChatRef,
+      sharedAgentsRef,
+      bridgeRef,
+      buildRoomAccessRef,
+      channelIdRef,
+      crewRef,
+      customChannelsRef,
+      sessionRef,
+      setMediaNotice,
+    ],
+  );
+
+  return { executeAgentJob };
+}

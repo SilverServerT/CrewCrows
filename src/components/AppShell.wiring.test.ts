@@ -9,6 +9,8 @@ import ownHotBuild from "../hooks/useOwnHotBuild.ts?raw";
 import peerHotBuilds from "../hooks/usePeerHotBuilds.ts?raw";
 import agentShare from "../hooks/useAgentShare.ts?raw";
 import agentJobDesk from "../hooks/useAgentJobDesk.ts?raw";
+import agentExecutor from "../hooks/useAgentExecutor.ts?raw";
+import agentRepoCallbacks from "../lib/agentRepoCallbacks.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -26,7 +28,16 @@ function flat(code: string): string {
 
 // The shared-agent code is checked as one text with AppShell, so a call added
 // in any of these files is counted.
-const source = [raw, agentShare, agentJobDesk].map(flat).join("");
+// Running code comes before the code that receives and starts jobs.
+const source = [
+  agentShare,
+  agentJobDesk,
+  agentExecutor,
+  agentRepoCallbacks,
+  raw,
+]
+  .map(flat)
+  .join("");
 
 /** Bracketed text that follows each occurrence of `marker` in `text`. */
 function blocksAfter(marker: string, text = source): string[] {
@@ -81,6 +92,20 @@ describe("agent job provenance wiring", () => {
       flat("(next, lineage.provenance)"),
       flat("(job, lineage.provenance)"),
     ]);
+  });
+
+  it("gates the MCP and write tools on the job's own provenance", () => {
+    const run = only("const executeAgentJob = useCallback(");
+    expect(run).toContain(flat("mcpConnectionsForJob(loadConnections(), local)"));
+    expect(run).toContain(
+      flat("const canWriteTools = allowsAgentWriteTools(access, local);"),
+    );
+    expect(run).toContain(flat("allowWrite: canWriteTools,"));
+    // The call, then the definition.
+    const [call, definition, ...rest] = blocksAfter("buildAgentRepoCallbacks(");
+    expect(rest).toEqual([]);
+    expect(call).toContain(flat("job, lineage, local, notesRoom,"));
+    expect(definition).toContain(flat("job, lineage, local, notesRoom,"));
   });
 
   it("keeps the owner name a job was accepted under until it is answered", () => {
@@ -724,7 +749,11 @@ describe("agent callbacks", () => {
   });
 
   it("takes the hook results apart instead of depending on them", () => {
-    for (const hook of ["useAgentShare();", "useAgentJobDesk({"]) {
+    for (const hook of [
+      "useAgentShare();",
+      "useAgentJobDesk({",
+      "useAgentExecutor({",
+    ]) {
       expect(count(source, `} = ${hook}`), hook).toBe(1);
     }
   });

@@ -23,6 +23,7 @@ import {
 } from "../hooks/useChatImageGen";
 import { useChatTts } from "../hooks/useChatTts";
 import { useAgentVoice } from "../hooks/useAgentVoice";
+import { useAgentExecutor } from "../hooks/useAgentExecutor";
 import { remoteJobLimiter, useAgentJobDesk } from "../hooks/useAgentJobDesk";
 import { useAgentShare } from "../hooks/useAgentShare";
 import { useChatStore } from "../hooks/useChatStore";
@@ -57,17 +58,14 @@ import {
   observeJoinPeers,
   type JoinAnnouncementState,
 } from "../lib/joinAnnouncements";
-import { presenceHeadFor, projectStatusSummary } from "../lib/projectBind";
-import { parseCommandLine } from "../lib/roomProject";
+import { presenceHeadFor } from "../lib/projectBind";
 import {
   buildCrewRoomCatalog,
   mergeRoomCatalog,
   type CrewRoomCatalog,
   type RoomCommandSuggestions,
 } from "../lib/roomCatalog";
-import { buildCrewRepoToolset } from "../lib/crewTools";
 import {
-  allowsAgentWriteTools,
   getBuildRoomAccess,
   loadBuildRoomAccess,
   saveBuildRoomAccess,
@@ -83,38 +81,19 @@ import {
   buildCrewAgentJob,
   buildCrewAgentResult,
   newAgentJobId,
-  nextJobAfterResult,
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
 import {
-  approvedKnowledge,
-  approveOwnKnowledgeWrite,
-  isKnowledgeFile,
-  KNOWLEDGE_FILES,
-  knowledgeForJob,
-  readKnowledge,
-} from "../lib/knowledgeApproval";
-import { buildSharedKnowledgePrompt } from "../lib/sharedKnowledge";
-import { buildSkillCatalogPrompt } from "../lib/skillPrompt";
-import { AgentExecError } from "../lib/agentExec";
-import {
-  connectionAllowsEmptyModel,
   isConnectionRunnable,
-  runAgentJobForConnection,
 } from "../lib/agentRunner";
-import { connectionIdsWithSecret, getSecret } from "../lib/connectionSecrets";
+import { connectionIdsWithSecret } from "../lib/connectionSecrets";
 import { mergeLevels } from "../lib/levels";
 import {
   isConnectionEnabled,
   loadConnections,
-  mcpConnectionsForJob,
   type ConnectionEntry,
 } from "../lib/connections";
-import {
-  localGpuBackend,
-  prepareLocalGpuFor,
-} from "../lib/localGpu";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import {
   buildSharedAgentDetail,
@@ -241,17 +220,13 @@ import { ChatPanel } from "./ChatPanel";
 import { CodePanel } from "./CodePanel";
 import {
   clearChatHistory,
-  loadChatHistory,
   type ChatAiImageMeta,
   type ChatEntry,
 } from "../lib/chatHistory";
 import { newChatUid, type CrewChatSync } from "../lib/chatSync";
 import type { ChannelUnread } from "../lib/chatRead";
 import { persistChatImage } from "../lib/chatImageStore";
-import { buildPushedImagesPrompt } from "../lib/pushedImages";
 import {
-  agentChatPeers,
-  relayAgentChat,
   startAgentJob,
   acceptAgentJob,
   LOCAL_LINEAGE,
@@ -260,7 +235,6 @@ import {
 } from "../lib/agentJobAuth";
 import {
   agentResultKey,
-  placeOwnAgentResult,
   placePeerAgentResult,
 } from "../lib/agentResults";
 import { summarizeForSpeech } from "../lib/tts";
@@ -1711,475 +1685,29 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Burst protection for external/agent whisper sounds: at most one chime
   // every few seconds so image bursts don't overlap dozens of chimes.
   const intakeChimeLastRef = useRef<number | null>(null);
-  const executeAgentJob = useCallback(
-    async function executeAgentJobSelf(
-      job: CrewAgentJob,
-      lineage: AgentJobLineage,
-      // Name the job was accepted under: a rename while it waits or runs must
-      // not change who answers it, or the asker drops the answer.
-      selfName: string,
-    ) {
-      const allConns = loadConnections();
-      // Provenance comes ONLY from the call site (local send path/chain) —
-      // never from job.from/job.origin, which remote peers control.
-      const local = isLocalLineage(lineage);
-      const conn = resolveJobConnection(job, lineage, selfName);
-      if (!conn) return;
-      const sharedDetail = buildSharedAgentDetail({
-        name: agentDisplayName(conn),
-        handle: agentHandleFor(conn),
-        model: conn.model,
-        agentId: conn.id,
-      });
-
-      sendAgentStatus("thinking", sharedDetail);
-      let text = "";
-      let errorText: string | undefined;
-      if (!conn.model && !connectionAllowsEmptyModel(conn)) {
-        errorText =
-          "No model configured for this shared agent (set Model on its connection).";
-      } else {
-        try {
-          // Enabled MCP connections on this device become tools the
-          // model may call (OpenAI-compatible / Anthropic adapters).
-          // MCP tools/secrets follow job provenance: remote shared-agent
-          // jobs (and their chain follow-ups, which inherit local=false)
-          // get none unless the owner explicitly allowed that connection.
-          const mcpConnections = mcpConnectionsForJob(
-            loadConnections(),
-            local,
-          ).map((c) => ({ connection: c, secret: getSecret(c.id) }));
-          // Build-room repo tools (opt-in per room on THIS device): the
-          // agent job carries its origin channel; only code rooms with
-          // owner-granted access expose the bound clone's tools.
-          let builtinTools: ReturnType<typeof buildCrewRepoToolset> | undefined;
-          let systemContext: string | undefined;
-          const jobChannelId = job.channelId ?? channelIdRef.current ?? "";
-          if (desktop && jobChannelId) {
-            const crewIdNow = crewRef.current.id;
-            const room = [
-              ...crewRef.current.channels,
-              ...customChannelsRef.current,
-            ].find((c) => c.id === jobChannelId);
-            const access = getBuildRoomAccess(
-              buildRoomAccessRef.current,
-              crewIdNow,
-              jobChannelId,
-            );
-            if (room?.mode === "code" && access.read) {
-              const project = room.project;
-              // The owner's own jobs follow only notes the owner approved.
-              const notesRoom = { crewId: crewIdNow, channelId: jobChannelId };
-              const [notes, agentsNotes] = await Promise.all(
-                KNOWLEDGE_FILES.map(async (path) =>
-                  knowledgeForJob({
-                    local,
-                    current: (await readKnowledge(desktop, notesRoom, path))
-                      .text,
-                    approved: approvedKnowledge(notesRoom, path),
-                  }),
-                ),
-              );
-              if (notes.unapproved || agentsNotes.unapproved) {
-                setMediaNotice(
-                  "Your agent ran without the project notes: approve them in the Agents tab first.",
-                );
-              }
-              systemContext = buildSharedKnowledgePrompt({
-                primary: notes.text,
-                agents: agentsNotes.text,
-              });
-              let skillLibraryOn = false;
-              try {
-                const library = await desktop.getSkillLibrary();
-                if (library.enabled) {
-                  skillLibraryOn = true;
-                  const catalog = buildSkillCatalogPrompt(library.skills);
-                  if (catalog) {
-                    systemContext = systemContext
-                      ? `${systemContext}\n\n${catalog}`
-                      : catalog;
-                  }
-                }
-              } catch {
-                // Skill library is optional; ignore status errors.
-              }
-              const agentNameNow = agentDisplayName(conn);
-              const agentHandleNow = agentHandleFor(conn);
-              const agentModelNow = conn.model?.trim() || undefined;
-              const chatPeers = agentChatPeers(conn, sharedAgentsRef.current, {
-                local,
-                selfName: sessionRef.current.displayName,
-                crewId: crewIdNow,
-                agentShare: agentShareRef.current,
-                connections: loadConnections(),
-              });
-              const canWriteTools = allowsAgentWriteTools(access, local);
-              builtinTools = buildCrewRepoToolset({
-                allowWrite: canWriteTools,
-                chatPeers,
-                callbacks: {
-                  status: async () => {
-                    const r = await desktop.getProjectStatus(
-                      crewIdNow,
-                      jobChannelId,
-                    );
-                    if (!r.ok) return { ok: false, error: r.error };
-                    if (!r.status) {
-                      return {
-                        ok: false,
-                        error:
-                          "No local repo is bound for this room on this device.",
-                      };
-                    }
-                    return { ok: true, text: projectStatusSummary(r.status) };
-                  },
-                  listFiles: async (relPath) => {
-                    const r = await desktop.listProjectFiles(
-                      crewIdNow,
-                      jobChannelId,
-                      relPath,
-                    );
-                    if (!r.ok) return { ok: false, error: r.error };
-                    return {
-                      ok: true,
-                      entries: r.entries,
-                      truncated: r.truncated,
-                    };
-                  },
-                  readFile: async (relPath) => {
-                    const r = await desktop.readProjectFile(
-                      crewIdNow,
-                      jobChannelId,
-                      relPath,
-                    );
-                    if (!r.ok) return { ok: false, error: r.error };
-                    return {
-                      ok: true,
-                      text: r.text,
-                      truncated: r.truncated,
-                    };
-                  },
-                  log: async (limit?: number) => {
-                    const r = await desktop.logProject(
-                      crewIdNow,
-                      jobChannelId,
-                      limit,
-                    );
-                    return r.ok
-                      ? { ok: true as const, entries: r.commits }
-                      : { ok: false as const, error: r.error };
-                  },
-                  chat: async (message: string) => {
-                    const from = sessionRef.current.displayName;
-                    const uid = newChatUid();
-                    const meta = {
-                      name: agentNameNow,
-                      ...(agentHandleNow ? { handle: agentHandleNow } : {}),
-                      ...(agentModelNow ? { model: agentModelNow } : {}),
-                    };
-                    appendChat(
-                      {
-                        text: message,
-                        from,
-                        agent: meta,
-                        self: false,
-                        time: Date.now(),
-                        uid,
-                      },
-                      jobChannelId,
-                    );
-                    if (channelIdRef.current === jobChannelId) {
-                      try {
-                        bridgeRef.current?.send({
-                          sendData: {
-                            crewChat: { text: message, from, uid, agent: meta },
-                          },
-                        });
-                      } catch {
-                        // Saved locally; live broadcast is best-effort.
-                      }
-                    }
-                    return {
-                      ok: true as const,
-                      text: relayAgentChat(
-                        {
-                          job,
-                          lineage,
-                          message,
-                          channelId: jobChannelId,
-                          fromAgent: {
-                            name: agentNameNow,
-                            owner: from,
-                            handle: agentHandleNow,
-                          },
-                        },
-                        routeAgentChatRef.current,
-                      ),
-                    };
-                  },
-                  ...(skillLibraryOn
-                    ? {
-                        listSkills: async () => {
-                          const status = await desktop.getSkillLibrary();
-                          if (!status.enabled) {
-                            return {
-                              ok: false as const,
-                              error:
-                                "Skill library is off on this device — enable it in Settings → Skills.",
-                            };
-                          }
-                          return {
-                            ok: true as const,
-                            skills: status.skills.map((s) => ({
-                              name: s.name,
-                              description: s.description,
-                              category: s.category,
-                              path: s.path,
-                            })),
-                          };
-                        },
-                        readSkill: async (name: string) => {
-                          const r = await desktop.readSkill(name);
-                          return r.ok
-                            ? {
-                                ok: true as const,
-                                name: r.name,
-                                category: r.category,
-                                description: r.description,
-                                text: r.text,
-                                ...(r.truncated ? { truncated: true } : {}),
-                              }
-                            : { ok: false as const, error: r.error };
-                        },
-                      }
-                    : {}),
-                  ...(canWriteTools
-                    ? {
-                        writeFile: async (
-                          relPath: string,
-                          content: string,
-                          base?: string,
-                        ) => {
-                          const startedFrom =
-                            base ??
-                            (local && isKnowledgeFile(relPath)
-                              ? (await readKnowledge(desktop, notesRoom, relPath))
-                                  .text
-                              : null);
-                          const r = await desktop.writeProjectFile(
-                            crewIdNow,
-                            jobChannelId,
-                            relPath,
-                            content,
-                          );
-                          if (r.ok) {
-                            approveOwnKnowledgeWrite({
-                              local,
-                              room: notesRoom,
-                              path: relPath,
-                              base: startedFrom,
-                              content,
-                            });
-                          }
-                          return r.ok
-                            ? { ok: true as const, path: r.path }
-                            : { ok: false as const, error: r.error };
-                        },
-                        runBuild: async () => {
-                          if (!project?.buildCommand) {
-                            return {
-                              ok: false as const,
-                              error:
-                                "No build command is configured for this room.",
-                            };
-                          }
-                          const parsed = parseCommandLine(
-                            project.buildCommand,
-                          );
-                          if (!parsed.ok) {
-                            return { ok: false as const, error: parsed.error };
-                          }
-                          const r = await desktop.runProjectBuild(
-                            crewIdNow,
-                            jobChannelId,
-                            parsed.argv,
-                          );
-                          if (!r.ok) {
-                            return { ok: false as const, error: r.error };
-                          }
-                          return {
-                            ok: true as const,
-                            passed: r.passed,
-                            exitCode: r.exitCode,
-                            timedOut: r.timedOut,
-                            output: r.output,
-                          };
-                        },
-                        commit: async (message: string) => {
-                          const r = await desktop.commitProject(
-                            crewIdNow,
-                            jobChannelId,
-                            message,
-                          );
-                          return r.ok
-                            ? {
-                                ok: true as const,
-                                clean: r.clean,
-                                head: r.head,
-                                subject: r.subject,
-                                files: r.files,
-                              }
-                            : { ok: false as const, error: r.error };
-                        },
-                        push: async () => {
-                          const r = await desktop.pushProjectBranch(
-                            crewIdNow,
-                            jobChannelId,
-                          );
-                          return r.ok
-                            ? {
-                                ok: true as const,
-                                remote: r.remote,
-                                branch: r.branch,
-                                head: r.head,
-                              }
-                            : { ok: false as const, error: r.error };
-                        },
-                        pull: async () => {
-                          const r = await desktop.pullProjectBranch(
-                            crewIdNow,
-                            jobChannelId,
-                          );
-                          return r.ok
-                            ? { ok: true as const, outcome: r.outcome }
-                            : { ok: false as const, error: r.error };
-                        },
-                        branch: async (branch: string) => {
-                          const r = await desktop.branchProject(
-                            crewIdNow,
-                            jobChannelId,
-                            branch,
-                          );
-                          return r.ok
-                            ? {
-                                ok: true as const,
-                                branch: r.branch,
-                                created: r.created,
-                              }
-                            : { ok: false as const, error: r.error };
-                        },
-                      }
-                    : {}),
-                },
-              });
-            }
-            if (room?.mode === "code") {
-              const pushedContext = buildPushedImagesPrompt(
-                loadChatHistory(`${crewIdNow}:${jobChannelId}`),
-                room.project?.repoUrl,
-              );
-              if (pushedContext) {
-                systemContext = systemContext
-                  ? `${systemContext}\n\n${pushedContext}`
-                  : pushedContext;
-              }
-            }
-          }
-          if (localGpuBackend(conn) === "ollama") {
-            // Share one GPU: evict locally loaded ComfyUI models first.
-            await prepareLocalGpuFor(conn, allConns);
-          }
-          text = await runAgentJobForConnection(
-            {
-              connection: conn,
-              secret: getSecret(conn.id),
-              prompt: job.prompt,
-              agentName: agentDisplayName(conn),
-              crewName: crewRef.current.name,
-              ...(systemContext ? { systemContext } : {}),
-              provenance: lineage.provenance,
-            },
-            { mcpConnections, ...(builtinTools ? { builtinTools } : {}) },
-          );
-        } catch (err) {
-          errorText =
-            err instanceof AgentExecError
-              ? err.message
-              : "The agent failed to run on this device.";
-        }
-      }
-      sendAgentStatus(errorText ? "error" : "done", sharedDetail);
-      const result = buildCrewAgentResult({
-        jobId: job.jobId,
-        from: agentDisplayName(conn),
-        owner: selfName,
-        handle: agentHandleFor(conn),
-        model: conn.model?.trim() || undefined,
-        channelId: job.channelId,
-        public: conn.publicSpeech === true,
-        text: errorText ? undefined : text,
-        error: errorText,
-        hops: job.hops,
-      });
-      if (!result) return;
-      agentResultDedupeRef.current.add(agentResultKey(result));
-      try {
-        bridgeRef.current?.send({
-          sendData: { crewAgentResult: result },
-        });
-      } catch {
-        // Broadcast is best-effort; local row still renders.
-      }
-      const placement = placeOwnAgentResult(
-        result,
-        agentJobLedgerRef.current.get(job.jobId),
-        channelIdRef.current,
-      );
-      if (placement) appendAgentResult(result, placement);
-      if (!errorText) {
-        const next = nextJobAfterResult(job, text);
-        if (next && takeFollowUp(lineage)) {
-          // Chain steps keep the lineage of the job that started them.
-          const nextConn = resolveJobConnection(next, lineage, selfName);
-          if (nextConn && !admitJob(lineage)) return;
-          agentJobLedgerRef.current.rememberOwn(next, lineage.provenance);
-          if (nextConn) {
-            agentJobLedgerRef.current.markRunHere(next.jobId, selfName);
-            agentJobDedupeRef.current.add(next.jobId);
-          }
-          try {
-            bridgeRef.current?.send({ sendData: { crewAgentJob: next } });
-          } catch {
-            // Chain follow-up is best-effort.
-          }
-          if (nextConn) {
-            // Local/eligible shared chain: execute inline instead of relying
-            // on VDO loopback delivery of our own job envelope back to this
-            // client (rig-verified lossy). Dedupe first so loopback is ignored.
-            jobStarted(lineage);
-            await executeAgentJobSelf(next, lineage, selfName);
-          }
-        }
-      }
-    },
-    [
-      admitJob,
-      appendAgentResult,
-      appendChat,
-      desktop,
-      jobStarted,
-      resolveJobConnection,
-      sendAgentStatus,
-      takeFollowUp,
-      agentJobDedupeRef,
-      agentJobLedgerRef,
-      agentResultDedupeRef,
-      agentShareRef,
-      routeAgentChatRef,
-      sharedAgentsRef,
-    ],
-  );
+  const { executeAgentJob } = useAgentExecutor({
+    desktop,
+    bridgeRef,
+    channelIdRef,
+    crewRef,
+    customChannelsRef,
+    sessionRef,
+    buildRoomAccessRef,
+    agentShareRef,
+    appendChat,
+    setMediaNotice,
+    sharedAgentsRef,
+    routeAgentChatRef,
+    agentJobDedupeRef,
+    agentResultDedupeRef,
+    agentJobLedgerRef,
+    sendAgentStatus,
+    appendAgentResult,
+    resolveJobConnection,
+    admitJob,
+    jobStarted,
+    takeFollowUp,
+  });
 
   // Re-announce our shared agent periodically while in a channel:
   // a one-shot join announcement is lost for anyone who joins later
