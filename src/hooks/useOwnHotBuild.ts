@@ -152,6 +152,8 @@ export function useOwnHotBuild({
           return;
         }
         const s = result.session;
+        // Leaving during the start may have cleared the claim.
+        ownHotSlugRef.current = slug;
         published = true;
         setOwnHot({
           slug,
@@ -295,6 +297,8 @@ export function useOwnHotBuild({
         return;
       }
       const s = result.session;
+      // Leaving during the start may have cleared the claim.
+      ownHotSlugRef.current = slug;
       setOwnHot({
         slug,
         url: s.url,

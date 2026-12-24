@@ -1027,6 +1027,7 @@ const HOT_VIEW_EXPR = `JSON.stringify((() => {
       pill: text(el.querySelector(".codepanel__hotpill")),
       following: text(el.querySelector(".codepanel__follow")),
     })),
+    selected: text(document.querySelector('.codepanel__tab[aria-selected="true"]')),
     frame: document.querySelector(".codepanel__frame")?.getAttribute("src") || "",
     received: window.__qaHotSeen || 0,
   };
@@ -2237,7 +2238,10 @@ const SCENARIOS = [
         ctx,
         ctx.cdpB,
         "Peer B publishes its own build under the same topic",
-        (view) => view.frame.startsWith("http://127.0.0.1:"),
+        // The new tab, not the frame Alex's tab may still show.
+        (view) =>
+          view.selected.startsWith(`Mine · ${slug}`) &&
+          view.frame.startsWith("http://127.0.0.1:"),
       );
       await clickByText(ctx.cdpB, ".codepanel__tab", "Alex's build");
       await checkHotView(

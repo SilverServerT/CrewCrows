@@ -344,4 +344,44 @@ describe("claiming my topic", () => {
     expect(claimedDuringStart).toBe(TOPIC);
     expect(ownHotSlugRef.current).toBe(expected);
   });
+
+  it.each(["publishOwnHot", "buildAndPublishOwnHot"] as const)(
+    "%s claims the topic again when leaving cleared it during the start",
+    async (action) => {
+      const ownHotSlugRef = { current: null as string | null };
+      const start = vi.fn(async () => {
+        ownHotSlugRef.current = null;
+        return { ok: true, session: session(MINE, "mine") };
+      });
+      const channels = [{ id: "room", project: { outputDir: "dist" } }];
+      const own = render(() =>
+        useOwnHotBuild({
+          desktop: { startHotBuild: start, publishProjectBuild: start } as never,
+          crewId: "crew",
+          channel: null,
+          topic: TOPIC,
+          bridgeRef: { current: null },
+          channelIdRef: { current: "room" },
+          crewRef: { current: { id: "crew", channels } as never },
+          customChannelsRef: { current: [] },
+          sessionRef: { current: { displayName: "Me" } as never },
+          previewSettingsRef: { current: { topic: TOPIC } },
+          appendChat: () => {},
+          hotSessionsRef: { current: {} },
+          setHotSessions: () => {},
+          ownHotSlugRef,
+          setActiveHotTab: () => {},
+          setHotloadError: () => {},
+          roomOutputDirFor: () => "",
+          applyPeerHotChange: () => {},
+          clearPeerHotBuilds: () => {},
+        }),
+      );
+      await (action === "publishOwnHot"
+        ? own.publishOwnHot(false)
+        : own.buildAndPublishOwnHot());
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(ownHotSlugRef.current).toBe(TOPIC);
+    },
+  );
 });
