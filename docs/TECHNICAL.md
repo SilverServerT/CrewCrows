@@ -77,6 +77,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/components/CrowAvatar.tsx` | Random-but-deterministic profile crows (see §7) |
 | `src/lib/crews.ts` | Crew model, storage, create/invite encode-decode, credential rotation, legacy migration |
 | `src/lib/vdo.ts` | VDO URL builders, theme CSS, bridge (`VdoPeerTracker`), presence parsing |
+| `src/lib/speakerName.ts`, `peerTime.ts`, `peerLimits.ts` | What a message from someone else may claim or cost: its name follows its connection, times ahead of ours are not kept, and rows, pictures, notifications and build checks are limited |
 | `src/lib/invite.ts` | Sessions (invite/password/local), display-name handling |
 | `src/lib/accent.ts` | 15 accent presets, background-ramp derivation, apply/load/save |
 | `src/lib/theme.ts` | Auto/Dark/Light resolution (follows OS in Auto) |
