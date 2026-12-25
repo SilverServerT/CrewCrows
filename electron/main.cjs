@@ -35,6 +35,7 @@ const {
   MAX_SCREEN_URL_LENGTH,
   isAllowedVdoUrl,
 } = require("./stageUrl.cjs");
+const { createTrust, mayOpenOutside } = require("./trust.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -52,7 +53,6 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 const os = require("node:os");
-const { fileURLToPath } = require("node:url");
 
 // Pin the profile directory explicitly: launching via
 // `electron electron/main.cjs` otherwise defaults the app name to
@@ -89,48 +89,16 @@ if (process.platform === "linux") {
 
 const VDO_ORIGIN = "https://vdo.ninja";
 const DEV_URL = process.env.CREW_DEV_URL || "";
-const APP_DIST_ROOT = path.resolve(__dirname, "..", "dist");
-
-function isAppFileUrl(raw) {
-  if (typeof raw !== "string" || !raw.startsWith("file://")) return false;
-  try {
-    const filePath = path.resolve(fileURLToPath(raw));
-    return (
-      filePath === APP_DIST_ROOT ||
-      filePath.startsWith(APP_DIST_ROOT + path.sep)
-    );
-  } catch {
-    return false;
-  }
-}
-
-function isStagePageUrl(raw) {
-  if (typeof raw !== "string" || !raw.startsWith("file://")) return false;
-  try {
-    const filePath = path.resolve(fileURLToPath(raw));
-    return filePath === path.resolve(__dirname, "stage.html");
-  } catch {
-    return false;
-  }
-}
-
-function isVdoOriginUrl(raw) {
-  if (typeof raw !== "string") return false;
-  try {
-    return new URL(raw).origin === VDO_ORIGIN;
-  } catch {
-    return false;
-  }
-}
-
-function isDevOriginUrl(raw) {
-  if (!DEV_URL || typeof raw !== "string") return false;
-  try {
-    return new URL(raw).origin === new URL(DEV_URL).origin;
-  } catch {
-    return false;
-  }
-}
+// Every "may this page, window or sender do that?" is answered in trust.cjs.
+const trust = createTrust({
+  distDir: path.join(__dirname, "..", "dist"),
+  stagePage: path.join(__dirname, "stage.html"),
+  devUrl: DEV_URL,
+  vdoOrigin: VDO_ORIGIN,
+  imageScheme: chatImageStore.SCHEME,
+  mainWindow: () => mainWindow,
+  stageWindow: () => stageWindow,
+});
 
 // ---------------------------------------------------------------------------
 // CLI flags (mirrors ElectronCapture: --pin, --width, --height, --x, --y)
@@ -221,11 +189,6 @@ function resolveIcon() {
 // Media permissions: allow mic/camera/screenshare only for VDO.Ninja and
 // our own app origin.
 // ---------------------------------------------------------------------------
-function isTrustedRequest(details) {
-  const url = details.requestingUrl || details.url || details.securityOrigin || "";
-  return isAppFileUrl(url) || isDevOriginUrl(url) || isVdoOriginUrl(url);
-}
-
 let downloadHandlerInstalled = false;
 
 function installDownloadHandler() {
@@ -236,12 +199,7 @@ function installDownloadHandler() {
   session.defaultSession.on(
     "will-download",
     createDownloadHandler({
-      isAllowedUrl: (url) =>
-        isVdoOriginUrl(url) ||
-        url.startsWith("blob:") ||
-        url.startsWith("data:") ||
-        url.startsWith(`${chatImageStore.SCHEME}://local/`) ||
-        isAppFileUrl(url),
+      isAllowedUrl: trust.mayDownload,
       showSaveDialogSync: (options) => dialog.showSaveDialogSync(options),
       log: (line) => console.log(line),
     }),
@@ -254,28 +212,17 @@ function installPermissionHandlers() {
     void screenShare.handle(request, callback);
   });
   const rules = createPermissionRules({
-    isTrustedUrl: (url) => isTrustedRequest({ url }),
-    isVdoUrl: isVdoOriginUrl,
-    isMainContents: (contents) =>
-      Boolean(mainWindow) &&
-      !mainWindow.isDestroyed() &&
-      contents === mainWindow.webContents,
+    isTrustedUrl: trust.isTrustedUrl,
+    isVdoUrl: trust.isVdoOriginUrl,
+    isMainContents: trust.isMainContents,
     takeCapture: (purpose) => screenShare.takeCapture(purpose),
   });
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
     callback(rules.mayUse(webContents, permission, details));
   });
-  // Only answers "could this page ask?"; a recording still needs the request.
-  const allowed = new Set(["media", "display-capture"]);
-  ses.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
-    if (permission === "notifications") {
-      const url = (details && details.requestingUrl) || requestingOrigin || "";
-      return isTrustedRequest({ requestingUrl: url });
-    }
-    if (!allowed.has(permission)) return false;
-    const url = (details && details.requestingUrl) || requestingOrigin || "";
-    return isTrustedRequest({ requestingUrl: url });
-  });
+  ses.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
+    trust.mayCheckPermission(permission, requestingOrigin, details),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -286,18 +233,6 @@ const pickDirectory = createDirectoryPicker({
   dialog,
   parentWindow: () => mainWindow,
 });
-// Which page may use the owner's click: the hidden VDO guest for a live
-// share, Crew's own page for a still.
-function isShareFrame(request, purpose) {
-  const frame = request.frame;
-  if (!frame || !mainWindow || mainWindow.isDestroyed()) return false;
-  const main = mainWindow.webContents.mainFrame;
-  if (purpose === "still") return frame === main;
-  return (
-    frame !== main && frame.top === main && isVdoOriginUrl(request.securityOrigin)
-  );
-}
-
 async function chooseShareSource(sources) {
   // Isolated QA runs have nobody to click a native dialog.
   if (TEST_HOOK_ENABLED && process.env.CREW_QA_AUTO_APPROVE_COMMANDS === "1") {
@@ -325,7 +260,7 @@ const screenShare = createScreenShare({
     env: process.env,
     ozone: app.commandLine.getSwitchValue("ozone-platform"),
   }),
-  isAllowedFrame: isShareFrame,
+  isAllowedFrame: trust.isShareFrame,
   onResult: (result) => sendToWindow(mainWindow, "screen:share-result", result),
 });
 let stageWindow = null;
@@ -349,38 +284,10 @@ const micShortcut = createMicShortcut({
   ),
 });
 
-// IPC sender validation: only the main renderer may call app channels;
-// stage-page channels are accepted only from the current stage window.
-const STAGE_SENDER_CHANNELS = new Set([
-  "stage:isPinned",
-  "stage:setPinned",
-  "stage:close-window",
-  "stage:event-forward",
-]);
-function fromMainWindow(event) {
-  return Boolean(
-    mainWindow &&
-      !mainWindow.isDestroyed() &&
-      event &&
-      event.sender === mainWindow.webContents &&
-      (!event.senderFrame ||
-        event.senderFrame === mainWindow.webContents.mainFrame),
-  );
-}
-function fromStageWindow(event) {
-  return Boolean(
-    stageWindow &&
-      !stageWindow.isDestroyed() &&
-      event &&
-      event.sender === stageWindow.webContents &&
-      (!event.senderFrame ||
-        event.senderFrame === stageWindow.webContents.mainFrame),
-  );
-}
+const { fromMainWindow, fromStageWindow } = trust;
+// Only the main page may call app channels; the pop-out page has its own few.
 function isTrustedIpcSender(channel, event) {
-  return STAGE_SENDER_CHANNELS.has(channel)
-    ? fromStageWindow(event)
-    : fromMainWindow(event);
+  return trust.isTrustedIpcSender(channel, event);
 }
 // Commands explicitly approved by the owner in this app session (native
 // confirm dialog on first use of each distinct command/argv). Build
@@ -420,7 +327,7 @@ function confirmLocalCommandOnce(key, detail, options = {}) {
  */
 function installExternalLinkHandler(win) {
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) {
+    if (mayOpenOutside(url)) {
       void shell.openExternal(url).catch(() => {});
     }
     return { action: "deny" };
@@ -538,8 +445,7 @@ function createMainWindow(pinned) {
   });
 
   win.webContents.on("will-navigate", (event, url) => {
-    const allowed = isAppFileUrl(url) || isDevOriginUrl(url);
-    if (!allowed) event.preventDefault();
+    if (!trust.mayMainNavigate(url)) event.preventDefault();
   });
 
   win.once("ready-to-show", () => {
@@ -603,7 +509,7 @@ function createStageWindow(url, title) {
   applyAlwaysOnTop(win, stagePinned);
   installExternalLinkHandler(win);
   const blockStageNavigation = (event, url) => {
-    if (!isStagePageUrl(url)) event.preventDefault();
+    if (!trust.mayStageNavigate(url)) event.preventDefault();
   };
   win.webContents.on("will-navigate", blockStageNavigation);
   win.webContents.on("will-redirect", blockStageNavigation);
@@ -674,7 +580,7 @@ function createScreenWindow(url, title) {
   screenWindow = win;
   installExternalLinkHandler(win);
   const blockScreenNavigation = (event, targetUrl) => {
-    if (!isVdoOriginUrl(targetUrl)) event.preventDefault();
+    if (!trust.mayScreenNavigate(targetUrl)) event.preventDefault();
   };
   win.webContents.on("will-navigate", blockScreenNavigation);
   win.webContents.on("will-redirect", blockScreenNavigation);
