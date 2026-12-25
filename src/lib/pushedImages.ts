@@ -2,7 +2,9 @@ import type { ChatEntry } from "./chatHistory";
 
 /**
  * Build the short agent-prompt context listing chat images pushed to the
- * Build Room repo so any tagged agent can fetch/pull and use them.
+ * Build Room repo so any tagged agent can fetch/pull and use them. A
+ * picture's own name is left out: its sender chose it, and this text is part
+ * of the agent's instructions.
  */
 export function buildPushedImagesPrompt(
   entries: ChatEntry[],
@@ -16,8 +18,7 @@ export function buildPushedImagesPrompt(
   const lines = pushed.map((entry) => {
     const meta = entry.imageRepo!;
     const commit = meta.commit ? `, commit ${meta.commit}` : "";
-    const name = entry.imageName ? ` — ${entry.imageName}` : "";
-    return `- ${meta.path} (branch ${meta.branch}${commit})${name}`;
+    return `- ${meta.path} (branch ${meta.branch}${commit})`;
   });
   const repo = typeof repoUrl === "string" && repoUrl.trim()
     ? [`Project repo: ${repoUrl.trim()}`]
