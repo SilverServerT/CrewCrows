@@ -680,6 +680,15 @@ describe("joining the channel you are already in", () => {
   });
 });
 
+describe("a flood of chat from one member", () => {
+  it("counts every copy that comes in, except our own echo", () => {
+    const code = only("onChat: (msg: VdoChatMessage) => {");
+    const at = ["isFromThisRoom(msg)", "chatEcho.isOwnEcho(", "chatLimits.mayShow(msg)", "chatEcho.receive(", "appendChat("].map((call) => code.indexOf(flat(call)));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+});
+
 describe("work repeated on every render", () => {
   it("keeps the level state when a loudness message changes nothing", () => {
     expect(only("onLevels: (next: Record<string, number>) => {")).toContain(

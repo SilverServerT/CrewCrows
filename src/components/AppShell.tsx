@@ -78,6 +78,7 @@ import { useAppearance } from "../hooks/useAppearance";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { usePanelSizes } from "../hooks/usePanelSizes";
 import { useUiSounds } from "../hooks/useUiSounds";
+import { createChatEcho } from "../lib/chatEcho";
 import { mentionNames } from "../lib/mentionNames";
 import { UpdateBanner } from "./UpdateBanner";
 import {
@@ -235,7 +236,6 @@ type Props = {
 const MIC_DEVICES_KEY = "crew.audioDevices.v1";
 const MIC_SELECTION_KEY = "crew.micDeviceId.v1";
 
-const CHAT_DIRECT_PIPE_DEDUPE_MS = 10_000;
 
 function loadCachedMicDevices(): VdoDevice[] {
   try {
@@ -964,18 +964,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     onUpdateCrew,
   });
 
-  const lastSentChatRef = useRef<{ text: string; ts: number } | null>(null);
-  const lastSentChatImagesRef = useRef<Array<{ dataUrl: string; ts: number }>>(
-    [],
-  );
-  // Live text dedupe between the crewChat pipe (carries stable uid) and
-  // VDO's native legacy chat echo (no uid), keyed by from+text.
-  const recentPipeChatRef = useRef<Map<string, { count: number; ts: number }>>(
-    new Map(),
-  );
-  const recentNativeChatRef = useRef<Map<string, Array<{ id: number; ts: number }>>>(
-    new Map(),
-  );
+  // One per shell: a new one on a render would show messages twice.
+  const [chatEcho] = useState(createChatEcho);
 
   const pushChatImageToRepo = useCallback(
     async (
@@ -1278,10 +1268,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       const crewId = crewRef.current.id;
       const from = sessionRef.current.displayName;
       const sentAt = Date.now();
-      lastSentChatImagesRef.current = [
-        ...lastSentChatImagesRef.current.filter((e) => sentAt - e.ts < 5000).slice(-4),
-        { dataUrl, ts: sentAt },
-      ];
+      chatEcho.noteSentImage(dataUrl, sentAt);
       const stillInChannel = channelIdRef.current === channelId;
       if (stillInChannel) {
         sendToRoom({
@@ -1317,7 +1304,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
       });
     },
-    [appendChat, replaceChatImage, channel, sendToRoom],
+    [appendChat, replaceChatImage, channel, sendToRoom, chatEcho],
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
@@ -1366,7 +1353,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // handled locally: never sent, also not later to someone catching up.
       if (handleLocalModelChat(channel.id, trimmed, () => record(true))) return;
       record(false);
-      lastSentChatRef.current = { text: trimmed, ts: sentAt };
+      chatEcho.noteSentText(trimmed, sentAt);
       // A picture bot is asked for here and nowhere else: the owner typed it.
       const picture = desktop
         ? parseImageMention(
@@ -1450,6 +1437,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       askPicture,
       sendToRoom,
       versionTracker,
+      chatEcho,
     ],
   );
 
@@ -1827,17 +1815,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMediaNotice(null);
     setHotloadError(null);
     setProjectBranches(null);
-    lastSentChatRef.current = null;
+    chatEcho.reset();
     lastTypingSentRef.current = 0;
     resetChatSync();
-    recentPipeChatRef.current.clear();
-    recentNativeChatRef.current.clear();
     setMicMuted(true);
     prefsRef.current.micMuted = true;
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, levelStore]);
+  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, levelStore, chatEcho]);
 
   // AppShell unmounts when the active crew changes (create/join/leave/switch
   // or a crew:// deep link). Run the full leave cleanup so the call, stage
@@ -1906,11 +1892,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     resetScreenShare();
     setWatchSharedScreen(false);
       openChannelHistory(crew.id, next.id);
-      lastSentChatRef.current = null;
+      chatEcho.reset();
       lastTypingSentRef.current = 0;
       resetChatSync();
-      recentPipeChatRef.current.clear();
-      recentNativeChatRef.current.clear();
       // Opening a channel marks it read (stored per crew/channel locally).
       markChannelRead(crew.id, next.id, Date.now());
       // Every join starts media-off (chat first); enable via toggles.
@@ -1935,7 +1919,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (joinNotice) setMediaNotice(joinNotice);
       capNoticeArmedForRef.current = joinNotice ? null : next.id;
     },
-    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, levelStore],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, levelStore, chatEcho],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
@@ -2408,75 +2392,19 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         if (!isFromThisRoom(msg)) return;
         const selfName = sessionRef.current.displayName;
         const now = Date.now();
-        const last = lastSentChatRef.current;
-        // Swallow a possible self-echo of just-sent text (pipe + native).
-        if (
-          msg.from === selfName &&
-          last &&
-          msg.text === last.text &&
-          now - last.ts < 3000
-        ) {
-          return;
-        }
-        // VDO loopback can echo our own image envelope; drop the duplicate.
-        if (msg.image && msg.from === selfName) {
-          const recent = lastSentChatImagesRef.current;
-          const idx = recent.findIndex(
-            (e) => now - e.ts < 5000 && e.dataUrl === msg.image,
-          );
-          if (idx >= 0) {
-            recent.splice(idx, 1);
-            return;
-          }
-        }
+        if (chatEcho.isOwnEcho(msg, selfName, now)) return;
+        // Counts every copy that comes in, so before the copies are matched.
         if (!chatLimits.mayShow(msg)) return;
         const crewId = crewRef.current.id;
         const chatChannelId = channel.id;
-        const from = msg.from || "Peer";
-        const isText = Boolean(msg.text) && !msg.image;
-        const dedupeKey = isText ? `${from}\u0000${msg.text}` : "";
-        if (dedupeKey) {
-          const pipeMap = recentPipeChatRef.current;
-          const nativeMap = recentNativeChatRef.current;
-          for (const [key, info] of pipeMap) {
-            if (now - info.ts > CHAT_DIRECT_PIPE_DEDUPE_MS) pipeMap.delete(key);
-          }
-          for (const [key, list] of nativeMap) {
-            const fresh = list.filter(
-              (item) => now - item.ts <= CHAT_DIRECT_PIPE_DEDUPE_MS,
-            );
-            if (fresh.length > 0) nativeMap.set(key, fresh);
-            else nativeMap.delete(key);
-          }
-          if (msg.uid) {
-            // Pipe copy carries the sender's stable uid. If VDO's native
-            // echo landed first, upgrade that row instead of adding a dup.
-            const natives = nativeMap.get(dedupeKey);
-            const matched = natives?.shift();
-            if (natives && natives.length === 0) nativeMap.delete(dedupeKey);
-            if (matched) {
-              upgradeChatUid(matched.id, msg.uid, chatChannelId, crewId);
-              return;
-            }
-            const pipe = pipeMap.get(dedupeKey);
-            pipeMap.set(dedupeKey, {
-              count: (pipe?.count ?? 0) + 1,
-              ts: now,
-            });
-            if (pipeMap.size > 200) {
-              const oldest = pipeMap.keys().next().value;
-              if (oldest !== undefined) pipeMap.delete(oldest);
-            }
-          } else {
-            // Native copy without uid: a matching pipe copy already landed.
-            const pipe = pipeMap.get(dedupeKey);
-            if (pipe && pipe.count > 0) {
-              if (pipe.count <= 1) pipeMap.delete(dedupeKey);
-              else pipeMap.set(dedupeKey, { ...pipe, count: pipe.count - 1 });
-              return;
-            }
-          }
+        const verdict = chatEcho.receive(msg, now);
+        if (verdict.kind === "drop") return;
+        if (verdict.kind === "upgrade") {
+          // Only a copy with a uid can upgrade a row.
+          if (msg.uid) upgradeChatUid(verdict.id, msg.uid, chatChannelId, crewId);
+          return;
         }
+        const from = msg.from || "Peer";
         const entry: Omit<ChatEntry, "id"> = {
           text: msg.text,
           from,
@@ -2499,17 +2427,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           ...(msg.aiImage ? { aiImage: msg.aiImage } : {}),
         };
         const messageId = appendChat(entry, chatChannelId, crewId);
-        if (dedupeKey && !msg.uid) {
-          const list = recentNativeChatRef.current.get(dedupeKey) ?? [];
-          list.push({ id: messageId, ts: now });
-          recentNativeChatRef.current.set(dedupeKey, list);
-          if (recentNativeChatRef.current.size > 200) {
-            const oldest = recentNativeChatRef.current.keys().next().value;
-            if (oldest !== undefined) {
-              recentNativeChatRef.current.delete(oldest);
-            }
-          }
-        }
+        chatEcho.noteShown(msg, messageId, now);
         if (msg.image) {
           void persistChatImage(msg.image).then((imageRef) => {
             if (imageRef !== msg.image) {
@@ -2891,6 +2809,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     guestPage,
     receiveLinks,
     receiveCameraOff,
+    chatEcho,
   ]);
 
   const answerMediaPrompt = useCallback(() => {
