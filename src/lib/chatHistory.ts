@@ -267,6 +267,31 @@ export function clearChatHistory(
   }
 }
 
+/** Write, and when storage is full drop the oldest half of the largest room. */
+function writeWithRoom(
+  all: Record<string, ChatEntry[]>,
+  storage: ChatStorage,
+): void {
+  let kept = all;
+  for (;;) {
+    try {
+      storage.setItem(CHAT_HISTORY_KEY, JSON.stringify(kept));
+      return;
+    } catch (error) {
+      const [largest] = Object.entries(kept)
+        .filter(([, entries]) => entries.length > 1)
+        .map(([id, entries]) => ({ id, size: JSON.stringify(entries).length }))
+        .sort((a, b) => b.size - a.size);
+      if (!largest) throw error;
+      const entries = kept[largest.id] ?? [];
+      kept = {
+        ...kept,
+        [largest.id]: entries.slice(Math.ceil(entries.length / 2)),
+      };
+    }
+  }
+}
+
 export function saveChatHistory(
   channelId: string,
   entries: ChatEntry[],
@@ -284,7 +309,7 @@ export function saveChatHistory(
       .slice(-MAX_STORED_PER_CHANNEL);
     if (storable.length === 0) delete all[channelId];
     else all[channelId] = storable;
-    storage.setItem(CHAT_HISTORY_KEY, JSON.stringify(all));
+    writeWithRoom(all, storage);
   } catch {
     // Quota or parse failures are non-fatal: history is best-effort.
   }
