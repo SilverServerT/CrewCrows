@@ -1,4 +1,7 @@
+const dns = require("node:dns");
+const net = require("node:net");
 const netHeaders = require("../netHeaders.cjs");
+const { isPublicAddress } = require("../pictureLink.cjs");
 
 // CORS-proof fetch proxy for connection probes / model lists: the
 // renderer fetch is CORS-bound against LAN servers (LM Studio,
@@ -106,16 +109,50 @@ function redirectTarget(location, currentUrl) {
   return nextUrl;
 }
 
-async function fetchFollowingRedirects(request, signal) {
+/** Rejects as soon as the request is stopped; a lookup can't be. */
+function orAborted(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(codedError("net:timeout"));
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    promise.then(resolve, reject);
+  });
+}
+
+/** Whether every address of this host is public; null when it has none. */
+async function isPublicHost(url, resolve, signal) {
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (net.isIP(host)) return isPublicAddress(host);
+  try {
+    const found = await orAborted(resolve(host), signal);
+    return found.length > 0 ? found.every((a) => isPublicAddress(a.address)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The owner may choose a server at home; a server on the internet may not send
+ * Crew there by redirecting.
+ */
+async function refuseStepInside(from, to, resolve, signal) {
+  if (from.origin === to.origin) return;
+  if ((await isPublicHost(to, resolve, signal)) !== false) return;
+  if (await isPublicHost(from, resolve, signal)) {
+    throw codedError("net:redirect-refused");
+  }
+}
+
+async function fetchFollowingRedirects(request, signal, resolve) {
   const { parsed, method, cleanHeaders, body } = request;
-  const { net } = require("electron");
+  const { net: electronNet } = require("electron");
   let currentUrl = parsed;
   let currentMethod = method;
   let currentBody = method === "POST" && typeof body === "string" ? body : undefined;
   let currentHeaders = { ...cleanHeaders };
   let res = null;
   for (let hop = 0; hop <= 3; hop += 1) {
-    res = await net.fetch(currentUrl.href, {
+    res = await electronNet.fetch(currentUrl.href, {
       method: currentMethod,
       headers: currentHeaders,
       credentials: "omit",
@@ -128,6 +165,7 @@ async function fetchFollowingRedirects(request, signal) {
     if (!location) break;
     if (hop === 3) throw codedError("net:too-many-redirects");
     const nextUrl = redirectTarget(location, currentUrl);
+    await refuseStepInside(parsed, nextUrl, resolve, signal);
     if (
       res.status === 303 ||
       ((res.status === 301 || res.status === 302) && currentMethod === "POST")
@@ -226,7 +264,9 @@ async function readResponse(res, responseType) {
   };
 }
 
-function registerNetIpc({ ipcHandle }) {
+const lookupAll = (host) => dns.promises.lookup(host, { all: true });
+
+function registerNetIpc({ ipcHandle, resolve = lookupAll }) {
   // Running requests that carry an id, so that the renderer can drop one.
   const netFetches = new Map();
   ipcHandle("net:fetch-cancel", async (_event, requestId) => {
@@ -240,7 +280,11 @@ function registerNetIpc({ ipcHandle }) {
     const timer = setTimeout(() => controller.abort(), timeout);
     if (requestId) netFetches.set(requestId, controller);
     try {
-      const res = await fetchFollowingRedirects(request, controller.signal);
+      const res = await fetchFollowingRedirects(
+        request,
+        controller.signal,
+        resolve,
+      );
       return await readResponse(res, responseType);
     } catch {
       if (controller.signal.aborted) throw codedError("net:timeout");

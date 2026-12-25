@@ -12,7 +12,13 @@ const handlers = new Map();
 let requests = [];
 let answer = () => new Response("ok");
 
-registerNetIpc({ ipcHandle: (name, fn) => handlers.set(name, fn) });
+// Names used below; the real lookup would ask the network.
+const ADDRESSES = { "api.example": "93.184.216.34", "cdn.example": "93.184.216.35", "inside.example": "192.168.1.20" };
+const resolve = async (host) => {
+  if (!ADDRESSES[host]) throw Object.assign(new Error("no"), { code: "ENOTFOUND" });
+  return [{ address: ADDRESSES[host], family: 4 }];
+};
+registerNetIpc({ ipcHandle: (name, fn) => handlers.set(name, fn), resolve });
 const fetchWith = (args) =>
   handlers.get("net:fetch")({}, { url: URL_OK, method: "GET", ...args });
 const redirect = (status, location) =>
@@ -236,5 +242,40 @@ describe("net:fetch responses", () => {
     const base64 = await fetchWith({ responseType: "base64" });
     assert.equal(base64.truncated, true);
     assert.equal(Buffer.from(base64.bodyBase64, "base64").length, MAX_RESPONSE);
+  });
+});
+
+describe("net:fetch redirects into the own network", () => {
+  const from = async (url, location) => {
+    answer = (asked) => (asked === url ? redirect(307, location) : new Response("inside"));
+    return fetchWith({ url, method: "POST", body: "{}" });
+  };
+
+  it("a server on the internet can't send Crew to this computer or its network", async () => {
+    for (const location of [
+      "http://127.0.0.1:8080/",
+      "http://192.168.1.1/",
+      "http://[::1]/",
+      "http://169.254.169.254/",
+      "https://inside.example/",
+    ]) {
+      requests = [];
+      await assert.rejects(from("https://api.example/v1", location), { code: "net:network" }, location);
+      assert.equal(requests.length, 1, location);
+    }
+  });
+
+  it("follows other redirects as before", async () => {
+    for (const [url, location] of [
+      ["https://api.example/v1", "https://cdn.example/v1"],
+      ["https://api.example/v1", "https://api.example/v2"],
+      ["http://192.168.1.5:1234/v1", "http://127.0.0.1:1234/v1"],
+      ["https://inside.example/v1", "http://192.168.1.9/"],
+      ["https://api.example/v1", "https://unknown.example/"],
+    ]) {
+      requests = [];
+      assert.equal((await from(url, location)).bodyText, "inside", `${url} ${location}`);
+      assert.equal(requests.length, 2);
+    }
   });
 });
