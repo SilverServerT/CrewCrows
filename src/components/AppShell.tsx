@@ -2262,11 +2262,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       micEnabled?: boolean;
       camEnabled?: boolean;
       videoDevice?: string | null;
+      displayName?: string;
     }) => {
       if (!desktop || !channel || !stagePopped) return;
       bridgeRef.current?.hangup();
       const url = buildVdoUrl({
-        displayName: session.displayName,
+        displayName: overrides.displayName ?? session.displayName,
         channel,
         room: crew.room,
         password: crew.password,
@@ -2884,8 +2885,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           }
         });
       },
-      onAgentResult: (result: CrewAgentResult) => {
-        receiveAgentResult(result, channel.id);
+      onAgentResult: (result: CrewAgentResult, claimedOwner: string) => {
+        receiveAgentResult(result, channel.id, claimedOwner);
       },
       onHotBuild: (build: CrewHotBuild) => {
         receiveHotBuild(build);
@@ -3321,7 +3322,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const renameName = (name: string) => {
     const next = updateDisplayName(name);
-    if (next) onRename(next);
+    if (!next) return;
+    onRename(next);
+    // Others go by the name of the call page. The inline one reloads by itself.
+    if (stagePopped) void repopStage({ displayName: next.displayName });
   };
 
   const handleSignOut = () => {

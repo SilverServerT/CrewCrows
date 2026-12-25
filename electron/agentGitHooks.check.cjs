@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { describe, it, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
+const { writeFile } = require("./buildRoom.cjs");
 const gitRunner = require("./gitRunner.cjs");
 
 const HOOKS = [
@@ -136,4 +137,31 @@ describe("an agent's git steps", () => {
       assert.equal(fs.readFileSync(stored, "utf8"), "large file");
     },
   );
+
+  it("can't write the hooks that run when the owner syncs", () => {
+    git(repo, "config", "core.hooksPath", "tools/hooks");
+    write(repo, "tools/hooks/pre-push", "#!/bin/sh\n");
+    fs.symlinkSync("tools/hooks", path.join(repo, "linked"));
+    for (const rel of [
+      "tools/hooks/pre-push",
+      "tools/hooks/new/post-merge",
+      "linked/pre-push",
+      ".husky/pre-commit",
+      ".Husky/pre-commit",
+      "lefthook.yml",
+      ".pre-commit-config.yaml",
+    ]) {
+      assert.equal(writeFile(repo, rel, "changed").code, "hook-file", rel);
+    }
+    assert.equal(fs.readFileSync(path.join(repo, "tools/hooks/pre-push"), "utf8"), "#!/bin/sh\n");
+    assert.equal(writeFile(repo, "tools/build.js", "ok").ok, true);
+    assert.equal(writeFile(repo, "src/hooks/useThing.ts", "ok").ok, true);
+  });
+
+  it("can still write when the hooks folder is outside the project or is the project", () => {
+    for (const folder of [path.join(base, "elsewhere"), "."]) {
+      git(repo, "config", "core.hooksPath", folder);
+      assert.equal(writeFile(repo, "a.txt", "ok").ok, true, folder);
+    }
+  });
 });

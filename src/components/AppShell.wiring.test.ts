@@ -500,10 +500,11 @@ describe("agent result wiring", () => {
         ranHereAs: agentJobLedgerRef.current.ranHereAs(result.jobId),
         selfName: sessionRef.current.displayName,
         currentChannelId,
+        claimedOwner,
       })`),
     ]);
     expect(blocksAfter("receiveAgentResult(")).toEqual([
-      flat("(result, channel.id)"),
+      flat("(result, channel.id, claimedOwner)"),
     ]);
     expect(count(source, "placeOwnAgentResult(")).toBe(1);
   });
@@ -940,6 +941,15 @@ describe("stage call safety", () => {
     return code.slice(from, to);
   };
   const micWrites = /setMic|applyMicMuted|enableMicForTalk|micEnabled=|micMuted=/;
+
+  it("a new name reaches the popped-out call too", () => {
+    expect(between("const renameName", "const handleSignOut")).toContain(
+      flat("if (stagePopped) void repopStage({ displayName: next.displayName });"),
+    );
+    expect(between("const repopStage", "await desktop.closeStage()")).toContain(
+      flat("displayName: overrides.displayName ?? session.displayName,"),
+    );
+  });
 
   it("a refused camera and late camera counts leave the mic alone", () => {
     expect(between("const toggleCam = () =>", "const renameName")).not.toMatch(micWrites);

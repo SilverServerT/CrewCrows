@@ -4,12 +4,13 @@
 // carry stable `.code` values and fixed user-safe messages only — never
 // absolute paths. Commands run via execFile argv (never a shell).
 
-const { execFile } = require("node:child_process");
+const { execFile, spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { killIfStuck } = require("./killIfStuck.cjs");
 const { isSecretPath, isWindowsAlias } = require("./secretFiles.cjs");
+const { envWithoutSecrets } = require("./commandEnv.cjs");
 
 const MAX_READ_BYTES = 65536;
 const MAX_WRITE_BYTES = 262144;
@@ -23,6 +24,11 @@ const BUILD_MAX_TIMEOUT_MS = 600_000;
 const BUILD_OUTPUT_TAIL = 4000;
 const BUILD_MAX_BUFFER = 4 * 1024 * 1024;
 
+/** Files of hook tools, which start commands from their own fixed place. */
+const HOOK_TOOL_RE =
+  /^(\.husky([/\\]|$)|\.?lefthook(-local)?\.(ya?ml|toml|json)$|\.pre-commit-config\.yaml$)/i;
+const GIT_CONFIG_TIMEOUT_MS = 5000;
+
 const MESSAGES = {
   "invalid-repo": "The project folder couldn't be read.",
   "invalid-path": "That path isn't allowed — use a relative path inside the project.",
@@ -31,6 +37,8 @@ const MESSAGES = {
     "That file can hold passwords or keys, so agents can't open or change it.",
   "installed-package":
     "Installed packages can't be changed from here — change package.json instead.",
+  "hook-file":
+    "Git hooks run commands on the owner's computer, so agents can't change them. Ask the owner.",
   "not-found": "That file or folder doesn't exist.",
   "is-directory": "That path is a folder, not a file.",
   "not-directory": "That path isn't a folder.",
@@ -125,6 +133,30 @@ function assertAllowedPath(repoReal, target, forWrite) {
   if (forWrite && inPackages) throw buildError("installed-package");
 }
 
+/** The project folder git takes its hooks from; null when it isn't one. */
+function hooksFolder(repoReal) {
+  const { stdout } = spawnSync(
+    "git",
+    ["-C", repoReal, "config", "--type=path", "--get", "core.hooksPath"],
+    { encoding: "utf8", timeout: GIT_CONFIG_TIMEOUT_MS, windowsHide: true },
+  );
+  const set = (stdout ?? "").replace(/\r?\n$/, "");
+  if (!set) return null;
+  let folder = path.resolve(repoReal, set);
+  try {
+    folder = fs.realpathSync(folder);
+  } catch {
+    // Not made yet.
+  }
+  return folder !== repoReal && isInside(repoReal, folder) ? folder : null;
+}
+
+/** Hooks also run when the owner syncs or lands, so no agent may write them. */
+function isHookFile(repoReal, target, hooks) {
+  if (HOOK_TOOL_RE.test(path.relative(repoReal, target))) return true;
+  return hooks !== null && isInside(hooks.toLowerCase(), target.toLowerCase());
+}
+
 function realRepoRoot(repoPath) {
   if (
     typeof repoPath !== "string" ||
@@ -191,10 +223,17 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
   const forWrite = Boolean(options.forWrite);
   const repoReal = realRepoRoot(repoPath);
   const segments = normalizeRelPath(relPath, allowRoot);
+  const hooks = forWrite ? hooksFolder(repoReal) : null;
+  const assertAllowed = (target) => {
+    assertAllowedPath(repoReal, target, forWrite);
+    if (forWrite && isHookFile(repoReal, target, hooks)) {
+      throw buildError("hook-file");
+    }
+  };
   const candidate =
     segments.length > 0 ? path.resolve(repoReal, ...segments) : repoReal;
   if (!isInside(repoReal, candidate)) throw buildError("path-escape");
-  assertAllowedPath(repoReal, candidate, forWrite);
+  assertAllowed(candidate);
 
   if (mustExist) {
     let real;
@@ -205,7 +244,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
     }
     if (!isInside(repoReal, real)) throw buildError("path-escape");
     assertNotGitPath(repoReal, real);
-    assertAllowedPath(repoReal, real, forWrite);
+    assertAllowed(real);
     return real;
   }
 
@@ -225,7 +264,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
     if (realTarget !== null) {
       if (!isInside(repoReal, realTarget)) throw buildError("path-escape");
       assertNotGitPath(repoReal, realTarget);
-      assertAllowedPath(repoReal, realTarget, forWrite);
+      assertAllowed(realTarget);
     }
     if (targetStat.isSymbolicLink()) {
       if (realTarget === null) throw buildError("path-escape");
@@ -266,7 +305,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
         assertNotGitPath(repoReal, realDir);
         // Where the file really lands, also when a link leads there.
         const landing = path.join(realDir, path.relative(dir, candidate));
-        assertAllowedPath(repoReal, landing, forWrite);
+        assertAllowed(landing);
         let realDirStat;
         try {
           realDirStat = fs.statSync(realDir);
@@ -499,7 +538,7 @@ function runBuild(repoPath, argvRaw, opts = {}) {
         shell: false,
         timeout: timeoutMs,
         maxBuffer: BUILD_MAX_BUFFER,
-        env: { ...process.env, CI: "1" },
+        env: { ...envWithoutSecrets(), CI: "1" },
         windowsHide: true,
       },
       (error, stdoutRaw, stderrRaw) => {

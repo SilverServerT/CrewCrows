@@ -14,6 +14,7 @@
  */
 
 const { spawn } = require("node:child_process");
+const { envWithoutSecrets } = require("./commandEnv.cjs");
 
 let PACKAGE_VERSION = "0.0.0";
 try {
@@ -186,18 +187,6 @@ function parseToolsResult(result) {
   return { ok: true, tools, ...(nextCursor ? { nextCursor } : {}) };
 }
 
-const SENSITIVE_ENV_RE =
-  /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|COOKIE|CREDENTIAL|AUTH|SESSION)/i;
-function scrubMcpEnv() {
-  const env = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined) continue;
-    if (SENSITIVE_ENV_RE.test(key)) continue;
-    env[key] = value;
-  }
-  return env;
-}
-
 async function runSession(argv, timeoutMs, action) {
   let child;
   try {
@@ -205,7 +194,7 @@ async function runSession(argv, timeoutMs, action) {
       shell: false,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      env: scrubMcpEnv(),
+      env: envWithoutSecrets(),
     });
   } catch (err) {
     return { ok: false, error: spawnErrorMessage(argv[0], err) };

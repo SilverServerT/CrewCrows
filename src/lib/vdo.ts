@@ -1184,7 +1184,7 @@ export type VdoBridgeHandlers = {
   /** A peer asked a shared agent to run a job (crewAgentJob pipe). */
   onAgentJob?: (job: CrewAgentJob, uuid: string | null) => void;
   /** A shared agent produced a job result (crewAgentResult pipe). */
-  onAgentResult?: (result: CrewAgentResult) => void;
+  onAgentResult?: (result: CrewAgentResult, claimedOwner: string) => void;
   /** A peer hotloaded a build (crewHotBuild pipe; identity only, no URL). */
   onHotBuild?: (build: CrewHotBuild) => void;
   /** A peer is viewing a builder's build (crewHotViewing pipe, display only). */
@@ -1342,7 +1342,10 @@ export class VdoPeerTracker {
     if (received?.crewAgentResult !== undefined) {
       const result = parseCrewAgentResult(received.crewAgentResult);
       if (result) {
-        this.handlers.onAgentResult?.({ ...result, owner: nameFor(result.owner) });
+        this.handlers.onAgentResult?.(
+          { ...result, owner: nameFor(result.owner) },
+          result.owner,
+        );
       }
       return;
     }

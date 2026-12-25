@@ -97,6 +97,17 @@ test("cloud whisper config rejects invalid URLs and tokens", () => {
   assert.equal(config.getConfig("room-a").enabled, false);
 });
 
+test("cloud whisper config takes an unencrypted address only for this computer", () => {
+  const dir = tempDir();
+  const config = createCloudWhisperConfig({ userDataDir: dir });
+  for (const url of ["http://crew.example.com", "ws://192.168.1.5"]) {
+    const res = config.setConfig("room-a", { enabled: true, url, token: "tok" });
+    assert.equal(res.ok, false);
+    assert.match(res.error, /https/);
+  }
+  assert.equal(normalizeCloudWhisperUrl("http://[::1]:8787"), "ws://[::1]:8787");
+});
+
 test("cloud whisper config normalizes URL and round-trips per room", () => {
   const dir = tempDir();
   const config = createCloudWhisperConfig({ userDataDir: dir });
@@ -113,7 +124,7 @@ test("cloud whisper config normalizes URL and round-trips per room", () => {
     normalizeCloudWhisperUrl("wss://crew.example.com/"),
     "wss://crew.example.com",
   );
-  assert.equal(normalizeCloudWhisperUrl("ws://crew.example.com/crew"), "ws://crew.example.com");
+  assert.equal(normalizeCloudWhisperUrl("ws://localhost:8787/crew"), "ws://localhost:8787");
   assert.equal(normalizeCloudWhisperUrl("https://u:p@crew.example.com"), "");
 
   const savedA = config.setConfig("room-a", {
@@ -131,14 +142,14 @@ test("cloud whisper config normalizes URL and round-trips per room", () => {
 
   const savedB = config.setConfig("room-b", {
     enabled: false,
-    url: "http://crew-b.example.com/crew",
+    url: "https://crew-b.example.com/crew",
     token: "token-b",
   });
   assert.deepEqual(savedB, {
     ok: true,
     room: "room-b",
     enabled: false,
-    url: "ws://crew-b.example.com",
+    url: "wss://crew-b.example.com",
     token: "token-b",
   });
 

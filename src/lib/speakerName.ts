@@ -7,6 +7,11 @@
 /** Length limit of the names in our messages. */
 const NAME_MAX_LENGTH = 64;
 
+/** VDO.Ninja writes these three signs of a name as HTML. */
+function readable(label: string): string {
+  return label.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+}
+
 /** VDO.Ninja may change spaces and signs in a name, so those don't count. */
 function comparable(name: string): string {
   const plain = name.normalize("NFKC").toLowerCase();
@@ -19,8 +24,10 @@ function comparable(name: string): string {
  * joining, and older VDO events name none) the message is all there is.
  */
 export function speakerName(claimed: string, connection: string | undefined): string {
-  const known = connection?.trim().slice(0, NAME_MAX_LENGTH);
-  if (!known || comparable(claimed) === comparable(known)) return claimed;
+  const known = readable(connection ?? "").trim().slice(0, NAME_MAX_LENGTH);
+  if (!known || comparable(readable(claimed)) === comparable(known)) {
+    return readable(claimed);
+  }
   return known;
 }
 

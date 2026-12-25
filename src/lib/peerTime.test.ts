@@ -3,6 +3,7 @@ import type { Channel } from "../config";
 import { parseCrewAgentResult } from "./agentJobs";
 import { parseCrewAgentStatus } from "./agentStatus";
 import type { ChatEntry } from "./chatHistory";
+import { unreadInfoForEntries } from "./chatRead";
 import { mergeChatCatchup } from "./chatSync";
 import { parseCrewHotBuild } from "./hotload";
 import { PEER_CLOCK_SLACK_MS, peerTime } from "./peerTime";
@@ -83,5 +84,41 @@ describe("times from the future", () => {
     expect(merge([], room("theirs", later())).customChannels[0]?.project?.updatedAt).toBeUndefined();
     const repaired = merge([room("stuck", later())], room("fixed", Date.now()));
     expect(repaired.channels[0]?.project?.repoUrl).toBe("https://example.com/fixed.git");
+  });
+});
+
+describe("a wrong time that was stored before", () => {
+  const now = Date.now();
+  const line = (id: number, text: string, time: number): ChatEntry => ({
+    id,
+    text,
+    time,
+    from: "Sam",
+    self: false,
+  });
+  const stored = [
+    line(1, "one", now - 5000),
+    line(2, "ahead", now + 400 * 86_400_000),
+    line(3, "two", now - 3000),
+  ];
+
+  it("no longer keeps that message below newer ones", () => {
+    const merged = mergeChatCatchup(stored, [{ from: "Kim", text: "three", time: now - 1000 }]);
+    expect(merged.entries.map((e) => e.text)).toEqual(["one", "ahead", "two", "three"]);
+    // The stored time stays: this computer's own clock may be the wrong one.
+    expect(merged.entries[1].time).toBe(stored[1].time);
+  });
+
+  it("puts one that was already sorted last back after its neighbour", () => {
+    const merged = mergeChatCatchup(
+      [stored[0], stored[2], stored[1]],
+      [{ from: "Kim", text: "three", time: now - 1000 }],
+    );
+    expect(merged.entries.map((e) => e.text)).toEqual(["one", "two", "ahead", "three"]);
+  });
+
+  it("is not unread for ever", () => {
+    expect(unreadInfoForEntries(stored, now, "Alex").count).toBe(0);
+    expect(unreadInfoForEntries(stored, now - 4000, "Alex").count).toBe(1);
   });
 });

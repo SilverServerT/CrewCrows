@@ -53,6 +53,11 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
   );
   const selected = runnable.find((c) => c.id === connectionId) ?? null;
 
+  // Saved by a version that still allowed sharing it.
+  const ownerOnly = connections.find(
+    (c) => c.id === connectionId && isOwnerOnlyConnection(c),
+  );
+
   const handleTestSelected = () => {
     if (!selected) return;
     setProbe("pending");
@@ -118,6 +123,13 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
           })}
         </select>
       </label>
+      {ownerOnly ? (
+        <p className="connections__hint">
+          {agentDisplayName(ownerOnly)} is no longer shared: it can change files
+          and run commands on your side, so only you can ask it. Pick another
+          connection to share.
+        </p>
+      ) : null}
       {runnable.length === 0 ? (
         <p className="connections__hint">
           No runnable LLM/agent connections yet — add one under Connections

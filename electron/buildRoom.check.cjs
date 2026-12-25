@@ -296,6 +296,24 @@ describe("runBuild", () => {
     }
   });
 
+  it("gives the command no keys or tokens of this computer", async () => {
+    const ctx = makeRepo();
+    process.env.CREW_CHECK_API_TOKEN = "check-value";
+    process.env.CREW_CHECK_PLAIN = "plain-value";
+    try {
+      const out = await runBuild(ctx.repo, [
+        process.execPath,
+        "-e",
+        "console.log(process.env.CREW_CHECK_API_TOKEN, process.env.CREW_CHECK_PLAIN)",
+      ]);
+      assert.match(out.output, /undefined plain-value/);
+    } finally {
+      delete process.env.CREW_CHECK_API_TOKEN;
+      delete process.env.CREW_CHECK_PLAIN;
+      ctx.cleanup();
+    }
+  });
+
   it("reports failure exit codes", async () => {
     const ctx = makeRepo();
     try {

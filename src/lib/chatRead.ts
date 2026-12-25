@@ -6,6 +6,7 @@
  * derived from persisted chat history entries newer than `lastReadAtMs`.
  */
 
+import { peerTime } from "./peerTime";
 import type { ChatEntry } from "./chatHistory";
 
 export const CHAT_READ_KEY = "crew.chatRead.v1";
@@ -173,7 +174,8 @@ export function unreadInfoForEntries(
       typeof entry.time === "number" && Number.isFinite(entry.time)
         ? entry.time
         : 0;
-    if (time <= last) continue;
+    // A time in the future would stay unread for ever.
+    if (time <= last || peerTime(time) === undefined) continue;
     if (
       selfKey &&
       typeof entry.from === "string" &&

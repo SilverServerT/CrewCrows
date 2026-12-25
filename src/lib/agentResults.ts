@@ -132,22 +132,32 @@ export function placePeerAgentResult(
     ranHereAs: string | undefined;
     selfName: string;
     currentChannelId: string;
+    /**
+     * The owner the message named. `result.owner` is its connection's name,
+     * which differs when that person took another name while the agent ran.
+     */
+    claimedOwner?: string;
   },
 ): AgentResultPlacement | null {
   const { known, ranHereAs, selfName } = input;
   // Results of this device are placed directly, never through the room. A
   // namesake (or the user's second device) may answer jobs that ran there.
-  const inOwnName = result.owner === selfName;
-  if (ranHereAs !== undefined && (inOwnName || result.owner === ranHereAs)) {
+  const names = [result.owner, input.claimedOwner];
+  const inOwnName = names.includes(selfName);
+  if (ranHereAs !== undefined && (inOwnName || names.includes(ranHereAs))) {
     return null;
   }
-  if (known?.targetOwner && result.owner !== known.targetOwner) return null;
+  const target = known?.targetOwner;
+  if (target && !names.includes(target)) return null;
   const channelId = known?.channelId ?? input.currentChannelId;
   if (result.channelId && result.channelId !== channelId) return null;
   if (!shouldAppendAgentResult(result)) return null;
   return {
     channelId,
     executedHere: false,
-    followUp: known?.byUser === true && !inOwnName,
+    followUp:
+      known?.byUser === true &&
+      !inOwnName &&
+      (!target || result.owner === target),
   };
 }

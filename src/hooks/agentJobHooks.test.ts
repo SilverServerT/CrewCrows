@@ -81,6 +81,7 @@ describe("agent job hooks", () => {
     r.receiveAgentResult(
       { jobId: "here", from: "Open", owner: "Me", channelId: "code", text: "fake", hops: 0, ts: 2 },
       "code",
+      "Me",
     );
     expect(r.chat).toHaveLength(before);
   });

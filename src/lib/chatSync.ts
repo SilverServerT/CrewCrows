@@ -458,12 +458,18 @@ export function mergeChatCatchup(
     nextId += 1;
   }
 
+  // Stored before future times were refused: such a message keeps the place
+  // after the one it follows, or every newer message would land above it.
+  const places = new Map<ChatEntry, number>();
+  let place = 0;
+  for (const e of local) {
+    place = peerTime(e.time) ?? place;
+    places.set(e, place);
+  }
   const combined = [...local, ...newEntries];
   combined.sort((a, b) => {
-    const ta =
-      typeof a.time === "number" && Number.isFinite(a.time) ? a.time : 0;
-    const tb =
-      typeof b.time === "number" && Number.isFinite(b.time) ? b.time : 0;
+    const ta = places.get(a) ?? a.time;
+    const tb = places.get(b) ?? b.time;
     if (ta !== tb) return ta - tb;
     const ka = chatEntryKey(a);
     const kb = chatEntryKey(b);
