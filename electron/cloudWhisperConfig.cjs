@@ -15,12 +15,15 @@ const MAX_ROOM_LENGTH = 128;
 const MAX_URL_LENGTH = 512;
 const MAX_TOKEN_LENGTH = 512;
 
+/** Addresses of this computer itself. */
+const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+
 const EMPTY_CONFIG = Object.freeze({ enabled: false, url: "", token: "" });
 
 /**
  * Normalize a cloud whisper base URL (http/https/ws/wss, no embedded
  * credentials). Trailing slashes and a trailing `/crew` suffix are removed.
- * Returns "" when the URL is invalid.
+ * Returns "" when the URL is invalid, or unencrypted to another computer.
  */
 function normalizeCloudWhisperUrl(input) {
   if (typeof input !== "string") return "";
@@ -34,6 +37,8 @@ function normalizeCloudWhisperUrl(input) {
   }
   let protocol;
   if (parsed.protocol === "http:" || parsed.protocol === "ws:") {
+    // Unencrypted, everyone on the way could read the token.
+    if (!LOCAL_HOSTS.includes(parsed.hostname)) return "";
     protocol = "ws:";
   } else if (parsed.protocol === "https:" || parsed.protocol === "wss:") {
     protocol = "wss:";
@@ -163,7 +168,7 @@ function createCloudWhisperConfig(options = {}) {
       }
       url = normalizeCloudWhisperUrl(rawUrl);
       if (!url) {
-        return { ok: false, error: "Enter a valid WebSocket or HTTP(S) URL." };
+        return { ok: false, error: "Enter an address that starts with https:// or wss://." };
       }
     } else if (enabled) {
       return { ok: false, error: "URL is required when enabled." };

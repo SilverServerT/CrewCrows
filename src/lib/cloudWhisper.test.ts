@@ -25,18 +25,23 @@ describe("createCloudWhisperAck", () => {
 
 describe("normalizeCloudWhisperUrl", () => {
   it("maps http/https to ws/wss", () => {
-    expect(normalizeCloudWhisperUrl("http://crew.example.com")).toBe(
-      "ws://crew.example.com",
-    );
     expect(normalizeCloudWhisperUrl("https://crew.example.com")).toBe(
       "wss://crew.example.com",
-    );
-    expect(normalizeCloudWhisperUrl("ws://crew.example.com")).toBe(
-      "ws://crew.example.com",
     );
     expect(normalizeCloudWhisperUrl("wss://crew.example.com")).toBe(
       "wss://crew.example.com",
     );
+  });
+
+  it("takes an unencrypted address only for this computer itself", () => {
+    for (const host of ["127.0.0.1:8787", "localhost:8787", "[::1]:8787"]) {
+      expect(normalizeCloudWhisperUrl(`http://${host}`)).toBe(`ws://${host}`);
+      expect(normalizeCloudWhisperUrl(`ws://${host}`)).toBe(`ws://${host}`);
+    }
+    for (const host of ["crew.example.com", "192.168.1.5", "localhost.example.com"]) {
+      expect(normalizeCloudWhisperUrl(`http://${host}`)).toBe("");
+      expect(normalizeCloudWhisperUrl(`ws://${host}`)).toBe("");
+    }
   });
 
   it("strips trailing slash and /crew suffix", () => {

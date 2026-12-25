@@ -32,6 +32,8 @@ export const MAX_CLOUD_WHISPER_IMAGE_NAME_LENGTH = 200;
 const IMAGE_DATA_URL_RE =
   /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
+/** Addresses of this computer itself. */
+const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 const CHANNEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 export function normalizeCloudWhisperUrl(input: unknown): string {
@@ -46,6 +48,8 @@ export function normalizeCloudWhisperUrl(input: unknown): string {
   }
   let protocol: string;
   if (parsed.protocol === "http:" || parsed.protocol === "ws:") {
+    // Unencrypted, everyone on the way could read the token.
+    if (!LOCAL_HOSTS.includes(parsed.hostname)) return "";
     protocol = "ws:";
   } else if (parsed.protocol === "https:" || parsed.protocol === "wss:") {
     protocol = "wss:";
