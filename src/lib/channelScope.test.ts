@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { belongsInRoom, guestChatRoute, isPeerInRoom } from "./channelScope";
+import { belongsInRoom, guestChatRoute, isPeerInRoom, roomTargets } from "./channelScope";
 import type { VdoPeer } from "./vdo";
 
 const peer = (uuid: string, label: string, streamID?: string): VdoPeer => ({
@@ -80,5 +80,34 @@ describe("guestChatRoute", () => {
     expect(route("u-gen", "u-hang")).toBe("hold");
     expect(route("u-gen", "u-new")).toBe("hold");
     expect(route("u-new")).toBe("hold");
+  });
+});
+
+describe("roomTargets", () => {
+  const alex = { uuid: "a", label: "Alex", connected: true };
+  const bella = { uuid: "b", label: "Bella", connected: true };
+  const at = 1_000_000;
+
+  it("sends to the people shown in the room", () => {
+    expect(roomTargets([alex], [alex, bella], {}, "general", at)).toEqual(["a"]);
+  });
+
+  it("includes someone who just said they are here, before presence knows", () => {
+    const heard = { b: { channelId: "general", at: at - 4000 } };
+    expect(roomTargets([alex], [alex, bella], heard, "general", at)).toEqual(["a", "b"]);
+  });
+
+  it("sends once to someone who is both shown and heard", () => {
+    const heard = { a: { channelId: "general", at } };
+    expect(roomTargets([alex], [alex], heard, "general", at)).toEqual(["a"]);
+  });
+
+  it("ignores another room, an old word and someone who left the crew", () => {
+    const heard = {
+      b: { channelId: "hangout", at },
+      a: { channelId: "general", at: at - 31_000 },
+      gone: { channelId: "general", at },
+    };
+    expect(roomTargets([], [alex, bella], heard, "general", at)).toEqual([]);
   });
 });

@@ -34,6 +34,31 @@ export function isPeerInRoom(
   );
 }
 
+/** The room each connection last said it is in, by uuid. */
+export type HeardRooms = Readonly<Record<string, { channelId: string; at: number }>>;
+
+/** Presence has caught up with a room switch by then. */
+const HEARD_MS = 30_000;
+
+/**
+ * Connections that get what we say in `channelId`: the people shown there, plus
+ * those who just said they came in. Presence runs seconds behind a switch, and
+ * a message sent in that gap would never reach them.
+ */
+export function roomTargets(
+  shown: readonly Pick<VdoPeer, "uuid">[],
+  peers: readonly Pick<VdoPeer, "uuid">[],
+  heard: HeardRooms,
+  channelId: string | null,
+  now: number,
+): string[] {
+  const arrived = peers.filter(({ uuid }) => {
+    const said = heard[uuid];
+    return said?.channelId === channelId && now - said.at < HEARD_MS;
+  });
+  return [...new Set([...shown, ...arrived].map((p) => p.uuid))];
+}
+
 export type IncomingSource = {
   /** The room the sender says it is in; older versions don't say. */
   channelId?: string;

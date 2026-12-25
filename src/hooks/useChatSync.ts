@@ -39,6 +39,7 @@ export function useChatSync({
   connected,
   channel,
   peers,
+  onHeardInRoom,
   sendToRoom,
   bridgeRef,
   channelIdRef,
@@ -53,6 +54,8 @@ export function useChatSync({
   channel: Channel | null;
   /** People shown in this channel. */
   peers: VdoPeer[];
+  /** Someone asked for the messages of a room, so they are in it. */
+  onHeardInRoom: (sender: string, channelId: string) => void;
   /** Send to the people in this channel; returns how many. */
   sendToRoom: (data: Record<string, unknown>) => number;
   bridgeRef: RefObject<VdoBridge | null>;
@@ -117,6 +120,7 @@ export function useChatSync({
     (sync: CrewChatSync, sender: string | null) => {
       const selfName = sessionRef.current.displayName;
       if (!sync || sync.from === selfName) return;
+      if (sync.kind === "request" && sender) onHeardInRoom(sender, sync.channelId);
       const crewId = crewRef.current.id;
       const activeChannelId = channelIdRef.current;
       if (!activeChannelId || sync.channelId !== activeChannelId) return;
@@ -198,6 +202,7 @@ export function useChatSync({
       channelIdRef,
       chatIdRef,
       crewRef,
+      onHeardInRoom,
       sessionRef,
       setChatMessages,
     ],

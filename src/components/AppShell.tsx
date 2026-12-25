@@ -1,4 +1,11 @@
-import { belongsInRoom, guestChatRoute, isPeerInRoom, type IncomingSource } from "../lib/channelScope";
+import {
+  belongsInRoom,
+  guestChatRoute,
+  isPeerInRoom,
+  roomTargets,
+  type HeardRooms,
+  type IncomingSource,
+} from "../lib/channelScope";
 import { agentWork } from "../lib/agentWork";
 import { parseImageMention, startImageMention } from "../lib/imageMention";
 import { agentHandleFor } from "../lib/agentHandles";
@@ -489,20 +496,31 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     visibleHumanPeersRef.current = visibleHumanPeers;
   }, [visibleHumanPeers]);
+  // Everyone in the crew, to drop chat that still arrives from another room.
+  const openRoomId = channel?.id ?? null;
+  const roomLookupRef = useRef({ peers, groups: presenceGroups, channelId: openRoomId });
+  const heardRoomsRef = useRef<HeardRooms>({});
+  const onHeardInRoom = useCallback((sender: string, channelId: string) => {
+    heardRoomsRef.current = { ...heardRoomsRef.current, [sender]: { channelId, at: Date.now() } };
+  }, []);
   // Chat goes to the people in this room only: without a target VDO sends it
   // to every room of the crew.
   const sendToRoom = useCallback((data: Record<string, unknown>): number => {
-    const targets = visibleHumanPeersRef.current;
-    for (const { uuid } of targets) {
+    const targets = roomTargets(
+      visibleHumanPeersRef.current,
+      roomLookupRef.current.peers,
+      heardRoomsRef.current,
+      roomLookupRef.current.channelId,
+      Date.now(),
+    );
+    for (const uuid of targets) {
       bridgeRef.current?.send({ sendData: data, UUID: uuid });
     }
     return targets.length;
   }, []);
-  // Everyone in the crew, to drop chat that still arrives from another room.
-  const roomLookupRef = useRef({ peers, groups: presenceGroups });
   useEffect(() => {
-    roomLookupRef.current = { peers, groups: presenceGroups };
-  }, [peers, presenceGroups]);
+    roomLookupRef.current = { peers, groups: presenceGroups, channelId: openRoomId };
+  }, [peers, presenceGroups, openRoomId]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
@@ -1173,6 +1191,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     connected,
     channel,
     peers: visibleHumanPeers,
+    onHeardInRoom,
     sendToRoom,
     bridgeRef,
     channelIdRef,
