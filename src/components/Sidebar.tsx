@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import {
   useCallback,
   useEffect,
@@ -21,14 +22,11 @@ import { SidebarChannels } from "./SidebarChannels";
 import { SidebarCrews } from "./SidebarCrews";
 import { SidebarHeader } from "./SidebarHeader";
 import { SidebarMembers } from "./SidebarMembers";
-import { SidebarSettings } from "./SidebarSettings";
-import { ServerSettingsModal } from "./ServerSettingsModal";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
 import type { MuteHotkeySettings } from "../lib/muteHotkey";
 import type { PeerVolumesMap } from "../lib/peerVolumes";
 import type { SelfMic } from "./PersonMuteButton";
-import { PhoneJoinModal } from "./PhoneJoinModal";
 import type {
   AudioFilters,
   VdoDevice,
@@ -36,6 +34,10 @@ import type {
 } from "../lib/vdo";
 import type { CrewAgentStatus } from "../lib/agentStatus";
 import type { ChannelUnread } from "../lib/chatRead";
+
+const SidebarSettings = lazy(() => import("./SidebarSettings").then((m) => ({ default: m.SidebarSettings })));
+const ServerSettingsModal = lazy(() => import("./ServerSettingsModal").then((m) => ({ default: m.ServerSettingsModal })));
+const PhoneJoinModal = lazy(() => import("./PhoneJoinModal").then((m) => ({ default: m.PhoneJoinModal })));
 
 type Props = {
   collapsed: boolean;
@@ -489,7 +491,7 @@ export function Sidebar({
         onOpenServerSettings={() => setServerSettingsOpen(true)}
       />
       {serverSettingsOpen ? (
-        <ServerSettingsModal
+        <Suspense fallback={null}><ServerSettingsModal
           open
           onClose={() => setServerSettingsOpen(false)}
           crews={crews}
@@ -498,7 +500,7 @@ export function Sidebar({
           onCreateCrew={onCreateCrew}
           onLeaveCrew={onLeaveCrew}
           onRotateCrew={onRotateCrew}
-        />
+        /></Suspense>
       ) : null}
 
       <SidebarChannels
@@ -516,7 +518,7 @@ export function Sidebar({
       />
 
       <div className="sidebar__section settings-zone">
-        <SidebarSettings
+        {settingsOpen ? <Suspense fallback={null}><SidebarSettings
           open={settingsOpen}
           onClose={closeSettings}
           crews={crews}
@@ -560,7 +562,7 @@ export function Sidebar({
           onSaveAgentShare={onSaveAgentShare}
           onRotateCrew={onRotateCrew}
           onReplayOnboarding={onReplayOnboarding}
-        />
+        /></Suspense> : null}
       </div>
 
       <SidebarMembers
@@ -644,14 +646,14 @@ export function Sidebar({
           </button>
         </div>
         {phoneJoinOpen ? (
-          <PhoneJoinModal
+          <Suspense fallback={null}><PhoneJoinModal
             guestLink={copyLink}
             displayName={selfName}
             accent={accent}
             theme={resolveTheme(themeMode)}
             channelName={(channels.find((c) => c.id === activeChannelId) ?? channels[0])?.name ?? ""}
             onClose={() => setPhoneJoinOpen(false)}
-          />
+          /></Suspense>
         ) : null}
       </footer>
     </aside>

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import {
   belongsInRoom,
   guestChatRoute,
@@ -108,7 +109,6 @@ import {
 import type { CrewRoomCatalog } from "../lib/roomCatalog";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import { AgentWorkLine } from "./AgentWorkLine";
-import { AgentsRoom } from "./AgentsRoom";
 import type { Session } from "../lib/invite";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -202,7 +202,6 @@ import {
 } from "../lib/hotload";
 import { LIVE_PREVIEW_TOPIC_RE } from "../lib/livePreview";
 import { ChatPanel } from "./ChatPanel";
-import { CodePanel } from "./CodePanel";
 import {
   clearChatHistory,
   type ChatAiImageMeta,
@@ -216,7 +215,6 @@ import {
 } from "../lib/agentJobAuth";
 import { ConfirmModal } from "./ConfirmModal";
 import { ControlBar } from "./ControlBar";
-import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
 import { PeerVolumeMenu } from "./PeerVolumeMenu";
 import {
@@ -233,6 +231,10 @@ import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
 import { ScreenShareGuest } from "./ScreenShareGuest";
 import { Stage } from "./Stage";
+
+const AgentsRoom = lazy(() => import("./AgentsRoom").then((m) => ({ default: m.AgentsRoom })));
+const CodePanel = lazy(() => import("./CodePanel").then((m) => ({ default: m.CodePanel })));
+const CrewOnboardingWizard = lazy(() => import("./CrewOnboardingWizard").then((m) => ({ default: m.CrewOnboardingWizard })));
 
 type StartResult = { ok: true } | { ok: false; error: string };
 
@@ -3745,7 +3747,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     )}
                   />
                 </div>
-                <CodePanel
+                <Suspense fallback={null}><CodePanel
                   key={channel.id}
                   previewUrl={previewSettings.url}
                   topic={previewSettings.topic}
@@ -3827,7 +3829,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     desktop ? () => void stopOwnHot() : undefined
                   }
                   hotloadUnavailable={!desktop}
-                />
+                /></Suspense>
               </>
             ) : (
               <Stage
@@ -3938,7 +3940,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           you are back in a room.
         </ConfirmModal>
       ) : null}
-      <AgentsRoom
+      {agentsRoomOpen ? <Suspense fallback={null}><AgentsRoom
         open={agentsRoomOpen}
         onClose={closeAgentsRoom}
         onAsk={(agent, prompt, owner) =>
@@ -3957,9 +3959,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         sharedAgents={peerSharedAgentsForRoom}
         onConnectionsChanged={refreshConnections}
         onOpenConnections={openConnectionsSettings}
-      />
+      /></Suspense> : null}
       {onboardingOpen ? (
-        <CrewOnboardingWizard
+        <Suspense fallback={null}><CrewOnboardingWizard
           key={`${crew.id}-${onboardingRun}`}
           crewName={crew.name}
           displayName={session.displayName}
@@ -3968,7 +3970,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onComplete={() => finishOnboarding()}
           onSkip={() => finishOnboarding({ skipped: true })}
           onOpenConnections={handleOpenConnectionsFromWizard}
-        />
+        /></Suspense>
       ) : null}
       {peerVolumeMenu ? (
         <PeerVolumeMenu
