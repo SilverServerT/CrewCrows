@@ -75,6 +75,7 @@ import { replacedStreams } from "../lib/linkHealth";
 import { usePeerVolumes } from "../hooks/usePeerVolumes";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { useAppearance } from "../hooks/useAppearance";
+import { useLivePresence } from "../hooks/useLivePresence";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { usePanelSizes } from "../hooks/usePanelSizes";
 import { useRoomNotices } from "../hooks/useRoomNotices";
@@ -171,7 +172,6 @@ import {
 import {
   buildCrewLivePresence,
   loadLivePreviewSettings,
-  saveLivePreviewSettings,
   type CrewLivePresence,
   type LivePreviewSettings,
 } from "../lib/livePreview";
@@ -841,44 +841,18 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     unbindProjectRepo,
   } = useProjectRepo({ desktop, crewId: crew.id, channel, setMediaNotice });
 
-  const savePreview = useCallback(
-    (url: string, topic: string, head: string): string | null => {
-      const saved = saveLivePreviewSettings({ url, topic, head });
-      if (!saved.ok) return saved.error;
-      previewSettingsRef.current = saved.value;
-      setPreviewSettings(saved.value);
-      return null;
-    },
-    [],
-  );
-
-  // Announce our own presence when topic/head/sharing/channel changes
-  // (send is best-effort via the bridge; also re-sent on joined-room).
-  useEffect(() => {
-    if (channel?.mode !== "code") return;
-    const selfPresence = buildCrewLivePresence({
-      from: session.displayName,
-      topic: previewSettings.topic,
-      head: presenceHeadFor(projectStatus, previewSettings.head),
-      state: "current",
-      sharing: screenSharing,
-    });
-    if (!selfPresence) return;
-    try {
-      bridgeRef.current?.send({
-        sendData: { crewLivePresence: selfPresence },
-      });
-    } catch {
-      // Transport not ready yet; re-sent when the room joins.
-    }
-  }, [
-    channel?.mode,
-    previewSettings.topic,
-    previewSettings.head,
+  const { savePreview, codePresence } = useLivePresence({
+    previewSettings,
+    setPreviewSettings,
+    previewSettingsRef,
+    crewLivePresence,
+    channelMode: channel?.mode ?? null,
+    displayName: session.displayName,
     projectStatus,
     screenSharing,
-    session.displayName,
-  ]);
+    bridgeRef,
+  });
+
   const channels = useMemo<Channel[]>(
     () => [
       ...crew.channels,
@@ -3020,28 +2994,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setGuestLoad((n) => n + 1);
   }, [iframeSrc, inlineReloadNonce, guestPage]);
 
-
-  // Own presence chip derived from current settings (no stored sync);
-  // peers (once receivable) come from crewLivePresence state.
-  const selfLivePresence =
-    channel?.mode === "code"
-      ? buildCrewLivePresence({
-          from: session.displayName,
-          topic: previewSettings.topic,
-          head: presenceHeadFor(projectStatus, previewSettings.head),
-          state: "current",
-          sharing: screenSharing,
-        })
-      : null;
-  const codePresence = selfLivePresence
-    ? [
-        selfLivePresence,
-        ...crewLivePresence.filter(
-          (p) =>
-            !(p.from === selfLivePresence.from && p.topic === selfLivePresence.topic),
-        ),
-      ]
-    : crewLivePresence;
 
   const {
     sharedAgents,
