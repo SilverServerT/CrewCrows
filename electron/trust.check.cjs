@@ -203,6 +203,7 @@ describe("main.cjs", () => {
     for (const part of [
       "isAllowedUrl: trust.mayDownload,",
       "isTrustedUrl: trust.isTrustedUrl,",
+      "isVdoUrl: trust.isVdoOriginUrl,",
       "isMainContents: trust.isMainContents,",
       "isAllowedFrame: trust.isShareFrame,",
       "trust.mayCheckPermission(permission, requestingOrigin, details)",
