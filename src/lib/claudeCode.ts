@@ -16,9 +16,12 @@ export function isClaudeCode(conn: { templateId?: string }): boolean {
 
 /**
  * Connections only their owner may ask: never shared or announced, and run
- * only for a message the owner typed.
+ * only for a message the owner typed. An OpenCode server uses its own file and
+ * shell tools, which Crew's limits for other people's jobs don't reach.
  */
-export const isOwnerOnlyConnection = isClaudeCode;
+export function isOwnerOnlyConnection(conn: { templateId?: string }): boolean {
+  return isClaudeCode(conn) || conn.templateId === "opencode";
+}
 
 export type ClaudeCodeBridge = Pick<
   CrewDesktop,

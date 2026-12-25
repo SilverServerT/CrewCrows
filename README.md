@@ -148,7 +148,7 @@ the whole crew; the others answer only you.
 Bring your own connections. Crew contacts a service when you test, ask or use it:
 
 - **Chat agents** — Ollama / LM Studio / llama.cpp / vLLM, OpenAI-compatible,
-  Anthropic, OpenCode, Claude Code (answers only you, read-only in one folder),
+  Anthropic, OpenCode (answers only you), Claude Code (answers only you, read-only in one folder),
   and MCP servers. Agents are room members with `@handle` + AI badge,
   owner-aware routing (`@handle@Owner`), **`@crows`** broadcast to ping every
   online agent at once (bare = short Crow name + status check-in; with text

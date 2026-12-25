@@ -318,18 +318,16 @@ describe("sharedConnectionsForCrew", () => {
 
   it("keeps only enabled, runnable, opted-in llm/agent connections", () => {
     const ids = sharedConnectionsForCrew(list).map((c) => c.id);
-    expect(ids).toEqual(["any", "crew-a", "agent-opencode"]);
+    expect(ids).toEqual(["any", "crew-a"]);
   });
 
   it("scopes to a crew id while keeping unscoped connections", () => {
     expect(sharedConnectionsForCrew(list, "crew-a").map((c) => c.id)).toEqual([
       "any",
       "crew-a",
-      "agent-opencode",
     ]);
     expect(sharedConnectionsForCrew(list, "crew-b").map((c) => c.id)).toEqual([
       "any",
-      "agent-opencode",
     ]);
   });
 });
