@@ -935,6 +935,12 @@ function AgentsRoomPanel({
                       </div>
                     ) : null}
 
+                    {ownerOnly && !isClaudeCode(conn) ? (
+                      <p className="agents-room__muted-note">
+                        Not shared with the crew: it can change files and run
+                        commands on your side.
+                      </p>
+                    ) : null}
                     {rowError ? (
                       <p className="agents-room__row-error" role="alert">
                         {rowError}
