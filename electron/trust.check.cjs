@@ -5,7 +5,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { describe, it } = require("node:test");
-const { createTrust, mayOpenOutside, STAGE_SENDER_CHANNELS } = require("./trust.cjs");
+const {
+  createTrust,
+  devUrlFor,
+  mayOpenOutside,
+  STAGE_SENDER_CHANNELS,
+} = require("./trust.cjs");
 
 const VDO = "https://vdo.ninja";
 const DEV = "http://localhost:5173";
@@ -91,6 +96,24 @@ describe("pages", () => {
     assert.equal(rig({ devUrl: "not a url" }).trust.mayMainNavigate("not a url"), false);
   });
 
+  it("reads a dev server address only in a development run", () => {
+    const env = { CREW_DEV_URL: DEV };
+    assert.equal(devUrlFor({ isPackaged: false, env }), DEV);
+    assert.equal(devUrlFor({ isPackaged: true, env }), "");
+    assert.equal(devUrlFor({ isPackaged: false, env: {} }), "");
+  });
+
+  it("takes only a web address as the dev server", () => {
+    // Without a web scheme the origin is "null", which matches other pages.
+    for (const devUrl of ["localhost:5173", "data:text/html,x", "file:///tmp/x.html", "about:blank"]) {
+      assert.equal(devUrlFor({ isPackaged: false, env: { CREW_DEV_URL: devUrl } }), "", devUrl);
+      const { trust } = rig({ devUrl });
+      for (const url of [devUrl, "data:text/html,y", "about:blank"]) {
+        assert.equal(trust.mayMainNavigate(url), false, `${devUrl} ${url}`);
+      }
+    }
+  });
+
   it("opens only web and mail links outside the app", () => {
     for (const url of ["https://a.b", "HTTP://a.b", "mailto:a@b.c"]) {
       assert.equal(mayOpenOutside(url), true, url);
@@ -167,6 +190,11 @@ describe("senders", () => {
     assert.equal(trust.fromMainWindow(sentBy(windows.main, frame)), false);
     assert.equal(trust.fromMainWindow(sentBy(fakeWindow())), false);
     assert.equal(trust.fromMainWindow(undefined), false);
+    // Electron gives null once the sending page is gone.
+    for (const senderFrame of [null, undefined]) {
+      const event = { sender: windows.main.webContents, senderFrame };
+      assert.equal(trust.fromMainWindow(event), false, String(senderFrame));
+    }
     assert.equal(trust.isMainContents(windows.main.webContents), true);
     assert.equal(trust.isMainContents(windows.stage.webContents), false);
     const old = sentBy(windows.main);
@@ -223,6 +251,11 @@ describe("main.cjs", () => {
     // The function itself, then one call per window.
     assert.equal(count("installExternalLinkHandler(win)"), windows + 1);
     assert.equal(count('win.webContents.on("will-navigate",'), windows);
+    assert.equal(count('win.webContents.on("will-redirect",'), windows);
+    // Redirects in frames inside the main page are not its business.
+    assert.equal(count("if (event.isMainFrame && !trust.mayMainNavigate(url)) event.preventDefault();"), 1);
+    assert.equal(count("process.env.CREW_DEV_URL"), 0);
+    assert.equal(count("devUrlFor({ isPackaged: app.isPackaged, env: process.env })"), 1);
     for (const rule of ["mayMainNavigate", "mayStageNavigate", "mayScreenNavigate"]) {
       assert.equal(main.match(new RegExp(`if\\(!trust\\.${rule}\\(\\w+\\)\\)event\\.preventDefault\\(\\)`, "g"))?.length, 1, rule);
     }

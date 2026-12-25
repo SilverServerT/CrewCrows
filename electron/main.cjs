@@ -35,7 +35,7 @@ const {
   MAX_SCREEN_URL_LENGTH,
   isAllowedVdoUrl,
 } = require("./stageUrl.cjs");
-const { createTrust, mayOpenOutside } = require("./trust.cjs");
+const { createTrust, devUrlFor, mayOpenOutside } = require("./trust.cjs");
 
 // Privileged custom scheme for locally persisted chat images. Registered
 // before app ready so <img src="crew-image://..."> and fetch() work from
@@ -88,7 +88,7 @@ if (process.platform === "linux") {
 }
 
 const VDO_ORIGIN = "https://vdo.ninja";
-const DEV_URL = process.env.CREW_DEV_URL || "";
+const DEV_URL = devUrlFor({ isPackaged: app.isPackaged, env: process.env });
 // Every "may this page, window or sender do that?" is answered in trust.cjs.
 const trust = createTrust({
   distDir: path.join(__dirname, "..", "dist"),
@@ -446,6 +446,10 @@ function createMainWindow(pinned) {
 
   win.webContents.on("will-navigate", (event, url) => {
     if (!trust.mayMainNavigate(url)) event.preventDefault();
+  });
+  // Also fires for frames in the page (VDO.Ninja, previews): leave those alone.
+  win.webContents.on("will-redirect", (event, url) => {
+    if (event.isMainFrame && !trust.mayMainNavigate(url)) event.preventDefault();
   });
 
   win.once("ready-to-show", () => {

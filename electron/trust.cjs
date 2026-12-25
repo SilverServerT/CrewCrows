@@ -42,12 +42,20 @@ function hasOrigin(raw, origin) {
   }
 }
 
-function originOf(raw) {
+/** Origin of a web address, or null: other schemes share the origin "null". */
+function webOriginOf(raw) {
   try {
-    return new URL(raw).origin;
+    const { origin, protocol } = new URL(raw);
+    return protocol === "http:" || protocol === "https:" ? origin : null;
   } catch {
     return null;
   }
+}
+
+/** The dev server to load instead of dist. Never in an installed app. */
+function devUrlFor({ isPackaged, env }) {
+  const url = env.CREW_DEV_URL;
+  return !isPackaged && url && webOriginOf(url) ? url : "";
 }
 
 /** Links that may open in the owner's own browser or mail app. */
@@ -70,7 +78,7 @@ function createTrust({
 }) {
   const appRoot = path.resolve(distDir);
   const stageFile = path.resolve(stagePage);
-  const devOrigin = devUrl ? originOf(devUrl) : null;
+  const devOrigin = devUrl ? webOriginOf(devUrl) : null;
 
   const isAppFileUrl = (raw) => {
     const file = filePathOf(raw);
@@ -96,8 +104,8 @@ function createTrust({
       alive(win) &&
         event &&
         event.sender === win.webContents &&
-        (!event.senderFrame ||
-          event.senderFrame === win.webContents.mainFrame),
+        event.senderFrame &&
+        event.senderFrame === win.webContents.mainFrame,
     );
   const fromMainWindow = (event) => isSentBy(mainWindow(), event);
   const fromStageWindow = (event) => isSentBy(stageWindow(), event);
@@ -153,4 +161,9 @@ function createTrust({
   };
 }
 
-module.exports = { createTrust, mayOpenOutside, STAGE_SENDER_CHANNELS };
+module.exports = {
+  createTrust,
+  devUrlFor,
+  mayOpenOutside,
+  STAGE_SENDER_CHANNELS,
+};
