@@ -847,7 +847,7 @@ async function main() {
       ui, uiA: makeControls(a.cdp, a.watch), listen: a.watch, talk: b.watch, cdpB: b.cdp, outDir: OPTS.outDir,
       checks: makeChecks({ listen: a.watch, talk: b.watch, ui }),
       layoutLabel: async (id) => {
-        const src = fs.readFileSync(path.join(ROOT, "src", "lib", "vdo.ts"), "utf8");
+        const src = fs.readFileSync(path.join(ROOT, "src", "lib", "vdoPrefs.ts"), "utf8");
         const label = src.match(new RegExp(`id: "${id}",\\s*label: "([^"]+)"`))?.[1];
         if (!label) throw new Error(`No layout label for ${id}`);
         return JSON.parse(`"${label}"`);

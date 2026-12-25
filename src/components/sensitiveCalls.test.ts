@@ -52,8 +52,8 @@ describe("where sensitive calls may live", () => {
     ["prefsRef.current.micMuted =", { [SHELL]: 4 }],
     ["prefsRef.current.micEnabled =", { [SHELL]: 2 }],
     // Pages that can publish.
-    ["buildVdoUrl(", { [SHELL]: 3, "lib/vdo.ts": 2 }],
-    ["createVdoBridge(", { [SHELL]: 1, "lib/vdo.ts": 1 }],
+    ["buildVdoUrl(", { [SHELL]: 3, "lib/vdoUrl.ts": 2 }],
+    ["createVdoBridge(", { [SHELL]: 1, "lib/vdoBridge.ts": 1 }],
     // Who may run what.
     [".openRoot(", { [SHELL]: 1 }],
     ['provenance: "remote"', { [SHELL]: 1, "lib/agentJobAuth.ts": 1 }],
