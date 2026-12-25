@@ -1,6 +1,7 @@
 import qrcode from "qrcode-generator";
 import { accentPreset, backgroundVarsFor } from "./accent";
 import type { ResolvedTheme } from "./theme";
+import type { PhoneCode } from "./ownPhones";
 import { phoneLabel, videoQualityPreset } from "./vdo";
 
 /**
@@ -92,10 +93,10 @@ function encodeValue(value: string): string {
 
 /**
  * The phone is the camera of `displayName`: their only one, or a second one.
- * `visit` differs per code: a phone that still has the page open would only
+ * `code.visit` differs per code: a phone that still has the page open would only
  * see another part after the `#`, and then it doesn't load or join again.
  */
-export function buildPhoneLink(guestLink: string, displayName: string, look: PhoneLook, visit: number, key: string): string {
+export function buildPhoneLink(guestLink: string, displayName: string, look: PhoneLook, code: PhoneCode): string {
   const url = new URL(guestLink);
   const small = videoQualityPreset("360p");
   const params = new Map([
@@ -108,7 +109,8 @@ export function buildPhoneLink(guestLink: string, displayName: string, look: Pho
     ["mute", ""],
     ["videomute", ""],
     // Lets Crew, and nobody without this key, end this page when a newer one joins (`ownPhones.ts`).
-    ["remote", key],
+    ["remote", code.key],
+    ["push", code.streamID],
     // Send no sound while it is silent: a muted phone otherwise uploads about 130 kbit/s per person.
     ["dtx", ""],
     // No header or settings button. The sound starts off, because the computer next to it already plays the call.
@@ -124,7 +126,9 @@ export function buildPhoneLink(guestLink: string, displayName: string, look: Pho
     .map(([key, value]) => (SHORT_NAMES[key] ?? key) + (value ? `=${encodeValue(value)}` : ""))
     .join("&");
   // After the `#`, so the browser does not send the room and password to the web server.
-  return `${url.origin}${url.pathname}?crew=${visit}#${text}`;
+  // The `_` keeps the room: when the page reloads, VDO.Ninja splits the address at each `&` and drops what follows a
+  // second `=`, which would be the room in `crew=1#r=room`.
+  return `${url.origin}${url.pathname}?crew=${code.visit}#_&${text}`;
 }
 
 /** The most bytes the largest QR code holds at its lowest error correction. */

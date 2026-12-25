@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { handleDialogKey } from "../lib/dialogKeys";
-import { phoneKey } from "../lib/ownPhones";
+import { makePhoneCodes, nextPhoneCode } from "../lib/ownPhones";
 import { buildPhoneLink, phoneQr } from "../lib/phoneLink";
 import type { ResolvedTheme } from "../lib/theme";
-import { phoneLabel } from "../lib/vdo";
+import { phoneLabel, type VdoPeer } from "../lib/vdo";
 
 /** White dots a scanner needs around the code. */
 const QUIET = 4;
@@ -16,6 +16,7 @@ export function PhoneJoinModal({
   accent,
   theme,
   channelName,
+  peers,
   onClose,
 }: {
   guestLink: string;
@@ -23,12 +24,14 @@ export function PhoneJoinModal({
   accent: string;
   theme: ResolvedTheme;
   channelName: string;
+  peers: readonly VdoPeer[];
   onClose: () => void;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [visit] = useState(() => Math.floor(Math.random() * 1e6));
-  const qr = useMemo(() => phoneQr(buildPhoneLink(guestLink, displayName, { accent, theme }, visit, phoneKey())), [guestLink, displayName, accent, theme, visit]);
+  const [codes] = useState(makePhoneCodes);
+  const code = nextPhoneCode(codes, peers);
+  const qr = useMemo(() => phoneQr(buildPhoneLink(guestLink, displayName, { accent, theme }, code)), [guestLink, displayName, accent, theme, code]);
 
   useEffect(() => {
     const opener = document.activeElement;

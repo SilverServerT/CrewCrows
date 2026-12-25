@@ -617,7 +617,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       active:
         connected && !stagePopped && (cameraStack || layoutPreset === "tiles"),
     });
-  useOwnPhones({ bridgeRef, peers, displayName: session.displayName });
+  useOwnPhones({ bridgeRef, peers });
   const lostPeers = useMemo(() => tileSlots.filter(isLostSlot), [tileSlots]);
   // Someone who joined again counts once.
   const listedPeers = useMemo(() => {
