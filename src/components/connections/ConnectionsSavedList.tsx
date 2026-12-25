@@ -57,7 +57,8 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
           const canOpen = scheme === "http" || scheme === "https";
           const claudeCode = isClaudeCode(conn);
           const keySaved = hasSecret(conn.id);
-          const displayName = agentDisplayName(conn);
+          const displayName =
+            conn.kind === "mcp" ? conn.name : agentDisplayName(conn);
           const hasCustomAgentName = displayName !== conn.name;
           return (
             <li
@@ -109,7 +110,9 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                     aria-label={`${isConnectionEnabled(conn) ? "Turn off" : "Turn on"} ${conn.name}`}
                     title={
                       isConnectionEnabled(conn)
-                        ? "On — available to shared agents and image generation"
+                        ? conn.kind === "mcp"
+                          ? "On — your agents can use its tools"
+                          : "On — available to shared agents and image generation"
                         : "Off — paused (not used by agents or image generation)"
                     }
                     className={`connections__switch${isConnectionEnabled(conn) ? " connections__switch--on" : ""}`}

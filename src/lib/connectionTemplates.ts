@@ -387,7 +387,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     auth: { type: "basic", basicUser: "opencode" },
     probe: { method: "GET", path: "/api/info" },
     exec: "opencode",
-    hint: "Basic auth: user “opencode”, password = the server password. It answers only you: its own tools can change files and run commands, so it can’t be shared.",
+    hint: "Basic auth: user “opencode”, password = the server password. It answers only you: its own tools can change files and run commands, so it can’t be shared. It uses only those tools, not the MCP servers you add in Crew.",
   },
   {
     id: "claude-code",

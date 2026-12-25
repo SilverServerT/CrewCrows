@@ -37,6 +37,7 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
     connections,
     url,
     model,
+    isToolServer,
     template,
     crewId,
     setCrewId,
@@ -80,11 +81,13 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
           Optional details
         </span>
         <span className="connections__optional-hint">
-          {agentName.trim()
+          {agentName.trim() && !isToolServer
             ? `${agentName.trim()} · ${bindingName}`
             : name
               ? name
-              : "Name, agent name, crew link, tags, note"}
+              : isToolServer
+                ? "Name, ask me first, crew link, tags, note"
+                : "Name, agent name, crew link, tags, note"}
         </span>
       </summary>
       <div className="connections__optional-body">
@@ -123,32 +126,34 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             </select>
           </label>
         </div>
-        <label className="field">
-          <span>AI agent name (optional)</span>
-          <input
-            aria-label="AI agent name"
-            value={agentName}
-            onChange={(e) => setAgentName(e.target.value)}
-            placeholder="e.g. Builder (defaults to connection name)"
-            maxLength={60}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <span className="connections__meta">
-            How this AI introduces itself and appears in chat, the roster and
-            announcements. Its connection stays bound to this provider endpoint
-            and model.
-          </span>
-          <span className="connections__meta">
-            {editingId
-              ? `Connection: ${bindingName}${
-                  bindingDetail.length > 0
-                    ? ` · ${bindingDetail.join(" · ")}`
-                    : ""
-                }`
-              : `Connection label: ${bindingName}`}
-          </span>
-        </label>
+        {isToolServer ? null : (
+          <label className="field">
+            <span>AI agent name (optional)</span>
+            <input
+              aria-label="AI agent name"
+              value={agentName}
+              onChange={(e) => setAgentName(e.target.value)}
+              placeholder="e.g. Builder (defaults to connection name)"
+              maxLength={60}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <span className="connections__meta">
+              How this AI introduces itself and appears in chat, the roster and
+              announcements. Its connection stays bound to this provider endpoint
+              and model.
+            </span>
+            <span className="connections__meta">
+              {editingId
+                ? `Connection: ${bindingName}${
+                    bindingDetail.length > 0
+                      ? ` · ${bindingDetail.join(" · ")}`
+                      : ""
+                  }`
+                : `Connection label: ${bindingName}`}
+            </span>
+          </label>
+        )}
         <label className="audio-filter">
           <input
             type="checkbox"
@@ -156,7 +161,9 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             onChange={(e) => setEnabledFlag(e.target.checked)}
           />
           <span>
-            Enabled — available to shared agents, image generation and speech
+            {isToolServer
+              ? "Enabled — your agents can use its tools"
+              : "Enabled — available to shared agents, image generation and speech"}
           </span>
         </label>
         {kind === "llm" || kind === "agent" ? (
@@ -171,46 +178,48 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
             </span>
           </label>
         ) : null}
-        {kind === "mcp" || template.kind === "mcp" || template.exec === "mcp" ? (
+        {isToolServer ? (
           <>
-          <label className="audio-filter">
-            <input
-              type="checkbox"
-              checked={askBeforeTools}
-              onChange={(e) => setAskBeforeTools(e.target.checked)}
-            />
-            <span>
-              Ask me first: an agent uses a tool of this server only after my
-              yes (off = always allowed)
-            </span>
-          </label>
-          <label className="audio-filter">
-            <input
-              type="checkbox"
-              checked={allowRemoteTools}
-              onChange={(e) => setAllowRemoteTools(e.target.checked)}
-            />
-            <span>
-              The room can use this — remote shared-agent jobs may call this
-              MCP server's tools with its saved key (off = only your own jobs)
-            </span>
-          </label>
+            <label className="audio-filter">
+              <input
+                type="checkbox"
+                checked={askBeforeTools}
+                onChange={(e) => setAskBeforeTools(e.target.checked)}
+              />
+              <span>
+                Ask me first: an agent uses a tool of this server only after my
+                yes (off = always allowed)
+              </span>
+            </label>
+            <label className="audio-filter">
+              <input
+                type="checkbox"
+                checked={allowRemoteTools}
+                onChange={(e) => setAllowRemoteTools(e.target.checked)}
+              />
+              <span>
+                The room can use this — remote shared-agent jobs may call this
+                MCP server's tools with its saved key (off = only your own jobs)
+              </span>
+            </label>
           </>
         ) : null}
-        <label className="field">
-          <span>Short name for @mentions (optional)</span>
-          <input
-            value={agentHandle}
-            onChange={(e) => setAgentHandle(e.target.value)}
-            placeholder={`auto: ${autoHandle}`}
-            maxLength={24}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <span className="connections__meta">
-            Used as @handle in chat (e.g. @{normalizeAgentHandle(agentHandle) || autoHandle}). Leave blank to derive from the AI agent name or connection name.
-          </span>
-        </label>
+        {isToolServer ? null : (
+          <label className="field">
+            <span>Short name for @mentions (optional)</span>
+            <input
+              value={agentHandle}
+              onChange={(e) => setAgentHandle(e.target.value)}
+              placeholder={`auto: ${autoHandle}`}
+              maxLength={24}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <span className="connections__meta">
+              Used as @handle in chat (e.g. @{normalizeAgentHandle(agentHandle) || autoHandle}). Leave blank to derive from the AI agent name or connection name.
+            </span>
+          </label>
+        )}
         <label className="field">
           <span>Crew link (optional)</span>
           <select

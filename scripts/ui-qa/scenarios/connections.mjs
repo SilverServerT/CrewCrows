@@ -636,4 +636,70 @@ export default [
       }
     },
   },
+  {
+    id: "connections-tool-server-no-name",
+    title: "A tool server offers no @ name and says who uses it",
+    async run(ctx) {
+      await ctx.seed(
+        {
+          ...seedState({ layout: "stack", lastChannel: "general" }),
+          "crew.connections.v1": JSON.stringify([
+            {
+              id: "t1",
+              name: "Docs",
+              kind: "mcp",
+              url: "http://127.0.0.1:9/mcp",
+              templateId: "mcp-generic",
+              agentName: "Docsbot",
+              agentHandle: "docs",
+              askBeforeTools: true,
+            },
+            { id: "m1", name: "Model", kind: "llm", url: "http://127.0.0.1:9", templateId: "ollama" },
+          ]),
+        },
+        { width: 1440, height: 900 },
+      );
+      const form = () =>
+        ctx.evaluate(`document.querySelector('form[aria-label="Edit connection"]')?.textContent.replace(/\\s+/g, " ") ?? ""`);
+      const list = () => ctx.evaluate(`document.querySelector(".connections__row")?.textContent ?? ""`);
+      await openConnectionsSettings(ctx);
+      const row = await list();
+      await ctx.click('button[aria-label="Edit Docs"]');
+      await ctx.waitForSelector('form[aria-label="Edit connection"]', 3000);
+      await ctx.evaluate(`document.querySelector(".connections__optional").open = true`);
+      await ctx.sleep(300);
+      const tool = await form();
+      await ctx.evaluate(
+        `document.querySelector('section[aria-labelledby="connections-step-provider"]').scrollIntoView({ block: "end", behavior: "instant" })`,
+      );
+      await ctx.sleep(200);
+      await ctx.artifact("tool-server-explained");
+      await ctx.evaluate(`document.querySelector(".connections__optional").scrollIntoView({ block: "start", behavior: "instant" })`);
+      await ctx.sleep(200);
+      await ctx.artifact("tool-server-details");
+      const checks = [
+        assert(!row.includes("Docsbot"), "The list shows the server's own name", row),
+        assert(
+          !tool.includes("@mentions") && !tool.includes("AI agent name") && tool.includes("Ask me first"),
+          "The form offers no @ name, and still the ask-first choice",
+        ),
+        assert(tool.includes("Ask one of your agents instead") && tool.includes("OpenCode"), "The form says who uses the tools"),
+      ];
+      await ctx.clickByText("button", "Save connection", { exact: true });
+      await ctx.waitFor(`!document.querySelector('form[aria-label="Edit connection"]')`, 3000);
+      const saved = (await ctx.readStorage("crew.connections.v1"))?.[0];
+      checks.push(
+        assert(
+          saved?.name === "Docs" && saved.askBeforeTools === true && !saved.agentName && !saved.agentHandle,
+          "Saving drops the old @ name and keeps the rest",
+          saved,
+        ),
+      );
+      await ctx.click('button[aria-label="Edit Model"]');
+      await ctx.waitForSelector('form[aria-label="Edit connection"]', 3000);
+      const model = await form();
+      checks.push(assert(model.includes("@mentions") && model.includes("AI agent name"), "An AI model still has its @ name"));
+      return { checks };
+    },
+  },
 ];

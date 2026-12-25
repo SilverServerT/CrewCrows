@@ -112,6 +112,9 @@ export function useConnectionForm() {
 
   const template =
     templateById(templateId) ?? templateById(CUSTOM_TEMPLATE_ID)!;
+  /** An MCP server: tools for agents, nothing that answers in chat. */
+  const isToolServer =
+    kind === "mcp" || template.kind === "mcp" || template.exec === "mcp";
   const isStdioField = template.id === "mcp-stdio" || isStdioUrl(url);
 
   useEffect(() => {
@@ -258,18 +261,17 @@ export function useConnectionForm() {
     const existingConn = editingId
       ? connections.find((c) => c.id === editingId)
       : undefined;
-    const isMcpSelected =
-      kind === "mcp" || template.kind === "mcp" || template.exec === "mcp";
     const input: ConnectionInput = {
       name,
       kind,
       enabled: enabledFlag,
       publicSpeech,
-      allowRemoteTools: isMcpSelected ? allowRemoteTools : false,
-      askBeforeTools: isMcpSelected && askBeforeTools,
+      allowRemoteTools: isToolServer ? allowRemoteTools : false,
+      askBeforeTools: isToolServer && askBeforeTools,
       ...(existingConn?.shared === true ? { shared: true } : {}),
-      agentHandle: agentHandle.trim() || undefined,
-      agentName: agentName.trim() || undefined,
+      // Nobody can talk to a tool server, so it has no @ name.
+      agentHandle: isToolServer ? undefined : agentHandle.trim() || undefined,
+      agentName: isToolServer ? undefined : agentName.trim() || undefined,
       imageModel: imageModel.trim() || undefined,
       url: resolveFormUrl(template, url),
       note: note || undefined,
@@ -648,6 +650,7 @@ export function useConnectionForm() {
     allowRemoteTools,
     askBeforeTools,
     setAskBeforeTools,
+    isToolServer,
     agentHandle,
     agentName,
     imageModel,

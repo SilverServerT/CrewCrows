@@ -12,6 +12,7 @@ export function ConnectionProviderStep({ controller }: Props) {
     templateId,
     applyTemplate,
     isStdioField,
+    isToolServer,
     url,
     setUrl,
     urlInputRef,
@@ -81,6 +82,14 @@ export function ConnectionProviderStep({ controller }: Props) {
             />
           </label>
         )}
+        {isToolServer ? (
+          <p className="connections__note">
+            Your agents use these tools for you; you don&apos;t talk to this
+            server itself, so it has no @ name. Ask one of your agents instead.
+            OpenCode and Claude Code agents can&apos;t use it: they have their
+            own tools.
+          </p>
+        ) : null}
         {template.hint ? (
           <p className="connections__note">{template.hint}</p>
         ) : null}
