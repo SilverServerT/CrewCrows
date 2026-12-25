@@ -1,55 +1,74 @@
-import { phoneLabel, type VdoPeer } from "./vdo";
+import type { VdoPeer } from "./vdo";
 
 /**
  * Every scan opens a new tab and the old one stays in the call, so the owner's
  * newest phone page wins and Crew ends the older ones ("Join from phone",
- * trial: see `phoneLink.ts`).
+ * trial: see `phoneLink.ts`). Crew picks the stream ID and the key of every
+ * code, because anyone in the crew can take the name "Alex (phone)".
  */
+export type PhoneCode = {
+  /** Differs per code, so a page that is still open loads again. */
+  visit: number;
+  streamID: string;
+  /** The page only hangs up for someone who knows it. */
+  key: string;
+};
 
-/** Streams by the round in which they were first seen; higher is newer. */
-export type PhoneRanks = Readonly<Record<string, number>>;
+const STORAGE = "crew.phoneCodes.v1";
+const KEPT = 60;
+/** Per opened window: a phone uses one up, see `nextPhoneCode`. */
+const PER_WINDOW = 6;
 
-type OwnPhone = VdoPeer & { streamID: string };
-
-function ownPhones(peers: readonly VdoPeer[], displayName: string): OwnPhone[] {
-  const label = phoneLabel(displayName);
-  return peers.filter((p): p is OwnPhone => p.connected && Boolean(p.streamID) && p.label?.trim() === label);
+function randomHex(bytes: number): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Remembers gone phones too: an old tab that wakes up later is still the old one. */
-export function rankPhones(ranks: PhoneRanks, peers: readonly VdoPeer[], displayName: string): PhoneRanks {
-  const fresh = ownPhones(peers, displayName).filter((p) => !Object.hasOwn(ranks, p.streamID));
-  if (!fresh.length) return ranks;
-  const round = Math.max(0, ...Object.values(ranks)) + 1;
-  return { ...ranks, ...Object.fromEntries(fresh.map((p) => [p.streamID, round])) };
+function isPhoneCode(value: unknown): value is PhoneCode {
+  const c = value as PhoneCode | null;
+  return typeof c === "object" && c !== null &&
+    typeof c.visit === "number" && typeof c.streamID === "string" && typeof c.key === "string";
 }
 
-/** The owner's phones that a newer one took over from. */
-export function replacedPhones(ranks: PhoneRanks, peers: readonly VdoPeer[], displayName: string): VdoPeer[] {
-  const phones = ownPhones(peers, displayName);
-  const newest = Math.max(0, ...phones.map((p) => ranks[p.streamID] ?? 0));
-  return phones.filter((p) => (ranks[p.streamID] ?? 0) < newest);
-}
-
-const KEY_STORAGE = "crew-phone-key";
-let memoryKey = "";
-
-/** Secret of this computer: a phone page only hangs up for someone who knows it. */
-export function phoneKey(): string {
+/** Oldest first. */
+export function loadPhoneCodes(): PhoneCode[] {
   try {
-    const saved = localStorage.getItem(KEY_STORAGE);
-    if (saved && /^[a-f0-9]{24}$/.test(saved)) return saved;
+    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE) ?? "[]");
+    return Array.isArray(saved) ? saved.filter(isPhoneCode) : [];
   } catch {
-    // No storage: the key then lasts until Crew closes.
+    return [];
   }
-  if (!memoryKey) {
-    const bytes = crypto.getRandomValues(new Uint8Array(12));
-    memoryKey = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  }
+}
+
+/** New codes, remembered so that a later one can end the page of an earlier one. */
+export function makePhoneCodes(): PhoneCode[] {
+  const fresh = Array.from({ length: PER_WINDOW }, () => ({
+    visit: Math.floor(Math.random() * 1e6),
+    streamID: `crewph${randomHex(6)}`,
+    key: randomHex(12),
+  }));
   try {
-    localStorage.setItem(KEY_STORAGE, memoryKey);
+    localStorage.setItem(STORAGE, JSON.stringify([...loadPhoneCodes(), ...fresh].slice(-KEPT)));
   } catch {
-    // Same as above.
+    // Storage is full or blocked: joining works, but older pages stay until they are closed.
   }
-  return memoryKey;
+  return fresh;
+}
+
+function newestUsed(codes: readonly PhoneCode[], peers: readonly VdoPeer[]): number {
+  return codes.findLastIndex((c) => peers.some((p) => p.connected && p.streamID === c.streamID));
+}
+
+/** The code to show: VDO refuses a stream ID that is in use, so a used one makes way for the next. */
+export function nextPhoneCode(codes: readonly PhoneCode[], peers: readonly VdoPeer[]): PhoneCode {
+  return codes[Math.min(newestUsed(codes, peers) + 1, codes.length - 1)];
+}
+
+/** The owner's pages that a newer code took over from, each with its own key. */
+export function replacedPhones(
+  codes: readonly PhoneCode[],
+  peers: readonly VdoPeer[],
+): Array<{ uuid: string; key: string }> {
+  return codes.slice(0, Math.max(0, newestUsed(codes, peers))).flatMap((c) =>
+    peers.filter((p) => p.connected && p.streamID === c.streamID).map((p) => ({ uuid: p.uuid, key: c.key })),
+  );
 }

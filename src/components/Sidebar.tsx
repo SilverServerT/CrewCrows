@@ -650,6 +650,7 @@ export function Sidebar({
             accent={accent}
             theme={resolveTheme(themeMode)}
             channelName={(channels.find((c) => c.id === activeChannelId) ?? channels[0])?.name ?? ""}
+            peers={peers}
             onClose={() => setPhoneJoinOpen(false)}
           />
         ) : null}
