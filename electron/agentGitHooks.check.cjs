@@ -162,6 +162,21 @@ describe("an agent's git steps", () => {
     assert.equal(git(fresh, "ls-tree", "-r", "--name-only", "HEAD"), "a.txt");
   });
 
+  it("never push the remote's own main branch, whatever its name", async () => {
+    git(repo, "switch", "-q", "-c", "develop");
+    git(repo, "push", "-q", "-u", "origin", "develop");
+    git(remote, "symbolic-ref", "HEAD", "refs/heads/develop");
+    const kept = git(remote, "rev-parse", "develop");
+    write(repo, "b.txt", "two\n");
+    await gitRunner.commitAll(repo, "two");
+    const refused = { code: "trunk-protected" };
+    await assert.rejects(gitRunner.pushCurrentBranch(repo), refused);
+    await assert.rejects(gitRunner.pushTopic(repo, "origin", "develop"), refused);
+    assert.equal(git(remote, "rev-parse", "develop"), kept);
+    await gitRunner.createOrSwitchBranch(repo, "topic/z");
+    assert.equal((await gitRunner.pushCurrentBranch(repo)).branch, "topic/z");
+  });
+
   it(
     "send Git LFS files along with a push",
     { skip: hasLfs ? false : "Git LFS is not installed" },

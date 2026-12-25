@@ -234,9 +234,10 @@ function classifyPushFailure(stderr, forLand) {
 }
 
 /**
- * Push one topic branch (never trunk) to the remote via an explicit
- * refspec with no force flags. Non-fast-forward pushes are rejected by
- * git and mapped to coded errors. Returns {remote, topic, head}.
+ * Push one topic branch to the remote via an explicit refspec with no force
+ * flags. Never trunk: main, master or the remote's own default branch.
+ * Non-fast-forward pushes are rejected by git and mapped to coded errors.
+ * Returns {remote, topic, head}.
  */
 async function pushTopic(repoPath, remote, topic) {
   await validateRepoRootLite(repoPath);
@@ -252,6 +253,9 @@ async function pushTopic(repoPath, remote, topic) {
     localSha = await resolveCommitRef(repoPath, `refs/heads/${topic}`);
   } catch {
     throw gitError("invalid-branch", LANDING_MESSAGES["invalid-branch"] || "That branch name isn't valid for this repo.");
+  }
+  if (topic === (await detectRemoteTrunk(repoPath, remote))) {
+    throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
   }
   await runPush(repoPath, [remote, `refs/heads/${topic}:refs/heads/${topic}`]);
   return { remote, topic, head: localSha };
