@@ -100,7 +100,7 @@ import {
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
-import { mergeLevels } from "../lib/levels";
+import { createLevelStore, mergeLevels } from "../lib/levels";
 import {
   loadConnections,
   saveConnections,
@@ -522,7 +522,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     roomLookupRef.current = { peers, groups: presenceGroups, channelId: openRoomId };
   }, [peers, presenceGroups, openRoomId]);
-  const [levels, setLevels] = useState<Record<string, number>>({});
+  const [levelStore] = useState(createLevelStore);
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
   const [roomVideoCounts, setRoomVideoCounts] = useState<Record<string, number> | null>(null);
@@ -1965,7 +1965,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setPeers([]);
     setTileSlots([]);
     setCameraStreamId(null);
-    setLevels({});
+    levelStore.set({});
     peerStreamIdsRef.current = new Set();
     selfLevelStreamIdRef.current = null;
         setSelfLevelId(null);
@@ -1993,7 +1993,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches]);
+  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, levelStore]);
 
   // AppShell unmounts when the active crew changes (create/join/leave/switch
   // or a crew:// deep link). Run the full leave cleanup so the call, stage
@@ -2042,7 +2042,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setPeers([]);
       setTileSlots([]);
       setCameraStreamId(null);
-      setLevels({});
+      levelStore.set({});
       peerStreamIdsRef.current = new Set();
       selfLevelStreamIdRef.current = null;
         setSelfLevelId(null);
@@ -2091,7 +2091,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (joinNotice) setMediaNotice(joinNotice);
       capNoticeArmedForRef.current = joinNotice ? null : next.id;
     },
-    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, levelStore],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
@@ -2240,13 +2240,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         inline?.hangup();
         setConnected(false);
         setPeers([]);
-        setLevels({});
+        levelStore.set({});
         peerStreamIdsRef.current = new Set();
         selfLevelStreamIdRef.current = null;
         setSelfLevelId(null);
         setStagePopped(true);
       });
-  }, [accent, audioFilters, camEnabled, cameraStack, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, mainCamDeviceId, stagePopped, videoAspect, videoQuality]);
+  }, [accent, audioFilters, camEnabled, cameraStack, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, mainCamDeviceId, stagePopped, videoAspect, videoQuality, levelStore]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -2291,7 +2291,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         micGuardRef.current?.pageLoaded();
         setConnected(false);
         setPeers([]);
-        setLevels({});
+        levelStore.set({});
         peerStreamIdsRef.current = new Set();
         selfLevelStreamIdRef.current = null;
         setSelfLevelId(null);
@@ -2317,7 +2317,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       session.displayName,
       stagePopped,
       videoAspect,
-      videoQuality],
+      videoQuality,
+      levelStore],
   );
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
@@ -2523,7 +2524,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // stale unmatched key breaks the unambiguous self-level below.
         // The current self key (single unmatched loudness key) is kept.
         const selfId = selfLevelStreamIdRef.current;
-        setLevels((prev) => {
+        levelStore.set((prev) => {
           let changed = false;
           const pruned: Record<string, number> = {};
           for (const [id, level] of Object.entries(prev)) {
@@ -2556,7 +2557,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           selfLevelStreamIdRef.current = unmatched[0] ?? null;
           setSelfLevelId(unmatched[0] ?? null);
         }
-        setLevels((prev) => mergeLevels(prev, next));
+        levelStore.set((prev) => mergeLevels(prev, next));
       },
       onChat: (msg: VdoChatMessage) => {
         if (!isFromThisRoom(msg)) return;
@@ -3008,6 +3009,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // inlineReloadNonce: a forced iframe remount (watchdog, Retry)
     // must rebind the bridge to the new iframe element.
   }, [
+    levelStore,
     appendChat,
     replaceChatImage,
     upgradeChatUid,
@@ -3352,21 +3354,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setGuestLoad((n) => n + 1);
   }, [iframeSrc, inlineReloadNonce, guestPage]);
 
-  // Self level: prefer the learned self streamID (from our own peer
-  // entry); fall back to the one loudness key matching no visible peer
-  // by streamID OR label (VDO may key loudness by label).
-  const rememberedSelfId = selfLevelId;
-  const unmatchedLevels = Object.keys(levels).filter(
-    (id) =>
-      !visiblePeers.some((p) => p.streamID === id || p.label === id),
-  );
-  const selfLevel =
-    rememberedSelfId && levels[rememberedSelfId] !== undefined
-      ? levels[rememberedSelfId]
-      : unmatchedLevels.length === 1
-        ? (levels[unmatchedLevels[0] ?? ""] ?? null)
-        : null;
-
   const typingNames = Object.keys(typingUsers).filter(
     (n) => n !== session.displayName,
   );
@@ -3567,13 +3554,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         agentStatusByFrom={agentStatusByFrom}
         agents={sidebarAgents}
         onOpenAgentsRoom={() => setAgentsRoomOpen(true)}
-        levels={levels}
+        levelStore={levelStore}
+        selfLevelId={selfLevelId}
+        levelPeers={visiblePeers}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={openPeerVolumeMenu}
         onTogglePeerMute={togglePeerMute}
         selfMic={selfMic}
         lostPeers={lostPeers}
-        selfLevel={selfLevel}
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
         onSelectMic={selectMic}
@@ -3907,7 +3895,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           camEnabled={camEnabled}
           connected={connected}
           micEnabled={micEnabled}
-          selfLevel={selfLevel}
+          levelStore={levelStore}
+          selfLevelId={selfLevelId}
+          levelPeers={visiblePeers}
           speakerMuted={speakerMuted}
           onToggleMic={toggleMic}
           onToggleSpeaker={toggleSpeaker}

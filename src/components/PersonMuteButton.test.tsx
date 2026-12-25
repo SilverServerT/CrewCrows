@@ -1,3 +1,4 @@
+import { createLevelStore } from "../lib/levels";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { VdoPeer } from "../lib/vdo";
@@ -16,9 +17,10 @@ function members(extra: Partial<Parameters<typeof SidebarMembers>[0]> = {}) {
     <SidebarMembers
       activeChannelId="general"
       selfName="Alex"
-      selfLevel={0}
+      selfLevelId={null}
+      levelPeers={[]}
       peers={[peer("Maya", "m1")]}
-      levels={{}}
+      levelStore={createLevelStore()}
       onTogglePeerMute={noop}
       {...extra}
     />,

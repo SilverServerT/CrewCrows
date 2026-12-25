@@ -16,6 +16,7 @@ import type { VideoQualityId } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
 import crewLogo from "../assets/brand/crew-server-logo.webp";
 import { CrowAvatar } from "./CrowAvatar";
+import type { LevelStore } from "../lib/levels";
 import { CrowBadge } from "./CrowBadge";
 import { SidebarChannels } from "./SidebarChannels";
 import { SidebarCrews } from "./SidebarCrews";
@@ -58,8 +59,9 @@ type Props = {
     /** True when the agent is shared with the crew (own or peer share). */
     shared?: boolean;
   }>;
-  /** Per-stream loudness levels (streamID -> 0..1). */
-  levels: Record<string, number>;
+  levelStore: LevelStore;
+  selfLevelId: string | null;
+  levelPeers: VdoPeer[];
   /** Device-local per-person volume/mute preferences. */
   peerVolumes?: PeerVolumesMap;
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
@@ -68,7 +70,6 @@ type Props = {
   selfMic?: SelfMic;
   lostPeers?: Array<{ streamID: string; label?: string }>;
   /** Own mic level when unambiguous, else null. */
-  selfLevel: number | null;
   micDevices: VdoDevice[];
   selectedMicId: string | null;
   onSelectMic: (deviceId: string | null, label: string | null) => void;
@@ -145,13 +146,14 @@ export function Sidebar({
   versionMarks,
   agentStatusByFrom,
   agents = [],
-  levels,
+  levelStore,
+  selfLevelId,
+  levelPeers,
   peerVolumes,
   onOpenPeerVolume,
   onTogglePeerMute,
   selfMic,
   lostPeers,
-  selfLevel,
   micDevices,
   selectedMicId,
   onSelectMic,
@@ -566,10 +568,11 @@ export function Sidebar({
       <SidebarMembers
         activeChannelId={activeChannelId}
         selfName={selfName}
-        selfLevel={selfLevel}
         peers={peers}
         versionMarks={versionMarks}
-        levels={levels}
+        levelStore={levelStore}
+        selfLevelId={selfLevelId}
+        levelPeers={levelPeers}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={onOpenPeerVolume}
         onTogglePeerMute={onTogglePeerMute}

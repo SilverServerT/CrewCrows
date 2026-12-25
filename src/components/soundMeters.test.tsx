@@ -1,18 +1,26 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { createLevelStore } from "../lib/levels";
 import { ControlBar } from "./ControlBar";
 import { SidebarMembers } from "./SidebarMembers";
 
 const noop = () => {};
+
+function storeWith(level: number) {
+  const store = createLevelStore();
+  store.set({ me: level });
+  return store;
+}
 
 const memberList = (level: number) =>
   renderToStaticMarkup(
     <SidebarMembers
       activeChannelId="general"
       selfName="Alex"
-      selfLevel={level}
+      selfLevelId="me"
+      levelPeers={[]}
       peers={[]}
-      levels={{}}
+      levelStore={storeWith(level)}
     />,
   );
 
@@ -23,7 +31,9 @@ const controlBar = (level: number) =>
         channel: { id: "general", name: "General", mode: "video" },
         micEnabled: true,
         connected: true,
-        selfLevel: level,
+        levelStore: storeWith(level),
+        selfLevelId: "me",
+        levelPeers: [],
         onToggleMic: noop,
       } as unknown as Parameters<typeof ControlBar>[0])}
     />,
