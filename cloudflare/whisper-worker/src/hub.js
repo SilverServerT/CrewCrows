@@ -7,7 +7,6 @@ import {
   hasPermission,
   ownerKeyFor,
   ownerPendingCount,
-  ownerPendingEntries,
   pendingJobsForOwner,
   prunePending,
   readRequestJson,
@@ -243,11 +242,14 @@ export class WhisperHub {
       delete ownerIndex[ownerKey];
 
       const pending = await this.readPending();
-      const ownerJobIds = ownerPendingEntries(pending, ownerKey).map(([jobId]) => jobId);
+      // Those waiting for this user and those this user sent.
+      const jobIds = Object.entries(pending)
+        .filter(([, entry]) => entry?.ownerKey === ownerKey || entry?.senderKey === ownerKey)
+        .map(([jobId]) => jobId);
 
       await this.state.storage.put("users", users);
       await this.state.storage.put("ownerIndex", ownerIndex);
-      await this.deletePending(ownerJobIds);
+      await this.deletePending(jobIds);
 
       this.closeOwnerSocket(ownerKey, "removed");
 
@@ -290,7 +292,8 @@ export class WhisperHub {
       if (ownerPendingCount(pending, ownerKey) >= PENDING_LIMIT) {
         return { ok: false, status: 429, error: "queue_full" };
       }
-      await this.state.storage.put(PENDING_PREFIX + job.id, { job, ownerKey });
+      const senderKey = ownerKeyFor(record.crewId, record.ownerName);
+      await this.state.storage.put(PENDING_PREFIX + job.id, { job, ownerKey, senderKey });
     } catch (error) {
       // Error name only: never log whisper text or tokens.
       console.error("whisper queue storage failed", error?.name);

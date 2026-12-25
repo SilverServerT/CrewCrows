@@ -15,7 +15,7 @@ private/public agent whispers.
 - Tokens are SHA-256 hashed before storage/lookup. Stored state keys:
   - `users`: `{ [tokenSha256Hex]: { ownerName, crewId, permissions } }`
   - `ownerIndex`: `{ ["<crewId>\0<ownerName>"]: tokenSha256Hex }`
-  - `pending:<jobId>`: `{ job, ownerKey }`, one key per job because a stored value is
+  - `pending:<jobId>`: `{ job, ownerKey, senderKey }`, one key per job because a stored value is
     limited to 8 MB (kept until client `ack`, max 20 per owner, jobs older than 10 minutes
     pruned on new whispers and on `/crew` connect). An older single `pending` value is
     split into these keys on first read.
@@ -110,7 +110,8 @@ curl "https://<worker>/admin/users?crewId=<room>" \
 
 ### `DELETE /admin/users?crewId=<room>&ownerName=Alice` (admin)
 
-Removes the user and token index entry, drops that owner's pending jobs, and closes
+Removes the user and token index entry, drops the pending jobs to and from that
+owner, and closes
 their connected `/crew` socket with code `4003`.
 
 ```bash

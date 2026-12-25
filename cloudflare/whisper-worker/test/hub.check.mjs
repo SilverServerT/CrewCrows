@@ -711,6 +711,28 @@ async function connectDuo(hub) {
 
 const replayedIds = (server) => server.sent.slice(1).map((m) => m.job.id);
 
+test("removing a sender also removes its waiting whispers, and only those", async () => {
+  const state = makeState();
+  const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
+  const bots = { "Bot A": "bot-a-token-0123456789", "Bot B": "bot-b-token-0123456789" };
+  for (const [ownerName, token] of Object.entries(bots)) {
+    const added = await hub.fetch(
+      adminPost({ crewId: "room", ownerName, targetOwner: "Alice", token, permissions: ["send"] }),
+    );
+    assert.equal(added.status, 200);
+    assert.equal((await hub.fetch(whisperPost(token, { text: ownerName }))).status, 200);
+  }
+  const removed = await hub.fetch(
+    req("/admin/users?crewId=room&ownerName=Bot%20A", {
+      method: "DELETE",
+      headers: { "X-Admin-Token": ADMIN },
+    }),
+  );
+  assert.equal(removed.status, 200);
+  const waiting = Object.values(await hub.readPending()).map((entry) => entry.job.text);
+  assert.deepEqual(waiting, ["Bot B"]);
+});
+
 test("reconnect does not replay whispers older than the pending lifetime", async (t) => {
   const restore = installGlobals();
   try {
