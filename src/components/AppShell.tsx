@@ -112,6 +112,7 @@ import { AgentsRoom } from "./AgentsRoom";
 import type { Session } from "../lib/invite";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import { clearSession, updateDisplayName } from "../lib/invite";
+import { isOwnMessage } from "../lib/speakerName";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
@@ -2632,7 +2633,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         const entry: Omit<ChatEntry, "id"> = {
           text: msg.text,
           from,
-          self: from === selfName,
+          self: isOwnMessage({ from, sender: msg.sender }, selfName),
           time: msg.time,
           ...(msg.uid ? { uid: msg.uid } : {}),
           ...(msg.agent
