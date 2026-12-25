@@ -154,4 +154,11 @@ describe("review", () => {
       "a\\u{202e}b\\u{200b}c\n\td\\u{7}",
     );
   });
+
+  it("also spells out blank letters and hidden variation characters", () => {
+    expect(showHiddenCharacters("a\u3164b\u{E0101}c\uFE01d\uFE0Fe")).toBe(
+      "a\\u{3164}b\\u{e0101}c\\u{fe01}d\\u{fe0f}e",
+    );
+    expect(showHiddenCharacters("ok \u2764\uFE0F")).toBe("ok \u2764\uFE0F");
+  });
 });

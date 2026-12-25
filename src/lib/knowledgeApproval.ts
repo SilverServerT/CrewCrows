@@ -149,12 +149,17 @@ export async function readKnowledge(
   }
 }
 
+/** All but the mark that makes the character before it an emoji. */
+const HIDDEN_CHARACTERS =
+  /[\p{Cc}\p{Cf}]|(?!\uFE0F)\p{Default_Ignorable_Code_Point}|(?<![\p{Extended_Pictographic}\d#*])\uFE0F/gu;
+
 /**
  * Spell out control and format characters (bidi overrides, zero-width
- * characters), so the owner sees everything the approval covers.
+ * characters) and others that draw nothing, so the owner sees everything the
+ * approval covers.
  */
 export function showHiddenCharacters(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}]/gu, (char) =>
+  return text.replace(HIDDEN_CHARACTERS, (char) =>
     char === "\n" || char === "\t"
       ? char
       : `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
