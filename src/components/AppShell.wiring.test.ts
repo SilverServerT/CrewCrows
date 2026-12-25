@@ -23,6 +23,7 @@ import agentWorkLine from "./AgentWorkLine.tsx?raw";
 import peerVolumes from "../hooks/usePeerVolumes.ts?raw";
 import uiSounds from "../hooks/useUiSounds.ts?raw";
 import roomNotices from "../hooks/useRoomNotices.ts?raw";
+import typing from "../hooks/useTyping.ts?raw";
 import roomCatalog from "../hooks/useRoomCatalog.ts?raw";
 
 /**
@@ -58,6 +59,7 @@ const source = [
   roomCatalog,
   uiSounds,
   roomNotices,
+  typing,
   raw,
 ]
   .map(flat)
@@ -401,9 +403,10 @@ describe("chat stays in its room", () => {
   const shell = flat(raw);
   it("sends chat, pictures and typing to the people in the room", () => {
     expect(shell).toContain("constsendToRoom=useCallback((data:Record<string,unknown>):number=>{consttargets=roomTargets(visibleHumanPeersRef.current,");
+    const sending = shell + flat(typing);
     for (const kind of ["crewChat", "crewChatImage", "crewTyping"]) {
-      expect(shell).toContain(`sendToRoom({${kind}:{`);
-      expect(shell).not.toContain(`sendData:{${kind}:`);
+      expect(sending).toContain(`sendToRoom({${kind}:{`);
+      expect(sending).not.toContain(`sendData:{${kind}:`);
     }
   });
   it("keeps the callback for people who just came in the same for the whole shell", () => {

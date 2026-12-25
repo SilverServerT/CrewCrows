@@ -78,8 +78,10 @@ import { useAppearance } from "../hooks/useAppearance";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { usePanelSizes } from "../hooks/usePanelSizes";
 import { useRoomNotices } from "../hooks/useRoomNotices";
+import { useTyping } from "../hooks/useTyping";
 import { useUiSounds } from "../hooks/useUiSounds";
 import { createChatEcho } from "../lib/chatEcho";
+import type { TypingUsers } from "../lib/typing";
 import { mentionNames } from "../lib/mentionNames";
 import { UpdateBanner } from "./UpdateBanner";
 import {
@@ -493,7 +495,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     camSelection && !isVirtualCamera(camSelection.label) ? camSelection : null;
   const mainCamDeviceId =
     selectedMainCam?.deviceId ?? physicalVideoDevices[0]?.deviceId;
-  const [typingUsers, setTypingUsers] = useState<Record<string, number>>({});
+  const [typingUsers, setTypingUsers] = useState<TypingUsers>({});
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
   const { uiSoundSettings, playSound, changeUiSoundSettings, testUiSound } =
     useUiSounds();
@@ -1656,7 +1658,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const appliedMicRef = useRef<string | null>(null);
   const selectedCamRef = useRef<MicSelection | null>(camSelection);
   const appliedCamRef = useRef<string | null>(null);
-  const lastTypingSentRef = useRef(0);
   // Latest device lists (as VDO.Ninja reported them) for resolving a chosen
   // deviceId to the list position its changeAudioDevice/changeVideoDevice
   // commands expect.
@@ -1728,17 +1729,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
   }, []);
 
-  const onTypingActivity = useCallback(() => {
-    const now = Date.now();
-    if (now - lastTypingSentRef.current < 2500) return;
-    lastTypingSentRef.current = now;
-    sendToRoom({
-      crewTyping: {
-        from: sessionRef.current.displayName,
-        channelId: channelIdRef.current,
-      },
-    });
-  }, [sendToRoom]);
+  const { typingLabel, onTypingActivity, resetTyping } = useTyping({
+    typingUsers,
+    setTypingUsers,
+    displayName: session.displayName,
+    sendToRoom,
+    sessionRef,
+    channelIdRef,
+  });
 
   const toggleAudioFilter = useCallback(
     (key: keyof AudioFilters, enabled: boolean) => {
@@ -1779,7 +1777,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // Drop the left channel's chat/typing from view: the idle screen has
     // no channel, so showing its history (or a stale "typing…") is wrong.
     clearVisibleChat();
-    setTypingUsers({});
+    resetTyping();
     setCrewLivePresence([]);
     setAgentStatusByFrom({});
     stopAllHotSessions({ keepOwn: keepBuild });
@@ -1791,14 +1789,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setHotloadError(null);
     setProjectBranches(null);
     chatEcho.reset();
-    lastTypingSentRef.current = 0;
     resetChatSync();
     setMicMuted(true);
     prefsRef.current.micMuted = true;
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, levelStore, chatEcho]);
+  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, levelStore, chatEcho, resetTyping]);
 
   // AppShell unmounts when the active crew changes (create/join/leave/switch
   // or a crew:// deep link). Run the full leave cleanup so the call, stage
@@ -1851,7 +1848,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       peerStreamIdsRef.current = new Set();
       selfLevelStreamIdRef.current = null;
         setSelfLevelId(null);
-      setTypingUsers({});
+      resetTyping();
       setCrewLivePresence([]);
     setAgentStatusByFrom({});
     stopSpeaking();
@@ -1868,7 +1865,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setWatchSharedScreen(false);
       openChannelHistory(crew.id, next.id);
       chatEcho.reset();
-      lastTypingSentRef.current = 0;
       resetChatSync();
       // Opening a channel marks it read (stored per crew/channel locally).
       markChannelRead(crew.id, next.id, Date.now());
@@ -1894,7 +1890,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (joinNotice) setMediaNotice(joinNotice);
       capNoticeArmedForRef.current = joinNotice ? null : next.id;
     },
-    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, levelStore, chatEcho],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, levelStore, chatEcho, resetTyping],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
@@ -2178,20 +2174,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const notice = decision.allowCam ? null : joinNoticeFor(decision.reason);
     if (notice) setMediaNotice(notice);
   }, [roomCounts, roomVideoCounts, channel, camEnabled, micEnabled]);
-
-  // Prune expired typing indicators.
-  useEffect(() => {
-    const iv = window.setInterval(() => {
-      setTypingUsers((prev) => {
-        const now = Date.now();
-        const entries = Object.entries(prev).filter(([, exp]) => exp > now);
-        return entries.length === Object.keys(prev).length
-          ? prev
-          : Object.fromEntries(entries);
-      });
-    }, 1000);
-    return () => window.clearInterval(iv);
-  }, []);
 
   const stopUnprotectedMicRef = useRef<() => void>(() => {});
   // Attach bridge whenever the channel or stage location changes.
@@ -3038,15 +3020,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setGuestLoad((n) => n + 1);
   }, [iframeSrc, inlineReloadNonce, guestPage]);
 
-  const typingNames = Object.keys(typingUsers).filter(
-    (n) => n !== session.displayName,
-  );
-  const typingLabel =
-    typingNames.length === 0
-      ? null
-      : typingNames.length === 1
-        ? `${typingNames[0]} is typing…`
-        : `${typingNames[0]} and ${typingNames.length - 1} more typing…`;
 
   // Own presence chip derived from current settings (no stored sync);
   // peers (once receivable) come from crewLivePresence state.
