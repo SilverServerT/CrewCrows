@@ -311,9 +311,7 @@ const commandApprover = commandApproval.createCommandApprover({
   // cannot click native OS dialogs. Requires both --test-hook and the
   // explicit QA env flag.
   autoApprove: () =>
-    (process.env.CREW_TEST_HOOK === "1" ||
-      process.argv.includes("--test-hook")) &&
-    process.env.CREW_QA_AUTO_APPROVE_COMMANDS === "1",
+    TEST_HOOK_ENABLED && process.env.CREW_QA_AUTO_APPROVE_COMMANDS === "1",
 });
 function confirmLocalCommandOnce(key, detail, options = {}) {
   const text = options.full
@@ -415,7 +413,8 @@ const MAIN_WINDOW_MIN_WIDTH = 1020;
 // renderer's real sendChat path via window.__crewTest. Off by default in
 // normal launches and packaged release builds.
 const TEST_HOOK_ENABLED =
-  process.env.CREW_TEST_HOOK === "1" || process.argv.includes("--test-hook");
+  !app.isPackaged &&
+  (process.env.CREW_TEST_HOOK === "1" || process.argv.includes("--test-hook"));
 
 function createMainWindow(pinned) {
   mainPinned = pinned;
