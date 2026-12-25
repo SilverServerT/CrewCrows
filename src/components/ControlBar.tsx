@@ -1,4 +1,5 @@
 import type { Channel } from "../config";
+import { SoundBar } from "./SoundBar";
 import { useSpeakingHold } from "../hooks/useSpeakingHold";
 import { CrowBadge } from "./CrowBadge";
 
@@ -105,7 +106,7 @@ export function ControlBar({
                   : `Mic volume ${volPct}%`
               }
             >
-              <i style={{ width: `${volPct}%` }} />
+              <SoundBar percent={volPct} />
             </span>
           </>
         ) : (

@@ -4,6 +4,7 @@ import {
   SelfMicButton,
   type SelfMic,
 } from "./PersonMuteButton";
+import { SoundBar } from "./SoundBar";
 import { useSpeakingHold } from "../hooks/useSpeakingHold";
 import type { VdoPeer } from "../lib/vdo";
 import {
@@ -25,7 +26,7 @@ function LevelMeter({ level }: { level: number | null }) {
       aria-hidden
       title={level === null ? undefined : `Volume ${Math.round(pct)}%`}
     >
-      <i style={{ width: `${pct}%` }} />
+      <SoundBar percent={pct} />
     </span>
   );
 }
