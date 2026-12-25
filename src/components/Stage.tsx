@@ -219,7 +219,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             className="stage__frame stage__frame--transport"
             title={`VDO.Ninja · ${channel.name}`}
             src={iframeSrc}
-            allow="camera;microphone;fullscreen;display-capture;autoplay"
+            allow="camera;microphone;fullscreen;autoplay"
             allowFullScreen
           />
           <div
@@ -290,7 +290,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             className="stage__frame"
             title={`VDO.Ninja · ${channel.name}`}
             src={iframeSrc}
-            allow="camera;microphone;fullscreen;display-capture;autoplay"
+            allow="camera;microphone;fullscreen;autoplay"
             allowFullScreen
           />
           {showFullBackdrop ? (

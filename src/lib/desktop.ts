@@ -52,6 +52,8 @@ export type CrewDesktop = {
   focusWindow: () => Promise<void>;
   /** Show a native desktop notification (click focuses the window). */
   notify: (title: string, body?: string) => Promise<void>;
+  /** Which devices the call page may open; off until said otherwise. */
+  setDevicesOn: (devices: { mic: boolean; camera: boolean }) => Promise<void>;
   /** After the owner's click: let one screen request through. */
   armScreenShare: (purpose: "share" | "still") => Promise<boolean>;
   /** Withdraw that click. */

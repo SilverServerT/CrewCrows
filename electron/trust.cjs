@@ -112,7 +112,7 @@ function createTrust({
 
   return {
     isVdoOriginUrl,
-    isTrustedUrl,
+    isOwnPage,
 
     // Where each window may go.
     mayMainNavigate: isOwnPage,
@@ -123,6 +123,11 @@ function createTrust({
       const win = alive(mainWindow());
       return Boolean(win) && contents === win.webContents;
     },
+    /** The windows that hold a call: the main one and the pop-out. */
+    isCallContents: (contents) =>
+      [mainWindow(), stageWindow()].some(
+        (win) => alive(win) && contents === win.webContents,
+      ),
     fromMainWindow,
     fromStageWindow,
     isTrustedIpcSender: (channel, event) =>

@@ -71,6 +71,7 @@ import { useOwnPhones } from "../hooks/useOwnPhones";
 import { usePictureRetry } from "../hooks/usePictureRetry";
 import { replacedStreams } from "../lib/linkHealth";
 import { usePeerVolumes } from "../hooks/usePeerVolumes";
+import { useDevicesOn } from "../hooks/useDevicesOn";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { useAppearance } from "../hooks/useAppearance";
 import { useLivePresence } from "../hooks/useLivePresence";
@@ -729,6 +730,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     videoDevices,
     setMediaNotice,
   });
+  useDevicesOn(desktop, micEnabled, camEnabled || screenMode === "obs");
 
   // Self streamID for tiles: the guest's peer tracker never lists
   // self (rig-verified), so resolve it from the director map — the

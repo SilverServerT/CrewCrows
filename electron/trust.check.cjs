@@ -91,7 +91,7 @@ describe("pages", () => {
     assert.equal(rig().trust.mayMainNavigate(`${DEV}/`), false);
     const { trust } = rig({ devUrl: DEV });
     assert.equal(trust.mayMainNavigate(`${DEV}/x`), true);
-    assert.equal(trust.isTrustedUrl(`${DEV}/x`), true);
+    assert.equal(trust.isOwnPage(`${DEV}/x`), true);
     assert.equal(trust.mayMainNavigate("http://localhost:5174/"), false);
     assert.equal(rig({ devUrl: "not a url" }).trust.mayMainNavigate("not a url"), false);
   });
@@ -125,6 +125,16 @@ describe("pages", () => {
 });
 
 describe("permissions", () => {
+  it("knows the windows that hold a call", () => {
+    const { trust, windows } = rig();
+    assert.equal(trust.isCallContents(windows.main.webContents), true);
+    assert.equal(trust.isCallContents(windows.stage.webContents), true);
+    assert.equal(trust.isCallContents(fakeWindow().webContents), false);
+    const { webContents } = windows.stage;
+    windows.stage = null;
+    assert.equal(trust.isCallContents(webContents), false);
+  });
+
   it("lets only trusted pages ask, and only for what Crew uses", () => {
     const { trust } = rig();
     for (const permission of ["media", "display-capture", "notifications"]) {
@@ -230,9 +240,10 @@ describe("main.cjs", () => {
     assert.equal(count("file://"), 1, "one comment names the file:// build");
     for (const part of [
       "isAllowedUrl: trust.mayDownload,",
-      "isTrustedUrl: trust.isTrustedUrl,",
+      "isOwnPage: trust.isOwnPage,",
       "isVdoUrl: trust.isVdoOriginUrl,",
       "isMainContents: trust.isMainContents,",
+      "isCallContents: trust.isCallContents,",
       "isAllowedFrame: trust.isShareFrame,",
       "trust.mayCheckPermission(permission, requestingOrigin, details)",
       "return trust.isTrustedIpcSender(channel, event);",

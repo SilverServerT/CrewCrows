@@ -3,6 +3,12 @@
 /**
  * Which page may use the camera, mic, screen or notifications.
  *
+ * A call page (VDO.Ninja) gets the camera or mic only while that device is on
+ * in Crew. So nothing that happens inside that page, such as a redirect or a
+ * question from someone else in the room, can open one Crew shows as off.
+ * Muting is something else: a muted mic is on, and `micGuard.ts` keeps it
+ * silent.
+ *
  * A page can also record the screen without getDisplayMedia, through the older
  * getUserMedia({ video: { mandatory: { chromeMediaSource: "desktop" } } }).
  * That skips the display media handler, but Electron asks for the
@@ -10,11 +16,22 @@
  * given only once per click on a share button in Crew.
  */
 function createPermissionRules({
-  isTrustedUrl,
+  isOwnPage,
   isVdoUrl,
   isMainContents,
+  isCallContents,
   takeCapture,
 }) {
+  let devicesOn = { mic: false, camera: false };
+
+  /** What the owner switched on in Crew. Anything but `true` is off. */
+  function setDevicesOn(wanted) {
+    devicesOn = {
+      mic: wanted?.mic === true,
+      camera: wanted?.camera === true,
+    };
+  }
+
   const urlOf = (details) =>
     details?.requestingUrl || details?.url || details?.securityOrigin || "";
 
@@ -27,16 +44,32 @@ function createPermissionRules({
       : null;
   }
 
+  function mayUseDevices(contents, details) {
+    const types = details?.mediaTypes;
+    if (!Array.isArray(types) || types.length === 0) return false;
+    // Crew's own page only listens for the mic test in Settings.
+    if (isOwnPage(urlOf(details))) {
+      return isMainContents(contents) && types.every((t) => t === "audio");
+    }
+    if (!isVdoUrl(urlOf(details)) || !isCallContents(contents)) return false;
+    return types.every(
+      (t) =>
+        (t === "audio" && devicesOn.mic) || (t === "video" && devicesOn.camera),
+    );
+  }
+
   /** Decide one permission request. Uses up the click for a screen capture. */
   function mayUse(contents, permission, details) {
-    if (!isTrustedUrl(urlOf(details))) return false;
-    if (permission === "media" || permission === "notifications") return true;
+    if (permission === "media") return mayUseDevices(contents, details);
+    const url = urlOf(details);
+    if (permission === "notifications") return isOwnPage(url);
     if (permission !== "display-capture") return false;
+    if (!isOwnPage(url) && !isVdoUrl(url)) return false;
     const purpose = capturePurpose(contents, details);
     return purpose !== null && takeCapture(purpose);
   }
 
-  return { mayUse };
+  return { mayUse, setDevicesOn };
 }
 
 module.exports = { createPermissionRules };

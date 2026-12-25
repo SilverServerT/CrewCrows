@@ -35,6 +35,7 @@ import lostConnection from "./sync/scenarios/lost-connection.mjs";
 import connection from "./sync/scenarios/connection.mjs";
 import chat from "./sync/scenarios/chat.mjs";
 import agents from "./sync/scenarios/agents.mjs";
+import devices from "./sync/scenarios/devices.mjs";
 import screen from "./sync/scenarios/screen.mjs";
 import versions from "./sync/scenarios/versions.mjs";
 import hotBuild from "./sync/scenarios/hot-build.mjs";
@@ -147,6 +148,7 @@ const ORDER = [
   "sync-agent-job",
   "sync-agent-one-answer",
   "sync-agent-end",
+  "sync-devices-off",
   "sync-screen-share",
   "sync-peer-versions",
   "sync-hot-build",
@@ -154,7 +156,7 @@ const ORDER = [
   "sync-peer-tiles",
   "sync-single-camera-layout",
 ];
-const ALL = [lostConnection, connection, chat, agents, screen, versions, hotBuild, layout].flat();
+const ALL = [lostConnection, connection, chat, agents, devices, screen, versions, hotBuild, layout].flat();
 const SCENARIOS = ORDER.map((id) => {
   const found = ALL.find((s) => s.id === id);
   if (!found) throw new Error(`No scenario ${id}`);
@@ -209,10 +211,9 @@ async function main() {
   let cdpB = null;
   // Fake media devices are always available (no camera starts until the
   // user/QA toggles it) so default scenarios can cover multi-camera layout.
-  const extraArgs = [
-    "--use-fake-device-for-media-stream",
-    "--use-fake-ui-for-media-stream",
-  ];
+  // Not --use-fake-ui-for-media-stream: it skips Electron's permission
+  // question, and with it the rules in electron/mediaPermissions.cjs.
+  const extraArgs = ["--use-fake-device-for-media-stream"];
   const report = {
     startedAt: new Date().toISOString(),
     mode: OPTS.peerTiles ? "peer-tiles-enabled" : "default",
@@ -230,7 +231,9 @@ async function main() {
       home: homeA,
       port: portA,
       extraArgs,
-      testHook: false,
+      // Answers Crew's own "What do you want to share?" window, which nobody
+      // can click here.
+      testHook: true,
     });
     appB = await launchApp({
       display,

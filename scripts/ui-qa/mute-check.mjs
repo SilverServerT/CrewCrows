@@ -326,7 +326,6 @@ const launch = ({ display, home, port, audioFile }) => launchApp({
   display, home, port, testHook: false,
   extraArgs: [
     "--use-fake-device-for-media-stream",
-    "--use-fake-ui-for-media-stream",
     ...(audioFile ? [`--use-file-for-fake-audio-capture=${audioFile}`] : []),
     // Both windows share one display; keep the covered one sampling on time.
     "--disable-background-timer-throttling",

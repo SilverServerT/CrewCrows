@@ -211,14 +211,8 @@ function installPermissionHandlers() {
   ses.setDisplayMediaRequestHandler((request, callback) => {
     void screenShare.handle(request, callback);
   });
-  const rules = createPermissionRules({
-    isTrustedUrl: trust.isTrustedUrl,
-    isVdoUrl: trust.isVdoOriginUrl,
-    isMainContents: trust.isMainContents,
-    takeCapture: (purpose) => screenShare.takeCapture(purpose),
-  });
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    callback(rules.mayUse(webContents, permission, details));
+    callback(mediaRules.mayUse(webContents, permission, details));
   });
   ses.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
     trust.mayCheckPermission(permission, requestingOrigin, details),
@@ -262,6 +256,13 @@ const screenShare = createScreenShare({
   }),
   isAllowedFrame: trust.isShareFrame,
   onResult: (result) => sendToWindow(mainWindow, "screen:share-result", result),
+});
+const mediaRules = createPermissionRules({
+  isOwnPage: trust.isOwnPage,
+  isVdoUrl: trust.isVdoOriginUrl,
+  isMainContents: trust.isMainContents,
+  isCallContents: trust.isCallContents,
+  takeCapture: (purpose) => screenShare.takeCapture(purpose),
 });
 let stageWindow = null;
 let whisperIntake = null;
@@ -710,6 +711,9 @@ function registerIpc() {
     }
   });
   ipcHandle("window:isPinned", () => mainPinned);
+  ipcHandle("media:devicesOn", (_event, wanted) =>
+    mediaRules.setDevicesOn(wanted),
+  );
   ipcHandle("screen:arm", (_event, purpose) => {
     if (purpose !== "share" && purpose !== "still") return false;
     if (!clickWatch.isRecent()) return false;

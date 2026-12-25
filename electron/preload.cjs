@@ -16,6 +16,12 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   testHook: process.argv.includes("--crew-test-hook"),
   focusWindow: () => ipcRenderer.invoke("window:focus"),
   notify: (title, body) => ipcRenderer.invoke("notify", { title, body }),
+  /** Which devices are on in Crew: the call page gets no other. */
+  setDevicesOn: ({ mic, camera }) =>
+    ipcRenderer.invoke("media:devicesOn", {
+      mic: mic === true,
+      camera: camera === true,
+    }),
   /** The owner clicked a share button: let one request through. */
   armScreenShare: (purpose) =>
     ipcRenderer.invoke("screen:arm", purpose === "still" ? "still" : "share"),

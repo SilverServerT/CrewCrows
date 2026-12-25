@@ -173,8 +173,9 @@ Screenshare (§18):
   validated handler in main (§5, §18).
 - Coerce ids to string and bound payloads in main handlers; never trust renderer shapes
   (§18).
-- Permission handler (`installPermissionHandlers` in `electron/main.cjs`): `media` and
-  `display-capture` allowed only for trusted requests; `notifications` allowed; deny rest.
+- Permission handler (`installPermissionHandlers` in `electron/main.cjs`): `media` for
+  a call page only while that device is on in Crew (`useDevicesOn`); `display-capture` once per
+  share click; `notifications` for Crew's own page; deny rest.
 - Keep the `crew://join/<code>` parse in `electron/joinLink.cjs` strict (§5).
 - Accepted shape only: `crew://join/<crew1-code>`, length cap 4096, no
   query/fragment/segments (§5).
@@ -258,8 +259,8 @@ Rules:
   9226/5173 (§10).
 - Never reload/restart the live instance without checking it is idle / not in a
   call (§10).
-- Fake media flags on rigs: `--use-fake-device-for-media-stream` +
-  `--use-fake-ui-for-media-stream` (§10).
+- Fake media flags on rigs: `--use-fake-device-for-media-stream`, without
+  `--use-fake-ui-for-media-stream`: that one skips Crew's own permission rules (§10).
 - `--mute-audio` on any instance that might hear a peer — fake mic is a loud test tone
   (§10).
 - Check `uptime` first; prefer 1–2 peers, sequential joins (§10, §14).

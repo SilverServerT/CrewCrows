@@ -51,6 +51,9 @@ describe("where sensitive calls may live", () => {
     ["enableMicForTalk(", { [SHELL]: 2 }],
     ["prefsRef.current.micMuted =", { [SHELL]: 4 }],
     ["prefsRef.current.micEnabled =", { [SHELL]: 2 }],
+    // What the desktop side lets the call page open.
+    ["setDevicesOn?.(", { "hooks/useDevicesOn.ts": 1 }],
+    ["useDevicesOn(desktop, micEnabled, camEnabled || screenMode === \"obs\")", { [SHELL]: 1 }],
     // Pages that can publish.
     ["guestUrl(", { [SHELL]: 3, "lib/guestUrl.ts": 1 }],
     ["buildVdoUrl(", { "lib/guestUrl.ts": 1, "lib/vdoUrl.ts": 2 }],

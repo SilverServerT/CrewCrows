@@ -6,6 +6,7 @@ const { createScreenShare } = require("./screenShare.cjs");
 const APP = "file:///app/dist/index.html";
 const VDO = "https://vdo.ninja/?room=x";
 const MAIN = { name: "main window" };
+const STAGE = { name: "pop-out" };
 
 function setup() {
   const share = createScreenShare({
@@ -16,10 +17,11 @@ function setup() {
     onResult: () => {},
   });
   const rules = createPermissionRules({
-    isTrustedUrl: (url) => url === APP || url === VDO,
+    isOwnPage: (url) => url === APP,
     isVdoUrl: (url) => url === VDO,
     isMainContents: (contents) => contents === MAIN,
     takeCapture: share.takeCapture,
+    isCallContents: (contents) => contents === MAIN || contents === STAGE,
   });
   const ask = (requestingUrl, isMainFrame, contents = MAIN) =>
     rules.mayUse(contents, "display-capture", { requestingUrl, isMainFrame });
@@ -52,12 +54,57 @@ test("a withdrawn click allows nothing", () => {
   assert.equal(ask(VDO, false), false);
 });
 
-test("camera, mic and notifications still need a trusted page only", () => {
+const media = (requestingUrl, ...mediaTypes) => ({ requestingUrl, mediaTypes });
+
+test("a call page gets only the camera and mic that are on in Crew", () => {
   const { rules } = setup();
-  for (const permission of ["media", "notifications"]) {
-    assert.equal(rules.mayUse(MAIN, permission, { requestingUrl: VDO }), true);
-    assert.equal(rules.mayUse(MAIN, permission, { requestingUrl: "https://x.test" }), false);
+  const may = (...types) => rules.mayUse(MAIN, "media", media(VDO, ...types));
+  assert.equal(may("audio"), false);
+  assert.equal(may("video"), false);
+  rules.setDevicesOn({ mic: true, camera: false });
+  assert.equal(may("audio"), true);
+  assert.equal(may("video"), false);
+  assert.equal(may("audio", "video"), false);
+  rules.setDevicesOn({ mic: false, camera: true });
+  assert.equal(may("audio"), false);
+  assert.equal(may("video"), true);
+  rules.setDevicesOn({ mic: true, camera: true });
+  assert.equal(may("audio", "video"), true);
+  assert.equal(rules.mayUse(STAGE, "media", media(VDO, "video")), true);
+});
+
+test("anything that is not a plain yes turns a device off", () => {
+  const { rules } = setup();
+  for (const value of [undefined, null, "on", { mic: 1, camera: "yes" }]) {
+    rules.setDevicesOn({ mic: true, camera: true });
+    rules.setDevicesOn(value);
+    assert.equal(rules.mayUse(MAIN, "media", media(VDO, "audio")), false);
+    assert.equal(rules.mayUse(MAIN, "media", media(VDO, "video")), false);
   }
-  assert.equal(rules.mayUse(MAIN, "geolocation", { requestingUrl: VDO }), false);
+});
+
+test("other windows, other pages and unclear requests get no camera or mic", () => {
+  const { rules } = setup();
+  rules.setDevicesOn({ mic: true, camera: true });
+  const other = { name: "shared screen window" };
+  assert.equal(rules.mayUse(other, "media", media(VDO, "audio")), false);
+  assert.equal(rules.mayUse(MAIN, "media", media("https://x.test", "audio")), false);
+  assert.equal(rules.mayUse(MAIN, "media", media(VDO)), false);
+  assert.equal(rules.mayUse(MAIN, "media", { requestingUrl: VDO }), false);
+  assert.equal(rules.mayUse(MAIN, "media", media(VDO, "other")), false);
   assert.equal(rules.mayUse(MAIN, "media", undefined), false);
+});
+
+test("Crew's own page may test the mic, but never opens a camera", () => {
+  const { rules } = setup();
+  assert.equal(rules.mayUse(MAIN, "media", media(APP, "audio")), true);
+  rules.setDevicesOn({ mic: true, camera: true });
+  assert.equal(rules.mayUse(MAIN, "media", media(APP, "video")), false);
+});
+
+test("only Crew's own page may show notifications", () => {
+  const { rules } = setup();
+  assert.equal(rules.mayUse(MAIN, "notifications", { requestingUrl: APP }), true);
+  assert.equal(rules.mayUse(MAIN, "notifications", { requestingUrl: VDO }), false);
+  assert.equal(rules.mayUse(MAIN, "geolocation", { requestingUrl: APP }), false);
 });
