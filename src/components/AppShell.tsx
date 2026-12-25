@@ -112,6 +112,7 @@ import { AgentsRoom } from "./AgentsRoom";
 import type { Session } from "../lib/invite";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import { clearSession, updateDisplayName } from "../lib/invite";
+import { createChatLimits, MAX_NAMED_ENTRIES, withNewest } from "../lib/peerLimits";
 import { isOwnMessage } from "../lib/speakerName";
 import {
   DEFAULT_AUDIO_FILTERS,
@@ -378,6 +379,9 @@ const whisperLedger = createWhisperLedger();
 
 /** Time for a last message to reach the others before we hang up. */
 const LEAVE_MESSAGE_MS = 250;
+
+/** Also shared: rejoining must not start the count again. */
+const chatLimits = createChatLimits();
 
 export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onRotateCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
@@ -2583,6 +2587,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             return;
           }
         }
+        if (!chatLimits.mayShow(msg)) return;
         const crewId = crewRef.current.id;
         const chatChannelId = channel.id;
         const from = msg.from || "Peer";
@@ -2681,7 +2686,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           msg.from !== selfName &&
           msg.text &&
           msg.text.toLowerCase().includes(selfName.toLowerCase()) &&
-          !document.hasFocus()
+          !document.hasFocus() &&
+          chatLimits.mayNotify(msg.sender ?? msg.from)
         ) {
           notify(`${msg.from} mentioned you`, msg.text.slice(0, 120));
         }
@@ -2839,12 +2845,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         const { from } = typing;
         if (from === sessionRef.current.displayName) return;
         if (!isFromThisRoom(typing)) return;
-        setTypingUsers((prev) => ({ ...prev, [from]: Date.now() + 3000 }));
+        setTypingUsers((prev) => withNewest(prev, from, Date.now() + 3000));
       },
       onLivePresence: (presence: CrewLivePresence) => {
         if (presence.from === sessionRef.current.displayName) return;
         setCrewLivePresence((prev) => [
-          ...prev.filter((p) => p.from !== presence.from),
+          ...prev
+            .filter((p) => p.from !== presence.from)
+            .slice(1 - MAX_NAMED_ENTRIES),
           presence,
         ]);
       },

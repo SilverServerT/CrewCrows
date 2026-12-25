@@ -7,6 +7,7 @@ import {
 import { isAgentStatusFresh, type CrewAgentStatus } from "./agentStatus";
 import { isOwnerOnlyConnection } from "./claudeCode";
 import { loadConnections, type ConnectionEntry } from "./connections";
+import { withNewest } from "./peerLimits";
 import {
   buildSharedAgentDetail,
   parseSharedAgentDetail,
@@ -115,12 +116,11 @@ export function withPeerAnnouncement(
       }
     }
   }
-  next[key] = {
+  return withNewest(next, key, {
     owner: status.from,
     detail: status.detail,
     ts: status.ts,
-  };
-  return next;
+  });
 }
 
 /** Peer activity badges with the new one in and the stale ones out. */
@@ -133,6 +133,5 @@ export function withAgentStatus(
   for (const [from, entry] of Object.entries(prev)) {
     if (isAgentStatusFresh(entry, now)) next[from] = entry;
   }
-  next[status.from] = status;
-  return next;
+  return withNewest(next, status.from, status);
 }
