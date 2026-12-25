@@ -26,12 +26,11 @@ import {
   clickElement,
   connectCdp,
   fillInput,
-  findFreeDisplay,
   freePort,
   launchApp,
   seedState,
   sleep,
-  startXvfb,
+  startFreeXvfb,
   stopChild,
   tempRoot,
   waitFor,
@@ -805,7 +804,6 @@ async function runCases(cases, report) {
 
 async function main() {
   fs.mkdirSync(OPTS.outDir, { recursive: true });
-  const display = findFreeDisplay();
   const homes = [tempRoot(), tempRoot()];
   const audioFile = OPTS.beep ? null : path.join(homes[1], "tone.wav");
   if (audioFile) writeTone(audioFile);
@@ -815,7 +813,8 @@ async function main() {
   const watches = [];
   let failed = true;
   try {
-    children.push(await startXvfb(display));
+    const { display, xvfb } = await startFreeXvfb();
+    children.push(xvfb);
     const peers = [];
     for (const [i, side] of ["A", "B"].entries()) {
       const port = await freeQaPort();

@@ -79,6 +79,15 @@ function displayInUse(n) {
   );
 }
 
+/** The process that holds a display, from its lock file. */
+function screenOwner(n) {
+  try {
+    return Number(fs.readFileSync(`/tmp/.X${n}-lock`, "utf8").trim());
+  } catch {
+    return null; // Not written yet.
+  }
+}
+
 export function findFreeDisplay() {
   const base = 140 + (process.pid % 30);
   for (let i = 0; i < 50; i++) {
@@ -93,8 +102,10 @@ export function startXvfb(display) {
     const child = spawnOwned(
       "Xvfb",
       [display, "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
-      { stdio: "ignore" },
+      { stdio: ["ignore", "ignore", "pipe"] },
     );
+    let errors = "";
+    child.stderr.on("data", (d) => (errors = `${errors}${d}`.slice(-2000)));
     child.once("error", (err) =>
       reject(
         new Error(
@@ -109,11 +120,12 @@ export function startXvfb(display) {
       if (child.exitCode !== null || child.signalCode !== null) {
         return reject(
           new Error(
-            `Xvfb ${display} exited early (${child.exitCode ?? child.signalCode}). Is xvfb installed?`,
+            `Xvfb ${display} exited early (${child.exitCode ?? child.signalCode}):\n${errors}`,
           ),
         );
       }
-      if (fs.existsSync(sock)) return resolve(child);
+      // A socket of someone else's screen doesn't count: ours is about to stop.
+      if (fs.existsSync(sock) && screenOwner(num) === child.pid) return resolve(child);
       if (Date.now() > deadline) {
         try {
           child.kill("SIGKILL");
@@ -124,6 +136,19 @@ export function startXvfb(display) {
     };
     poll();
   });
+}
+
+/** Two rigs can pick the same free display at once; the later one moves on. */
+export async function startFreeXvfb(tries = 5) {
+  for (let left = tries; ; left -= 1) {
+    const display = findFreeDisplay();
+    try {
+      return { display, xvfb: await startXvfb(display) };
+    } catch (err) {
+      if (left <= 1 || !/already active/.test(String(err))) throw err;
+      await sleep(200 + Math.random() * 800);
+    }
+  }
 }
 
 export function freePort() {

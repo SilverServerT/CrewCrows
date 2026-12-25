@@ -33,7 +33,6 @@ import {
   compareBaseline,
   connectCdp,
   fillInput,
-  findFreeDisplay,
   injectChat,
   freePort,
   launchApp,
@@ -43,7 +42,7 @@ import {
   reloadPage,
   selectOption,
   sleep,
-  startXvfb,
+  startFreeXvfb,
   stopChild,
   tempRoot,
   waitFor,
@@ -151,8 +150,7 @@ async function main() {
   fs.mkdirSync(OPTS.outDir, { recursive: true });
   fs.mkdirSync(BASELINE_DIR, { recursive: true });
 
-  const display = findFreeDisplay();
-  const xvfb = await startXvfb(display);
+  const { display, xvfb } = await startFreeXvfb();
   const home = tempRoot();
   const port = await freePort();
   let app = null;

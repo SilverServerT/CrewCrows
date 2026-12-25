@@ -498,7 +498,8 @@ export default [
         await typeChat(ctx.cdpB, "@sharedbot qa-away");
         const running = await until(() => fake.requests.length === 1);
         await joinChannelByName(ctx.cdpA, "Hangout");
-        await sleep(1500);
+        // The call page is still reloading: nobody is connected yet.
+        await sleep(100);
         fake.release();
         const live = await waitFor(ctx.cdpB, `${CHAT_ROWS(answer)} === 1`, 10000);
         await joinChannelByName(ctx.cdpA, "General");

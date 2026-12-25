@@ -23,11 +23,10 @@ import {
   assert,
   captureFull,
   connectCdp,
-  findFreeDisplay,
   freePort,
   launchApp,
   sleep,
-  startXvfb,
+  startFreeXvfb,
   stopChild,
   tempRoot,
   waitForDocument,
@@ -195,8 +194,7 @@ async function main() {
     );
   }
 
-  const display = findFreeDisplay();
-  const xvfb = await startXvfb(display);
+  const { display, xvfb } = await startFreeXvfb();
   const homeA = tempRoot();
   const homeB = tempRoot();
   const portA = await freeQaPort();
@@ -410,11 +408,6 @@ async function main() {
   }
   process.exit(exitCode);
 }
-
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
 
 main().catch((err) => {
   console.error(err);
