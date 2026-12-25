@@ -35,7 +35,10 @@ const electron = {
 };
 const call = (name, ...args) => handlers.get(name)({}, ...args);
 const config = () => JSON.parse(fs.readFileSync(configFile, "utf8"));
-const mode = (file) => fs.statSync(file).mode & 0o777;
+// Windows has no such file modes; the profile folder protects the files there.
+const assertPrivate = (file) => {
+  if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+};
 const noToken = (value) => {
   const text = JSON.stringify(value);
   assert.equal(text.includes(TOKEN), false);
@@ -109,11 +112,11 @@ describe("skill library settings", () => {
     assert.equal(saved.ok, true);
     assert.equal(saved.status.hasToken, true);
     assert.equal(fs.readFileSync(configFile, "utf8").includes(TOKEN), false);
-    assert.equal(mode(configFile), 0o600);
+    assertPrivate(configFile);
     const synced = await call("skills:sync");
     const read = await call("skills:read", "review");
     assert.deepEqual(requests.map((request) => request.token), [TOKEN, TOKEN]);
-    assert.equal(mode(cacheFile), 0o600);
+    assertPrivate(cacheFile);
     for (const answer of [saved, synced, read, call("skills:get")]) noToken(answer);
   });
 
