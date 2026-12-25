@@ -121,10 +121,64 @@ function confirmScenario(width, height) {
         3000,
       );
       const systemAfter = await ctx.evaluate("window.__qaConfirms || 0");
-      checks.push(assert(left && systemAfter === 0, "Leave server forgets the server", { left, systemAfter }));
+      checks.push(assert(left && systemAfter === 0, "Leave server removes the server", { left, systemAfter }));
       return { checks };
     },
   };
 }
 
-export default [confirmScenario(1440, 900), confirmScenario(900, 600)];
+const leaveScenario = {
+  id: "leave-server-data",
+  title: "Leaving a server keeps its chats for a return, or deletes them for good",
+  async run(ctx) {
+    await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }));
+    const checks = [];
+    const own = ((await ctx.readStorage("crew.crews.v1")) ?? []).find((c) => c.id === "qa-crew");
+    const invite = "crew1." + Buffer.from(
+      JSON.stringify({ v: 1, name: own.name, room: own.room, password: own.password }),
+    ).toString("base64url");
+    /** Storage keys that still name this server. */
+    const traces = () =>
+      ctx.evaluate(`JSON.stringify(Object.keys(localStorage).filter((k) => localStorage.getItem(k).includes("qa-crew")))`);
+    const messages = () =>
+      ctx.evaluate(`Object.entries(JSON.parse(localStorage.getItem("crew.chatHistory.v1") || "{}")).filter(([k]) => k.startsWith("qa-crew:")).flatMap(([, v]) => v).length`);
+    const leave = async (deleteData) => {
+      await ctx.clickByText(".sidebar button", "Server settings", { exact: true });
+      await ctx.waitForSelector(".server-settings-popup", 2500);
+      await ctx.clickByText(".server-settings-popup button", "Leave server", { exact: true });
+      await ctx.waitForSelector(".confirm-popup", 2000);
+      if (deleteData) await ctx.click('.confirm-popup input[type="checkbox"]');
+      await ctx.artifact(`leave-server-${deleteData ? "delete" : "keep"}`);
+      await ctx.clickByText(".confirm-popup button", "Leave server", { exact: true });
+      await ctx.waitFor(`!localStorage.getItem("crew.crews.v1").includes('"qa-crew"')`, 3000);
+      await ctx.wait(500);
+    };
+    const rejoin = async () => {
+      await ctx.evaluate(`location.hash = "#/join/${invite}"`);
+      await ctx.reload();
+      await ctx.waitForSelector(".confirm-popup", 5000);
+      await ctx.clickByText(".confirm-popup button", "Join server", { exact: true });
+      return ctx.readStorage("crew.activeCrew.v1").catch(() => null);
+    };
+
+    const before = await messages();
+    await leave(false);
+    const kept = await messages();
+    await rejoin();
+    const back = await ctx.waitFor(
+      `JSON.parse(localStorage.getItem("crew.crews.v1")).some((c) => c.id === "qa-crew")`, 3000);
+    checks.push(
+      assert(before > 0 && kept === before, "Leaving keeps the chats by default", { before, kept }),
+      assert(back, "Joining again gives the same server back, with its chats", { back }),
+    );
+
+    await ctx.evaluate(`localStorage.setItem("crew.onboarding.v1", JSON.stringify({ "qa-crew": { version: 1, completedAt: 1 } }))`);
+    await ctx.reload();
+    await leave(true);
+    const left = JSON.parse(await traces());
+    checks.push(assert(left.length === 0, "With the box ticked nothing about the server stays", { left }));
+    return { checks };
+  },
+};
+
+export default [confirmScenario(1440, 900), confirmScenario(900, 600), leaveScenario];

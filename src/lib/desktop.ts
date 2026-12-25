@@ -131,6 +131,11 @@ export type CrewDesktop = {
     crewId: string,
     channelId: string,
   ) => Promise<ProjectResult>;
+  /** Delete what main stores about a crew; project folders stay. */
+  forgetCrew: (
+    crewId: string,
+    room: string,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** Forget the room's bound repo clone (touches no files). */
   unbindProject: (crewId: string, channelId: string) => Promise<ProjectResult>;
   /** Fetch + ff/rebase the room's bound clone (explicit user click only). */

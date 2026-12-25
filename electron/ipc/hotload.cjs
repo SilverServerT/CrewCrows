@@ -47,6 +47,15 @@ function persistHotDesignated(crewId, slug, dir) {
   saveHotDesignated(designated);
 }
 
+/** Drop the build folders of a crew. False when they are still saved. */
+function forgetHotDesignated(crewId) {
+  const designated = loadHotDesignated();
+  if (!Object.hasOwn(designated, crewId)) return true;
+  delete designated[crewId];
+  saveHotDesignated(designated);
+  return !Object.hasOwn(loadHotDesignated(), crewId);
+}
+
 const publicHotSession = (entry) => ({
   url: entry.url,
   buildId: entry.buildId,
@@ -324,6 +333,7 @@ function registerHotloadIpc({
     validHotSlug,
     startHotSession,
     persistHotDesignated,
+    forgetHotDesignated,
     publicHotSession,
     hotFailure,
   };

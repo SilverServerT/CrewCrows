@@ -20,7 +20,10 @@ import {
   validateSession,
   type Session,
 } from "./lib/invite";
+import { loadAllChatHistory } from "./lib/chatHistory";
+import { storedImageRefs } from "./lib/chatStore";
 import { createCrewList } from "./lib/crewList";
+import { deleteCrewData, rememberLeftCrew, withOldId } from "./lib/leftCrews";
 import {
   crewFromInvite,
   crewJoinCodeFromLocation,
@@ -129,9 +132,10 @@ export default function App() {
   const addInvitedCrew = useCallback(
     (payload: CrewInvitePayload) => {
       const current = crewList.current();
+      const ids = current.map((c) => c.id);
       const { crews: next, crew } = upsertCrew(
         current,
-        crewFromInvite(payload, current.map((c) => c.id)),
+        withOldId(crewFromInvite(payload, ids), ids),
       );
       crewList.replace(next);
       setActiveCrewId(crew.id);
@@ -220,7 +224,23 @@ export default function App() {
   );
 
   const handleLeaveCrew = useCallback(
-    (crewId: string) => {
+    async (crewId: string, deleteData: boolean): Promise<string | null> => {
+      const left = crewList.current().find((c) => c.id === crewId);
+      if (!left) return null;
+      if (deleteData) {
+        try {
+          const done = await getDesktop()?.forgetCrew(crewId, left.room);
+          if (done && !done.ok) return done.error;
+          deleteCrewData(crewId);
+          await getDesktop()?.pruneChatImages(
+            storedImageRefs(loadAllChatHistory()),
+          );
+        } catch {
+          return "Couldn't delete everything on this device.";
+        }
+      } else {
+        rememberLeftCrew(left);
+      }
       const next = removeCrew(crewList.current(), crewId);
       crewList.replace(next);
       if (crewId === activeCrewId) {
@@ -228,6 +248,7 @@ export default function App() {
         setActiveCrewId(fallback?.id ?? null);
         if (fallback) saveActiveCrewId(fallback.id);
       }
+      return null;
     },
     [activeCrewId, crewList],
   );

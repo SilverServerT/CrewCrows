@@ -5,6 +5,8 @@ import { handleDialogKey } from "../lib/dialogKeys";
 type Props = {
   title: string;
   children: ReactNode;
+  /** A choice or a message between the text and the buttons. */
+  extra?: ReactNode;
   /** Names what happens, for example "Delete room". */
   confirmLabel: string;
   onConfirm: () => void;
@@ -22,6 +24,7 @@ type Props = {
 export function ConfirmModal({
   title,
   children,
+  extra,
   confirmLabel,
   onConfirm,
   onCancel,
@@ -76,6 +79,7 @@ export function ConfirmModal({
         </div>
         <div className="confirm-body">
           <p id="confirm-body">{children}</p>
+          {extra}
           <div className="confirm-actions">
             <button
               ref={cancelRef}

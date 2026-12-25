@@ -90,6 +90,9 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(crewId || ""),
       String(channelId || ""),
     ),
+  /** Delete a crew's folder links and whisper key (touches no project files). */
+  forgetCrew: (crewId, room) =>
+    ipcRenderer.invoke("crew:forget", String(crewId || ""), "", String(room || "")),
   /** Forget the room's bound repo clone (touches no files). */
   unbindProject: (crewId, channelId) =>
     ipcRenderer.invoke(

@@ -20,6 +20,7 @@ const commandApproval = require("./commandApproval.cjs");
 const { createProjectBinds } = require("./projectBinds.cjs");
 const { crewCodeFromDeepLink } = require("./joinLink.cjs");
 const { registerBuildRoomIpc } = require("./ipc/buildRoom.cjs");
+const { registerForgetCrewIpc } = require("./ipc/forgetCrew.cjs");
 const { registerHotloadIpc } = require("./ipc/hotload.cjs");
 const { registerLandingIpc } = require("./ipc/landing.cjs");
 const { registerMcpIpc } = require("./ipc/mcp.cjs");
@@ -694,6 +695,11 @@ function registerIpc() {
     ...shared,
     sendToWindow,
     getMainWindow,
+  });
+  registerForgetCrewIpc({
+    ...shared,
+    hotload,
+    getCloudWhisperConfig: () => cloudWhisperConfig,
   });
   registerBuildRoomIpc({ ...shared, confirmLocalCommandOnce, hotload });
   registerNetIpc(shared);

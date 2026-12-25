@@ -1,5 +1,5 @@
 /** Rooms where this device chose to skip "Join this project". */
-const PROJECT_JOIN_SKIP_KEY = "crew.projectJoinSkip.v1";
+export const PROJECT_JOIN_SKIP_KEY = "crew.projectJoinSkip.v1";
 const PROJECT_JOIN_SKIP_MAX_KEYS = 200;
 
 export function loadProjectJoinSkip(): Record<string, boolean> {

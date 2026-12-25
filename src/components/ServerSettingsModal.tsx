@@ -12,7 +12,8 @@ type Props = {
   activeCrew: Crew | null;
   onJoinCrew: (code: string) => string | null;
   onCreateCrew: (name: string) => { ok: true } | { ok: false; error: string };
-  onLeaveCrew: (crewId: string) => void;
+  /** Returns what went wrong, or null after leaving. */
+  onLeaveCrew: (crewId: string, deleteData: boolean) => Promise<string | null>;
   onRotateCrew: () => void;
 };
 
@@ -40,6 +41,8 @@ export function ServerSettingsModal({
   const [confirmingRotate, setConfirmingRotate] = useState(false);
   const [rotateAck, setRotateAck] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [deleteData, setDeleteData] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
 
   const canRotate = activeCrew !== null && canRotateCrewCredentials(activeCrew);
 
@@ -108,10 +111,17 @@ export function ServerSettingsModal({
     onClose();
   }
 
-  function leaveActiveCrew() {
+  function askToLeave() {
+    setDeleteData(false);
+    setLeaveError(null);
+    setConfirmingLeave(true);
+  }
+
+  async function leaveActiveCrew() {
     if (!activeCrew) return;
-    onLeaveCrew(activeCrew.id);
-    onClose();
+    const error = await onLeaveCrew(activeCrew.id, deleteData);
+    setLeaveError(error);
+    if (!error) onClose();
   }
 
   if (!open) return null;
@@ -183,7 +193,7 @@ export function ServerSettingsModal({
                 <button
                   type="button"
                   className="btn btn--danger crew-rotate-btn"
-                  onClick={() => setConfirmingLeave(true)}
+                  onClick={() => askToLeave()}
                 >
                   Leave server
                 </button>
@@ -305,10 +315,33 @@ export function ServerSettingsModal({
           title="Leave server?"
           confirmLabel="Leave server"
           onCancel={() => setConfirmingLeave(false)}
-          onConfirm={leaveActiveCrew}
+          onConfirm={() => void leaveActiveCrew()}
+          extra={
+            <>
+              <label className="rotate-confirm__ack">
+                <input
+                  type="checkbox"
+                  checked={deleteData}
+                  onChange={(e) => setDeleteData(e.target.checked)}
+                />
+                <span>
+                  Also delete its chats, project links and whisper key from this
+                  device. This cannot be undone.
+                </span>
+              </label>
+              {leaveError ? (
+                <p className="gate__hint" role="alert">
+                  {leaveError}
+                </p>
+              ) : null}
+            </>
+          }
         >
-          This device forgets <strong>{activeCrew.name}</strong>. You can
-          rejoin anytime with an invite code.
+          You leave <strong>{activeCrew.name}</strong> and can rejoin with an
+          invite code.{" "}
+          {deleteData
+            ? "Your project folders and connections stay."
+            : "Its chats and settings stay on this device and come back when you rejoin."}
         </ConfirmModal>
       ) : null}
     </>,

@@ -118,7 +118,7 @@ type Props = {
   onSwitchCrew: (crewId: string) => void;
   onCreateCrew: (name: string) => { ok: true } | { ok: false; error: string };
   onJoinCrew: (code: string) => string | null;
-  onLeaveCrew: (crewId: string) => void;
+  onLeaveCrew: (crewId: string, deleteData: boolean) => Promise<string | null>;
   /** Cycle the active crew's room id + password (owned crews only). */
   onRotateCrew: () => void;
   accent: string;

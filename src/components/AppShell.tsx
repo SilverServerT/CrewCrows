@@ -215,7 +215,7 @@ type Props = {
   onSwitchCrew: (crewId: string) => void;
   onCreateCrew: (crewName: string, displayName: string) => StartResult;
   onJoinCrew: (code: string, displayName: string) => StartResult;
-  onLeaveCrew: (crewId: string) => void;
+  onLeaveCrew: (crewId: string, deleteData: boolean) => Promise<string | null>;
   onRotateCrew: (crewId: string) => void;
   onUpdateCrew: (crew: Crew) => void;
 };

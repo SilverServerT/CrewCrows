@@ -198,7 +198,21 @@ function createCloudWhisperConfig(options = {}) {
     return { ok: true, room: key, enabled, url, token };
   }
 
-  return { getConfig, setConfig };
+  /** Delete a room's address and token. False when that failed. */
+  function forgetRoom(room) {
+    const key = validRoom(room);
+    if (!key) return false;
+    const rooms = loadRooms();
+    if (!rooms.delete(key)) return true;
+    try {
+      saveRooms(rooms);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return { getConfig, setConfig, forgetRoom };
 }
 
 module.exports = {

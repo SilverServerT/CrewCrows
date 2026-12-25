@@ -233,3 +233,19 @@ test("cloud whisper config allows empty values while disabled", () => {
   });
   assert.equal(config.getConfig("room-a").token, "");
 });
+
+test("forgetting a room deletes its key from disk and leaves the others", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crew-cloud-"));
+  try {
+    const config = createCloudWhisperConfig({ userDataDir: dir });
+    for (const room of ["one", "two"]) {
+      config.setConfig(room, { enabled: true, url: "https://a.example", token: `made-up-${room}` });
+    }
+    assert.equal(config.forgetRoom("one"), true);
+    assert.equal(config.forgetRoom("never-there"), true);
+    const saved = fs.readFileSync(path.join(dir, "whisper-cloud.json"), "utf8");
+    assert.ok(!saved.includes("made-up-one") && saved.includes("made-up-two"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

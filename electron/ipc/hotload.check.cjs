@@ -150,6 +150,7 @@ describe("hotload channels", () => {
       "hotload:stop",
     ]);
     assert.deepEqual(Object.keys(shared).sort(), [
+      "forgetHotDesignated",
       "hotFailure",
       "persistHotDesignated",
       "publicHotSession",
