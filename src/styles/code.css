@@ -453,8 +453,15 @@
   display: block;
   overflow-wrap: anywhere;
 }
+/* Stacked, so the text must not grow to its row width as a height. */
+.codepanel__project-change > * {
+  flex: 0 0 auto;
+}
 .codepanel__project-change .codepanel__suggestion-actions {
   justify-content: flex-end;
+}
+.codepanel__project-change .btn {
+  width: auto;
 }
 .codepanel__suggestion-note {
   margin: 0;
