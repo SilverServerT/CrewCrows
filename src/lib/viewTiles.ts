@@ -229,10 +229,16 @@ export function reconcileTileSlots(
   for (const p of presentPeers) {
     if (p.label === opts.selfLabel) selfIdFromPeers = p.streamID;
   }
+  // The learned ID comes from sound levels and can be someone who is not listed
+  // yet. Two seats with one stream would leave an empty strip on the stage.
+  const isSomeoneElse = [...presentPeers, ...prev.filter((s) => !s.isSelf)].some(
+    (p) => p.streamID === opts.selfStreamID && p.label && p.label !== opts.selfLabel,
+  );
+  const learnedID = isSomeoneElse ? undefined : opts.selfStreamID;
   const selfStreamID =
-    opts.selfStreamID && presentIds.has(opts.selfStreamID)
-      ? opts.selfStreamID
-      : (selfIdFromPeers ?? opts.selfStreamID ?? undefined);
+    learnedID && presentIds.has(learnedID)
+      ? learnedID
+      : (selfIdFromPeers ?? learnedID ?? undefined);
 
   const slots = prev.map((s) => ({ ...s }));
 

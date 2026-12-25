@@ -415,3 +415,30 @@ describe("a dropped connection", () => {
     expect(reconcile(off, { peers: maya, ...lost, now: 9000 }).map(isLostSlot)).toEqual([false]);
   });
 });
+
+describe("one seat per stream", () => {
+  const seats = (slots: TileSlot[]) => slots.map((s) => `${s.isSelf ? "me" : "peer"}:${s.streamID}`);
+  const bella = { streamID: "bella", label: "Bella" };
+  const base = { selfLabel: "Alex", selfVideoOn: true, now: 1000, videoByStream: null };
+
+  it("never takes someone else's stream for our own", () => {
+    // Our own stream is learned from the sound levels, which can name Bella just before she is listed.
+    const first = reconcileTileSlots([], { ...base, peers: [], selfStreamID: "bella" });
+    const next = reconcileTileSlots(first, { ...base, peers: [bella], selfStreamID: "bella", videoByStream: { bella: true } });
+    expect(new Set(next.map((s) => s.streamID)).size).toBe(next.length);
+    const learned = reconcileTileSlots(next, { ...base, peers: [bella], selfStreamID: "alex", videoByStream: { bella: true } });
+    expect(seats(learned)).toEqual(["me:alex", "peer:bella"]);
+  });
+
+  it("does not give our seat the stream of a person who has a seat", () => {
+    const both = reconcileTileSlots([], { ...base, peers: [bella], selfStreamID: "alex", videoByStream: { bella: true } });
+    const next = reconcileTileSlots(both, { ...base, peers: [bella], selfStreamID: "bella", videoByStream: { bella: true } });
+    expect(seats(next)).toEqual(["me:alex", "peer:bella"]);
+  });
+
+  it("keeps one seat when that person was not listed for a moment", () => {
+    const both = reconcileTileSlots([], { ...base, peers: [bella], selfStreamID: "alex", videoByStream: { bella: true } });
+    const next = reconcileTileSlots(both, { ...base, peers: [], selfStreamID: "bella", videoByStream: {} });
+    expect(new Set(next.map((s) => s.streamID)).size).toBe(next.length);
+  });
+});
