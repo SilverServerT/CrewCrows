@@ -3,6 +3,7 @@ import {
   CLAUDE_CODE_MODEL_PATTERN,
   CLAUDE_CODE_URL,
   isClaudeCode,
+  isOwnerOnlyConnection,
 } from "./claudeCode";
 import {
   connectionAuthHeaders,
@@ -179,7 +180,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
   if (!(CONNECTION_KINDS as readonly string[]).includes(input.kind)) {
     return { ok: false, error: "Pick a connection kind." };
   }
-  // Claude Code has no address and is never shared, whatever is stored.
+  // Claude Code has no address.
   const claudeCode = isClaudeCode(input);
   const rawUrl = claudeCode
     ? CLAUDE_CODE_URL
@@ -373,7 +374,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(enabledOff ? { enabled: false } : {}),
       ...(agentHandle ? { agentHandle } : {}),
       ...(agentName ? { agentName } : {}),
-      ...(sharedOn && !claudeCode ? { shared: true } : {}),
+      ...(sharedOn && !isOwnerOnlyConnection(input) ? { shared: true } : {}),
       ...(publicSpeechOn ? { publicSpeech: true } : {}),
       ...(allowRemoteToolsOn ? { allowRemoteTools: true } : {}),
       // Other providers have no picture bot, so nothing is kept for them.

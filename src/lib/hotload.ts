@@ -1,5 +1,6 @@
 import { LIVE_PREVIEW_TOPIC_RE } from "./livePreview";
 import type { CrewStorage } from "./crews";
+import { peerTime } from "./peerTime";
 
 /**
  * Hotload builds v1 (docs/hotload-design.md): announce-and-follow over
@@ -110,7 +111,7 @@ export function parseCrewHotBuild(value: unknown): CrewHotBuild | null {
     buildId: typeof e.buildId === "string" ? e.buildId : "",
     title: typeof e.title === "string" ? e.title : undefined,
     action: e.action,
-    ts: typeof e.ts === "number" ? e.ts : undefined,
+    ts: peerTime(e.ts),
   });
 }
 

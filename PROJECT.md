@@ -97,7 +97,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   probe, fetch-models, main-process fetch proxy (CORS-proof).
   Shared-agent exec adapters: Ollama, OpenAI-compatible (LM Studio, llama.cpp,
   vLLM, OpenAI, Groq, OpenRouter, Together, Gemini-compat, GitHub Models),
-  Anthropic, OpenCode (v2; own jobs reuse a session, remote jobs get a fresh one; permission prompts not yet
+  Anthropic, OpenCode (v2; answers only its owner, never shared; jobs reuse a session; permission prompts not yet
   interactive). MCP client: streamable HTTP + stdio (`stdio://…`), handshake +
   tools/list (+ callMcpTool helper); GitHub MCP + GitHub Models templates.
   **AI image generation** (owner-only, local key; `useChatImageGen` hook):

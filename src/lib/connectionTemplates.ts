@@ -387,7 +387,7 @@ export const CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     auth: { type: "basic", basicUser: "opencode" },
     probe: { method: "GET", path: "/api/info" },
     exec: "opencode",
-    hint: "Basic auth: user “opencode”, password = the server password. Prefer a server you trust — shared-agent jobs run against it on this device.",
+    hint: "Basic auth: user “opencode”, password = the server password. It answers only you: its own tools can change files and run commands, so it can’t be shared.",
   },
   {
     id: "claude-code",

@@ -35,6 +35,8 @@ import {
   type CrewChatSync,
 } from "./chatSync";
 import { isValidChatUid } from "./chatHistory";
+import { peerTime } from "./peerTime";
+import { speakerName } from "./speakerName";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -1269,6 +1271,15 @@ export class VdoPeerTracker {
       return;
     }
 
+    const sender =
+      typeof payload.UUID === "string" && payload.UUID ? payload.UUID : null;
+    const nameFor = (claimed: string) =>
+      speakerName(claimed, sender ? this.peers.get(sender)?.label : undefined);
+    const named = <T extends { from: string }>(message: T): T => ({
+      ...message,
+      from: nameFor(message.from),
+    });
+
     // Native VDO chat: { chat: { msg, label: "<b><span class='chat_name'>N</span>:</b> ", time }, gotChat: {...} }
     const origin = (channelId?: unknown) => ({
       ...(typeof channelId === "string" && channelId
@@ -1284,8 +1295,8 @@ export class VdoPeerTracker {
     if (chatRaw && typeof chatRaw === "object" && typeof chatRaw.msg === "string" && chatRaw.msg) {
       this.handlers.onChat?.({
         text: chatRaw.msg,
-        from: parseChatLabel(chatRaw.label) ?? "",
-        time: typeof chatRaw.time === "number" ? chatRaw.time : Date.now(),
+        from: nameFor(parseChatLabel(chatRaw.label) ?? ""),
+        time: peerTime(chatRaw.time) ?? Date.now(),
         ...origin(),
       });
       return;
@@ -1320,8 +1331,6 @@ export class VdoPeerTracker {
           crewChatSync?: unknown;
         }
       | undefined;
-    const sender =
-      typeof payload.UUID === "string" && payload.UUID ? payload.UUID : null;
     if (sender && received && typeof received === "object") {
       this.handlers.onPeerData?.(sender, received);
     }
@@ -1332,37 +1341,39 @@ export class VdoPeerTracker {
     }
     if (received?.crewAgentResult !== undefined) {
       const result = parseCrewAgentResult(received.crewAgentResult);
-      if (result) this.handlers.onAgentResult?.(result);
+      if (result) {
+        this.handlers.onAgentResult?.({ ...result, owner: nameFor(result.owner) });
+      }
       return;
     }
     if (received?.crewAgentStatus !== undefined) {
       const status = parseCrewAgentStatus(received.crewAgentStatus);
-      if (status) this.handlers.onAgentStatus?.(status);
+      if (status) this.handlers.onAgentStatus?.(named(status));
       return;
     }
     if (received?.crewHotBuild !== undefined) {
       const build = parseCrewHotBuild(received.crewHotBuild);
-      if (build) this.handlers.onHotBuild?.(build);
+      if (build) this.handlers.onHotBuild?.(named(build));
       return;
     }
     if (received?.crewRooms !== undefined) {
       const catalog = parseCrewRoomCatalog(received.crewRooms);
-      if (catalog) this.handlers.onCrewRooms?.(catalog);
+      if (catalog) this.handlers.onCrewRooms?.(named(catalog));
       return;
     }
     if (received?.crewChatSync !== undefined) {
       const sync = parseCrewChatSync(received.crewChatSync);
-      if (sync) this.handlers.onChatSync?.(sync, sender);
+      if (sync) this.handlers.onChatSync?.(named(sync), sender);
       return;
     }
     if (received?.crewHotViewing !== undefined) {
       const viewing = parseCrewHotViewing(received.crewHotViewing);
-      if (viewing) this.handlers.onHotViewing?.(viewing);
+      if (viewing) this.handlers.onHotViewing?.(named(viewing));
       return;
     }
     if (received?.crewLivePresence !== undefined) {
       const presence = parseCrewLivePresence(received.crewLivePresence);
-      if (presence) this.handlers.onLivePresence?.(presence);
+      if (presence) this.handlers.onLivePresence?.(named(presence));
       return;
     }
     if (
@@ -1371,7 +1382,7 @@ export class VdoPeerTracker {
       received.crewTyping.from.length <= 80
     ) {
       this.handlers.onTyping?.({
-        from: received.crewTyping.from,
+        from: nameFor(received.crewTyping.from),
         ...origin(received.crewTyping.channelId),
       });
       return;
@@ -1397,7 +1408,7 @@ export class VdoPeerTracker {
           : "";
       this.handlers.onChat?.({
         text,
-        from,
+        from: nameFor(from),
         time: Date.now(),
         image: received.crewChatImage.dataUrl,
         imageName: name,
@@ -1418,10 +1429,11 @@ export class VdoPeerTracker {
       const agent = parseChatAgentMeta(received.crewChat.agent);
       this.handlers.onChat?.({
         text: received.crewChat.text,
-        from:
+        from: nameFor(
           typeof received.crewChat.from === "string"
             ? received.crewChat.from.slice(0, 80)
             : "",
+        ),
         time: Date.now(),
         ...(uid ? { uid } : {}),
         ...(agent ? { agent } : {}),

@@ -10,6 +10,7 @@
 // Neither accepts renderer-supplied commands/paths beyond that dialog
 // result (held main-side) and a main-revalidated branch name.
 
+const { AsyncLocalStorage } = require("node:async_hooks");
 const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -158,6 +159,17 @@ const DEPENDENCY_FILES = [
   "bun.lockb",
 ];
 const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
+
+/**
+ * An agent's git steps run no hooks: hooks can be project files, so an agent
+ * could write one and start it without the owner's yes. The owner's own steps
+ * (Sync, Switch, landing) do run them.
+ */
+const agentStep = new AsyncLocalStorage();
+const withoutHooks =
+  (step) =>
+  (...args) =>
+    agentStep.run(true, () => step(...args));
 const VERIFY_MAX_ARGS = 16;
 const VERIFY_MAX_ARG_LENGTH = 256;
 const VERIFY_MIN_TIMEOUT_MS = 50;
@@ -192,10 +204,11 @@ function runGitStatus(repoPath, args, options = {}) {
       : options && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
         ? options.timeoutMs
         : GIT_TIMEOUT_MS;
+  const hookArgs = agentStep.getStore() ? NO_HOOKS : [];
   return new Promise((resolve, reject) => {
     execFile(
       "git",
-      ["-C", repoPath, "--no-optional-locks", ...args],
+      ["-C", repoPath, "--no-optional-locks", ...hookArgs, ...args],
       {
         timeout: timeoutMs,
         maxBuffer: MAX_OUTPUT_BYTES,
@@ -2050,6 +2063,30 @@ async function pushRemoteFor(repoPath, branch) {
 }
 
 /**
+ * Git LFS sends its files from a pre-push hook, which an agent's push skips,
+ * so they are sent here. Without LFS files or Git LFS there is nothing to do.
+ */
+async function pushLfsFiles(repoPath, remote, branch) {
+  const tracked = await runGitStatus(repoPath, [
+    "ls-files",
+    "--",
+    ":(top,attr:filter=lfs)",
+  ]);
+  if (tracked.exitCode !== 0 || !tracked.stdout.trim()) return;
+  const installed = await runGitStatus(repoPath, ["lfs", "version"]);
+  if (installed.exitCode !== 0) return;
+  await ensureRemoteExists(repoPath, remote);
+  const sent = await runGitStatus(
+    repoPath,
+    ["lfs", "push", remote, `refs/heads/${branch}`],
+    { timeoutMs: PUSH_TIMEOUT_MS },
+  );
+  if (sent.exitCode !== 0) {
+    throw gitError("push-failed", LANDING_MESSAGES["push-failed"]);
+  }
+}
+
+/**
  * Push the current branch (never protected trunk) to its upstream remote
  * when one exists, else origin. Uses pushTopic's explicit refspec (no
  * force) and best-effort sets upstream when the branch has none.
@@ -2064,6 +2101,7 @@ async function pushCurrentBranch(repoPath) {
     throw gitError("trunk-protected", LANDING_MESSAGES["trunk-protected"]);
   }
   const remote = await pushRemoteFor(repoPath, branch);
+  await pushLfsFiles(repoPath, remote, branch);
   const pushed = await pushTopic(repoPath, remote, branch);
   let hasUpstream = false;
   try {
@@ -2384,13 +2422,13 @@ module.exports = {
   resolveCommit,
   revParseExists,
   isAncestor,
-  commitAll,
+  commitAll: withoutHooks(commitAll),
   commitPaths,
   isProtectedTrunkName,
-  pushCurrentBranch,
-  pullCurrentBranch,
+  pushCurrentBranch: withoutHooks(pushCurrentBranch),
+  pullCurrentBranch: withoutHooks(pullCurrentBranch),
   recentCommits,
-  createOrSwitchBranch,
+  createOrSwitchBranch: withoutHooks(createOrSwitchBranch),
   fetchRemoteBase,
   areFoldersInCommit,
   pushCommit,

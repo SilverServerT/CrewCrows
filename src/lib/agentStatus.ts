@@ -9,6 +9,8 @@
  * from someone else can never make this device execute anything.
  */
 
+import { peerTime } from "./peerTime";
+
 export const CREW_AGENT_STATUS_KINDS = [
   "thinking",
   "working",
@@ -86,7 +88,7 @@ export function parseCrewAgentStatus(
     from: typeof e.from === "string" ? e.from : "",
     kind: e.kind as CrewAgentStatusKind,
     detail: typeof e.detail === "string" ? e.detail : "",
-    ts: typeof e.ts === "number" ? e.ts : undefined,
+    ts: peerTime(e.ts),
   });
 }
 

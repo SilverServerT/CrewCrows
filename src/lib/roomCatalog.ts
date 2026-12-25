@@ -6,6 +6,7 @@ import type {
 } from "../config";
 import { parseRoomProject } from "./roomProject";
 import { isChannelPreset } from "./roomPresets";
+import { peerTime } from "./peerTime";
 
 export type RoomCatalogEntry = {
   id: string;
@@ -96,10 +97,10 @@ export function buildCrewRoomCatalog(input: {
     input.ts === undefined ? Date.now() : parseTs(input.ts);
   if (ts === undefined) return null;
   if (!Array.isArray(input.rooms)) return null;
-  if (input.rooms.length === 0 || input.rooms.length > MAX_ROOMS) return null;
+  if (input.rooms.length === 0) return null;
   const seen = new Set<string>();
   const rooms: RoomCatalogEntry[] = [];
-  for (const raw of input.rooms) {
+  for (const raw of input.rooms.slice(0, MAX_ROOMS)) {
     const entry = parseRoomEntry(raw);
     if (!entry || seen.has(entry.id)) return null;
     seen.add(entry.id);
@@ -114,8 +115,8 @@ export function parseCrewRoomCatalog(value: unknown): CrewRoomCatalog | null {
   const e = entry as Record<string, unknown>;
   const from = cleanFrom(e.from);
   if (!from || from.length > FROM_MAX_LENGTH) return null;
-  const ts = parseTs(e.ts);
-  if (ts === undefined) return null;
+  if (parseTs(e.ts) === undefined) return null;
+  const ts = parseTs(peerTime(e.ts)) ?? Date.now();
   if (!Array.isArray(e.rooms)) return null;
   const seen = new Set<string>();
   const rooms: RoomCatalogEntry[] = [];
@@ -134,10 +135,10 @@ function newerProject(
   local: RoomProject | undefined,
   incoming: RoomProject,
 ): boolean {
-  const incomingTs = incoming.updatedAt;
-  if (typeof incomingTs !== "number") return false;
-  const localTs = local?.updatedAt;
-  if (typeof localTs !== "number") return true;
+  const incomingTs = peerTime(incoming.updatedAt);
+  if (incomingTs === undefined) return false;
+  const localTs = peerTime(local?.updatedAt);
+  if (localTs === undefined) return true;
   return incomingTs > localTs;
 }
 
@@ -255,12 +256,16 @@ export function mergeRoomCatalog(
       changed = true;
       continue;
     }
+    // Every message may bring new rooms, and they are stored for good.
+    if (channels.length + customChannels.length >= MAX_ROOMS) continue;
     if (!customCopied) {
       customChannels = [...customChannels];
       customCopied = true;
     }
     let project = room.project;
     if (project) {
+      const { updatedAt, ...undated } = project;
+      if (peerTime(updatedAt) === undefined) project = undated;
       const incomingHasMetadata = Boolean(
         project.repoUrl || project.defaultBranch || project.outputDir,
       );

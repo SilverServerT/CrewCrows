@@ -121,8 +121,8 @@ export function AgentShareSettings({ settings, crews, onSave }: Props) {
       {runnable.length === 0 ? (
         <p className="connections__hint">
           No runnable LLM/agent connections yet — add one under Connections
-          first (Ollama, an OpenAI-compatible or Anthropic endpoint, or an
-          OpenCode server), then pick it here.
+          first (Ollama, or an OpenAI-compatible or Anthropic endpoint), then
+          pick it here. OpenCode and Claude Code answer only you.
         </p>
       ) : null}
       {selected ? (

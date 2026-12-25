@@ -357,3 +357,32 @@ describe("mergeRoomCatalog", () => {
     ]);
   });
 });
+
+describe("number of rooms", () => {
+  const many = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `${prefix}-${i}`,
+      name: `Room ${prefix} ${i}`,
+      mode: "voice" as const,
+    }));
+
+  it("stops adding rooms from others at 64, but still updates known ones", () => {
+    const local = { channels: many("a", 4), customChannels: many("b", 58) };
+    const merged = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 1,
+      rooms: [
+        ...many("c", 10),
+        { ...many("b", 58)[57], project: { repoUrl: "https://example.com/x.git", updatedAt: 5 } },
+      ],
+    });
+    expect(merged.channels.length + merged.customChannels.length).toBe(64);
+    expect(merged.customChannels.at(-1)?.id).toBe("c-1");
+    expect(merged.customChannels[57]?.project?.repoUrl).toBe("https://example.com/x.git");
+  });
+
+  it("shares the first 64 rooms of a longer list instead of none", () => {
+    const built = buildCrewRoomCatalog({ from: "Alex", ts: 1, rooms: many("a", 80) });
+    expect(built?.rooms.length).toBe(64);
+  });
+});

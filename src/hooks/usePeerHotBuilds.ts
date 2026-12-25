@@ -30,6 +30,7 @@ import {
 } from "../lib/hotSessions";
 import type { HotLocal } from "../lib/hotTabs";
 import type { Session } from "../lib/invite";
+import { BUILD_CHECK_LIMIT, createRateLimit, MAX_NAMED_ENTRIES, withNewest } from "../lib/peerLimits";
 
 /**
  * Live builds other people announce: what arrived, this device's own copy of
@@ -85,6 +86,8 @@ export function usePeerHotBuilds({
     hotBuildsRef.current = hotBuilds;
   }, [hotBuilds]);
   const hotDedupeRef = useRef(new IdDedupe());
+  // Checking reads the whole output folder of this device.
+  const mayCheckBuildRef = useRef(createRateLimit(BUILD_CHECK_LIMIT));
 
   const refreshHotLocal = useCallback(
     async (from: string, topic: string): Promise<string | null> => {
@@ -104,10 +107,9 @@ export function usePeerHotBuilds({
       } catch {
         localId = null;
       }
-      setHotLocal((prev) => ({
-        ...prev,
-        [key]: { buildId: localId, hasLocal: localId !== null },
-      }));
+      setHotLocal((prev) =>
+        withNewest(prev, key, { buildId: localId, hasLocal: localId !== null }),
+      );
       return localId;
     },
     [desktop, roomOutputDirFor, channelIdRef, crewRef],
@@ -121,7 +123,7 @@ export function usePeerHotBuilds({
       const isNew = hotDedupeRef.current.add(
         `${key}:${build.buildId}:${build.action}`,
       );
-      setHotBuilds((prev) => ({ ...prev, [key]: build }));
+      setHotBuilds((prev) => withNewest(prev, key, build));
       const channelId = channelIdRef.current;
       if (build.action === "unpublish") {
         if (isNew && channelId) {
@@ -159,6 +161,9 @@ export function usePeerHotBuilds({
           channelId,
         );
       }
+      // Counted apart, so others' builds can't hold up one the owner follows.
+      const group = hotFollowRef.current.follow[key] ? "followed" : "other";
+      if (!mayCheckBuildRef.current(group)) return;
       // Verify the local replica; a follower lands on a new buildId
       // only when it verifies (paused-mismatch otherwise, pill shown).
       void (async () => {
@@ -251,7 +256,7 @@ export function usePeerHotBuilds({
     setHotViewing((prev) => {
       const names = prev[key] ?? [];
       if (names.includes(viewing.from)) return prev;
-      return { ...prev, [key]: [...names, viewing.from] };
+      return withNewest(prev, key, [...names, viewing.from].slice(-MAX_NAMED_ENTRIES));
     });
   }, [sessionRef]);
 

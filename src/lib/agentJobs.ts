@@ -1,5 +1,6 @@
 import type { CrewStorage } from "./crews";
 import { normalizeAgentName } from "./connections";
+import { peerTime } from "./peerTime";
 
 /**
  * Group-shared agent jobs (`crewAgentJob` / `crewAgentResult` sendData
@@ -429,7 +430,7 @@ export function parseCrewAgentJob(value: unknown): CrewAgentJob | null {
     channelId: typeof e.channelId === "string" ? e.channelId : undefined,
     prompt: typeof e.prompt === "string" ? e.prompt : "",
     hops: typeof e.hops === "number" ? e.hops : undefined,
-    ts: typeof e.ts === "number" ? e.ts : undefined,
+    ts: peerTime(e.ts),
     chain: cleanChain(e.chain),
   });
 }
@@ -452,7 +453,7 @@ export function parseCrewAgentResult(
     text: typeof e.text === "string" ? e.text : undefined,
     error: typeof e.error === "string" ? e.error : undefined,
     hops: typeof e.hops === "number" ? e.hops : undefined,
-    ts: typeof e.ts === "number" ? e.ts : undefined,
+    ts: peerTime(e.ts),
   });
 }
 

@@ -38,7 +38,7 @@ import {
   type BuildRoomAccessMap,
 } from "../lib/buildRoomAccess";
 import type { AgentWorkItem } from "../lib/agentWork";
-import { isOwnerOnlyConnection } from "../lib/claudeCode";
+import { isClaudeCode, isOwnerOnlyConnection } from "../lib/claudeCode";
 import { loadChatHistory, type ChatEntry } from "../lib/chatHistory";
 import { loadConnections, mcpConnectionsForJob } from "../lib/connections";
 import { getSecret } from "../lib/connectionSecrets";
@@ -140,6 +140,7 @@ export function useAgentExecutor({
       // A peer's job ends with the owner's stay in the crew.
       const abandoned = () => !local && !inCrewRef.current;
       const ownerOnly = isOwnerOnlyConnection(conn);
+      const claudeCode = isClaudeCode(conn);
       // Peers list whoever sends a "shared:" detail as a shared agent.
       const statusDetail = ownerOnly
         ? `private agent ${agentDisplayName(conn)}`.slice(
@@ -168,7 +169,7 @@ export function useAgentExecutor({
           // get none unless the owner explicitly allowed that connection.
           // Claude Code reads its own folder and gets none of Crew's tools.
           const mcpConnections = (
-            ownerOnly ? [] : mcpConnectionsForJob(loadConnections(), local)
+            claudeCode ? [] : mcpConnectionsForJob(loadConnections(), local)
           ).map((c) => ({ connection: c, secret: getSecret(c.id) }));
           // Build-room repo tools (opt-in per room on THIS device): the
           // agent job carries its origin channel; only code rooms with
@@ -176,7 +177,7 @@ export function useAgentExecutor({
           let builtinTools: ReturnType<typeof buildCrewRepoToolset> | undefined;
           let systemContext: string | undefined;
           const jobChannelId = job.channelId ?? channelIdRef.current ?? "";
-          if (desktop && jobChannelId && !ownerOnly) {
+          if (desktop && jobChannelId && !claudeCode) {
             const crewIdNow = crewRef.current.id;
             const room = [
               ...crewRef.current.channels,

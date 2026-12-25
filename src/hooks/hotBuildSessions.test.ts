@@ -199,6 +199,15 @@ describe("working cases", () => {
     },
   );
 
+  it("reads the output folder a limited number of times", async () => {
+    const r = rig({ follow: ["Alice"] });
+    r.disk.id = X;
+    for (let i = 0; i < 40; i += 1) await r.hear(announce(`P${i}`, X2));
+    expect(vi.mocked(r.desktop.hashHotBuild).mock.calls.length).toBeLessThan(10);
+    await r.hear(announce("Alice", X));
+    expect(r.url("Alice")).not.toBeNull();
+  });
+
   it("keeps a paused snapshot in the tab it was opened for", async () => {
     const r = rig();
     await r.hear(announce("Alice", X));

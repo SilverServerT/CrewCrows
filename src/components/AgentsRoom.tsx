@@ -20,7 +20,7 @@ import {
 import { templateById } from "../lib/connectionTemplates";
 import { getSecret } from "../lib/connectionSecrets";
 import { isConnectionRunnable } from "../lib/agentRunner";
-import { isOwnerOnlyConnection, testClaudeCode } from "../lib/claudeCode";
+import { isClaudeCode, isOwnerOnlyConnection, testClaudeCode } from "../lib/claudeCode";
 import { connectionAvailability } from "../lib/agentAvailability";
 import { agentHandleFor, agentKindWord } from "../lib/agentHandles";
 import {
@@ -389,7 +389,7 @@ function AgentsRoomPanel({
 
   async function handleTest(conn: ConnectionEntry) {
     setRowTests((prev) => ({ ...prev, [conn.id]: { status: "pending" } }));
-    if (isOwnerOnlyConnection(conn)) {
+    if (isClaudeCode(conn)) {
       const checked = await testClaudeCode(conn.id);
       setRowTests((prev) => ({
         ...prev,
@@ -708,7 +708,7 @@ function AgentsRoomPanel({
                         {ownerOnly ? (
                           <span
                             className="agents-room__toggle"
-                            title="Uses your own Claude Code login, so it is never shared. Answers still appear in the room's chat."
+                            title="It uses its own login and tools on your side, so it is never shared. Answers still appear in the room's chat."
                           >
                             Only you can ask
                           </span>
@@ -806,7 +806,7 @@ function AgentsRoomPanel({
                           <option key={m.id} value={m.id} />
                         ))}
                       </datalist>
-                      {ownerOnly ? null : (
+                      {isClaudeCode(conn) ? null : (
                         <button
                           type="button"
                           className="btn btn--ghost connections__btn agents-room__model-btn"
