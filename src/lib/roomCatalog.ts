@@ -1,3 +1,4 @@
+import { projectSource, sourceKey, type ProjectChange } from "./projectChange";
 import {
   isUsableRoomId,
   type Channel,
@@ -207,6 +208,8 @@ export function mergeRoomCatalog(
   customChannels: Channel[];
   changed: boolean;
   suggestions: RoomCommandSuggestion[];
+  /** Changes to a project this device already has: the owner decides. */
+  projectChanges: ProjectChange[];
 } {
   let channels = local.channels;
   let customChannels = local.customChannels;
@@ -214,6 +217,7 @@ export function mergeRoomCatalog(
   let customCopied = false;
   let changed = false;
   const suggestions: RoomCommandSuggestion[] = [];
+  const projectChanges: ProjectChange[] = [];
 
   const findRoom = (
     id: string,
@@ -240,6 +244,19 @@ export function mergeRoomCatalog(
         room.project.updatedAt ?? catalog.ts,
         suggestions,
       );
+      const mine = sourceKey(projectSource(existing.project));
+      if (
+        mine !== sourceKey({}) &&
+        mine !== sourceKey(projectSource(room.project))
+      ) {
+        projectChanges.push({
+          roomId: room.id,
+          from: catalog.from,
+          ts: room.project.updatedAt ?? catalog.ts,
+          next: projectSource(room.project),
+        });
+        continue;
+      }
       const updated: Channel = { ...existing, project };
       if (found.list === "channels") {
         if (!channelsCopied) {
@@ -290,5 +307,5 @@ export function mergeRoomCatalog(
     changed = true;
   }
 
-  return { channels, customChannels, changed, suggestions };
+  return { channels, customChannels, changed, suggestions, projectChanges };
 }

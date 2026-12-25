@@ -17,6 +17,12 @@ import {
   type CrewRoomCatalog,
   type RoomCommandSuggestions,
 } from "../lib/roomCatalog";
+import {
+  refusedChanges,
+  setRefusedChanges,
+  sourceKey,
+  type ProjectChange,
+} from "../lib/projectChange";
 import type { VdoBridge } from "../lib/vdo";
 
 /** Rooms the crew added, with a ref that edits update before the render. */
@@ -60,9 +66,24 @@ export function useRoomCatalog({
   >({});
   const dismissedCommandSuggestionsRef = useRef<Set<string>>(new Set());
 
+  // At most one open question per room. The first stays until it is answered,
+  // so what the owner reads cannot change under the button.
+  const [projectChanges, setProjectChanges] = useState<
+    Record<string, ProjectChange>
+  >({});
+  const closeProjectChange = useCallback((roomId: string) => {
+    setProjectChanges((prev) => {
+      if (!prev[roomId]) return prev;
+      const next = { ...prev };
+      delete next[roomId];
+      return next;
+    });
+  }, []);
+
   // Live room catalog sync: announce rooms + per-room project configs on
   // join/change; merge incoming additions/config updates (LWW by
-  // project.updatedAt). Commands still need local approval before running.
+  // project.updatedAt). Once a room has a project here, a change to it waits
+  // for the owner. Commands always need local approval before running.
   const sendRoomCatalog = useCallback((roomsOverride?: Channel[]) => {
     const rooms = roomsOverride ?? channelsRef.current;
     const catalog = buildCrewRoomCatalog({
@@ -134,6 +155,22 @@ export function useRoomCatalog({
         },
         catalog,
       );
+      const asked = merged.projectChanges.filter(
+        (change) =>
+          !refusedChanges(current.id, change.roomId).includes(
+            sourceKey(change.next),
+          ),
+      );
+      if (asked.length > 0) {
+        setProjectChanges((prev) => {
+          const fresh = asked.filter((change) => !prev[change.roomId]);
+          if (fresh.length === 0) return prev;
+          return {
+            ...prev,
+            ...Object.fromEntries(fresh.map((c) => [c.roomId, c])),
+          };
+        });
+      }
       // Peer commands are suggestions only: keep them out of the room
       // project until the owner explicitly accepts them.
       if (merged.suggestions.length > 0) {
@@ -229,20 +266,70 @@ export function useRoomCatalog({
     ],
   );
 
+  /** The owner's own edit: the newest there is, so an open question is over. */
+  const saveRoomProject = useCallback(
+    (channelId: string, project: RoomProject) => {
+      closeProjectChange(channelId);
+      updateRoomProject(channelId, project);
+    },
+    [closeProjectChange, updateRoomProject],
+  );
+
+  const roomProjectNow = useCallback(
+    (roomId: string) =>
+      [...crewRef.current.channels, ...customChannelsRef.current].find(
+        (c) => c.id === roomId,
+      )?.project,
+    [crewRef, customChannelsRef],
+  );
+
+  /** Takes over what was shown; the commands stay this device's own. */
+  const acceptProjectChange = useCallback(
+    (change: ProjectChange) => {
+      closeProjectChange(change.roomId);
+      const mine = roomProjectNow(change.roomId);
+      setRefusedChanges(crewRef.current.id, change.roomId, []);
+      updateRoomProject(change.roomId, {
+        ...change.next,
+        ...(mine?.buildCommand ? { buildCommand: mine.buildCommand } : {}),
+        ...(mine?.verifyCommand ? { verifyCommand: mine.verifyCommand } : {}),
+        // Their time, not now: this is their change, not a newer one.
+        updatedAt: change.ts,
+      });
+    },
+    [closeProjectChange, crewRef, roomProjectNow, updateRoomProject],
+  );
+
+  const keepOwnProject = useCallback(
+    (change: ProjectChange) => {
+      closeProjectChange(change.roomId);
+      const crewId = crewRef.current.id;
+      const key = sourceKey(change.next);
+      setRefusedChanges(crewId, change.roomId, [
+        ...refusedChanges(crewId, change.roomId).filter((k) => k !== key),
+        key,
+      ]);
+    },
+    [closeProjectChange, crewRef],
+  );
+
   const acceptRoomCommandSuggestion = useCallback(
     (
       channelId: string,
       field: "buildCommand" | "verifyCommand",
       command: string,
     ) => {
-      const current = crewRef.current;
-      const room = [...current.channels, ...customChannelsRef.current].find(
-        (c) => c.id === channelId,
-      );
+      const mine = roomProjectNow(channelId);
       const project: RoomProject = {
-        ...(room?.project ?? {}),
+        ...mine,
         [field]: command,
-        updatedAt: Date.now(),
+        // A newer time would also send this device's address round as the
+        // newest, against a change that is still being decided or was refused.
+        updatedAt:
+          projectChanges[channelId] ||
+          refusedChanges(crewRef.current.id, channelId).length > 0
+            ? mine?.updatedAt
+            : Date.now(),
       };
       updateRoomProject(channelId, project);
       setRoomCommandSuggestions((prev) => {
@@ -259,7 +346,7 @@ export function useRoomCatalog({
         return next;
       });
     },
-    [updateRoomProject, crewRef, customChannelsRef],
+    [updateRoomProject, crewRef, roomProjectNow, projectChanges],
   );
 
   const dismissRoomCommandSuggestion = useCallback(
@@ -314,7 +401,10 @@ export function useRoomCatalog({
     sendRoomCatalog,
     announceRoomCatalog,
     receiveRoomCatalog,
-    updateRoomProject,
+    updateRoomProject: saveRoomProject,
+    projectChanges,
+    acceptProjectChange,
+    keepOwnProject,
     acceptRoomCommandSuggestion,
     dismissRoomCommandSuggestion,
     persistCustomChannels,

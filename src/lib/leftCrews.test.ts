@@ -61,6 +61,7 @@ describe("deleteCrewData", () => {
       "crew.buildroom.access.v1": perRoom,
       "crew.knowledge.approvals.v1": perRoom,
       "crew.projectJoinSkip.v1": perRoom,
+      "crew.keptProjects.v1": perRoom,
       "crew.chatRead.v1": perCrew,
       "crew.lastChannel.v1": perCrew,
       "crew.onboarding.v1": perCrew,
@@ -68,6 +69,6 @@ describe("deleteCrewData", () => {
     rememberLeftCrew(crew(), s);
     deleteCrewData("crew-old", s);
     expect(s.all()).not.toMatch(/crew-old\b|made-up/);
-    expect(s.all().match(/crew-old2/g)).toHaveLength(7);
+    expect(s.all().match(/crew-old2/g)).toHaveLength(8);
   });
 });

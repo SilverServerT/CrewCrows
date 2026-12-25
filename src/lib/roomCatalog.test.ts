@@ -1,3 +1,4 @@
+import type { RoomProject } from "../config";
 import { describe, expect, it } from "vitest";
 import type { Channel } from "../config";
 import {
@@ -184,29 +185,42 @@ describe("mergeRoomCatalog", () => {
     });
   });
 
-  it("applies LWW project updates without changing name/mode", () => {
+  it("reports a newer project instead of replacing the one this device has", () => {
     const local = baseLocal();
-    const result = mergeRoomCatalog(local, {
-      from: "Peer2",
-      ts: 5,
-      rooms: [
-        {
-          id: "website",
-          name: "Renamed",
-          mode: "video",
-          project: {
-            repoUrl: "https://github.com/new/site.git",
-            updatedAt: 100,
-          },
-        },
-      ],
+    const from = (project: RoomProject) =>
+      mergeRoomCatalog(local, {
+        from: "Peer2",
+        ts: 5,
+        rooms: [{ id: "website", name: "Renamed", mode: "video", project }],
+      });
+    const moved = from({
+      repoUrl: "https://github.com/new/site.git",
+      buildCommand: "make",
+      updatedAt: 100,
     });
-    expect(result.changed).toBe(true);
-    expect(result.customChannels[0]).toEqual({
+    expect(moved.changed).toBe(false);
+    expect(moved.customChannels).toBe(local.customChannels);
+    expect(moved.projectChanges).toEqual([
+      {
+        roomId: "website",
+        from: "Peer2",
+        ts: 100,
+        next: { repoUrl: "https://github.com/new/site.git" },
+      },
+    ]);
+    // Leaving the address out is a change too.
+    expect(from({ buildCommand: "make", updatedAt: 100 })).toMatchObject({
+      changed: false,
+      projectChanges: [{ next: {} }],
+    });
+    // The same address, newer: nothing to ask, name and kind stay.
+    const same = from({ repoUrl: "https://github.com/old/site.git", updatedAt: 100 });
+    expect(same.projectChanges).toEqual([]);
+    expect(same.customChannels[0]).toEqual({
       id: "website",
       name: "Website",
       mode: "code",
-      project: { repoUrl: "https://github.com/new/site.git", updatedAt: 100 },
+      project: { repoUrl: "https://github.com/old/site.git", updatedAt: 100 },
     });
   });
 

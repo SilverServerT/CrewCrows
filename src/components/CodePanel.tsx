@@ -14,6 +14,8 @@ import { ProjectTab } from "./codepanel/ProjectTab";
 import { AgentsTab } from "./codepanel/AgentsTab";
 import { BuildTab } from "./codepanel/BuildTab";
 import { PreviewTab } from "./codepanel/PreviewTab";
+import { ProjectChangeNotice } from "./codepanel/ProjectChangeNotice";
+import type { ProjectChange } from "../lib/projectChange";
 
 /** One preview tab: the dev-server tab, our published build, or a peer's. */
 export type HotTabView = {
@@ -45,6 +47,10 @@ type Props = {
   channelId?: string;
   roomProject?: RoomProject;
   onSaveProject?: (project: RoomProject) => void;
+  /** A teammate's change to this room's project, waiting for the owner. */
+  projectChange?: ProjectChange;
+  onAcceptProjectChange?: (change: ProjectChange) => void;
+  onKeepProject?: (change: ProjectChange) => void;
   commandSuggestion?: RoomCommandSuggestions | null;
   onAcceptCommandSuggestion?: (
     field: "buildCommand" | "verifyCommand",
@@ -154,6 +160,9 @@ export function CodePanel({
   channelId,
   roomProject,
   onSaveProject,
+  projectChange,
+  onAcceptProjectChange,
+  onKeepProject,
   commandSuggestion,
   onAcceptCommandSuggestion,
   onDismissCommandSuggestion,
@@ -332,6 +341,15 @@ export function CodePanel({
           </button>
         ) : null}
       </div>
+
+      {projectChange && onAcceptProjectChange && onKeepProject ? (
+        <ProjectChangeNotice
+          change={projectChange}
+          current={roomProject}
+          onAccept={() => onAcceptProjectChange(projectChange)}
+          onKeep={() => onKeepProject(projectChange)}
+        />
+      ) : null}
 
       {activeTab === "project" ? (
         <ProjectTab

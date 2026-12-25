@@ -83,7 +83,8 @@ describe("times from the future", () => {
   it("do not stay in a new room, nor block later changes where already stored", () => {
     expect(merge([], room("theirs", later())).customChannels[0]?.project?.updatedAt).toBeUndefined();
     const repaired = merge([room("stuck", later())], room("fixed", Date.now()));
-    expect(repaired.channels[0]?.project?.repoUrl).toBe("https://example.com/fixed.git");
+    // Not blocked: the owner is asked about it.
+    expect(repaired.projectChanges[0]?.next.repoUrl).toBe("https://example.com/fixed.git");
   });
 });
 

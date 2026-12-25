@@ -4,6 +4,7 @@ import { CHAT_HISTORY_KEY } from "./chatHistory";
 import { CHAT_READ_KEY } from "./chatRead";
 import { KNOWLEDGE_APPROVALS_KEY } from "./knowledgeApproval";
 import { ONBOARDING_STORAGE_KEY } from "./onboarding";
+import { KEPT_PROJECTS_KEY } from "./projectChange";
 import { PROJECT_JOIN_SKIP_KEY } from "./projectJoinSkip";
 
 /**
@@ -24,6 +25,7 @@ const CREW_KEYS = [
   KNOWLEDGE_APPROVALS_KEY,
   ONBOARDING_STORAGE_KEY,
   PROJECT_JOIN_SKIP_KEY,
+  KEPT_PROJECTS_KEY,
 ];
 
 type LeftCrew = Pick<Crew, "id" | "room" | "password">;

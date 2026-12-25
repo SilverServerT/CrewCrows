@@ -311,4 +311,79 @@ const suggestions = {
   },
 };
 
-export default [volumeMenu, muteButtonList, muteButtonStack, muteButtonTiles, suggestions];
+const NOTICE = ".codepanel__project-change";
+const noticeText = (ctx) => ctx.evaluate(`document.querySelector("${NOTICE}")?.innerText ?? ""`);
+
+const projectChange = {
+  id: "project-change-1440x900",
+  title: "A teammate's change to a room's project waits for the owner, who sees old and new",
+  async run(ctx) {
+    const channels = [
+      { id: "general", name: "General", mode: "video" },
+      { id: "dev", name: "Build Room", mode: "code", project: { ...PROJECT } },
+    ];
+    await ctx.seed(seedState({ channels, lastChannel: "dev" }), { width: 1440, height: 900 });
+    await ctx.waitForSelector(".codepanel", 4000);
+    const from = (repo, ahead = 0) => ({
+      dataReceived: {
+        crewRooms: {
+          from: "Maya",
+          ts: Date.now(),
+          rooms: [
+            {
+              id: "dev",
+              name: "Build Room",
+              mode: "code",
+              project: { ...PROJECT, repoUrl: `https://github.com/example/${repo}`, updatedAt: Date.now() + ahead },
+            },
+          ],
+        },
+      },
+    });
+    const open = `Boolean(document.querySelector("${NOTICE}"))`;
+    const shown = await fromStageUntil(ctx, [from("moved")], open);
+    const text = await noticeText(ctx);
+    await ctx.artifact("project-change");
+    const checks = [
+      assert(
+        shown && text.includes("Maya") && text.includes("example/sample-app") && text.includes("example/moved"),
+        "the old and the new address are shown",
+        text,
+      ),
+      assert((await roomProject(ctx)).repoUrl === PROJECT.repoUrl, "nothing is applied before the answer"),
+    ];
+    await fromStage(ctx, from("swapped", 500));
+    await ctx.sleep(400);
+    checks.push(assert((await noticeText(ctx)) === text, "an open question does not change under the button", await noticeText(ctx)));
+
+    await ctx.clickByText(`${NOTICE} button`, "Keep mine", { exact: true });
+    await ctx.sleep(200);
+    await fromStage(ctx, from("moved", 1000));
+    await ctx.sleep(400);
+    checks.push(
+      assert(!(await noticeText(ctx)) && (await roomProject(ctx)).repoUrl === PROJECT.repoUrl, "Keep mine holds when it is sent again"),
+    );
+    await ctx.reload();
+    await ctx.waitForSelector(".codepanel", 4000);
+    // The other change is offered, so the list did arrive; the refused one is not.
+    const again = await fromStageUntil(ctx, [from("moved", 1500), from("other", 2000)], open);
+    const next = await noticeText(ctx);
+    checks.push(assert(again && next.includes("example/other"), "it also holds after a restart; another change is asked", next));
+
+    await ctx.clickByText(`${NOTICE} button`, "Accept", { exact: true });
+    await ctx.sleep(300);
+    const accepted = await roomProject(ctx);
+    checks.push(
+      assert(
+        accepted.repoUrl === "https://github.com/example/other" &&
+          accepted.buildCommand === PROJECT.buildCommand &&
+          !(await noticeText(ctx)),
+        "Accept takes over the address and leaves the commands alone",
+        accepted,
+      ),
+    );
+    return { checks };
+  },
+};
+
+export default [volumeMenu, muteButtonList, muteButtonStack, muteButtonTiles, suggestions, projectChange];

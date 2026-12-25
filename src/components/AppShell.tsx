@@ -912,6 +912,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     announceRoomCatalog,
     receiveRoomCatalog,
     updateRoomProject,
+    projectChanges,
+    acceptProjectChange,
+    keepOwnProject,
     acceptRoomCommandSuggestion,
     dismissRoomCommandSuggestion,
     persistCustomChannels,
@@ -3103,6 +3106,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                   onSaveProject={(project) =>
                     updateRoomProject(channel.id, project)
                   }
+                  projectChange={projectChanges[channel.id]}
+                  onAcceptProjectChange={acceptProjectChange}
+                  onKeepProject={keepOwnProject}
                   commandSuggestion={roomCommandSuggestions[channel.id]}
                   onAcceptCommandSuggestion={(field, command) =>
                     acceptRoomCommandSuggestion(channel.id, field, command)

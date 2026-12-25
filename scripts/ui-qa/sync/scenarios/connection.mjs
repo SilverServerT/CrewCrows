@@ -261,6 +261,31 @@ export default [
           { doc: bMetrics.doc, viewport: bMetrics.viewport },
         ),
       );
+
+      // Peer A moves the project: Peer B is asked, and keeps the old one until then.
+      const repoOf = (url) => `(() => {
+        const crews = JSON.parse(localStorage.getItem("crew.crews.v1") || "[]");
+        const crew = crews.find((c) => c && c.room === ${JSON.stringify(aCrew.room)});
+        const ch = (crew?.customChannels || []).find((c) => c && c.name === "QA Build");
+        return ch?.project?.repoUrl === ${JSON.stringify(url)};
+      })()`;
+      const oldRepo = "https://github.com/example/team-project";
+      const newRepo = "https://github.com/example/team-project-moved";
+      await ensureProjectDetailsOpen(ctx.cdpA);
+      await fillInput(ctx.cdpA, ".codepanel__project form input", newRepo, 0);
+      await clickElement(ctx.cdpA, '.codepanel__project form button[type="submit"]');
+      await waitFor(ctx.cdpA, repoOf(newRepo), 5000);
+      await ctx.cdpB.eval(
+        `[...document.querySelectorAll(".sidebar .channel")].find((b) => b.textContent.includes("QA Build"))?.click()`,
+      );
+      const asked = await waitForSelector(ctx.cdpB, ".codepanel__project-change", 25000);
+      ctx.check(
+        assert(asked && (await ctx.cdpB.eval(repoOf(oldRepo))), "Peer B is asked about the moved project and still has the old address"),
+      );
+      if (asked) await clickByText(ctx.cdpB, ".codepanel__project-change button", "Accept");
+      const taken = await waitFor(ctx.cdpB, repoOf(newRepo), 5000);
+      const askedBack = await waitForSelector(ctx.cdpA, ".codepanel__project-change", 3000);
+      ctx.check(assert(taken && !askedBack, "After Accept both have the new address, and Peer A is asked nothing", { taken, askedBack }));
     },
   },
 ];
