@@ -459,6 +459,8 @@ export type ProjectCommitResult =
       head: string;
       subject: string;
       files: number;
+      /** New files left out because they can hold passwords or keys. */
+      skipped?: number;
     }
   | ProjectOpFailure;
 

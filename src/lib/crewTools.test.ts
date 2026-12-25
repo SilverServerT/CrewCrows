@@ -410,6 +410,28 @@ describe("buildCrewRepoToolset", () => {
     expect(result.endsWith("<<<END_UNTRUSTED_TOOL_OUTPUT>>>")).toBe(true);
   });
 
+  it("tells the agent which files a commit left out", async () => {
+    const commit = (clean: boolean) =>
+      buildCrewRepoToolset({
+        allowWrite: true,
+        callbacks: makeCallbacks({
+          commit: async () => ({
+            ok: true as const,
+            clean,
+            head: "abc1234",
+            subject: "x",
+            files: 1,
+            skipped: 2,
+          }),
+        }),
+      }).callTool("repo_commit", { message: "x" });
+    for (const clean of [true, false]) {
+      expect(await commit(clean)).toContain(
+        "Left out 2 new files that can hold passwords or keys",
+      );
+    }
+  });
+
   it("handles clean commits, empty logs, and validates git/chat args", async () => {
     const callbacks = makeCallbacks({
       log: vi.fn(async () => ({ ok: true as const, entries: [] })),

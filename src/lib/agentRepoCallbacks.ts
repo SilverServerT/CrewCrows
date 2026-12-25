@@ -286,6 +286,7 @@ export function buildAgentRepoCallbacks({
                   head: r.head,
                   subject: r.subject,
                   files: r.files,
+                  ...(r.skipped ? { skipped: r.skipped } : {}),
                 }
               : { ok: false as const, error: r.error };
           }),

@@ -74,7 +74,15 @@ export type CrewRepoToolCallbacks = {
   >;
   /** Optional: commit all pending changes on this device's clone (only when allowWrite). */
   commit?: (message: string) => Promise<
-    | { ok: true; clean: boolean; head: string; subject: string; files: number }
+    | {
+        ok: true;
+        clean: boolean;
+        head: string;
+        subject: string;
+        files: number;
+        /** New files left out because they can hold passwords or keys. */
+        skipped?: number;
+      }
     | { ok: false; error: string }
   >;
   /** Optional: push the current topic branch to the configured remote (only when allowWrite). */
@@ -721,16 +729,19 @@ export function buildCrewRepoToolset(
         if (!result.ok) {
           return errorText(result.error, maxResultChars);
         }
+        const leftOut = result.skipped
+          ? ` Left out ${result.skipped} new ${result.skipped === 1 ? "file" : "files"} that can hold passwords or keys: tell the owner.`
+          : "";
         if (result.clean) {
           const head = result.head ? ` (${result.head})` : "";
           return truncateText(
-            `Nothing to commit — working tree is clean${head}.`,
+            `Nothing to commit — working tree is clean${head}.${leftOut}`,
             maxResultChars,
           );
         }
         const files = result.files === 1 ? "1 file" : `${result.files} files`;
         return truncateText(
-          `Committed ${result.head}: ${result.subject} (${files}).`,
+          `Committed ${result.head}: ${result.subject} (${files}).${leftOut}`,
           maxResultChars,
         );
       } catch (err) {

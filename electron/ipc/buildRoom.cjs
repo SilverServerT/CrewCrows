@@ -71,11 +71,9 @@ function registerAgentGit({ ipcHandle, ipcRepoChange, projects }) {
         );
       }
       try {
-        const { clean, head, subject, files } = await gitRunner.commitAll(
-          bound.repoPath,
-          messageRaw,
-        );
-        return { ok: true, clean, head, subject, files };
+        const { clean, head, subject, files, skipped } =
+          await gitRunner.commitAll(bound.repoPath, messageRaw);
+        return { ok: true, clean, head, subject, files, skipped };
       } catch (err) {
         return landingFailure(
           "project:agent-commit",

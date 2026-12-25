@@ -1177,6 +1177,7 @@ describe("agent collaboration git integration (temp bare remote)", () => {
         head: head.slice(0, 12),
         subject: "",
         files: 0,
+        skipped: 0,
       });
     });
   });

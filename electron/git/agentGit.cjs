@@ -38,7 +38,10 @@ const {
   detectRemoteTrunk,
 } = require("./remote.cjs");
 
+const { isSecretPath } = require("../secretFiles.cjs");
+
 const COMMIT_TIMEOUT_MS = 30_000;
+const UNSTAGE_BATCH = 100;
 const MAX_COMMIT_MESSAGE_LENGTH = 2000;
 const MAX_COMMIT_FILES = 200;
 const MAX_RECENT_COMMITS = 20;
@@ -138,10 +141,33 @@ async function setUpstream(repoPath, remote, branch) {
 }
 
 /**
- * Stage everything (`git add -A`) and commit it on the current branch.
+ * Take newly added files that can hold passwords or keys out of the index
+ * again; they stay on disk. Agents can't read those files, and a commit they
+ * push would show them. Files the project already keeps are left as they are.
+ * Resolves how many were taken out.
+ */
+async function unstageNewSecrets(repoPath) {
+  const run = (args) =>
+    runGit(repoPath, ["--literal-pathspecs", ...args], {
+      timeoutMs: COMMIT_TIMEOUT_MS,
+    });
+  const added = await run([
+    "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z",
+  ]);
+  const secrets = added.split("\0").filter((file) => file && isSecretPath(file));
+  for (let at = 0; at < secrets.length; at += UNSTAGE_BATCH) {
+    const batch = secrets.slice(at, at + UNSTAGE_BATCH);
+    await run(["rm", "--cached", "--quiet", "--force", "--", ...batch]);
+  }
+  return secrets.length;
+}
+
+/**
+ * Stage everything (`git add -A`), except new secret files, and commit it on
+ * the current branch. `skipped` counts the files left out.
  * Missing user.name/user.email falls back to a fixed CrewCrows Agent
  * identity via per-command `-c` flags (existing config is preserved).
- * Clean tree resolves {clean:true, head, subject:"", files:0}.
+ * Clean tree resolves {clean:true, head, subject:"", files:0, skipped}.
  */
 async function commitAll(repoPath, message) {
   await validateRepoRootLite(repoPath);
@@ -167,8 +193,10 @@ async function commitAll(repoPath, message) {
   }
   const fail = () =>
     gitError("commit-failed", LANDING_MESSAGES["commit-failed"]);
+  let skipped = 0;
   try {
     await runGit(repoPath, ["add", "-A"], { timeoutMs: COMMIT_TIMEOUT_MS });
+    skipped = await unstageNewSecrets(repoPath);
   } catch (err) {
     const env = envError(err);
     if (env) throw env;
@@ -188,7 +216,7 @@ async function commitAll(repoPath, message) {
   }
   if (diffResult.exitCode === 0) {
     const head = await shortHeadOrEmpty(repoPath);
-    return { clean: true, head, subject: "", files: 0 };
+    return { clean: true, head, subject: "", files: 0, skipped };
   }
   if (diffResult.exitCode !== 1) throw fail();
   let namesOut;
@@ -217,7 +245,7 @@ async function commitAll(repoPath, message) {
   const head = await shortHeadOrEmpty(repoPath);
   if (!head) throw fail();
   const subject = trimmed.split(/\r?\n/)[0].slice(0, 200);
-  return { clean: false, head, subject, files };
+  return { clean: false, head, subject, files, skipped };
 }
 
 /**

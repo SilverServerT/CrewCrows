@@ -121,6 +121,47 @@ describe("an agent's git steps", () => {
     assert.doesNotMatch(ran(), /commit$/m);
   });
 
+  it("leave new secret files out of a commit, and say how many", async () => {
+    await gitRunner.createOrSwitchBranch(repo, "topic/env");
+    write(repo, "app/.env", "PASSWORD=fake\n");
+    write(repo, "[a].pem", "fake\n");
+    assert.deepEqual(
+      { ...(await gitRunner.commitAll(repo, "nothing")), head: "" },
+      { clean: true, head: "", subject: "", files: 0, skipped: 2 },
+    );
+    write(repo, ".env.example", "PASSWORD=\n");
+    write(repo, "b.txt", "two\n");
+    const made = await gitRunner.commitAll(repo, "two");
+    assert.equal(made.files, 2);
+    assert.equal(made.skipped, 2);
+    assert.equal(
+      git(repo, "ls-tree", "-r", "--name-only", "HEAD"),
+      ".env.example\na.txt\nb.txt",
+    );
+    // Still there, and still not staged.
+    assert.ok(fs.existsSync(path.join(repo, "app/.env")));
+    assert.equal(git(repo, "diff", "--cached", "--name-only"), "");
+  });
+
+  it("still commit a file of that kind that the project already keeps", async () => {
+    write(repo, "test.pem", "public test file\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "test file");
+    write(repo, "test.pem", "changed\n");
+    const made = await gitRunner.commitAll(repo, "change");
+    assert.equal(made.files, 1);
+    assert.equal(made.skipped, 0);
+  });
+
+  it("leave secret files out of a project's first commit too", async () => {
+    const fresh = path.join(base, `fresh-${count}`);
+    git(base, "init", "-q", fresh);
+    write(fresh, ".env", "PASSWORD=fake\n");
+    write(fresh, "a.txt", "one\n");
+    await gitRunner.commitAll(fresh, "first");
+    assert.equal(git(fresh, "ls-tree", "-r", "--name-only", "HEAD"), "a.txt");
+  });
+
   it(
     "send Git LFS files along with a push",
     { skip: hasLfs ? false : "Git LFS is not installed" },

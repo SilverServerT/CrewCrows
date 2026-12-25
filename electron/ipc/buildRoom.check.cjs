@@ -99,7 +99,7 @@ describe("build-room channels", () => {
 describe("agent git steps", () => {
   it("run on the bound repo and pass the result on", async (t) => {
     for (const [channel, method, given, result] of [
-      ["project:agent-commit", "commitAll", "msg", { clean: false, head: "h", subject: "s", files: 1 }],
+      ["project:agent-commit", "commitAll", "msg", { clean: false, head: "h", subject: "s", files: 1, skipped: 0 }],
       ["project:agent-push", "pushCurrentBranch", undefined, { remote: "origin", branch: "b", head: "h" }],
       ["project:agent-pull", "pullCurrentBranch", undefined, { outcome: "ff", status: "s" }],
       ["project:agent-branch", "createOrSwitchBranch", "b", { branch: "b", created: true, status: "s" }],
