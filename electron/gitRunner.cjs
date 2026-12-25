@@ -158,6 +158,10 @@ const DEPENDENCY_FILES = [
   "bun.lockb",
 ];
 const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
+const { AsyncLocalStorage } = require("node:async_hooks");
+const hooksOff = new AsyncLocalStorage();
+/** Every git step inside runs without the project's hooks. */
+const withoutHooks = (fn) => (...args) => hooksOff.run(true, () => fn(...args));
 const VERIFY_MAX_ARGS = 16;
 const VERIFY_MAX_ARG_LENGTH = 256;
 const VERIFY_MIN_TIMEOUT_MS = 50;
@@ -186,6 +190,7 @@ function messageForCode(code, fallback) {
  * failures (ENOENT, timeout, buffer overflow) still reject coded.
  */
 function runGitStatus(repoPath, args, options = {}) {
+  if (hooksOff.getStore()) args = [...NO_HOOKS, ...args];
   const timeoutMs =
     typeof options === "number"
       ? options
@@ -2384,13 +2389,13 @@ module.exports = {
   resolveCommit,
   revParseExists,
   isAncestor,
-  commitAll,
+  commitAll: withoutHooks(commitAll),
   commitPaths,
   isProtectedTrunkName,
   pushCurrentBranch,
-  pullCurrentBranch,
+  pullCurrentBranch: withoutHooks(pullCurrentBranch),
   recentCommits,
-  createOrSwitchBranch,
+  createOrSwitchBranch: withoutHooks(createOrSwitchBranch),
   fetchRemoteBase,
   areFoldersInCommit,
   pushCommit,
