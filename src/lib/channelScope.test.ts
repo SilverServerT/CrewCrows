@@ -111,3 +111,14 @@ describe("roomTargets", () => {
     expect(roomTargets([], [alex, bella], heard, "general", at)).toEqual([]);
   });
 });
+
+describe("a peer with the name of a built-in property", () => {
+  it("is not mapped yet, like anyone else", () => {
+    for (const name of ["constructor", "__proto__", "Constructor"]) {
+      expect(isPeerInRoom(peer("u", name, name), groups, "general")).toBeNull();
+      expect(
+        belongsInRoom({ sender: "u", from: "x" }, [peer("u", name, name)], groups, "general"),
+      ).toBe(true);
+    }
+  });
+});

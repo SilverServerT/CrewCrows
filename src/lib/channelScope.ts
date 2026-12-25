@@ -13,9 +13,12 @@ export function peerRooms(
   peer: ScopePeer,
   { byStream, byLabel }: PresenceStreamGroups,
 ): string[] | null {
+  // Both names are chosen by the peer: "constructor" is no room list.
+  const own = (rooms: Record<string, string[]>, key: string | undefined) =>
+    key && Object.hasOwn(rooms, key) ? rooms[key] : undefined;
   return (
-    (peer.streamID ? byStream[peer.streamID] : undefined) ??
-    (peer.label ? byLabel[peer.label.toLowerCase()] : undefined) ??
+    own(byStream, peer.streamID) ??
+    own(byLabel, peer.label?.toLowerCase()) ??
     null
   );
 }
