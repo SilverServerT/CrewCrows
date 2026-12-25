@@ -72,6 +72,7 @@ import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
 import { useLostPeers } from "../hooks/useLostPeers";
 import { useOwnPhones } from "../hooks/useOwnPhones";
+import { usePictureRetry } from "../hooks/usePictureRetry";
 import { replacedStreams } from "../lib/linkHealth";
 import { usePeerVolumes } from "../hooks/usePeerVolumes";
 import { useScreenShare } from "../hooks/useScreenShare";
@@ -549,6 +550,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         connected && !stagePopped && (cameraStack || layoutPreset === "tiles"),
     });
   useOwnPhones({ bridgeRef, peers });
+  usePictureRetry(bridgeRef, peers);
   const lostPeers = useMemo(() => tileSlots.filter(isLostSlot), [tileSlots]);
   // Someone who joined again counts once.
   const listedPeers = useMemo(() => {

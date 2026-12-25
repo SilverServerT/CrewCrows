@@ -718,7 +718,7 @@ describe("VdoPeerTracker", () => {
     tracker.handle({ action: "push-connection", value: true, UUID: "u1" });
 
     expect(seen.at(-1)).toEqual([
-      { uuid: "u1", streamID: "s1", label: "Alex", connected: true },
+      { uuid: "u1", streamID: "s1", label: "Alex", connected: true, watched: true },
     ]);
 
     // Still present while one direction remains up.
@@ -1349,6 +1349,27 @@ describe("createVdoBridgeForTransport (pop-out stage path)", () => {
     const page = { rpcs: { [id]: {} }, sendRequest: (...args: unknown[]) => asked.push(args) };
     new Function("session", String(sent[0].value))(page);
     expect(asked).toEqual([[{ hangup: true, remote: "k3y" }, id]]);
+  });
+
+  it("asks for a picture again, but leaves a connection that works alone", () => {
+    const sent: Record<string, unknown>[] = [];
+    const bridge = createVdoBridgeForTransport({ send: (m) => sent.push(m), subscribe: () => () => {} });
+    sent.length = 0;
+    const id = 'odd"]);alert(1);//';
+    bridge.watchAgain(id);
+    const run = (state: string) => {
+      const done: string[] = [];
+      const page = {
+        rpcs: { u1: { streamID: id, connectionState: state }, u2: { streamID: "other", connectionState: "new" } },
+        watchTimeoutList: { [id]: 0 },
+        closeRPC: (uuid: string) => done.push(`close ${uuid}`),
+        watchStream: (streamID: string) => done.push(`watch ${streamID}`),
+      };
+      new Function("session", String(sent[0].value))(page);
+      return done;
+    };
+    expect(run("connecting")).toEqual(["close u1", `watch ${id}`]);
+    expect(run("connected")).toEqual([]);
   });
 
   it("sends current-API mic/volume/camera/close commands", () => {

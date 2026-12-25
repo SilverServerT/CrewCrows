@@ -28,8 +28,10 @@ export default [
       } finally {
         signalApp(ctx.appB, "SIGCONT");
       }
-      // VDO itself needs about half a minute to bring this picture back.
-      ctx.check(assert(await waitFor(ctx.cdpA, pictureBack, 60000), "after a long drop her picture replaces the crow"));
+      // VDO itself needs over half a minute; Crew asks again as soon as she is back.
+      const woke = Date.now();
+      const back = await waitFor(ctx.cdpA, pictureBack, 60000);
+      ctx.check(assert(back, "after a long drop her picture replaces the crow", { afterMs: Date.now() - woke }));
       await sleep(4000);
       await clickByText(ctx.cdpB, "button", "Leave channel");
       ctx.check(assert(!(await waitFor(ctx.cdpA, CROW, 9000)), "leaving on purpose shows no crow"));

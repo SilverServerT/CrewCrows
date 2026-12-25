@@ -121,6 +121,8 @@ export type VdoPeer = {
   label?: string;
   /** True once a view/push connection exists (vs. signaling placeholder). */
   connected: boolean;
+  /** We get their stream, not only they ours. */
+  watched?: boolean;
   videoOn?: boolean;
 };
 
@@ -148,6 +150,8 @@ export type VdoBridge = {
   requestLinkStats: () => void;
   /** Ask one of the owner's own phone pages to hang up; it checks `key`. */
   endPhone: (uuid: string, key: string) => void;
+  /** Drop a connection that hangs and ask for this stream again. */
+  watchAgain: (streamID: string) => void;
   /** The guest page reloads in place: forget the old page's connections. */
   resetPeers: () => void;
   destroy: () => void;
@@ -543,6 +547,7 @@ export class VdoPeerTracker {
         streamID: p.streamID,
         label: p.label,
         connected: p.view || p.push,
+        watched: p.view,
         ...(this.handlers.onCameraStream && { videoOn: p.view && !!p.videoTrack && !p.videoMuted }),
       })),
     );
@@ -625,6 +630,15 @@ export function createVdoBridgeForTransport(
       const id = JSON.stringify(uuid);
       const request = JSON.stringify({ hangup: true, remote: key });
       send({ function: "eval", value: `if (session.rpcs[${id}]) session.sendRequest(${request}, ${id});` });
+    },
+    watchAgain: (streamID) => {
+      // Someone else's text ends up in a script here, so it is quoted. A
+      // connection that works by now is left alone.
+      const id = JSON.stringify(streamID);
+      send({
+        function: "eval",
+        value: `(() => { const held = Object.entries(session.rpcs).filter(([, p]) => p.streamID === ${id}); if (held.some(([, p]) => p.connectionState === "connected")) return; for (const [uuid] of held) session.closeRPC(uuid); clearTimeout(session.watchTimeoutList[${id}]); delete session.watchTimeoutList[${id}]; session.watchStream(${id}); })()`,
+      });
     },
     resetPeers: () => {
       tracker.reset();
