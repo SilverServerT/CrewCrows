@@ -8,6 +8,7 @@ describe("net:fetch redirect header safety", () => {
     "X-API-Key": "key-2",
     "xi-api-key": "key-3",
     "x-goog-api-key": "key-4",
+    "Mcp-Session-Id": "session-5",
     Accept: "application/json",
     "Content-Type": "application/json",
   };

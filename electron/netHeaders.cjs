@@ -5,7 +5,7 @@
  */
 
 const SENSITIVE_HEADER_RE =
-  /^(?:(?:proxy-)?authorization|api-key|x-api-key|xi-api-key|x-goog-api-key|x-auth-token|x-access-token)$|api[-_]?key|token/i;
+  /^(?:(?:proxy-)?authorization|api-key|x-api-key|xi-api-key|x-goog-api-key|x-auth-token|x-access-token|mcp-session-id)$|api[-_]?key|token/i;
 
 function stripSensitiveHeaders(headers) {
   const out = {};
