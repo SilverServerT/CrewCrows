@@ -175,8 +175,7 @@ Screenshare (§18):
   (§18).
 - Permission handler (`installPermissionHandlers` in `electron/main.cjs`): `media` and
   `display-capture` allowed only for trusted requests; `notifications` allowed; deny rest.
-- Keep the strict `crew://join/<code>` parse mirrored:
-  `src/lib/crews.ts:parseCrewDeepLink` and `electron/main.cjs` must agree exactly (§5).
+- Keep the `crew://join/<code>` parse in `electron/joinLink.cjs` strict (§5).
 - Accepted shape only: `crew://join/<crew1-code>`, length cap 4096, no
   query/fragment/segments (§5).
 - Anything else is ignored silently; codes are never logged (§5).

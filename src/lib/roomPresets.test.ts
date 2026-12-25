@@ -4,7 +4,6 @@ import {
   ROOM_PRESETS,
   createRoomFromPreset,
   isChannelPreset,
-  isRoomPresetId,
   presetById,
 } from "./roomPresets";
 
@@ -58,13 +57,7 @@ describe("room preset definitions", () => {
     expect(presetById("custom")).toMatchObject({ label: "Custom" });
   });
 
-  it("validates preset ids and stored channel presets", () => {
-    expect(isRoomPresetId("game-night")).toBe(true);
-    expect(isRoomPresetId("image-gen")).toBe(true);
-    expect(isRoomPresetId("custom")).toBe(true);
-    expect(isRoomPresetId("voice")).toBe(false);
-    expect(isRoomPresetId(null)).toBe(false);
-
+  it("validates stored channel presets", () => {
     expect(isChannelPreset("game-night")).toBe(true);
     expect(isChannelPreset("watch-party")).toBe(true);
     expect(isChannelPreset("build-room")).toBe(true);

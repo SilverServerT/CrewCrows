@@ -99,6 +99,13 @@ export function usePeerVolumes({
     },
     [bridgeRef, visibleHumanPeersRef],
   );
+  const togglePeerMute = useCallback(
+    (name: string) =>
+      updatePeerVolume(name, {
+        muted: !peerVolumePrefFor(peerVolumesRef.current, name).muted,
+      }),
+    [updatePeerVolume],
+  );
   const openPeerVolumeMenu = useCallback(
     (name: string, x: number, y: number) => {
       if (!peerVolumeKey(name)) return;
@@ -163,6 +170,7 @@ export function usePeerVolumes({
     openPeerVolumeMenu,
     closePeerVolumeMenu,
     updatePeerVolume,
+    togglePeerMute,
     reapplyPeerVolumes,
   };
 }

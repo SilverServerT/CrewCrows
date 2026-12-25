@@ -51,6 +51,11 @@ test("only one folder window at a time, also after one failed", async () => {
 });
 
 test("main never opens a folder window that freezes the app", () => {
-  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  assert.ok(!source.includes("showOpenDialogSync"));
+  const freezes = fs
+    .readdirSync(__dirname, { recursive: true })
+    .filter((name) => name.endsWith(".cjs") && !name.endsWith(".check.cjs"))
+    .filter((name) =>
+      fs.readFileSync(path.join(__dirname, name), "utf8").includes("showOpenDialogSync"),
+    );
+  assert.deepEqual(freezes, []);
 });

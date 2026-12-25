@@ -88,6 +88,7 @@ Scenarios:
                           opens its own matching copy, and sees A stop
   sync-two-camera-layout  Two camera rows over two crows in Stack, two equal
                           half-height tiles in Tiles, and tile CSS for 0-4 tiles
+  sync-lost-connection-*  A dropped camera shows the crow, returns or times out
   sync-peer-tiles         (optional, requires --peer-tiles) Remote camera tile
                           appears in Peer A's Tiles layout grid and its rows
                           adapt to the live tile count
@@ -1175,7 +1176,101 @@ async function until(check, timeoutMs = 10000) {
   return true;
 }
 
+/** Freeze or wake a whole app, like a phone that loses signal. */
+function signalApp(app, signal) {
+  const parents = fs
+    .readdirSync("/proc")
+    .filter((d) => /^\d+$/.test(d))
+    .flatMap((d) => {
+      try {
+        const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8");
+        return [[Number(d), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])]];
+      } catch {
+        return []; // Ended meanwhile.
+      }
+    });
+  const tree = [app.child.pid];
+  for (const pid of tree) {
+    for (const [child, parent] of parents) if (parent === pid) tree.push(child);
+  }
+  for (const pid of tree) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Ended meanwhile.
+    }
+  }
+}
+
+const CROW = `Boolean(document.querySelector(".stage .lost-connection"))`;
+const BELLA_ROWS = `[...document.querySelectorAll(".sidebar .member")].filter((m) => m.querySelector(".member__name")?.textContent === "Bella")`;
+const BELLA_RECONNECTING = `${BELLA_ROWS}.length === 1 && ${BELLA_ROWS}[0].textContent.includes("reconnecting")`;
+
+/** Pair up with B's camera on, and prove a healthy call shows no crow. */
+async function healthyCamera(ctx, layoutA) {
+  await pairFresh(ctx, { layoutA });
+  await enablePeerBCamera(ctx);
+  const picture = layoutA === "tiles" ? '.stage__tile[data-tile-video="on"]' : ".stage__stack-slot";
+  ctx.check(assert(await waitForSelector(ctx.cdpA, picture, 30000), "Peer A shows Bella's camera"));
+  ctx.check(assert(!(await waitFor(ctx.cdpA, CROW, 10000)), "no crow during a healthy call"));
+}
+
+async function dropBella(ctx, name) {
+  signalApp(ctx.appB, "SIGSTOP");
+  const at = Date.now();
+  const shown = await waitFor(ctx.cdpA, CROW, 11000);
+  ctx.check(assert(shown, "the crow covers Bella's picture after she drops", { afterMs: Date.now() - at }));
+  ctx.check(assert(await waitFor(ctx.cdpA, BELLA_RECONNECTING, 2000), "the member list says reconnecting"));
+  await sleep(600);
+  const shot = await captureElement(ctx.cdpA, ".stage");
+  if (shot) fs.writeFileSync(path.join(ctx.outDir, `${name}.png`), shot.buf);
+  return at;
+}
+
 const SCENARIOS = [
+  {
+    id: "sync-lost-connection-stack",
+    title: "A dropped camera shows the crow, survives VDO's hang-up, and clears on return or a real goodbye",
+    async run(ctx) {
+      await healthyCamera(ctx, "stack");
+      const pictureBack = `!${CROW} && Boolean(document.querySelector(".stage__stack-slot")) && ${BELLA_ROWS}.length === 1`;
+      try {
+        await dropBella(ctx, "sync-lost-connection-stack");
+      } finally {
+        signalApp(ctx.appB, "SIGCONT");
+      }
+      ctx.check(assert(await waitFor(ctx.cdpA, pictureBack, 12000), "after a short drop her picture replaces the crow"));
+      await sleep(6000);
+      try {
+        const at = await dropBella(ctx, "sync-lost-connection-stack");
+        // VDO closes the connection itself after about 13 s.
+        await sleep(Math.max(0, at + 17000 - Date.now()));
+        ctx.check(assert(await ctx.cdpA.eval(`${CROW} && ${BELLA_RECONNECTING}`), "the crow and one member row are still there after VDO hung up"));
+      } finally {
+        signalApp(ctx.appB, "SIGCONT");
+      }
+      // VDO itself needs about half a minute to bring this picture back.
+      ctx.check(assert(await waitFor(ctx.cdpA, pictureBack, 60000), "after a long drop her picture replaces the crow"));
+      await sleep(4000);
+      await clickByText(ctx.cdpB, "button", "Leave channel");
+      ctx.check(assert(!(await waitFor(ctx.cdpA, CROW, 9000)), "leaving on purpose shows no crow"));
+    },
+  },
+  {
+    id: "sync-lost-connection-tiles",
+    title: "Tiles shows the crow too, and gives the seat up after 34 seconds",
+    async run(ctx) {
+      await healthyCamera(ctx, "tiles");
+      try {
+        const at = await dropBella(ctx, "sync-lost-connection-tiles");
+        await sleep(Math.max(0, at + 28000 - Date.now()));
+        ctx.check(assert(await ctx.cdpA.eval(CROW), "the crow is still there after 28 s"));
+        ctx.check(assert(await waitFor(ctx.cdpA, `!${CROW} && ${BELLA_ROWS}.length === 0`, 11000), "then the seat and the member row are gone", { afterMs: Date.now() - at }));
+      } finally {
+        signalApp(ctx.appB, "SIGCONT");
+      }
+    },
+  },
   {
     id: "sync-invite-join-rooms",
     title:
@@ -2547,6 +2642,64 @@ const SCENARIOS = [
     },
   },
   {
+    id: "sync-screen-share",
+    title: "Share window reaches the other app live and stops again; a still arrives in chat",
+    async run(ctx) {
+      await pairFresh(ctx, { layoutA: "stack" });
+      // A real click: Crew only shares the screen right after one.
+      const clickAt = async (find) => {
+        const spot = await ctx.cdpA.eval(`(() => {
+          const el = ${find};
+          if (!el || el.disabled) return null;
+          el.scrollIntoView({ block: "nearest" });
+          const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()`);
+        if (!spot) return false;
+        for (const type of ["mousePressed", "mouseReleased"]) {
+          await ctx.cdpA.send("Input.dispatchMouseEvent", {
+            type, ...spot, button: "left", clickCount: 1,
+          });
+        }
+        return true;
+      };
+      const click = (label) =>
+        clickAt(`[...document.querySelectorAll("button")].find(
+          (el) => (el.getAttribute("aria-label") || el.textContent).trim() === ${JSON.stringify(label)})`);
+      const until = async (cdp, expr, ms) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (await cdp.eval(expr)) return true;
+          await sleep(250);
+        }
+        return false;
+      };
+      const seen = 'Boolean(document.querySelector(".chat__screenshare"))';
+      await sleep(2500);
+      const faked = await ctx.cdpA.eval('window.crewDesktop.armScreenShare("still")');
+      ctx.check(assert(faked === false, "A script can't pretend the owner clicked", faked));
+      ctx.check(assert(await click("Share window"), "Peer A clicks Share window", null));
+      const live = await until(ctx.cdpB, seen, 30000);
+      ctx.check(assert(live, "Peer B sees the shared screen", {
+        a: await ctx.cdpA.eval('[...document.querySelectorAll(".shell__notices, .ctrl")].map((e) => e.textContent).join(" | ")'),
+      }));
+      await sleep(17000);
+      ctx.check(assert(await ctx.cdpB.eval(seen), "The share is still there after the cancel check", null));
+      ctx.check(assert(await click("Stop sharing"), "Peer A stops sharing", null));
+      ctx.check(assert(await until(ctx.cdpB, `!${seen}`, 25000), "Peer B no longer sees it", null));
+      const images = 'document.querySelectorAll(".chat__messages img").length';
+      // Peer B's window covers A's, and a covered window takes stills slowly.
+      await ctx.cdpA.send("Page.bringToFront");
+      const before = await ctx.cdpB.eval(images);
+      await ctx.cdpA.eval(`document.querySelector('[title="Image, AI image or Screenshot"]').click()`);
+      await sleep(300);
+      await clickAt(`document.querySelector('.chat__plus-item[aria-label="Screenshot"]')`);
+      ctx.check(assert(await until(ctx.cdpB, `${images} > ${before}`, 20000), "A still of the screen arrives in Peer B's chat", {
+        a: await ctx.cdpA.eval('document.querySelector(".shell__notices")?.textContent ?? ""'),
+      }));
+    },
+  },
+  {
     id: "sync-peer-versions",
     title:
       "Both apps learn each other's version; an older one is marked and its agent request refused",
@@ -2816,8 +2969,29 @@ const SCENARIOS = [
       );
 
       // Same topic, different build: B's own preview must stay in B's tab.
+      // The row notices the new build by itself. If that moves the buttons, a
+      // click can miss the one it was meant for.
+      const buttonSpot = `(() => {
+        const b = [...document.querySelectorAll(".codepanel__hotrow button")].find((x) => x.textContent.includes("Hotload"));
+        const r = b?.getBoundingClientRect();
+        return r ? [r.x, r.y].map(Math.round).join() : "";
+      })()`;
+      const spotBefore = await ctx.cdpB.eval(buttonSpot);
       writeHotBuild(ctx.homeB, slug, "Bella's own build");
-      await clickByText(ctx.cdpB, ".codepanel__hotrow button", "Hotload this build");
+      const noticed = await waitFor(
+        ctx.cdpB,
+        `document.querySelector(".codepanel__hotrow")?.textContent.includes("New build detected")`,
+        10000,
+      );
+      const spotAfter = await ctx.cdpB.eval(buttonSpot);
+      ctx.check(
+        assert(
+          noticed && spotBefore !== "" && spotBefore === spotAfter,
+          "Noticing a new build leaves the button in its place",
+          { noticed, spotBefore, spotAfter },
+        ),
+      );
+      await clickByText(ctx.cdpB, ".codepanel__hotrow button", "Hotload new build");
       await checkHotView(
         ctx,
         ctx.cdpB,

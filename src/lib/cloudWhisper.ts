@@ -96,45 +96,6 @@ export function createCloudWhisperAck(
   };
 }
 
-export function validateCloudWhisperDraft(
-  draft: CloudWhisperConfig,
-): CloudWhisperDraftResult {
-  if (!draft || typeof draft !== "object") {
-    return { ok: false, error: "Invalid config." };
-  }
-  if (typeof draft.enabled !== "boolean") {
-    return { ok: false, error: "Enabled must be boolean." };
-  }
-  if (typeof draft.url !== "string") {
-    return { ok: false, error: "URL must be a string." };
-  }
-  const rawUrl = draft.url.trim();
-  let url = "";
-  if (rawUrl) {
-    if (rawUrl.length > MAX_CLOUD_WHISPER_URL_LENGTH) {
-      return { ok: false, error: "URL is too long." };
-    }
-    url = normalizeCloudWhisperUrl(rawUrl);
-    if (!url) {
-      return { ok: false, error: "Enter a valid WebSocket or HTTP(S) URL." };
-    }
-  } else if (draft.enabled) {
-    return { ok: false, error: "URL is required when enabled." };
-  }
-
-  if (typeof draft.token !== "string") {
-    return { ok: false, error: "Token must be a string." };
-  }
-  const token = draft.token.trim();
-  if (token.length > MAX_CLOUD_WHISPER_TOKEN_LENGTH) {
-    return { ok: false, error: "Token is too long." };
-  }
-  if (draft.enabled && !token) {
-    return { ok: false, error: "Token is required when enabled." };
-  }
-  return { ok: true, url, token };
-}
-
 function trimmedString(
   value: unknown,
   maxLength: number,

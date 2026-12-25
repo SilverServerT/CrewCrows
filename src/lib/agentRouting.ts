@@ -332,9 +332,6 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
   return { targets: [], prompt: text, reason: "quiet", offline: [] };
 }
 
-/** Broadcast mention: `@crows` pings every connected/online agent. */
-export const CROWS_BROADCAST_TOKEN = "@crows";
-
 /**
  * Detect an `@crows` broadcast mention (case-insensitive, start or after
  * whitespace, followed by space/punctuation/end). Returns the text after

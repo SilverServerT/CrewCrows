@@ -1,5 +1,6 @@
 import { config } from "../config";
 import { VIDEO_CAM_CAP } from "./mediaCaps";
+import { LOST_HOLD_MS, replacedStreams } from "./linkHealth";
 import { isScreenShareLabel } from "./vdo";
 
 /**
@@ -45,7 +46,26 @@ export type TileSlot = {
   present: boolean;
   /** Last time the peer was seen present (grace-window bookkeeping). */
   lastSeenAt: number;
+  /** Their connection dropped: when their last picture came in. */
+  lostAt?: number;
 };
+
+/** A camera picture that froze because its owner's connection dropped. */
+export function isLostSlot(slot: TileSlot): slot is TileSlot & { lostAt: number } {
+  return (
+    slot.lostAt !== undefined &&
+    slot.videoOn &&
+    !slot.isSelf &&
+    !isScreenShareLabel(slot.label)
+  );
+}
+
+/** When an absent person's seat is given up. */
+export function slotVacateAt(slot: TileSlot): number {
+  return isLostSlot(slot)
+    ? slot.lostAt + LOST_HOLD_MS
+    : slot.lastSeenAt + TILE_ABSENT_GRACE_MS;
+}
 
 export type TilePeerInput = {
   streamID: string;
@@ -176,14 +196,25 @@ export function reconcileTileSlots(
      * flag can stay true while the local cam is off).
      */
     selfVideoOn: boolean;
+    /** Dropped streams, from `lostSince`. */
+    lostSince?: Record<string, number>;
     now: number;
   },
 ): TileSlot[] {
   const { now, videoByStream } = opts;
+  const lost = opts.lostSince ?? {};
   const seen = new Set<string>();
+  // Someone who joined again takes over from their own dropped page, also
+  // when VDO no longer reports the old one.
+  const replaced = replacedStreams(
+    [...prev.filter((s) => !s.isSelf && !opts.peers.some((p) => p.streamID === s.streamID)), ...opts.peers]
+      .filter((p) => p.label !== opts.selfLabel),
+    lost,
+  );
   const presentPeers: TilePeerInput[] = [];
   for (const p of opts.peers) {
     if (!p.streamID || p.label === "CrewPresence") continue;
+    if (replaced.has(p.streamID)) continue;
     if (seen.has(p.streamID)) continue;
     seen.add(p.streamID);
     presentPeers.push(p);
@@ -237,13 +268,19 @@ export function reconcileTileSlots(
 
   const result: TileSlot[] = [];
   for (const slot of slots) {
+    if (replaced.has(slot.streamID)) continue;
     const peer = presentPeers.find((p) => p.streamID === slot.streamID);
     const isPresent =
       Boolean(peer) ||
       (slot.isSelf && selfStreamID !== undefined && slot.streamID === selfStreamID);
     if (peer?.label) slot.label = peer.label;
+    const lostAt = slot.isSelf ? undefined : opts.lostSince?.[slot.streamID];
+    if (lostAt === undefined) delete slot.lostAt;
+    else slot.lostAt = lostAt;
     if (slot.isSelf) {
       slot.videoOn = opts.selfVideoOn;
+    } else if (lostAt !== undefined) {
+      // VDO drops the video track first: keep what we knew before that.
     } else if (hasVideoFlag(videoByStream, slot.streamID)) {
       slot.videoOn = videoByStream![slot.streamID]!;
     } else if (rotatedTo.has(slot.streamID)) {
@@ -253,7 +290,7 @@ export function reconcileTileSlots(
     if (isPresent) slot.lastSeenAt = now;
     // Absent remote slots vacate once the grace window expires; the
     // self seat is exempt (AppShell clears the registry on leave).
-    if (!isPresent && !slot.isSelf && now - slot.lastSeenAt > TILE_ABSENT_GRACE_MS) {
+    if (!isPresent && !slot.isSelf && now > slotVacateAt(slot)) {
       continue;
     }
     result.push(slot);

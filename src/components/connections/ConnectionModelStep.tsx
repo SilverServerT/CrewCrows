@@ -6,7 +6,8 @@ import {
   pictureCost,
 } from "../../lib/pictureCost";
 import { templateById } from "../../lib/connectionTemplates";
-import { hasPictureTwin, offersPictureModel } from "../../lib/pictureBots";
+import { offersPictureModel } from "../../lib/connectionTemplates";
+import { hasPictureTwin } from "../../lib/pictureBots";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { resolveFormUrl } from "./connectionUtils";
 

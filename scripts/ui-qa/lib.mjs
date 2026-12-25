@@ -215,6 +215,11 @@ export async function launchApp({
     `--height=${viewport.height}`,
     "--disable-gpu",
     "--mute-audio",
+    // The windows cover each other on the private display, and Chromium slows
+    // down the timers of a covered window.
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
     // Never open the real camera or microphone, whatever a scenario clicks.
     "--use-fake-device-for-media-stream",
     // Opt-in renderer test hook for scripted chat injection (isolated QA only).

@@ -6,6 +6,7 @@ import {
 } from "./claudeCode";
 import {
   connectionAuthHeaders,
+  offersPictureModel,
   templateById,
   type ConnectionTemplate,
 } from "./connectionTemplates";
@@ -16,7 +17,6 @@ import {
   type ModelOption,
 } from "./modelPrefs";
 export type { ModelFreeClass, ModelOption };
-import { offersPictureModel } from "./pictureBots";
 import { version as CREW_VERSION } from "../../package.json";
 
 export { connectionAuthHeaders };
@@ -115,12 +115,6 @@ const STDIO_PREFIX = "stdio://";
 /** True when a connection URL represents a local stdio MCP command line. */
 export function isStdioUrl(url: string): boolean {
   return typeof url === "string" && /^stdio:\/\//i.test(url.trim());
-}
-
-/** The raw command line stored after `stdio://` ("" when not stdio). */
-export function stdioCommandFromUrl(url: string): string {
-  if (!isStdioUrl(url)) return "";
-  return url.trim().slice(STDIO_PREFIX.length).trim();
 }
 
 function defaultStorage(): CrewStorage | null {

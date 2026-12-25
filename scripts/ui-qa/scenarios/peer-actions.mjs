@@ -55,7 +55,7 @@ async function setSlider(ctx, value) {
 const percent = (ctx) =>
   ctx.evaluate(`document.querySelector(".peer-volume-menu__slider span:last-child")?.textContent`);
 const mutedBadge = (ctx) =>
-  ctx.evaluate(`Boolean(document.querySelector('.sidebar .member [aria-label="Muted for you"]'))`);
+  ctx.evaluate(`Boolean(document.querySelector('.sidebar .member .person-mute--on[aria-label="Unmute Maya for me"]'))`);
 
 const volumeMenu = {
   id: "peer-volume-menu-1440x900",
@@ -100,6 +100,131 @@ const volumeMenu = {
     await openMenu(ctx);
     await ctx.click('.peer-volume-menu button[aria-label="Close volume menu"]');
     checks.push(assert(await menuGone(ctx), "the close button closes the menu"));
+    return { checks };
+  },
+};
+
+const spotOf = (ctx, selector) =>
+  ctx.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const top = document.elementFromPoint(x, y);
+    return { x, y, w: r.width, h: r.height, right: r.right, opacity: getComputedStyle(el).opacity,
+      reachable: el === top || el.contains(top) };
+  })()`);
+
+const mouse = (ctx, type, x, y, extra = {}) =>
+  ctx.cdp.send("Input.dispatchMouseEvent", { type, x, y, ...extra });
+
+async function press(ctx, selector, button = "left") {
+  const spot = await spotOf(ctx, selector);
+  if (!spot) return false;
+  await mouse(ctx, "mouseMoved", spot.x, spot.y);
+  await mouse(ctx, "mousePressed", spot.x, spot.y, { button, clickCount: 1 });
+  await mouse(ctx, "mouseReleased", spot.x, spot.y, { button, clickCount: 1 });
+  await ctx.sleep(250);
+  return true;
+}
+
+const MAYA_CAMERA = [
+  { action: "view-connection", value: true, UUID: "qa-maya", streamID: "qaMaya" },
+  { action: "view-connection-info", UUID: "qa-maya", streamID: "qaMaya", value: { label: "Maya" } },
+  { action: "new-video-track-added", UUID: "qa-maya", streamID: "qaMaya" },
+];
+
+/** `rest`: how visible the button is before you point at it. */
+async function pictureChecks(ctx, picture, listed, rest) {
+  const button = `${picture} .person-mute[aria-label$="Maya for me"]`;
+  const checks = [assert(listed, "the fake member has a camera picture")];
+  await mouse(ctx, "mouseMoved", 5, 5);
+  await ctx.sleep(300);
+  const before = await spotOf(ctx, button);
+  checks.push(assert(before?.opacity === rest, `before you point, the button's opacity is ${rest}`, before));
+  // The video in Stack is another page: the app only sees the mouse on the button.
+  const target = await spotOf(ctx, rest === "0" ? picture : button);
+  if (target) await mouse(ctx, "mouseMoved", target.x, target.y);
+  await ctx.sleep(300);
+  const shown = await spotOf(ctx, button);
+  checks.push(assert(shown?.opacity === "1" && shown.reachable, "pointing shows a button you can click", shown));
+  await press(ctx, button);
+  checks.push(assert((await mutedBadge(ctx)) && /"muted":true/.test(await volumeOf(ctx)), "it mutes the member, and the list agrees"));
+  await mouse(ctx, "mouseMoved", 5, 5);
+  await ctx.sleep(300);
+  const kept = await spotOf(ctx, button);
+  checks.push(assert(kept?.opacity === "1", "the button stays visible while muted", kept));
+  return { checks };
+}
+
+const muteButtonList = {
+  id: "peer-mute-list-1440x900",
+  title: "Mute button in the member list: hover, mute, unmute, own mic",
+  async run(ctx) {
+    await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), { width: 1440, height: 900 });
+    const button = '.sidebar .member .person-mute[aria-label$="Maya for me"]';
+    const listed = await fromStageUntil(ctx, MAYA_CAMERA.slice(0, 2), `Boolean(document.querySelector(${JSON.stringify(button)}))`);
+    const checks = [assert(listed, "the fake member has a mute button")];
+    await press(ctx, button);
+    checks.push(assert((await mutedBadge(ctx)) && /"muted":true/.test(await volumeOf(ctx)), "one click mutes the member for me"));
+    const fits = await ctx.evaluate(`(() => { const s = document.querySelector(".sidebar").getBoundingClientRect();
+      return [...document.querySelectorAll(".sidebar .person-mute")].every((b) => b.getBoundingClientRect().right <= s.right); })()`);
+    checks.push(assert(fits, "the buttons stay inside the sidebar"));
+    await ctx.artifact("peer-mute-list");
+    await press(ctx, button);
+    checks.push(assert(!(await mutedBadge(ctx)), "a second click unmutes"));
+    // A badge such as "reconnecting" makes a row wide; it may not push the list past the edge.
+    const meters = JSON.parse(await ctx.evaluate(`JSON.stringify((() => {
+      const rows = [...document.querySelectorAll(".sidebar .member")];
+      const badge = document.createElement("span");
+      badge.className = "member__agent member__agent--outdated";
+      badge.textContent = "reconnecting";
+      rows.find((r) => r.textContent.includes("Maya")).querySelector(".member__who").append(badge);
+      const list = document.querySelector(".sidebar .member-list").getBoundingClientRect();
+      const out = rows.flatMap((r) => [...r.querySelectorAll(".member__meter")]).map((m) => m.getBoundingClientRect().right - list.right);
+      badge.remove();
+      return out;
+    })())`));
+    checks.push(assert(meters.length > 1 && meters.every((past) => past <= 0), "every sound meter stays inside the list", meters));
+    const own = await spotOf(ctx, '.sidebar .member--self .person-mute[aria-label="Unmute your mic"]');
+    checks.push(assert(own?.reachable, "my own row starts with my mic muted", own));
+    return { checks };
+  },
+};
+
+const muteButtonStack = {
+  id: "peer-mute-stack-1440x900",
+  title: "Mute button on a Stack picture, with clicks beside it reaching the video",
+  async run(ctx) {
+    await ctx.seed(seedState({ layout: "stack", lastChannel: "general" }), { width: 1440, height: 900 });
+    const listed = await fromStageUntil(ctx, MAYA_CAMERA, `Boolean(document.querySelector(".stage__stack-slot .person-mute"))`);
+    const { checks } = await pictureChecks(ctx, ".stage__stack-slot", listed, "0.55");
+    const through = await ctx.evaluate(`(() => {
+      const slot = document.querySelector(".stage__stack-slot")?.getBoundingClientRect();
+      return slot && document.elementFromPoint(slot.x + slot.width / 2, slot.y + slot.height / 2)?.className;
+    })()`);
+    checks.push(assert(through === "stage__frame", "the rest of the picture still belongs to the video", through));
+    await ctx.artifact("peer-mute-stack");
+    return { checks };
+  },
+};
+
+const muteButtonTiles = {
+  id: "peer-mute-tiles-1440x900",
+  title: "Mute button and right-click menu on a Tiles picture",
+  async run(ctx) {
+    await ctx.seed(seedState({ layout: "tiles", lastChannel: "general" }), { width: 1440, height: 900 });
+    // Tiles learns who has a camera from the presence page.
+    const presence = { qaMaya: { label: "Maya", group: ["general"], videoVisible: true, videoMuted: false } };
+    const listed = await fromStageUntil(
+      ctx,
+      [...MAYA_CAMERA, { cib: "crew-presence", ...presence }],
+      `Boolean(document.querySelector(".stage__tile .person-mute"))`,
+    );
+    const { checks } = await pictureChecks(ctx, ".stage__tile", listed, "0");
+    await ctx.artifact("peer-mute-tiles");
+    await press(ctx, ".stage__tile", "right");
+    checks.push(assert(await ctx.waitForSelector(MENU, 2000), "right-click on the picture opens the volume menu"));
     return { checks };
   },
 };
@@ -186,4 +311,4 @@ const suggestions = {
   },
 };
 
-export default [volumeMenu, suggestions];
+export default [volumeMenu, muteButtonList, muteButtonStack, muteButtonTiles, suggestions];

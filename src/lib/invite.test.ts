@@ -3,7 +3,6 @@ import {
   createLocalSession,
   createPasswordSession,
   extractInviteToken,
-  inviteLinkForToken,
   isValidInviteToken,
   sha256Hex,
   tokenFromLocation,
@@ -73,17 +72,6 @@ describe("tokenFromLocation", () => {
 
   it("returns null when absent", () => {
     expect(tokenFromLocation(loc(""))).toBeNull();
-  });
-});
-
-describe("inviteLinkForToken", () => {
-  it("builds a hash-route invite URL carrying the token", () => {
-    const link = inviteLinkForToken(TOKEN);
-    expect(link.endsWith(`/#/i/${TOKEN}`)).toBe(true);
-    const withCode = inviteLinkForToken(TOKEN, "a".repeat(64));
-    expect(withCode.endsWith(`/#/i/${TOKEN}?code=${"a".repeat(64)}`)).toBe(true);
-    // Round-trips back to the token.
-    expect(extractInviteToken(link)).toBe(TOKEN);
   });
 });
 

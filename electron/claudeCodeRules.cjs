@@ -2,6 +2,8 @@
 
 /** What every Claude Code run gets: limits, arguments, environment, texts. */
 
+const { SECRET_FILES } = require("./secretFiles.cjs");
+
 const MIN_VERSION = [2, 1, 248];
 const ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
@@ -17,12 +19,7 @@ const MAX_REMEMBERED_CANCELS = 200;
  * Code (2.1.263) matches these without regard to letter case, for Read and
  * for folder Grep, so lower case is enough.
  */
-const DENY_FILES = [
-  ".env*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", ".npmrc", ".netrc",
-  "credentials*.json", ".credentials.json", ".git/config", "*.p12", "*.keystore",
-  ".git-credentials", ".aws/**", ".git/modules/**/config", ".pypirc", "id_ecdsa*",
-  "id_dsa*", "*.pfx", "*.jks", "*.tfvars", "*.tfstate*", ".claude/settings.local.json",
-];
+const DENY_FILES = SECRET_FILES;
 const SETTINGS = JSON.stringify({
   permissions: {
     deny: DENY_FILES.flatMap((f) => [`Read(./${f})`, `Read(./**/${f})`]),

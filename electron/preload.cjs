@@ -16,6 +16,11 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   testHook: process.argv.includes("--crew-test-hook"),
   focusWindow: () => ipcRenderer.invoke("window:focus"),
   notify: (title, body) => ipcRenderer.invoke("notify", { title, body }),
+  /** The owner clicked a share button: let one request through. */
+  armScreenShare: (purpose) =>
+    ipcRenderer.invoke("screen:arm", purpose === "still" ? "still" : "share"),
+  disarmScreenShare: () => ipcRenderer.invoke("screen:disarm"),
+  onScreenShareResult: (handler) => on("screen:share-result", handler),
   setPinned: (pinned) => ipcRenderer.invoke("window:setPinned", Boolean(pinned)),
   isPinned: () => ipcRenderer.invoke("window:isPinned"),
   onPinnedChanged: (handler) => on("window:pinned-changed", handler),
@@ -283,9 +288,6 @@ contextBridge.exposeInMainWorld("crewDesktop", {
       String(slug || ""),
       typeof outputDir === "string" ? outputDir : "",
     ),
-  /** Pick+serve this device's build folder for a topic slug (native dialog). */
-  pickHotBuild: (crewId, slug) =>
-    ipcRenderer.invoke("hotload:pick", String(crewId || ""), String(slug || "")),
   /** Serve this device's local replica for a slug (designated/convention dir). */
   startHotBuild: (crewId, slug, dir, channelId, outputDir) =>
     ipcRenderer.invoke(

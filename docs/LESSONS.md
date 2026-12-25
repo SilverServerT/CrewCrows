@@ -179,11 +179,12 @@ keeping. Pair with `PROJECT.md` (status/handoff) and `docs/TECHNICAL.md`
   made VDO redraw and the webcam preview jump; float them absolutely above
   the controls (`.shell__notices`) and keep the backdrop visible during
   screen share instead of forcing `showSlotsBg` off.
-- **Screenshots use renderer `getDisplayMedia`, not Electron
-  `desktopCapturer`.** `desktopCapturer.getSources` enumeration hung on this
-  Linux Wayland portal; Chromium's `getDisplayMedia` picker + one frame grab
-  (`grabStreamFrame`, 5s frame timeout) is the reliable consent+capture path.
-  The old `screen:listSources`/`screen:capture` IPC and picker were removed.
+- **Electron has no source picker of its own.** `getDisplayMedia` fails with
+  `NotSupportedError` unless main sets `setDisplayMediaRequestHandler`; allowing
+  the `display-capture` permission is not enough. `electron/screenShare.cjs`
+  answers it with `desktopCapturer.getSources` (on Wayland that call opens the
+  desktop's own chooser and waits for the owner, which can look like a hang).
+  Frames may ask without a user click, so one owner click arms one request.
 - **Re-pin chat after images decode.** Image messages grow after the messages
   effect runs, so a text-only `scrollTop = scrollHeight` leaves an image-last
   message below the fold on reopen/channel switch. Re-pin on a double

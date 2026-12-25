@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   parseCommandLine,
   parseRoomProject,
-  roomProjectEqual,
-  roomProjectFingerprint,
   validateRoomProjectDraft,
 } from "./roomProject";
 
@@ -130,25 +128,6 @@ describe("validateRoomProjectDraft", () => {
     });
     expect(badVerify.ok).toBe(false);
     if (!badVerify.ok) expect(badVerify.error).toMatch(/Verify command/i);
-  });
-});
-
-describe("roomProjectEqual and fingerprint", () => {
-  it("compares fields excluding updatedAt", () => {
-    const a = {
-      repoUrl: "https://github.com/example/demo.git",
-      defaultBranch: "main",
-      updatedAt: 1,
-    };
-    const b = { ...a, updatedAt: 99 };
-    expect(roomProjectEqual(a, b)).toBe(true);
-    expect(roomProjectEqual(a, { ...b, defaultBranch: "dev" })).toBe(false);
-    expect(roomProjectEqual(undefined, undefined)).toBe(true);
-    expect(roomProjectEqual(undefined, b)).toBe(false);
-    expect(roomProjectFingerprint(a)).toBe(roomProjectFingerprint(b));
-    expect(roomProjectFingerprint(a)).not.toBe(
-      roomProjectFingerprint({ ...a, defaultBranch: "dev" }),
-    );
   });
 });
 

@@ -13,14 +13,133 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 0.9rem 0.9rem;
+  --side-pad-y: 0.9rem;
+  --side-pad-x: 0.9rem;
+  padding: var(--side-pad-y) var(--side-pad-x);
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
 }
 
+/* The pictures are dark in every theme, so the text on them stays light. */
 .sidebar__header {
-  padding: 0.35rem 0.5rem 0.75rem;
+  --text: #f4f1ea;
+  --text-dim: #ddd8cc;
+  /* The accent the owner picked, lightened only where it's too dark here. */
+  --accent-text: oklch(from var(--accent) max(l, 0.74) c h);
+  --bg-hover: rgba(255, 255, 255, 0.16);
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  /* Fill the sidebar's padding; the text keeps its place. */
+  margin: calc(-1 * var(--side-pad-y)) calc(-1 * var(--side-pad-x)) 0;
+  padding: 1.25rem calc(var(--side-pad-x) + 0.5rem) 0.75rem;
+  overflow: clip;
   border-bottom: 1px solid var(--line);
+  color: var(--text);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+
+/* Version and collapse button sit in the top corner, clear of the crows.
+   The crew name flows around them, so a long name keeps its full width. */
+.sidebar__header .sidebar__header-row {
+  display: block;
+}
+
+.sidebar__header .sidebar__header-row::before {
+  content: "";
+  float: right;
+  width: 78px;
+  height: 24px;
+}
+
+.sidebar__header .sidebar__brand {
+  overflow-wrap: break-word;
+}
+
+.sidebar__header .sidebar__version {
+  position: absolute;
+  top: 0.55rem;
+  right: 3.4rem;
+  line-height: 32px;
+}
+
+/* In a room the version follows the first line of the crew name. */
+.sidebar__brand-first {
+  display: inline-block;
+  max-width: calc(100% - 78px);
+  anchor-name: --crew-name-first;
+}
+
+/* One long word: smaller, so it stays on one line beside the version. */
+.sidebar__header .sidebar__brand--long {
+  font-size: 1.3rem;
+  line-height: 1.65rem;
+}
+
+.sidebar__brand-rest {
+  display: block;
+}
+
+.sidebar__header .sidebar__brand ~ .sidebar__version {
+  top: calc(anchor(--crew-name-first center) - 0.85rem);
+  right: auto;
+  left: calc(anchor(--crew-name-first right) + 0.4rem);
+  line-height: 1.8rem;
+}
+
+.sidebar__header-row > .rail-btn {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.8rem;
+}
+
+/* Header buttons follow the picked accent, like the app's other buttons. The
+   dark backing keeps them readable on every picture. */
+.sidebar__header .rail-btn--small,
+.sidebar__header .sidebar__you-btn {
+  width: 32px;
+  height: 32px;
+  background: rgba(14, 16, 14, 0.5);
+  color: var(--accent-text);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+/* Bigger to click, without making the header higher. */
+.sidebar__header .sidebar__you-btn {
+  margin-block: -2px;
+}
+
+.sidebar__header .rail-btn--small:hover,
+.sidebar__header .sidebar__you-btn:hover {
+  background: var(--accent);
+  color: var(--btn-text);
+  text-shadow: none;
+}
+
+.sidebar__scene {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* The pictures are cropped around the crows (840x340), so the header is
+     only as high as its text needs. */
+  object-position: right center;
+}
+
+.sidebar__header::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(14, 16, 14, 0.62), rgba(14, 16, 14, 0.12) 75%),
+    linear-gradient(0deg, rgba(14, 16, 14, 0.45), transparent 45%);
 }
 
 .sidebar__header-row {
@@ -318,6 +437,8 @@
   margin: 0;
   padding: 0;
   display: grid;
+  /* A wide row shortens its name instead of stretching the list. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.18rem;
 }
 
@@ -890,7 +1011,6 @@
   background: color-mix(in srgb, var(--danger, #e07a6a) 10%, transparent);
   color: var(--text-dim);
 }
-.member__muted,
 .stage__tile-muted {
   display: inline-flex;
   align-items: center;
@@ -902,6 +1022,82 @@
   position: absolute;
   inset: 0;
   z-index: 2;
+  /* The grid around it ignores the mouse, and that is inherited. */
+  pointer-events: auto;
+}
+/* Shows when you point at the row or tile; stays while muted. */
+.person-mute {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.member:hover .person-mute,
+.stage__tile:hover .person-mute,
+.person-mute:focus-visible,
+.person-mute--on {
+  opacity: 1;
+}
+.person-mute:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.person-mute--on,
+.person-mute--on:hover {
+  color: var(--danger, #e06c75);
+}
+/* The Stack video is another page, so the app can't see the mouse on it. */
+.stage__stack-slot .person-mute {
+  opacity: 0.55;
+}
+.stage__stack-slot .person-mute:hover,
+.stage__stack-slot .person-mute:focus-visible,
+.stage__stack-slot .person-mute--on {
+  opacity: 1;
+}
+@media (hover: none) {
+  .person-mute {
+    opacity: 1;
+  }
+}
+.member > .person-mute {
+  margin: -0.2rem 0 -0.2rem auto;
+}
+.stage__stack-overlay {
+  position: absolute;
+  inset: var(--stage-pad);
+  z-index: 1;
+  pointer-events: none;
+}
+.stage__stack-slot {
+  position: absolute;
+}
+.stage__tile > .person-mute,
+.stage__stack-slot > .person-mute {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 3;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-color: var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 86%, transparent);
+  pointer-events: auto;
+}
+.stage__tile > .person-mute:hover,
+.stage__stack-slot > .person-mute:hover {
+  background: var(--bg-elevated);
 }
 .stage__tile-muted {
   position: absolute;

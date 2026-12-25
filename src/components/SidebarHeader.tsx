@@ -2,6 +2,8 @@ import type { FormEvent } from "react";
 import type { Crew } from "../lib/crews";
 import { APP_NAME, APP_VERSION } from "../branding";
 import crowMark from "../assets/brand/crow-mark.webp";
+import { useHeaderScene } from "../hooks/useHeaderScene";
+import { crewNameLines, FIRST_LINE_CHARS } from "../lib/crewNameLines";
 import { CrowAvatar } from "./CrowAvatar";
 
 export type SidebarHeaderState = {
@@ -32,11 +34,20 @@ export function SidebarHeader({
   onToggleSidebar,
   state,
 }: Props) {
+  const { scene, picture } = useHeaderScene();
+  const nameLines = crewNameLines(crewName);
   return (
-    <header className="sidebar__header">
+    <header className="sidebar__header" data-scene={scene}>
+      <img className="sidebar__scene" src={picture} alt="" draggable={false} />
       <div className="sidebar__header-row">
         {activeChannelId ? (
-          <h1 className="sidebar__brand">{crewName}</h1>
+          <h1
+            className={`sidebar__brand${nameLines.first.length > FIRST_LINE_CHARS ? " sidebar__brand--long" : ""}`}
+          >
+            {/* The version number is placed behind this part, in layout.css. */}
+            <span className="sidebar__brand-first">{nameLines.first}</span>
+            {nameLines.rest ? <> <span className="sidebar__brand-rest">{nameLines.rest}</span></> : null}
+          </h1>
         ) : (
           <div className="brand-lockup">
             <img

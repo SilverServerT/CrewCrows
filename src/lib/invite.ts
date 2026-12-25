@@ -226,26 +226,6 @@ export function updateDisplayName(displayName: string): Session | null {
   return next;
 }
 
-/** Full shareable invite URL for a token, using the configured public origin when set. */
-export function inviteLinkForToken(token: string, codeHash?: string): string {
-  const fromConfig = config.appOrigin.replace(/\/$/, "");
-  const fromLocation =
-    typeof window !== "undefined" && window.location.origin.startsWith("http")
-      ? window.location.origin
-      : "";
-  const base = fromConfig || fromLocation;
-  const codeSuffix = codeHash ? `?code=${codeHash}` : "";
-  return `${base}/#/i/${token}${codeSuffix}`;
-}
-
-/** Extract an optional room-code hash carried by an invite link (`#/i/<token>?code=<hash>`). */
-export function codeHashFromLocation(
-  location: Location = window.location,
-): string | null {
-  const match = location.hash.match(/[?&]code=([a-f0-9]{64})/i);
-  return match?.[1]?.toLowerCase() ?? null;
-}
-
 export async function createSession(
   inviteToken: string,
   displayName: string,

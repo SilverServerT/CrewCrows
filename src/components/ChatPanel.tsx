@@ -214,7 +214,9 @@ export function ChatPanel({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(120, Math.max(36, el.scrollHeight))}px`;
+    // scrollHeight leaves out the border, which the height includes.
+    const border = el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.min(120, Math.max(36, el.scrollHeight + border))}px`;
   }, [draft]);
 
   // A resize drag registers window listeners outside React's lifecycle;
@@ -254,6 +256,8 @@ export function ChatPanel({
       if (atBottomRef.current) pinBottomNow(true);
     });
     observer.observe(inner);
+    // A lower window or a taller composer shrinks the list, not its content.
+    if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, []);
 
@@ -847,7 +851,7 @@ export function ChatPanel({
                 setShowEmoji(false);
                 setShowPlus((v) => !v);
               }}
-              title="Image, AI image or Share window"
+              title="Image, AI image or Screenshot"
             >
               +
             </button>
@@ -901,7 +905,7 @@ export function ChatPanel({
                     type="button"
                     role="menuitem"
                     className="chat__plus-item"
-                    aria-label="Share window"
+                    aria-label="Screenshot"
                     disabled={!canChat || busy}
                     onClick={() => {
                       setShowPlus(false);
@@ -909,7 +913,7 @@ export function ChatPanel({
                     }}
                   >
                     <span aria-hidden="true">▣</span>
-                    <span>Share window</span>
+                    <span>Screenshot</span>
                   </button>
                 ) : null}
               </div>

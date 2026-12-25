@@ -572,6 +572,35 @@ test("admin token rotation closes and removes a live /crew socket", async () => 
   }
 });
 
+test("giving a token to someone else closes the previous owner's socket", async () => {
+  const restore = installGlobals();
+  try {
+    const hub = new WhisperHub(makeState(), { ADMIN_TOKEN: ADMIN });
+    const token = "shared-token-0123456";
+    const give = (ownerName) =>
+      hub.fetch(adminPost({ crewId: "room", ownerName, token }));
+    await give("Alice");
+    await hub.fetch(req("/crew", { headers: { Upgrade: "websocket" } }));
+    const server = lastPair[1];
+    server.receive({ type: "hello", token, crewId: "room" });
+    await settle();
+    assert.equal(hub.connections.has("room\0Alice"), true);
+
+    await give("Alice");
+    assert.equal(server.closed.code, 4003);
+    await hub.fetch(req("/crew", { headers: { Upgrade: "websocket" } }));
+    const again = lastPair[1];
+    again.receive({ type: "hello", token, crewId: "room" });
+    await settle();
+
+    await give("Bob");
+    assert.equal(again.closed?.code, 4003);
+    assert.equal(hub.connections.has("room\0Alice"), false);
+  } finally {
+    restore();
+  }
+});
+
 test("POST /whisper and MCP send_image carry bounded agent images", async () => {
   const state = makeState();
   const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });

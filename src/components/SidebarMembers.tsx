@@ -1,5 +1,9 @@
 import { CrowAvatar } from "./CrowAvatar";
-import { CrowBadge } from "./CrowBadge";
+import {
+  PeerMuteButton,
+  SelfMicButton,
+  type SelfMic,
+} from "./PersonMuteButton";
 import { useSpeakingHold } from "../hooks/useSpeakingHold";
 import type { VdoPeer } from "../lib/vdo";
 import {
@@ -48,7 +52,17 @@ type Props = {
   /** Device-local per-person volume/mute preferences keyed by name. */
   peerVolumes?: PeerVolumesMap;
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
+  onTogglePeerMute?: (name: string) => void;
+  selfMic?: SelfMic;
+  /** People whose connection dropped and who still have time to return. */
+  lostPeers?: Array<{ streamID: string; label?: string }>;
 };
+
+const Reconnecting = () => (
+  <span className="member__agent member__agent--outdated" title="Lost connection">
+    reconnecting
+  </span>
+);
 
 export function SidebarMembers({
   activeChannelId,
@@ -61,6 +75,9 @@ export function SidebarMembers({
   agentStatusByFrom,
   peerVolumes = {},
   onOpenPeerVolume,
+  onTogglePeerMute,
+  selfMic = null,
+  lostPeers = [],
 }: Props) {
   return (
     <div className="sidebar__section sidebar__section--grow">
@@ -79,6 +96,7 @@ export function SidebarMembers({
                 you
               </span>
             </span>
+            {selfMic ? <SelfMicButton mic={selfMic} /> : null}
             <LevelMeter level={selfLevel} />
           </li>
           {peers.map((peer) => {
@@ -88,6 +106,7 @@ export function SidebarMembers({
             const peerName = peer.label || peer.streamID || "Peer";
             const mutedForMe =
               peerVolumes[peerVolumeKey(peerName)]?.muted === true;
+            const isLost = lostPeers.some((p) => p.streamID === peer.streamID);
             return (
               <li
                 key={peer.uuid}
@@ -104,15 +123,7 @@ export function SidebarMembers({
                 <span className="member__who">
                   <CrowAvatar name={peerName} size={26} />
                   <span className="member__name">{peerName}</span>
-                  {mutedForMe ? (
-                    <span
-                      className="member__muted"
-                      title="Muted for you"
-                      aria-label="Muted for you"
-                    >
-                      <CrowBadge kind="silent" size={16} />
-                    </span>
-                  ) : null}
+                  {isLost ? <Reconnecting /> : null}
                   {versionMarks[peer.uuid] ? (
                     <span
                       className="member__agent member__agent--outdated"
@@ -131,18 +142,40 @@ export function SidebarMembers({
                     </span>
                   ) : null}
                 </span>
-                <LevelMeter
-                  level={
-                    peer.streamID || peer.label
-                      ? (levels[peer.streamID ?? ""] ??
-                        (peer.label ? levels[peer.label] : undefined) ??
-                        0)
-                      : null
-                  }
-                />
+                {/* A mute is stored by name, so a nameless peer has no button. */}
+                {peer.label && onTogglePeerMute ? (
+                  <PeerMuteButton
+                    name={peer.label}
+                    muted={mutedForMe}
+                    onToggle={onTogglePeerMute}
+                    onOpenVolume={onOpenPeerVolume}
+                  />
+                ) : null}
+                {isLost ? null : (
+                  <LevelMeter
+                    level={
+                      peer.streamID || peer.label
+                        ? (levels[peer.streamID ?? ""] ??
+                          (peer.label ? levels[peer.label] : undefined) ??
+                          0)
+                        : null
+                    }
+                  />
+                )}
               </li>
             );
           })}
+          {lostPeers
+            .filter((lost) => !peers.some((p) => p.streamID === lost.streamID))
+            .map((lost) => (
+              <li key={`lost:${lost.streamID}`} className="member">
+                <span className="member__who">
+                  <CrowAvatar name={lost.label || "Peer"} size={26} />
+                  <span className="member__name">{lost.label || "Peer"}</span>
+                  <Reconnecting />
+                </span>
+              </li>
+            ))}
           {agents.map((agent) => {
             const offline = agent.online === false;
             return (

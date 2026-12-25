@@ -196,6 +196,8 @@ body {
     radial-gradient(900px 600px at 100% 0%, rgba(70, 120, 160, 0.2), transparent 50%),
     linear-gradient(160deg, var(--bg-grad-1) 0%, var(--bg-grad-2) 45%, var(--bg-grad-3) 100%);
   background-attachment: fixed;
+  /* Shown in new window space until it is drawn, while resizing. */
+  background-color: var(--bg-grad-2);
   -webkit-font-smoothing: antialiased;
 }
 

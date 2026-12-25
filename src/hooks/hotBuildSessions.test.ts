@@ -340,7 +340,7 @@ describe("claiming my topic", () => {
         clearPeerHotBuilds: () => {},
       }),
     );
-    await own.publishOwnHot(false);
+    await own.publishOwnHot();
     expect(claimedDuringStart).toBe(TOPIC);
     expect(ownHotSlugRef.current).toBe(expected);
   });
@@ -378,7 +378,7 @@ describe("claiming my topic", () => {
         }),
       );
       await (action === "publishOwnHot"
-        ? own.publishOwnHot(false)
+        ? own.publishOwnHot()
         : own.buildAndPublishOwnHot());
       expect(start).toHaveBeenCalledTimes(1);
       expect(ownHotSlugRef.current).toBe(TOPIC);

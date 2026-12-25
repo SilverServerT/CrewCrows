@@ -16,7 +16,6 @@ import {
   probeSummary,
   removeConnection,
   saveConnections,
-  stdioCommandFromUrl,
   updateConnection,
   validateConnection,
   probeConnection,
@@ -130,15 +129,11 @@ describe("validateConnection", () => {
     });
     if (ok.ok) {
       expect(isStdioUrl(ok.value.url)).toBe(true);
-      expect(stdioCommandFromUrl(ok.value.url)).toBe(
-        "npx -y @modelcontextprotocol/server-everything",
-      );
     }
     for (const url of ["stdio://", "stdio://   ", "stdio: npx foo", "stdio://npx\nrm -rf /"]) {
       expect(validateConnection({ ...baseInput, url }).ok).toBe(false);
     }
     expect(isStdioUrl("https://example.com")).toBe(false);
-    expect(stdioCommandFromUrl("https://example.com")).toBe("");
   });
 
   it("rejects embedded credentials", () => {

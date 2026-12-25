@@ -368,6 +368,7 @@ describe("chat callbacks", () => {
     "chatIdRef",
     "crewRef",
     "markChannelRead",
+    "onHeardInRoom",
     "sessionRef",
     "setChatMessages",
   ];
@@ -395,11 +396,14 @@ describe("chat callbacks", () => {
 describe("chat stays in its room", () => {
   const shell = flat(raw);
   it("sends chat, pictures and typing to the people in the room", () => {
-    expect(shell).toContain("constsendToRoom=useCallback((data:Record<string,unknown>):number=>{consttargets=visibleHumanPeersRef.current;");
+    expect(shell).toContain("constsendToRoom=useCallback((data:Record<string,unknown>):number=>{consttargets=roomTargets(visibleHumanPeersRef.current,");
     for (const kind of ["crewChat", "crewChatImage", "crewTyping"]) {
       expect(shell).toContain(`sendToRoom({${kind}:{`);
       expect(shell).not.toContain(`sendData:{${kind}:`);
     }
+  });
+  it("keeps the callback for people who just came in the same for the whole shell", () => {
+    expect(shell).toMatch(/constonHeardInRoom=useCallback\(.*?\},\[\]\);/);
   });
   it("checks the room before showing or storing anything", () => {
     expect(shell).toContain("onChat:(msg:VdoChatMessage)=>{if(!isFromThisRoom(msg))return;");

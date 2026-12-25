@@ -1,3 +1,4 @@
+import { parseInboundLinks, type LinkSample } from "./linkHealth";
 import { config, type Channel } from "../config";
 import slot1 from "../assets/brand/slot-1.webp?inline";
 import slot2 from "../assets/brand/slot-2.webp?inline";
@@ -678,6 +679,15 @@ export function isScreenShareLabel(label?: string): boolean {
   return /\(screen\)\s*$/i.test((label ?? "").trim());
 }
 
+/**
+ * Someone's own phone, used as their camera next to the desktop app. It may
+ * not have exactly their name: Crew finds its own picture by that name.
+ */
+export function phoneLabel(displayName: string): string {
+  const base = (displayName ?? "").trim() || "Guest";
+  return `${base} (phone)`;
+}
+
 /** Dedicated public agent voice publisher label (VDO room audio). */
 export function agentVoiceLabel(agentName: string): string {
   const base = (agentName ?? "").trim() || "Agent";
@@ -1137,6 +1147,10 @@ export type VdoBridge = {
   setPeerVolume: (streamID: string, volume: number) => void;
   setCamera: (enabled: boolean) => void;
   hangup: () => void;
+  /** Ask for the pictures received per stream (answer: `onLinkStats`). */
+  requestLinkStats: () => void;
+  /** Ask one of the owner's own phone pages to hang up; it checks `key`. */
+  endPhone: (uuid: string, key: string) => void;
   /** The guest page reloads in place: forget the old page's connections. */
   resetPeers: () => void;
   destroy: () => void;
@@ -1147,6 +1161,10 @@ export type VdoBridgeHandlers = {
   onJoinedRoom?: () => void;
   /** Track local and remote camera events for the embedded video Stack. */
   onCameraStream?: (streamID: string) => void;
+  /** Pictures received per stream, after `requestLinkStats`. */
+  onLinkStats?: (samples: Record<string, LinkSample>) => void;
+  /** A peer switched their camera off or on again. */
+  onPeerCameraOff?: (streamID: string, off: boolean) => void;
   /** Per-stream loudness levels (streamID -> 0..1), from `getLoudness` push. */
   onLevels?: (levels: Record<string, number>) => void;
   /** Media device list (from `getDeviceList` replies), unfiltered. */
@@ -1203,6 +1221,9 @@ export function isListedPeer(peer: VdoPeer): boolean {
  * Shared by the inline iframe bridge and the popped-out stage window
  * (where events arrive over IPC instead of a same-page iframe).
  */
+/** Marks our own `getStats` answers. */
+const LINK_STATS_CIB = "crew-links";
+
 export class VdoPeerTracker {
   private peers = new Map<string, PeerState>();
   private handlers: VdoBridgeHandlers;
@@ -1225,6 +1246,10 @@ export class VdoPeerTracker {
     // Ack from our in-frame mute guard (not a VDO.Ninja event).
     if (payload.__crewMic === "ready") {
       this.handlers.onMicGuardReady?.(payload.load);
+      return;
+    }
+    if (payload.cib === LINK_STATS_CIB) {
+      this.handlers.onLinkStats?.(parseInboundLinks(payload));
       return;
     }
     // getDeviceList replies have no `action`: { deviceList: [...], cib }
@@ -1448,6 +1473,11 @@ export class VdoPeerTracker {
     const streamID =
       typeof payload.streamID === "string" ? payload.streamID : undefined;
 
+    if (action === "remote-video-mute-state") {
+      const id = streamID ?? this.peers.get(uuid)?.streamID;
+      if (id) this.handlers.onPeerCameraOff?.(id, payload.value === true);
+    }
+
     if (
       this.handlers.onCameraStream &&
       (action === "new-video-track-added" || action === "remote-video-mute-state")
@@ -1575,6 +1605,16 @@ export function createVdoBridgeForTransport(
     },
     hangup: () => {
       send({ close: true });
+    },
+    requestLinkStats: () => {
+      send({ getStats: true, cib: LINK_STATS_CIB });
+    },
+    endPhone: (uuid, key) => {
+      // VDO's `sendRequest` message goes to everyone, which would hand out the
+      // key. Only its page script can ask one person. Both values are quoted.
+      const id = JSON.stringify(uuid);
+      const request = JSON.stringify({ hangup: true, remote: key });
+      send({ function: "eval", value: `if (session.rpcs[${id}]) session.sendRequest(${request}, ${id});` });
     },
     resetPeers: () => {
       tracker.reset();

@@ -1337,6 +1337,20 @@ describe("bridge of an AFK room", () => {
 });
 
 describe("createVdoBridgeForTransport (pop-out stage path)", () => {
+  it("asks one phone page to hang up, and never sends its key to everyone", () => {
+    const sent: Record<string, unknown>[] = [];
+    const bridge = createVdoBridgeForTransport({ send: (m) => sent.push(m), subscribe: () => () => {} });
+    sent.length = 0;
+    bridge.endPhone('odd"]);alert(1);//', "k3y");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toHaveProperty("sendRequest");
+    const id = 'odd"]);alert(1);//';
+    const asked: unknown[] = [];
+    const page = { rpcs: { [id]: {} }, sendRequest: (...args: unknown[]) => asked.push(args) };
+    new Function("session", String(sent[0].value))(page);
+    expect(asked).toEqual([[{ hangup: true, remote: "k3y" }, id]]);
+  });
+
   it("sends current-API mic/volume/camera/close commands", () => {
     const sent: Record<string, unknown>[] = [];
     const bridge = createVdoBridgeForTransport({

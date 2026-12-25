@@ -11,7 +11,7 @@ import {
   encodeCrewInvite,
   type Crew,
 } from "../lib/crews";
-import type { ThemeMode } from "../lib/theme";
+import { resolveTheme, type ThemeMode } from "../lib/theme";
 import type { VideoQualityId } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
 import crewLogo from "../assets/brand/crew-server-logo.webp";
@@ -27,6 +27,8 @@ import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJ
 import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
 import type { MuteHotkeySettings } from "../lib/muteHotkey";
 import type { PeerVolumesMap } from "../lib/peerVolumes";
+import type { SelfMic } from "./PersonMuteButton";
+import { PhoneJoinModal } from "./PhoneJoinModal";
 import type {
   AudioFilters,
   VdoDevice,
@@ -61,6 +63,10 @@ type Props = {
   /** Device-local per-person volume/mute preferences. */
   peerVolumes?: PeerVolumesMap;
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
+  onTogglePeerMute?: (name: string) => void;
+  /** Own mic for the button on your own row; null in idle rooms. */
+  selfMic?: SelfMic;
+  lostPeers?: Array<{ streamID: string; label?: string }>;
   /** Own mic level when unambiguous, else null. */
   selfLevel: number | null;
   micDevices: VdoDevice[];
@@ -142,6 +148,9 @@ export function Sidebar({
   levels,
   peerVolumes,
   onOpenPeerVolume,
+  onTogglePeerMute,
+  selfMic,
+  lostPeers,
   selfLevel,
   micDevices,
   selectedMicId,
@@ -204,6 +213,7 @@ export function Sidebar({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [phoneJoinOpen, setPhoneJoinOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState("appearance");
   const [confirmingRotate, setConfirmingRotate] = useState(false);
   const [rotateAck, setRotateAck] = useState(false);
@@ -562,6 +572,9 @@ export function Sidebar({
         levels={levels}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={onOpenPeerVolume}
+        onTogglePeerMute={onTogglePeerMute}
+        selfMic={selfMic}
+        lostPeers={lostPeers}
         agents={agents}
         agentStatusByFrom={agentStatusByFrom}
       />
@@ -596,6 +609,27 @@ export function Sidebar({
             <span aria-hidden>🔗</span>
           </button>
           <button
+            type="button"
+            className="btn btn--ghost controls-card__btn controls-card__link"
+            onClick={() => setPhoneJoinOpen(true)}
+            disabled={!activeCrew}
+            aria-label="Join from phone"
+            title="Show a QR code to join this channel from a phone"
+          >
+            <svg
+              className="phone-join__icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              aria-hidden
+            >
+              <rect x="4" y="1.25" width="8" height="13.5" rx="1.75" />
+              <path d="M7 12.25h2" />
+            </svg>
+          </button>
+          <button
             ref={settingsBtnRef}
             type="button"
             className="btn btn--ghost controls-card__btn"
@@ -609,6 +643,17 @@ export function Sidebar({
             <span aria-hidden>{"\u2699\uFE0F"}</span> Settings
           </button>
         </div>
+        {phoneJoinOpen ? (
+          <PhoneJoinModal
+            guestLink={copyLink}
+            displayName={selfName}
+            accent={accent}
+            theme={resolveTheme(themeMode)}
+            channelName={(channels.find((c) => c.id === activeChannelId) ?? channels[0])?.name ?? ""}
+            peers={peers}
+            onClose={() => setPhoneJoinOpen(false)}
+          />
+        ) : null}
       </footer>
     </aside>
   );

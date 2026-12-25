@@ -1,4 +1,11 @@
-import { belongsInRoom, isPeerInRoom, type IncomingSource } from "../lib/channelScope";
+import {
+  belongsInRoom,
+  guestChatRoute,
+  isPeerInRoom,
+  roomTargets,
+  type HeardRooms,
+  type IncomingSource,
+} from "../lib/channelScope";
 import { agentWork } from "../lib/agentWork";
 import { parseImageMention, startImageMention } from "../lib/imageMention";
 import { agentHandleFor } from "../lib/agentHandles";
@@ -62,6 +69,9 @@ import { useCustomChannels, useRoomCatalog } from "../hooks/useRoomCatalog";
 import { usePeerHotBuilds } from "../hooks/usePeerHotBuilds";
 import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
+import { useLostPeers } from "../hooks/useLostPeers";
+import { useOwnPhones } from "../hooks/useOwnPhones";
+import { replacedStreams } from "../lib/linkHealth";
 import { usePeerVolumes } from "../hooks/usePeerVolumes";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
@@ -170,7 +180,8 @@ import { playMicMuteCue } from "../lib/micCue";
 import {
   reconcileTileSlots,
   stackLayout,
-  TILE_ABSENT_GRACE_MS,
+  isLostSlot,
+  slotVacateAt,
   type TileSlot,
 } from "../lib/viewTiles";
 import {
@@ -485,20 +496,31 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     visibleHumanPeersRef.current = visibleHumanPeers;
   }, [visibleHumanPeers]);
+  // Everyone in the crew, to drop chat that still arrives from another room.
+  const openRoomId = channel?.id ?? null;
+  const roomLookupRef = useRef({ peers, groups: presenceGroups, channelId: openRoomId });
+  const heardRoomsRef = useRef<HeardRooms>({});
+  const onHeardInRoom = useCallback((sender: string, channelId: string) => {
+    heardRoomsRef.current = { ...heardRoomsRef.current, [sender]: { channelId, at: Date.now() } };
+  }, []);
   // Chat goes to the people in this room only: without a target VDO sends it
   // to every room of the crew.
   const sendToRoom = useCallback((data: Record<string, unknown>): number => {
-    const targets = visibleHumanPeersRef.current;
-    for (const { uuid } of targets) {
+    const targets = roomTargets(
+      visibleHumanPeersRef.current,
+      roomLookupRef.current.peers,
+      heardRoomsRef.current,
+      roomLookupRef.current.channelId,
+      Date.now(),
+    );
+    for (const uuid of targets) {
       bridgeRef.current?.send({ sendData: data, UUID: uuid });
     }
     return targets.length;
   }, []);
-  // Everyone in the crew, to drop chat that still arrives from another room.
-  const roomLookupRef = useRef({ peers, groups: presenceGroups });
   useEffect(() => {
-    roomLookupRef.current = { peers, groups: presenceGroups };
-  }, [peers, presenceGroups]);
+    roomLookupRef.current = { peers, groups: presenceGroups, channelId: openRoomId };
+  }, [peers, presenceGroups, openRoomId]);
   const [levels, setLevels] = useState<Record<string, number>>({});
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
@@ -579,6 +601,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     openPeerVolumeMenu,
     closePeerVolumeMenu,
     updatePeerVolume,
+    togglePeerMute,
     reapplyPeerVolumes,
   } = usePeerVolumes({
     bridgeRef,
@@ -587,6 +610,20 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     connected,
     stagePopped,
   });
+  // Pictures sit in seats the app knows only in Stack and Tiles.
+  const { lost: lostStreams, receiveLinks, receiveCameraOff } =
+    useLostPeers({
+      bridgeRef,
+      active:
+        connected && !stagePopped && (cameraStack || layoutPreset === "tiles"),
+    });
+  useOwnPhones({ bridgeRef, peers });
+  const lostPeers = useMemo(() => tileSlots.filter(isLostSlot), [tileSlots]);
+  // Someone who joined again counts once.
+  const listedPeers = useMemo(() => {
+    const replaced = replacedStreams(visibleHumanPeers, lostStreams);
+    return visibleHumanPeers.filter((p) => !p.streamID || !replaced.has(p.streamID));
+  }, [visibleHumanPeers, lostStreams]);
 
   // Bumped to force a fresh inline iframe (join watchdog and Retry).
   const [inlineReloadNonce, setInlineReloadNonce] = useState(0);
@@ -907,12 +944,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           selfStreamID: cameraStack ? cameraStreamId : selfTileStreamId,
           selfLabel: session.displayName,
           selfVideoOn: camEnabled,
+          lostSince: lostStreams,
           now,
         }),
       );
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [channel, visiblePeers, visibleHumanPeers, presenceStreamVideo, selfTileStreamId, camEnabled, session.displayName, cameraStack, cameraStreamId]);
+  }, [channel, visiblePeers, visibleHumanPeers, presenceStreamVideo, selfTileStreamId, camEnabled, session.displayName, cameraStack, cameraStreamId, lostStreams]);
 
   // Send a new layout only when a seat changes, not on every presence poll.
   const stackLayoutRef = useRef<ReturnType<typeof stackLayout>>(false);
@@ -935,7 +973,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const now = Date.now();
     const delay = Math.max(
       50,
-      Math.min(...absent.map((s) => s.lastSeenAt + TILE_ABSENT_GRACE_MS)) - now + 50,
+      Math.min(...absent.map(slotVacateAt)) - now + 50,
     );
     const timer = window.setTimeout(() => {
       setPresenceStreamVideo((prev) => (prev ? { ...prev } : {}));
@@ -1153,6 +1191,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     connected,
     channel,
     peers: visibleHumanPeers,
+    onHeardInRoom,
     sendToRoom,
     bridgeRef,
     channelIdRef,
@@ -1494,16 +1533,23 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         : null;
       // crewChat pipe carries the stable uid to CrewCrows peers. Browser
       // guests only get {action:"sendChat"}, which reaches every room, so it
-      // goes out only while someone here may need it (the receiver dedupes it
-      // against the pipe copy).
+      // goes out only while someone here may need it and no guest is elsewhere
+      // (the receiver dedupes it against the pipe copy).
       try {
         sendToRoom({ crewChat: { text: trimmed, from, uid, channelId: channel.id } });
-        if (
-          visibleHumanPeersRef.current.some(
-            (p) => versionTracker.statusOf(p.uuid).kind !== "known",
-          )
-        ) {
+        const { peers: crewPeers, groups } = roomLookupRef.current;
+        const route = guestChatRoute(
+          crewPeers,
+          groups,
+          channel.id,
+          (uuid) => versionTracker.statusOf(uuid).kind !== "known",
+        );
+        if (route === "send") {
           bridgeRef.current?.send({ action: "sendChat", value: trimmed });
+        } else if (route === "hold") {
+          setMediaNotice(
+            "Phone and browser guests didn't get that message: one of them may be in another room and would read it too.",
+          );
         }
       } catch {
         // Transport not ready; local history still has the message.
@@ -1735,15 +1781,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     onJob: (job, ack) => whisperInboxRef.current?.receive(job, ack),
   });
   // Consented screenshot sharing (desktop only): explicit composer
-  // click → Chromium getDisplayMedia picker (the reliable path on
-  // Linux; desktopCapturer enumeration proved flaky-to-hanging here,
-  // rig-verified) → grab one frame → bounded JPEG → chat-image pipe.
+  // click → source choice (electron/screenShare.cjs) → grab one frame → bounded JPEG → chat-image pipe.
   // Cancelling the picker is silent, not an error.
   const openScreenShare = useCallback(() => {
     if (!desktop) return;
     void (async () => {
       let stream: MediaStream;
       try {
+        if (!(await desktop.armScreenShare("still"))) {
+          setMediaNotice("Screenshot didn't start. Try again.");
+          return;
+        }
         stream = await navigator.mediaDevices.getDisplayMedia({
           video: true,
           audio: false,
@@ -2488,6 +2536,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         });
         setPeers(visible);
       },
+      onLinkStats: receiveLinks,
+      onPeerCameraOff: receiveCameraOff,
       onLevels: (next: Record<string, number>) => {
         // Loudness only flows after room join — also a join signal if
         // joined-room-complete was missed (fast cache load race).
@@ -2987,6 +3037,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setAgentStatusByFrom,
     setPeerSharedAnnouncements,
     guestPage,
+    receiveLinks,
+    receiveCameraOff,
   ]);
 
   const answerMediaPrompt = useCallback(() => {
@@ -3063,6 +3115,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }
     applyMicMuted(!micMuted);
   };
+  // The same mic button on your own row and picture.
+  const selfMic =
+    channel && channel.mode !== "idle"
+      ? { muted: !micEnabled || micMuted, onToggle: toggleMic }
+      : null;
   const holdTalkRef = useRef({
     active: false,
     prevEnabled: false,
@@ -3504,7 +3561,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onCreateRoom={createRoom}
         onDeleteRoom={deleteRoom}
         activeChannelId={channel?.id ?? null}
-        peers={visibleHumanPeers}
+        peers={listedPeers}
         versionMarks={versionMarks}
         agentStatusByFrom={agentStatusByFrom}
         agents={sidebarAgents}
@@ -3512,6 +3569,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         levels={levels}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={openPeerVolumeMenu}
+        onTogglePeerMute={togglePeerMute}
+        selfMic={selfMic}
+        lostPeers={lostPeers}
         selfLevel={selfLevel}
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
@@ -3761,10 +3821,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                       : null
                   }
                   onHotloadPublish={
-                    desktop ? () => void publishOwnHot(false) : undefined
-                  }
-                  onHotloadPick={
-                    desktop ? () => void publishOwnHot(true) : undefined
+                    desktop ? () => void publishOwnHot() : undefined
                   }
                   onHotloadStop={
                     desktop ? () => void stopOwnHot() : undefined
@@ -3785,6 +3842,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 tilePassword={crew.password}
                 mutedPeerLabels={mutedPeerLabels}
                 onOpenPeerVolume={openPeerVolumeMenu}
+                onTogglePeerMute={togglePeerMute}
+                selfMic={selfMic}
+                stackOverlay={cameraStack && !legacyScreenShareActive}
                 showSlotsBg={Boolean(
                   channel &&
                     !camEnabled &&

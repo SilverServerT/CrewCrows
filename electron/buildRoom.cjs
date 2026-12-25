@@ -9,6 +9,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { killIfStuck } = require("./killIfStuck.cjs");
+const { isSecretPath, isWindowsAlias } = require("./secretFiles.cjs");
 
 const MAX_READ_BYTES = 65536;
 const MAX_WRITE_BYTES = 262144;
@@ -26,6 +27,10 @@ const MESSAGES = {
   "invalid-repo": "The project folder couldn't be read.",
   "invalid-path": "That path isn't allowed — use a relative path inside the project.",
   "path-escape": "That path points outside the project folder.",
+  "secret-file":
+    "That file can hold passwords or keys, so agents can't open or change it.",
+  "installed-package":
+    "Installed packages can't be changed from here — change package.json instead.",
   "not-found": "That file or folder doesn't exist.",
   "is-directory": "That path is a folder, not a file.",
   "not-directory": "That path isn't a folder.",
@@ -109,6 +114,17 @@ function assertNotGitPath(repoReal, realTarget) {
   }
 }
 
+/** Paths no agent may use, whatever link led there. `target` lies in the repo. */
+function assertAllowedPath(repoReal, target, forWrite) {
+  const rel = path.relative(repoReal, target);
+  if (isSecretPath(rel)) throw buildError("secret-file");
+  const inPackages = rel
+    .split(path.sep)
+    .some((part) => part.toLowerCase() === "node_modules");
+  // A verify before landing runs with a copy of these.
+  if (forWrite && inPackages) throw buildError("installed-package");
+}
+
 function realRepoRoot(repoPath) {
   if (
     typeof repoPath !== "string" ||
@@ -154,7 +170,8 @@ function normalizeRelPath(relPath, allowRoot) {
       !segment ||
       segment === "." ||
       segment === ".." ||
-      segment.toLowerCase() === ".git"
+      segment.toLowerCase() === ".git" ||
+      (process.platform === "win32" && isWindowsAlias(segment))
     ) {
       throw buildError("invalid-path");
     }
@@ -177,6 +194,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
   const candidate =
     segments.length > 0 ? path.resolve(repoReal, ...segments) : repoReal;
   if (!isInside(repoReal, candidate)) throw buildError("path-escape");
+  assertAllowedPath(repoReal, candidate, forWrite);
 
   if (mustExist) {
     let real;
@@ -187,6 +205,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
     }
     if (!isInside(repoReal, real)) throw buildError("path-escape");
     assertNotGitPath(repoReal, real);
+    assertAllowedPath(repoReal, real, forWrite);
     return real;
   }
 
@@ -206,6 +225,7 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
     if (realTarget !== null) {
       if (!isInside(repoReal, realTarget)) throw buildError("path-escape");
       assertNotGitPath(repoReal, realTarget);
+      assertAllowedPath(repoReal, realTarget, forWrite);
     }
     if (targetStat.isSymbolicLink()) {
       if (realTarget === null) throw buildError("path-escape");
@@ -244,6 +264,9 @@ function resolveSafePath(repoPath, relPath, opts = {}) {
         }
         if (!isInside(repoReal, realDir)) throw buildError("path-escape");
         assertNotGitPath(repoReal, realDir);
+        // Where the file really lands, also when a link leads there.
+        const landing = path.join(realDir, path.relative(dir, candidate));
+        assertAllowedPath(repoReal, landing, forWrite);
         let realDirStat;
         try {
           realDirStat = fs.statSync(realDir);

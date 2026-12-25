@@ -28,7 +28,6 @@ type Props = {
   hotloadError?: string | null;
   hotDetectedBuildId?: string | null;
   onHotloadPublish?: () => void;
-  onHotloadPick?: () => void;
   onHotloadStop?: () => void;
   hotloadUnavailable?: boolean;
 };
@@ -49,7 +48,6 @@ export function PreviewTab({
   hotloadError,
   hotDetectedBuildId,
   onHotloadPublish,
-  onHotloadPick,
   onHotloadStop,
   hotloadUnavailable,
 }: Props) {
@@ -144,30 +142,18 @@ export function PreviewTab({
               Stop publishing
             </button>
           ) : (
-            <>
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={hotloadBusy}
-                onClick={onHotloadPublish}
-              >
-                {hotloadBusy
-                  ? "Starting…"
-                  : hotDetectedBuildId
-                    ? "Hotload new build"
-                    : "Hotload this build"}
-              </button>
-              {onHotloadPick ? (
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  disabled={hotloadBusy}
-                  onClick={onHotloadPick}
-                >
-                  Pick folder…
-                </button>
-              ) : null}
-            </>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={hotloadBusy}
+              onClick={onHotloadPublish}
+            >
+              {hotloadBusy
+                ? "Starting…"
+                : hotDetectedBuildId
+                  ? "Hotload new build"
+                  : "Hotload this build"}
+            </button>
           )}
           {hotloadError ? (
             <span className="codepanel__error" role="alert">

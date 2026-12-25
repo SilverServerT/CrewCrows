@@ -1,17 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   decideLand,
-  formatVerdictCard,
-  landingReducer,
-  landingSummary,
   refusalCodeToMessage,
   validateLandingConfig,
   DEFAULT_VERIFY_TIMEOUT_MS,
   MAX_VERIFY_TIMEOUT_MS,
   MIN_VERIFY_TIMEOUT_MS,
   type DecideLandInput,
-  type LandingProposal,
-  type LandingVerdict,
 } from "./gitLanding";
 
 const baseInput: DecideLandInput = {
@@ -21,19 +16,6 @@ const baseInput: DecideLandInput = {
   verify: { ran: true, ok: true, exitCode: 0, timedOut: false },
   conflicts: null,
   policy: { trunkProtected: false },
-};
-
-const baseProposal: LandingProposal = {
-  id: "land-1",
-  repoKey: "crew",
-  topic: "ui",
-  author: "maya",
-  owner: "sam",
-  trunk: "main",
-  baseSha: "a".repeat(40),
-  headSha: "b".repeat(40),
-  createdAt: 1_700_000_000_000,
-  status: "proposed",
 };
 
 describe("decideLand", () => {
@@ -328,160 +310,3 @@ describe("refusalCodeToMessage", () => {
   });
 });
 
-describe("formatVerdictCard / landingSummary", () => {
-  const landVerdict: LandingVerdict = { outcome: "land" };
-
-  it("renders a short safe card and one-line summary", () => {
-    const card = formatVerdictCard(landVerdict, baseProposal);
-    expect(card).toContain("@ui");
-    expect(card).toContain("maya");
-    expect(card).toContain("main");
-    expect(card).toContain("bbbbbbb");
-    expect(card).toContain("ready to land");
-    expect(card.split("\n").length).toBeGreaterThanOrEqual(2);
-
-    const summary = landingSummary(landVerdict, baseProposal);
-    expect(summary).not.toContain("\n");
-    expect(summary).toContain("@ui");
-    expect(summary).toContain("bbbbbbb");
-  });
-
-  it("includes bounce reason, detail, files and clipped excerpt", () => {
-    const verdict: LandingVerdict = {
-      outcome: "bounce",
-      reason: "conflict",
-      detail: "Conflicts: src/a.ts, src/b.ts",
-      files: ["src/a.ts", "src/b.ts"],
-    };
-    const longExcerpt = `${"x".repeat(450)}\n\u001b[31mred\u001b[0m\u0000`;
-    const card = formatVerdictCard(verdict, baseProposal, {
-      excerpt: longExcerpt,
-    });
-    expect(card).toContain("Bounced");
-    expect(card).toContain("conflicts");
-    expect(card).toContain("src/a.ts, src/b.ts");
-    expect(card).toContain("Verify output:");
-    expect(card.includes("x".repeat(401))).toBe(false);
-    expect(card).toContain("x".repeat(400));
-    expect(card).not.toContain("\u001b");
-    expect(card).not.toContain("\u0000");
-
-    const summary = landingSummary(verdict, baseProposal, {
-      excerpt: "line one\nline two",
-    });
-    expect(summary).not.toContain("\n");
-    expect(summary).toContain("line one line two");
-  });
-
-  it("sanitizes proposal fields (no control chars/newlines)", () => {
-    const dirtyProposal: LandingProposal = {
-      ...baseProposal,
-      topic: "ui\n@everyone",
-      author: "ma\u0000ya",
-      trunk: "main\t",
-    };
-    const card = formatVerdictCard(
-      { outcome: "escalate", reason: "lander-busy" },
-      dirtyProposal,
-    );
-    expect(card).not.toContain("\u0000");
-    expect(card.split("\n")[0]).toContain("@ui @everyone");
-    expect(card).toContain("Escalated");
-    expect(card).toContain("already running");
-  });
-
-  it("handles missing/unknown fields without throwing", () => {
-    const card = formatVerdictCard(
-      { outcome: "bounce", reason: "unknown-code" },
-      undefined as unknown as LandingProposal,
-    );
-    expect(card).toContain("refused");
-    const summary = landingSummary(
-      { outcome: "already-landed", reason: "already-landed" },
-      baseProposal,
-    );
-    expect(summary).toContain("Already landed");
-    expect(summary).toContain("already contains");
-  });
-});
-
-describe("landingReducer", () => {
-  it("walks the happy path proposed → queued → verifying → ready → landing → landed", () => {
-    let s = landingReducer(baseProposal, { type: "queue" });
-    expect(s.status).toBe("queued");
-    s = landingReducer(s, { type: "verify-start" });
-    expect(s.status).toBe("verifying");
-    s = landingReducer(s, {
-      type: "ready",
-      verdict: { outcome: "land" },
-    });
-    expect(s.status).toBe("ready");
-    expect(s.verdict).toEqual({ outcome: "land" });
-    s = landingReducer(s, { type: "land-start" });
-    expect(s.status).toBe("landing");
-    s = landingReducer(s, {
-      type: "landed",
-      newTrunkHead: "c".repeat(40),
-      verdict: { outcome: "land" },
-    });
-    expect(s.status).toBe("landed");
-    expect(s.newTrunkHead).toBe("c".repeat(40));
-    expect(s.reason).toBeUndefined();
-    // Terminal states are sticky.
-    expect(landingReducer(s, { type: "withdraw" }).status).toBe("landed");
-    expect(
-      landingReducer(s, { type: "bounce", reason: "conflict" }).status,
-    ).toBe("landed");
-  });
-
-  it("bounce/escalate record reason/detail/verdict", () => {
-    const queued = landingReducer(baseProposal, { type: "queue" });
-    const bounced = landingReducer(queued, {
-      type: "bounce",
-      reason: "verify-failed",
-      detail: "Verify exited 1.",
-      verdict: { outcome: "bounce", reason: "verify-failed" },
-    });
-    expect(bounced.status).toBe("bounced");
-    expect(bounced.reason).toBe("verify-failed");
-    expect(bounced.detail).toBe("Verify exited 1.");
-    expect(bounced.verdict?.outcome).toBe("bounce");
-
-    const escalated = landingReducer(queued, {
-      type: "escalate",
-      reason: "push-rejected",
-    });
-    expect(escalated.status).toBe("escalated");
-    expect(escalated.reason).toBe("push-rejected");
-  });
-
-  it("withdraw is allowed pre-land and sticky; invalid transitions no-op", () => {
-    const withdrawn = landingReducer(
-      landingReducer(baseProposal, { type: "queue" }),
-      { type: "withdraw" },
-    );
-    expect(withdrawn.status).toBe("withdrawn");
-    expect(withdrawn.reason).toBe("withdrawn");
-    expect(
-      landingReducer(withdrawn, { type: "verify-start" }).status,
-    ).toBe("withdrawn");
-
-    // Can't skip straight to landing from proposed.
-    const skipped = landingReducer(baseProposal, { type: "land-start" });
-    expect(skipped.status).toBe("proposed");
-    expect(
-      landingReducer(baseProposal, { type: "queue" }).status,
-    ).toBe("queued");
-    // Input not mutated.
-    expect(baseProposal.status).toBe("proposed");
-  });
-
-  it("set-status handles explicit transitions", () => {
-    const s = landingReducer(baseProposal, {
-      type: "set-status",
-      status: "verifying",
-    });
-    expect(s.status).toBe("verifying");
-    expect(s).not.toBe(baseProposal);
-  });
-});
