@@ -52,6 +52,7 @@ import { useAgentDispatch } from "../hooks/useAgentDispatch";
 import { useAgentJobIntake } from "../hooks/useAgentJobIntake";
 import { useAgentSpeech } from "../hooks/useAgentSpeech";
 import { useAgentExecutor } from "../hooks/useAgentExecutor";
+import { useToolQuestions } from "../hooks/useToolQuestions";
 import { useAgentResultOutbox } from "../hooks/useAgentResultOutbox";
 import { remoteJobLimiter, useAgentJobDesk } from "../hooks/useAgentJobDesk";
 import { useAgentShare } from "../hooks/useAgentShare";
@@ -1042,7 +1043,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // every few seconds so image bursts don't overlap dozens of chimes.
   const intakeChimeLastRef = useRef<number | null>(null);
   const shareResult = useAgentResultOutbox(bridgeRef, peers);
+  const { ask: askTool, dialog: toolDialog } = useToolQuestions();
   const { executeAgentJob } = useAgentExecutor({
+    askTool,
     desktop,
     bridgeRef,
     shareResult,
@@ -2890,6 +2893,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onStopped={resetScreenShare}
       />
       {pictureDialog}
+      {toolDialog}
       <UpdateBanner desktop={desktop} />
       <Sidebar
         collapsed={sidebarCollapsed}

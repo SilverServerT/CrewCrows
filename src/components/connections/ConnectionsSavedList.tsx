@@ -162,6 +162,9 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                     Paused
                   </span>
                 ) : null}
+                {conn.kind === "mcp" && conn.askBeforeTools ? (
+                  <span className="connections__chip">Asks first</span>
+                ) : null}
                 {conn.kind === "mcp" && conn.allowRemoteTools === true ? (
                   <span className="connections__chip">
                     The room can use this

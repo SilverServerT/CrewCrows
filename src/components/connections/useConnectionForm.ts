@@ -70,6 +70,8 @@ export function useConnectionForm() {
   const [enabledFlag, setEnabledFlag] = useState(true);
   const [publicSpeech, setPublicSpeech] = useState(false);
   const [allowRemoteTools, setAllowRemoteTools] = useState(false);
+  // New tool servers ask; older ones keep what they had.
+  const [askBeforeTools, setAskBeforeTools] = useState(true);
   const [agentHandle, setAgentHandle] = useState("");
   const [agentName, setAgentName] = useState("");
   const [imageModel, setImageModel] = useState("");
@@ -162,6 +164,7 @@ export function useConnectionForm() {
     setEnabledFlag(true);
     setPublicSpeech(false);
     setAllowRemoteTools(false);
+    setAskBeforeTools(true);
     setAgentHandle("");
     setAgentName("");
     setImageModel("");
@@ -263,6 +266,7 @@ export function useConnectionForm() {
       enabled: enabledFlag,
       publicSpeech,
       allowRemoteTools: isMcpSelected ? allowRemoteTools : false,
+      askBeforeTools: isMcpSelected && askBeforeTools,
       ...(existingConn?.shared === true ? { shared: true } : {}),
       agentHandle: agentHandle.trim() || undefined,
       agentName: agentName.trim() || undefined,
@@ -327,6 +331,7 @@ export function useConnectionForm() {
     setEnabledFlag(isConnectionEnabled(conn));
     setPublicSpeech(conn.publicSpeech === true);
     setAllowRemoteTools(conn.allowRemoteTools === true);
+    setAskBeforeTools(conn.askBeforeTools === true);
     setAgentHandle(conn.agentHandle ?? "");
     setAgentName(conn.agentName ?? "");
     setImageModel(conn.imageModel ?? "");
@@ -641,6 +646,8 @@ export function useConnectionForm() {
     enabledFlag,
     publicSpeech,
     allowRemoteTools,
+    askBeforeTools,
+    setAskBeforeTools,
     agentHandle,
     agentName,
     imageModel,

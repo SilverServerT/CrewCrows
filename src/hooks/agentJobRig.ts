@@ -5,11 +5,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { vi } from "vitest";
 import { useAgentResultOutbox } from "./useAgentResultOutbox";
+import type { ToolConsent } from "../lib/toolQuestion";
 import { useAgentExecutor } from "./useAgentExecutor";
 import { remoteJobLimiter, useAgentJobDesk } from "./useAgentJobDesk";
 import { useAgentJobIntake } from "./useAgentJobIntake";
 import type { AgentJobLineage } from "../lib/agentJobAuth";
 import type { CrewAgentJob } from "../lib/agentJobs";
+import type { AgentToolDeps } from "../lib/agentTools";
 import { agentWork } from "../lib/agentWork";
 
 export type ModelRun = {
@@ -17,11 +19,15 @@ export type ModelRun = {
   deps: {
     signal?: AbortSignal;
     mcpConnections: Array<{ connection: { id: string } }>;
+    mcpToolDeps?: Pick<AgentToolDeps, "mayUseTool">;
     builtinTools?: { definitions: Array<{ name: string }> };
   };
 };
 
 export const runs: ModelRun[] = [];
+/** What the owner was asked, and what the owner answers. */
+export const toolQuestions: string[] = [];
+export const toolConsent: { current: ToolConsent } = { current: "no" };
 /** While set, model runs wait for it. */
 let held: Promise<void> | null = null;
 
@@ -55,6 +61,8 @@ export function resetRig(): void {
   agentWork.endNow();
   agentWork.openAgain();
   runs.length = 0;
+  toolQuestions.length = 0;
+  toolConsent.current = "no";
   held = null;
 }
 
@@ -177,6 +185,10 @@ export function rig() {
       agentShareRef,
       appendChat,
       setMediaNotice,
+      askTool: async (question) => {
+        toolQuestions.push(question.tool);
+        return toolConsent.current;
+      },
     });
     return useAgentJobIntake({
       ...desk,

@@ -1376,6 +1376,21 @@ describe("MCP remote-job sharing gate", () => {
     ]);
   });
 
+  it("keeps 'ask before tools', leaves older servers as they were, and asks when damaged", () => {
+    const stored = (askBeforeTools?: unknown) =>
+      loadConnections(
+        fakeStorage({
+          "crew.connections.v1": JSON.stringify([
+            { id: "m", name: "M", kind: "mcp", url: "http://a.test/mcp", askBeforeTools },
+          ]),
+        }),
+      )[0]?.askBeforeTools;
+    expect(stored(true)).toBe(true);
+    expect(stored("yes")).toBe(true);
+    expect(stored(false)).toBeUndefined();
+    expect(stored()).toBeUndefined();
+  });
+
   it("stores allowRemoteTools only when true and tolerates invalid stored values", () => {
     const absent = validateConnection({
       name: "Plain MCP",

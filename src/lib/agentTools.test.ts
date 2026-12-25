@@ -209,6 +209,48 @@ describe("collectAgentTools", () => {
     }
   });
 
+  it("uses a tool of an ask-first server only after a yes", async () => {
+    const used: string[] = [];
+    const netFetchFn = makeMcpNetFetch({
+      "http://one.test/mcp": {
+        tools: [{ name: "light" }],
+        callTool: (name) => {
+          used.push(name);
+          return "on";
+        },
+      },
+    });
+    const use = async (extra: Partial<ConnectionEntry>, answer?: boolean) => {
+      const asked: unknown[] = [];
+      const toolset = await collectAgentTools(
+        [mcpServer("one", "Home", "http://one.test/mcp", extra)],
+        {
+          netFetchFn,
+          ...(answer === undefined
+            ? {}
+            : {
+                mayUseTool: async (c, tool, args) => {
+                  asked.push([c.id, tool, args]);
+                  return answer;
+                },
+              }),
+        },
+      );
+      const text = await toolset.callTool("light", { room: "hall" });
+      return { text, asked };
+    };
+    const refused = await use({ askBeforeTools: true }, false);
+    expect(refused.asked).toEqual([["one", "light", { room: "hall" }]]);
+    expect(refused.text).toContain("did not allow");
+    expect((await use({ askBeforeTools: true })).text).toContain("did not allow");
+    expect(used).toEqual([]);
+
+    await use({ askBeforeTools: true }, true);
+    expect(used).toEqual(["light"]);
+    expect((await use({}, false)).asked).toEqual([]);
+    expect(used).toHaveLength(2);
+  });
+
   it("caps the total number of exposed tools", async () => {
     const tools = Array.from({ length: 40 }, (_, i) => ({ name: `tool_${i}` }));
     const netFetchFn = makeMcpNetFetch({

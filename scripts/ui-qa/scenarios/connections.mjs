@@ -258,8 +258,8 @@ export default [
       checks.push(
         assert(
           Boolean(ghHelpPrimary) &&
-            /sealed on this device/i.test(ghHelpPrimary || ""),
-          "Primary key-link help notes the key stays sealed on this device",
+            /stays on this\s+device/i.test(ghHelpPrimary || ""),
+          "Primary key-link help notes the key stays on this device",
           { help: gh.help },
         ),
       );

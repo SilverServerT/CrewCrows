@@ -72,6 +72,15 @@ export type AgentToolDeps = {
   /** Stdio desktop IPC overrides (tests inject fakes). */
   stdioToolsFn?: StdioToolsFn;
   stdioCallFn?: StdioCallFn;
+  /**
+   * Asks the owner before a call to a server with `askBeforeTools`. Without
+   * it, such a call is refused.
+   */
+  mayUseTool?: (
+    connection: ConnectionEntry,
+    tool: string,
+    args: Record<string, unknown>,
+  ) => Promise<boolean>;
   /** Cap on total exposed tools (default 32). */
   maxTools?: number;
   /** Cap on total tool calls per job (default 8). */
@@ -315,7 +324,18 @@ export async function collectAgentTools(
     }
     callCount += 1;
     const safeArgs = isRecord(args) ? args : {};
+    const { connection } = target.server;
     try {
+      if (
+        connection.askBeforeTools &&
+        !(await deps.mayUseTool?.(connection, target.originalName, safeArgs))
+      ) {
+        return errorText(
+          "the owner did not allow this. Do not try it again; go on without it.",
+          maxResultChars,
+        );
+      }
+      deps.signal?.throwIfAborted();
       const result = await withTimeout(
         callMcpTool(
           target.server.connection,

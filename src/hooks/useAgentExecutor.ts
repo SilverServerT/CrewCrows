@@ -41,7 +41,9 @@ import {
 import type { AgentWorkItem } from "../lib/agentWork";
 import { isClaudeCode, isOwnerOnlyConnection } from "../lib/claudeCode";
 import { loadChatHistory, type ChatEntry } from "../lib/chatHistory";
-import { loadConnections, mcpConnectionsForJob } from "../lib/connections";
+import { loadConnections, mcpConnectionsForJob,
+  type ConnectionEntry,
+} from "../lib/connections";
 import { getSecret } from "../lib/connectionSecrets";
 import type { Crew } from "../lib/crews";
 import { buildCrewRepoToolset } from "../lib/crewTools";
@@ -58,6 +60,7 @@ import { buildPushedImagesPrompt } from "../lib/pushedImages";
 import { buildSharedAgentDetail } from "../lib/sharedAgents";
 import { buildSharedKnowledgePrompt } from "../lib/sharedKnowledge";
 import { buildSkillCatalogPrompt } from "../lib/skillPrompt";
+import type { AskTool } from "../lib/toolQuestion";
 import type { VdoBridge } from "../lib/vdo";
 
 type Desk = ReturnType<typeof useAgentJobDesk>;
@@ -86,6 +89,7 @@ export function useAgentExecutor({
   agentShareRef,
   appendChat,
   setMediaNotice,
+  askTool,
   sharedAgentsRef,
   routeAgentChatRef,
   agentJobDedupeRef,
@@ -110,6 +114,8 @@ export function useAgentExecutor({
   agentShareRef: RefObject<AgentShareSettings>;
   appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
   setMediaNotice: Dispatch<SetStateAction<string | null>>;
+  /** Asks the owner before a tool of a server set to "ask me first". */
+  askTool: AskTool;
   // From useAgentJobDesk.
   sharedAgentsRef: Desk["sharedAgentsRef"];
   routeAgentChatRef: Desk["routeAgentChatRef"];
@@ -287,6 +293,21 @@ export function useAgentExecutor({
           if (abandoned()) return;
           work.signal.throwIfAborted();
           if (!lineageMayRun(conn, lineage)) return;
+          // Servers the owner allowed for the rest of this answer.
+          const allowedServers = new Set<string>();
+          const mayUseTool = async (
+            server: ConnectionEntry,
+            tool: string,
+            args: Record<string, unknown>,
+          ) => {
+            if (allowedServers.has(server.id)) return true;
+            const consent = await askTool(
+              { agent: agentDisplayName(conn), server: server.name, tool, args },
+              work.signal,
+            );
+            if (consent === "answer") allowedServers.add(server.id);
+            return consent !== "no";
+          };
           const run = runAgentJobForConnection(
             {
               connection: conn,
@@ -301,6 +322,7 @@ export function useAgentExecutor({
             },
             {
               mcpConnections,
+              mcpToolDeps: { mayUseTool },
               ...(builtinTools ? { builtinTools } : {}),
               signal: work.signal,
             },
@@ -381,6 +403,7 @@ export function useAgentExecutor({
       admitJob,
       appendAgentResult,
       appendChat,
+      askTool,
       desktop,
       jobStarted,
       resolveJobConnection,

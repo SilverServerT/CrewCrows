@@ -122,6 +122,7 @@ function connectionToInput(
     publicSpeech: conn.publicSpeech === true ? true : undefined,
     shared: (conn as LooseConn).shared === true ? true : undefined,
     allowRemoteTools: conn.allowRemoteTools,
+    askBeforeTools: conn.askBeforeTools,
     imageModel: conn.imageModel,
     ...overrides,
   };

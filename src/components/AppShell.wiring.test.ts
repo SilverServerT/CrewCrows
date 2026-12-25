@@ -825,6 +825,8 @@ describe("agent callbacks", () => {
     [
       "executeAgentJob",
       [
+        // One set of questions for the whole shell (useToolQuestions).
+        "askTool",
         "admitJob",
         "agentJobDedupeRef",
         "agentJobLedgerRef",

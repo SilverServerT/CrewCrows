@@ -27,6 +27,8 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
     setPublicSpeech,
     allowRemoteTools,
     setAllowRemoteTools,
+    askBeforeTools,
+    setAskBeforeTools,
     agentHandle,
     setAgentHandle,
     agentName,
@@ -170,6 +172,18 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
           </label>
         ) : null}
         {kind === "mcp" || template.kind === "mcp" || template.exec === "mcp" ? (
+          <>
+          <label className="audio-filter">
+            <input
+              type="checkbox"
+              checked={askBeforeTools}
+              onChange={(e) => setAskBeforeTools(e.target.checked)}
+            />
+            <span>
+              Ask me first: an agent uses a tool of this server only after my
+              yes (off = always allowed)
+            </span>
+          </label>
           <label className="audio-filter">
             <input
               type="checkbox"
@@ -181,6 +195,7 @@ export function ConnectionDetailsStep({ controller, crews }: Props) {
               MCP server's tools with its saved key (off = only your own jobs)
             </span>
           </label>
+          </>
         ) : null}
         <label className="field">
           <span>Short name for @mentions (optional)</span>

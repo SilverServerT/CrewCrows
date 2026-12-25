@@ -9,6 +9,8 @@ import {
   rig,
   runs,
   settle,
+  toolConsent,
+  toolQuestions,
   toolNames,
 } from "./agentJobRig";
 import { remoteJobLimiter } from "./useAgentJobDesk";
@@ -57,6 +59,26 @@ describe("agent job hooks", () => {
     expect(runs[0].deps.mcpConnections).toEqual([]);
     expect(toolNames(runs[1])).toContain("repo_write");
     expect(runs[1].deps.mcpConnections.map((m) => m.connection.id)).toEqual(["mcp"]);
+  });
+
+  it.each([
+    ["no", [false, false], 2],
+    ["once", [true, true], 2],
+    ["answer", [true, true], 1],
+  ] as const)("asks before a tool; the answer %s holds as long as it says", async (consent, given, asked) => {
+    const r = rig();
+    toolConsent.current = consent;
+    for (const id of ["first", "second"]) {
+      r.receiveAgentJob(job(id, "Open"), LOCAL_LINEAGE, "run");
+      await settle();
+    }
+    const use = (run: number) =>
+      runs[run].deps.mcpToolDeps!.mayUseTool!({ id: "home", name: "Home" } as never, "light", {});
+    expect([await use(0), await use(0)]).toEqual(given);
+    expect(toolQuestions).toHaveLength(asked);
+    // The next answer starts without any permission.
+    await use(1);
+    expect(toolQuestions).toHaveLength(asked + 1);
   });
 
   it("runs an unshared agent for the owner only", async () => {

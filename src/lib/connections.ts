@@ -92,6 +92,8 @@ export type ConnectionEntry = {
    * local owner-started jobs get this MCP server.
    */
   allowRemoteTools?: boolean;
+  /** MCP connections only: ask the owner before an agent uses a tool. */
+  askBeforeTools?: boolean;
 };
 
 export type ConnectionInput = {
@@ -110,6 +112,7 @@ export type ConnectionInput = {
   shared?: boolean;
   publicSpeech?: boolean;
   allowRemoteTools?: boolean;
+  askBeforeTools?: boolean;
 };
 
 export type ConnectionValidation =
@@ -312,6 +315,12 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     return { ok: false, error: "Remote MCP sharing flag is invalid." };
   }
   const allowRemoteToolsOn = input.allowRemoteTools === true;
+  if (
+    input.askBeforeTools !== undefined &&
+    typeof input.askBeforeTools !== "boolean"
+  ) {
+    return { ok: false, error: "Ask before tools flag is invalid." };
+  }
   const picture = cleanOptional(input.imageModel, MODEL_MAX_LENGTH, "Picture model");
   if ("error" in picture) return { ok: false, error: picture.error };
   let agentHandle: string | undefined;
@@ -395,6 +404,7 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
       ...(sharedOn && !isOwnerOnlyConnection(input) ? { shared: true } : {}),
       ...(publicSpeechOn ? { publicSpeech: true } : {}),
       ...(allowRemoteToolsOn ? { allowRemoteTools: true } : {}),
+      ...(input.askBeforeTools ? { askBeforeTools: true } : {}),
       // Other providers have no picture bot, so nothing is kept for them.
       ...(picture.value && offersPictureModel(templateId)
         ? { imageModel: picture.value }
@@ -501,6 +511,9 @@ function parseStoredConnection(value: unknown): ConnectionEntry | null {
       typeof c.allowRemoteTools === "boolean"
         ? c.allowRemoteTools
         : undefined,
+    // A damaged value asks: the owner may have wanted that.
+    askBeforeTools:
+      c.askBeforeTools === undefined ? undefined : c.askBeforeTools !== false,
   });
   if (!checked.ok) return null;
   return { id: c.id, ...checked.value };
