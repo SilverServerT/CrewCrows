@@ -173,6 +173,19 @@ const muteButtonList = {
     await ctx.artifact("peer-mute-list");
     await press(ctx, button);
     checks.push(assert(!(await mutedBadge(ctx)), "a second click unmutes"));
+    // A badge such as "reconnecting" makes a row wide; it may not push the list past the edge.
+    const meters = JSON.parse(await ctx.evaluate(`JSON.stringify((() => {
+      const rows = [...document.querySelectorAll(".sidebar .member")];
+      const badge = document.createElement("span");
+      badge.className = "member__agent member__agent--outdated";
+      badge.textContent = "reconnecting";
+      rows.find((r) => r.textContent.includes("Maya")).querySelector(".member__who").append(badge);
+      const list = document.querySelector(".sidebar .member-list").getBoundingClientRect();
+      const out = rows.flatMap((r) => [...r.querySelectorAll(".member__meter")]).map((m) => m.getBoundingClientRect().right - list.right);
+      badge.remove();
+      return out;
+    })())`));
+    checks.push(assert(meters.length > 1 && meters.every((past) => past <= 0), "every sound meter stays inside the list", meters));
     const own = await spotOf(ctx, '.sidebar .member--self .person-mute[aria-label="Unmute your mic"]');
     checks.push(assert(own?.reachable, "my own row starts with my mic muted", own));
     return { checks };

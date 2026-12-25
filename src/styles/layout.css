@@ -437,6 +437,8 @@
   margin: 0;
   padding: 0;
   display: grid;
+  /* A wide row shortens its name instead of stretching the list. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.18rem;
 }
 
