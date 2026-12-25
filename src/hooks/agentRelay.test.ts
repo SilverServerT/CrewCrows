@@ -107,7 +107,7 @@ function rig(
     const name = agentDisplayName(conn);
     runs.push({
       agent: name,
-      mcp: mcpConnectionsForJob(connections, local).map((c) => c.name),
+      mcp: mcpConnectionsForJob(connections, local, CREW).map((c) => c.name),
       write: allowsAgentWriteTools(
         { read: true, write: true, allowRemoteWrite: false },
         local,

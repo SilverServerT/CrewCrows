@@ -133,7 +133,7 @@ describe("agent job provenance wiring", () => {
 
   it("gates the MCP and write tools on the job's own provenance", () => {
     const run = only("const executeAgentJob = useCallback(");
-    expect(run).toContain(flat("claudeCode ? [] : mcpConnectionsForJob(loadConnections(), local)"));
+    expect(run).toContain(flat("claudeCode ? [] : mcpConnectionsForJob(loadConnections(), local, crewRef.current.id)"));
     expect(run).toContain(
       flat("const canWriteTools = allowsAgentWriteTools(access, local);"),
     );

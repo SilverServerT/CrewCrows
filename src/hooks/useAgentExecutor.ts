@@ -172,7 +172,9 @@ export function useAgentExecutor({
           // get none unless the owner explicitly allowed that connection.
           // Claude Code reads its own folder and gets none of Crew's tools.
           const mcpConnections = (
-            claudeCode ? [] : mcpConnectionsForJob(loadConnections(), local)
+            claudeCode
+              ? []
+              : mcpConnectionsForJob(loadConnections(), local, crewRef.current.id)
           ).map((c) => ({ connection: c, secret: getSecret(c.id) }));
           // Build-room repo tools (opt-in per room on THIS device): the
           // agent job carries its origin channel; only code rooms with

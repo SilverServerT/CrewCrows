@@ -415,18 +415,20 @@ export function isConnectionEnabled(
  * Local owner-started jobs can use every enabled MCP connection; remote
  * jobs (and their chain follow-ups, which inherit the same local=false
  * provenance) only see MCP connections the owner explicitly marked
- * `allowRemoteTools: true`.
+ * `allowRemoteTools: true`, and not one linked to another crew.
  */
 export function mcpConnectionsForJob(
   connections: ConnectionEntry[],
   isLocalJob: boolean,
+  crewId: string,
 ): ConnectionEntry[] {
   return (Array.isArray(connections) ? connections : []).filter(
     (c) =>
       Boolean(c) &&
       c.kind === "mcp" &&
       isConnectionEnabled(c) &&
-      (isLocalJob || c.allowRemoteTools === true),
+      (isLocalJob ||
+        (c.allowRemoteTools === true && (!c.crewId || c.crewId === crewId))),
   );
 }
 

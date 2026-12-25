@@ -1344,9 +1344,23 @@ describe("MCP remote-job sharing gate", () => {
       mcp("disabled-allowed", { allowRemoteTools: true, enabled: false }),
       llm,
     ];
-    expect(mcpConnectionsForJob(all, false).map((c) => c.id)).toEqual([
+    expect(mcpConnectionsForJob(all, false, "crew").map((c) => c.id)).toEqual([
       "room-allowed",
     ]);
+  });
+
+  it("keeps a server linked to one crew away from other crews' jobs", () => {
+    const all = [
+      mcp("here", { allowRemoteTools: true, crewId: "crew" }),
+      mcp("elsewhere", { allowRemoteTools: true, crewId: "other" }),
+      mcp("unlinked", { allowRemoteTools: true }),
+    ];
+    expect(mcpConnectionsForJob(all, false, "crew").map((c) => c.id)).toEqual([
+      "here",
+      "unlinked",
+    ]);
+    // The owner's own jobs still get every enabled server.
+    expect(mcpConnectionsForJob(all, true, "crew")).toHaveLength(3);
   });
 
   it("gives local owner jobs all enabled MCP tools and ignores non-MCP", () => {
@@ -1356,7 +1370,7 @@ describe("MCP remote-job sharing gate", () => {
       mcp("off", { enabled: false }),
       llm,
     ];
-    expect(mcpConnectionsForJob(all, true).map((c) => c.id)).toEqual([
+    expect(mcpConnectionsForJob(all, true, "crew").map((c) => c.id)).toEqual([
       "private",
       "room-allowed",
     ]);

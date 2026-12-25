@@ -24,6 +24,27 @@ vi.mock("../lib/agentRunner", async (original) =>
 beforeEach(resetRig);
 
 describe("agent job hooks", () => {
+  it("offers a peer's job only the opened tool servers of this crew", async () => {
+    const r = rig();
+    const server = (id: string, crewId?: string) => ({
+      id,
+      name: id,
+      kind: "mcp",
+      url: `http://127.0.0.1:1/${id}`,
+      enabled: true,
+      allowRemoteTools: true,
+      ...(crewId ? { crewId } : {}),
+    });
+    r.stored["crew.connections.v1"] = JSON.stringify([
+      connection("Open", true),
+      server("here", "crew"),
+      server("elsewhere", "other"),
+    ]);
+    r.receiveAgentJob(job("theirs", "Open"), remote(), "run");
+    await settle();
+    expect(runs[0].deps.mcpConnections.map((m) => m.connection.id)).toEqual(["here"]);
+  });
+
   it("gives a peer's job no write or MCP tools, and the owner's job both", async () => {
     const r = rig();
     expect(r.receiveAgentJob(job("theirs", "Open"), remote(), "run")).toBe(true);
