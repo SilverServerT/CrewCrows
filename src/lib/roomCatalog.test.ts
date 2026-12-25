@@ -386,3 +386,16 @@ describe("number of rooms", () => {
     expect(built?.rooms.length).toBe(64);
   });
 });
+
+describe("room ids that are built-in property names", () => {
+  const named = (id: string) => ({ id, name: "Room", mode: "voice" as const });
+
+  it("are left out of a list from someone else", () => {
+    const parsed = parseCrewRoomCatalog({
+      from: "Peer2",
+      ts: 1,
+      rooms: ["constructor", "__proto__", "toString", "fine"].map(named),
+    });
+    expect(parsed?.rooms.map((r) => r.id)).toEqual(["fine"]);
+  });
+});

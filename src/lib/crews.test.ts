@@ -1247,3 +1247,18 @@ describe("per-room project config", () => {
     ]);
   });
 });
+
+describe("room ids that are built-in property names", () => {
+  it("are not loaded, so a stored one cannot stop the app from starting", () => {
+    const storage = fakeStorage();
+    const crew: Crew = {
+      ...createCrew("Alpha", []),
+      customChannels: [
+        { id: "constructor", name: "Bad", mode: "voice" },
+        { id: "movies", name: "Movies", mode: "video" },
+      ],
+    };
+    saveCrews([crew], storage);
+    expect(loadCrews(storage)[0]?.customChannels.map((c) => c.id)).toEqual(["movies"]);
+  });
+});

@@ -1,4 +1,4 @@
-import { config, slugifyRoomId, uniqueRoomId, type Channel } from "../config";
+import { config, isUsableRoomId, slugifyRoomId, uniqueRoomId, type Channel } from "../config";
 import { CHAT_HISTORY_KEY } from "./chatHistory";
 import { parseRoomProject } from "./roomProject";
 import { isChannelPreset } from "./roomPresets";
@@ -273,7 +273,7 @@ function isValidChannel(value: unknown): value is Channel {
   const c = value as Record<string, unknown>;
   return (
     typeof c.id === "string" &&
-    c.id.length > 0 &&
+    isUsableRoomId(c.id) &&
     typeof c.name === "string" &&
     (c.mode === "video" ||
       c.mode === "voice" ||

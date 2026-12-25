@@ -75,3 +75,9 @@ describe("parseChannels", () => {
     expect(parseChannels("")).toEqual(fallback);
   });
 });
+
+describe("room ids that are built-in property names", () => {
+  it("are never made from a room name", () => {
+    expect(uniqueRoomId("Constructor", [])).toBe("constructor-2");
+  });
+});

@@ -1,8 +1,9 @@
-import type {
-  Channel,
-  ChannelMode,
-  ChannelPreset,
-  RoomProject,
+import {
+  isUsableRoomId,
+  type Channel,
+  type ChannelMode,
+  type ChannelPreset,
+  type RoomProject,
 } from "../config";
 import { parseRoomProject } from "./roomProject";
 import { isChannelPreset } from "./roomPresets";
@@ -46,7 +47,7 @@ function parseRoomEntry(value: unknown): RoomCatalogEntry | null {
   if (typeof e.id !== "string" || typeof e.name !== "string") return null;
   const id = e.id.trim();
   const name = e.name.trim();
-  if (!id || id.length > ROOM_ID_MAX_LENGTH) return null;
+  if (!isUsableRoomId(id) || id.length > ROOM_ID_MAX_LENGTH) return null;
   if (!name || name.length > ROOM_NAME_MAX_LENGTH) return null;
   if (!isChannelMode(e.mode)) return null;
   const project = parseRoomProject(e.project);

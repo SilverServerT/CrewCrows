@@ -82,10 +82,18 @@ export function slugifyRoomId(name: string): string {
   return slug || "room";
 }
 
+/**
+ * Room ids are looked up in plain objects all over the app. An id such as
+ * "constructor" finds a built-in there and stops the app from drawing.
+ */
+export function isUsableRoomId(id: string): boolean {
+  return id.length > 0 && !(id in Object.prototype);
+}
+
 export function uniqueRoomId(name: string, existingIds: Iterable<string>): string {
   const base = slugifyRoomId(name);
   const taken = new Set(existingIds);
-  if (!taken.has(base)) return base;
+  if (!taken.has(base) && isUsableRoomId(base)) return base;
   for (let n = 2; ; n += 1) {
     const candidate = `${base}-${n}`;
     if (!taken.has(candidate)) return candidate;
