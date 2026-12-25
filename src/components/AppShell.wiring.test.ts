@@ -22,6 +22,7 @@ import agentRoster from "../hooks/useAgentRoster.ts?raw";
 import agentWorkLine from "./AgentWorkLine.tsx?raw";
 import peerVolumes from "../hooks/usePeerVolumes.ts?raw";
 import uiSounds from "../hooks/useUiSounds.ts?raw";
+import roomNotices from "../hooks/useRoomNotices.ts?raw";
 import roomCatalog from "../hooks/useRoomCatalog.ts?raw";
 
 /**
@@ -56,6 +57,7 @@ const source = [
   agentRoster,
   roomCatalog,
   uiSounds,
+  roomNotices,
   raw,
 ]
   .map(flat)
@@ -424,6 +426,7 @@ describe("callbacks of the moved hooks", () => {
     "channelsRef",
     "crewRef",
     "customChannelsRef",
+    "desktop",
     "onUpdateCrew",
     "sendRoomCatalog",
     "sessionRef",
@@ -436,6 +439,7 @@ describe("callbacks of the moved hooks", () => {
     ["useRoomCatalog", "sendRoomCatalog", roomCatalog],
     ["useRoomCatalog", "receiveRoomCatalog", roomCatalog],
     ["useRoomCatalog", "announceRoomCatalog", roomCatalog],
+    ["useRoomNotices", "notify", roomNotices],
   ])("%s keeps %s stable", (_file, name, text) => {
     const block = only(`const ${name} = useCallback(`, flat(text));
     const deps = block.match(/,\[([^[\]]*)\]\)$/);

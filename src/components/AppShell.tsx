@@ -77,6 +77,7 @@ import { useScreenShare } from "../hooks/useScreenShare";
 import { useAppearance } from "../hooks/useAppearance";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { usePanelSizes } from "../hooks/usePanelSizes";
+import { useRoomNotices } from "../hooks/useRoomNotices";
 import { useUiSounds } from "../hooks/useUiSounds";
 import { createChatEcho } from "../lib/chatEcho";
 import { mentionNames } from "../lib/mentionNames";
@@ -85,11 +86,6 @@ import {
   getDesktop,
   type WhisperIntakeJob,
 } from "../lib/desktop";
-import {
-  createJoinAnnouncementState,
-  observeJoinPeers,
-  type JoinAnnouncementState,
-} from "../lib/joinAnnouncements";
 import { presenceHeadFor } from "../lib/projectBind";
 import { isVirtualCamera } from "../lib/obsCamera";
 import {
@@ -1744,27 +1740,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     });
   }, [sendToRoom]);
 
-  const notify = useCallback(
-    (title: string, body?: string) => {
-      try {
-        if (desktop) {
-          void desktop.notify(title, body);
-          return;
-        }
-        if (!("Notification" in window)) return;
-        if (Notification.permission === "granted") {
-          const n = new Notification(title, { body });
-          n.onclick = () => window.focus();
-        } else if (Notification.permission === "default") {
-          void Notification.requestPermission();
-        }
-      } catch {
-        // Notifications are best-effort.
-      }
-    },
-    [desktop],
-  );
-
   const toggleAudioFilter = useCallback(
     (key: keyof AudioFilters, enabled: boolean) => {
       setAudioFilters((prev) => {
@@ -2174,78 +2149,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     void desktop.setPinned(!pinned).then(setPinned);
   }, [desktop, pinned]);
 
-  // Notify when a new peer joins the active channel (unfocused only).
-  // Identity is the normalized display label per channel, not the VDO
-  // UUID: a reconnect/stream rotation can give one person a new UUID,
-  // which used to print duplicate join lines. The helper also suppresses
-  // repeat joins within a reconnect grace window and dedupes multiple
-  // stream entries for the same person.
-  const joinAnnouncementRef = useRef<JoinAnnouncementState>(
-    createJoinAnnouncementState(),
-  );
-  useEffect(() => {
-    if (!channel) {
-      joinAnnouncementRef.current = createJoinAnnouncementState();
-      return;
-    }
-    // Until the director's first group map lands, visiblePeers still
-    // contains cross-group peers (fail-open for the member list) —
-    // announcing now would print join rows for guests in other
-    // channels. Wait for the map; baseline then sets from the
-    // filtered list.
-    if (
-      Object.keys(presenceGroups.byStream).length === 0 &&
-      Object.keys(presenceGroups.byLabel).length === 0
-    ) {
-      return;
-    }
-    const result = observeJoinPeers(joinAnnouncementRef.current, {
-      channelId: channel.id,
-      // Only people confirmed in this room: someone presence hasn't placed
-      // yet may just have joined another one.
-      peers: visibleHumanPeers.filter(
-        (p) => isPeerInRoom(p, presenceGroups, channel.id) === true,
-      ),
-      selfName: session.displayName,
-      now: Date.now(),
-    });
-    joinAnnouncementRef.current = result.state;
-    const fresh = result.fresh;
-    if (fresh.length === 0) return;
-    appendChat(
-      {
-        text: `${fresh.map((p) => p.label).join(", ")} joined ${channel.name}`,
-        from: "Crew",
-        self: false,
-        system: true,
-        time: Date.now(),
-      },
-      channel.id,
-    );
-    if (document.hasFocus()) return;
-    notify(
-      `${fresh[0]?.label} joined ${channel.name}`,
-      fresh.length > 1 ? `+${fresh.length - 1} more` : undefined,
-    );
-  }, [appendChat, visibleHumanPeers, channel, notify, presenceGroups, session.displayName]);
-
-  // Notify when occupancy grows in a room we're not sitting in.
-  const prevCountsRef = useRef<Record<string, number> | null>(null);
-  useEffect(() => {
-    if (!roomCounts) return;
-    const prev = prevCountsRef.current;
-    prevCountsRef.current = roomCounts;
-    if (!prev || document.hasFocus()) return;
-    for (const [id, count] of Object.entries(roomCounts)) {
-      if (id === channel?.id) continue;
-      if (count > (prev[id] ?? 0)) {
-        const name =
-          channels.find((c) => c.id === id)?.name ?? id;
-        notify(`${name} — ${count} ${count === 1 ? "person" : "people"}`, "Someone joined");
-        break;
-      }
-    }
-  }, [roomCounts, channel, channels, customChannels, notify]);
+  const { notify } = useRoomNotices({
+    desktop,
+    channel,
+    channels,
+    visibleHumanPeers,
+    presenceGroups,
+    roomCounts,
+    displayName: session.displayName,
+    appendChat,
+  });
 
   // Camera-cap notice (deferred path): joinChannel's synchronous decision
   // can miss when the director's count hasn't arrived yet (fail-open).
