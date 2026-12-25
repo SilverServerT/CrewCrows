@@ -246,13 +246,13 @@ describe("commands and repo changes on one repo", () => {
 
   it("refuses a build during a slow repo change, without asking", async () => {
     commit("one");
-    const hook = path.join(repo, ".git", "hooks", "pre-commit");
-    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    // An agent's commit runs no hooks, but git still runs the owner's filters.
     fs.writeFileSync(
-      hook,
-      "#!/bin/sh\n: > .git/started\nwhile [ ! -f .git/stop ]; do sleep 0.02; done\n",
-      { mode: 0o755 },
+      path.join(repo, ".git", "slow.sh"),
+      ": > .git/started\nwhile [ ! -f .git/stop ]; do sleep 0.02; done\ncat\n",
     );
+    git(repo, "config", "filter.slow.clean", "sh .git/slow.sh");
+    fs.writeFileSync(path.join(repo, ".git", "info", "attributes"), "b.txt filter=slow\n");
     fs.writeFileSync(path.join(repo, "b.txt"), "b");
     const committing = call("project:agent-commit", "slow");
     try {

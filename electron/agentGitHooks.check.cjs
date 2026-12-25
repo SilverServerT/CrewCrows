@@ -1,0 +1,139 @@
+// An agent's git steps never run a project's hooks; its Git LFS files still
+// reach the remote. Throwaway repos only.
+const { execFileSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { describe, it, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const gitRunner = require("./gitRunner.cjs");
+
+const HOOKS = [
+  "pre-commit",
+  "prepare-commit-msg",
+  "commit-msg",
+  "post-commit",
+  "post-checkout",
+  "post-merge",
+  "pre-rebase",
+  "post-rewrite",
+  "pre-push",
+  "reference-transaction",
+];
+const hasLfs = spawnSync("git", ["lfs", "version"]).status === 0;
+const slashed = (file) => file.replaceAll("\\", "/");
+const saved = {
+  GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+  GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+};
+let base;
+let repo;
+let remote;
+let other;
+let log;
+let count = 0;
+
+const git = (cwd, ...args) =>
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+const write = (dir, name, text) => {
+  fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+  fs.writeFileSync(path.join(dir, name), text);
+};
+const ran = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
+
+/** Hooks as husky-like tools set them up: ordinary files of the project. */
+function useProjectHooks() {
+  for (const name of HOOKS) {
+    const file = path.join(repo, ".hooks", name);
+    write(repo, `.hooks/${name}`, `#!/bin/sh\necho ${name} >> "${slashed(log)}"\n`);
+    fs.chmodSync(file, 0o755);
+  }
+  git(repo, "config", "core.hooksPath", ".hooks");
+}
+
+before(() => {
+  base = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "crew-agent-git-")),
+  );
+  const config = path.join(base, "gitconfig");
+  fs.writeFileSync(
+    config,
+    "[user]\n\tname = T\n\temail = t@localhost\n[init]\n\tdefaultBranch = main\n",
+  );
+  process.env.GIT_CONFIG_GLOBAL = config;
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+});
+after(() => {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  fs.rmSync(base, { recursive: true, force: true });
+});
+beforeEach(() => {
+  count += 1;
+  remote = path.join(base, `remote-${count}.git`);
+  repo = path.join(base, `repo-${count}`);
+  other = path.join(base, `other-${count}`);
+  log = path.join(base, `ran-${count}`);
+  git(base, "init", "-q", "--bare", remote);
+  git(base, "clone", "-q", remote, repo);
+  write(repo, "a.txt", "one\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "one");
+  git(repo, "push", "-q", "-u", "origin", "main");
+  git(base, "clone", "-q", remote, other);
+});
+
+describe("an agent's git steps", () => {
+  it("run no project hook: branch, commit, push and pull", async () => {
+    useProjectHooks();
+    await gitRunner.createOrSwitchBranch(repo, "topic/x");
+    write(repo, "b.txt", "two\n");
+    assert.equal((await gitRunner.commitAll(repo, "two")).clean, false);
+    await gitRunner.pushCurrentBranch(repo);
+    git(other, "fetch", "-q");
+    git(other, "switch", "-q", "topic/x");
+    write(other, "c.txt", "three\n");
+    git(other, "add", "-A");
+    git(other, "commit", "-q", "-m", "three");
+    git(other, "push", "-q");
+    write(repo, "d.txt", "four\n");
+    await gitRunner.commitAll(repo, "four");
+    await gitRunner.pullCurrentBranch(repo);
+    assert.ok(fs.existsSync(path.join(repo, "c.txt")));
+    await gitRunner.createOrSwitchBranch(repo, "main");
+    assert.equal(ran(), "");
+  });
+
+  it("leave the owner's own steps their hooks", async () => {
+    useProjectHooks();
+    write(repo, "b.txt", "two\n");
+    await gitRunner.commitAll(repo, "two");
+    git(repo, "branch", "topic/y");
+    await gitRunner.switchBranch(repo, "topic/y");
+    assert.match(ran(), /^post-checkout$/m);
+    assert.doesNotMatch(ran(), /commit$/m);
+  });
+
+  it(
+    "send Git LFS files along with a push",
+    { skip: hasLfs ? false : "Git LFS is not installed" },
+    async () => {
+      git(repo, "lfs", "install", "--local");
+      git(repo, "switch", "-q", "-c", "topic/lfs");
+      git(repo, "lfs", "track", "*.bin");
+      write(repo, "big.bin", "large file");
+      await gitRunner.commitAll(repo, "large");
+      assert.match(git(repo, "show", "HEAD:big.bin"), /git-lfs/);
+      await gitRunner.pushCurrentBranch(repo);
+      const oid = /sha256:([0-9a-f]{64})/.exec(git(repo, "show", "HEAD:big.bin"))[1];
+      const stored = path.join(remote, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid);
+      assert.equal(fs.readFileSync(stored, "utf8"), "large file");
+    },
+  );
+});
