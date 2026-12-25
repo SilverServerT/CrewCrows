@@ -117,6 +117,14 @@ describe("a wrong time that was stored before", () => {
     expect(merged.entries.map((e) => e.text)).toEqual(["one", "two", "ahead", "three"]);
   });
 
+  it("keeps that place whatever the messages say", () => {
+    for (let i = 0; i < 40; i += 1) {
+      const lines = [line(1, `first ${i}`, now - 5000), line(2, `ahead ${i}`, now + 400 * 86_400_000)];
+      const merged = mergeChatCatchup(lines, [{ from: "Kim", text: "last", time: now - 1000 }]);
+      expect(merged.entries.map((e) => e.text)).toEqual([`first ${i}`, `ahead ${i}`, "last"]);
+    }
+  });
+
   it("is not unread for ever", () => {
     expect(unreadInfoForEntries(stored, now, "Alex").count).toBe(0);
     expect(unreadInfoForEntries(stored, now - 4000, "Alex").count).toBe(1);
