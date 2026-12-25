@@ -402,6 +402,10 @@
 }
 
 .connections__step-head,
+.connections__note--warn {
+  color: var(--conn-warn);
+}
+
 .connections__note--free {
   display: flex;
   align-items: center;

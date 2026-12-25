@@ -131,6 +131,13 @@ function trySeal(plain: string, bridge: SecretCryptoBridge | null): string | nul
   }
 }
 
+/** False when keys are saved as readable text: no password store here. */
+export function areKeysProtected(
+  bridge: SecretCryptoBridge | null = defaultBridge(),
+): boolean {
+  return trySeal("check", bridge) !== null;
+}
+
 function tryUnseal(
   sealed: string,
   bridge: SecretCryptoBridge | null,

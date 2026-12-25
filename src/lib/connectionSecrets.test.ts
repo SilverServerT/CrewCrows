@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CONNECTION_SECRETS_KEY,
+  areKeysProtected,
   connectionIdsWithSecret,
   deleteSecret,
   getSecret,
@@ -41,6 +42,16 @@ function fakeBridge(): SecretCryptoBridge {
     },
   };
 }
+
+describe("areKeysProtected", () => {
+  it("is false when the device cannot seal a key", () => {
+    expect(areKeysProtected(fakeBridge())).toBe(true);
+    expect(areKeysProtected({ ...fakeBridge(), sealSecret: () => null })).toBe(
+      false,
+    );
+    expect(areKeysProtected(null)).toBe(false);
+  });
+});
 
 describe("connectionSecrets", () => {
   it("round-trips set/get/has/delete under its own storage key", () => {

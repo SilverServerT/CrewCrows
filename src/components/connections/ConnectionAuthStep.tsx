@@ -1,4 +1,6 @@
 import type { ConnectionFormController } from "./useConnectionForm";
+import { useState } from "react";
+import { areKeysProtected } from "../../lib/connectionSecrets";
 import { secretFieldLabel } from "./connectionUtils";
 
 type Props = {
@@ -21,6 +23,7 @@ export function ConnectionAuthStep({ controller }: Props) {
     clearSecret,
     isKeyForOtherServer,
   } = controller;
+  const [keysProtected] = useState(() => areKeysProtected());
 
   return (
     <section
@@ -105,8 +108,8 @@ export function ConnectionAuthStep({ controller }: Props) {
                       {template.keyUrlLabel ?? "Open API key page ↗"}
                     </a>
                     <span className="connections__keylink-help">
-                      Create a key, then paste it here — it stays sealed on
-                      this device.
+                      Create a key, then paste it here — it stays on this
+                      device.
                     </span>
                   </div>
                 ) : null}
@@ -182,6 +185,12 @@ export function ConnectionAuthStep({ controller }: Props) {
                 </button>
               </div>
             ) : null}
+            {keysProtected ? null : (
+              <p className="connections__note connections__note--warn">
+                This computer has no password store, so keys are saved here
+                without protection. Any program you run can read them.
+              </p>
+            )}
             <p className="connections__note">
               Stored only on this device. Never included in exports or
               invites.
