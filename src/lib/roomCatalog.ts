@@ -97,10 +97,10 @@ export function buildCrewRoomCatalog(input: {
     input.ts === undefined ? Date.now() : parseTs(input.ts);
   if (ts === undefined) return null;
   if (!Array.isArray(input.rooms)) return null;
-  if (input.rooms.length === 0 || input.rooms.length > MAX_ROOMS) return null;
+  if (input.rooms.length === 0) return null;
   const seen = new Set<string>();
   const rooms: RoomCatalogEntry[] = [];
-  for (const raw of input.rooms) {
+  for (const raw of input.rooms.slice(0, MAX_ROOMS)) {
     const entry = parseRoomEntry(raw);
     if (!entry || seen.has(entry.id)) return null;
     seen.add(entry.id);
@@ -256,6 +256,8 @@ export function mergeRoomCatalog(
       changed = true;
       continue;
     }
+    // Every message may bring new rooms, and they are stored for good.
+    if (channels.length + customChannels.length >= MAX_ROOMS) continue;
     if (!customCopied) {
       customChannels = [...customChannels];
       customCopied = true;
