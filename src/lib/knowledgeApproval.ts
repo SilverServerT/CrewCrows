@@ -106,27 +106,6 @@ export function knowledgeForJob(input: {
   return { text: "", unapproved: Boolean(current?.trim()) };
 }
 
-/**
- * After an agent wrote a notes file: approve the new text if it was the
- * owner's own job and the write started from (`base`) the approved text.
- */
-export function approveOwnKnowledgeWrite(
-  write: {
-    local: boolean;
-    room: KnowledgeRoom;
-    path: string;
-    /** File text the write started from; null when unknown. */
-    base: string | null;
-    content: string;
-  },
-  storage: StorageLike | null = defaultStorage(),
-): boolean {
-  const { local, room, path, base, content } = write;
-  if (!local || base === null || !isKnowledgeFile(path)) return false;
-  if (approvedKnowledge(room, path, storage) !== base) return false;
-  return approveKnowledge(room, path, content, storage);
-}
-
 export function needsKnowledgeReview(
   current: string,
   approved: string | undefined,

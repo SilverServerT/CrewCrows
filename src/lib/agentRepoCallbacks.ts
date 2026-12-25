@@ -5,16 +5,12 @@ import {
   type RouteAgentChat,
 } from "./agentJobAuth";
 import type { CrewAgentJob } from "./agentJobs";
+import { markAiCommit } from "./aiCommitMark";
 import type { ChatEntry } from "./chatHistory";
 import { newChatUid } from "./chatSync";
 import type { buildCrewRepoToolset } from "./crewTools";
 import type { CrewDesktop } from "./desktop";
 import type { Session } from "./invite";
-import {
-  approveOwnKnowledgeWrite,
-  isKnowledgeFile,
-  readKnowledge,
-} from "./knowledgeApproval";
 import { projectStatusSummary } from "./projectBind";
 import { parseCommandLine } from "./roomProject";
 import type { VdoBridge } from "./vdo";
@@ -34,7 +30,6 @@ export function buildAgentRepoCallbacks({
   job,
   lineage,
   local,
-  notesRoom,
   project,
   agentNameNow,
   agentHandleNow,
@@ -54,7 +49,6 @@ export function buildAgentRepoCallbacks({
   job: CrewAgentJob;
   lineage: AgentJobLineage;
   local: boolean;
-  notesRoom: { crewId: string; channelId: string };
   project: RoomProject | undefined;
   agentNameNow: string;
   agentHandleNow: string;
@@ -213,32 +207,14 @@ export function buildAgentRepoCallbacks({
       : {}),
     ...(canWriteTools
       ? {
-          writeFile: whileInCrew(async (
-            relPath: string,
-            content: string,
-            base?: string,
-          ) => {
-            const startedFrom =
-              base ??
-              (local && isKnowledgeFile(relPath)
-                ? (await readKnowledge(desktop, notesRoom, relPath))
-                    .text
-                : null);
+          // A changed notes file waits for the owner (KnowledgeReview).
+          writeFile: whileInCrew(async (relPath: string, content: string) => {
             const r = await desktop.writeProjectFile(
               crewIdNow,
               jobChannelId,
               relPath,
               content,
             );
-            if (r.ok) {
-              approveOwnKnowledgeWrite({
-                local,
-                room: notesRoom,
-                path: relPath,
-                base: startedFrom,
-                content,
-              });
-            }
             return r.ok
               ? { ok: true as const, path: r.path }
               : { ok: false as const, error: r.error };
@@ -277,7 +253,10 @@ export function buildAgentRepoCallbacks({
             const r = await desktop.commitProject(
               crewIdNow,
               jobChannelId,
-              message,
+              markAiCommit(message, {
+                name: agentNameNow,
+                model: agentModelNow,
+              }),
             );
             return r.ok
               ? {

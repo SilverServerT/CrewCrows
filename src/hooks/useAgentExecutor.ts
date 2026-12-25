@@ -252,7 +252,6 @@ export function useAgentExecutor({
                   job,
                   lineage,
                   local,
-                  notesRoom,
                   project,
                   agentNameNow,
                   agentHandleNow,

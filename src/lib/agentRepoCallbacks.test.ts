@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildAgentRepoCallbacks } from "./agentRepoCallbacks";
+import { approvedKnowledge, approveKnowledge } from "./knowledgeApproval";
+import { KNOWLEDGE_FILE } from "./sharedKnowledge";
 
 /** Callbacks of one job, over a desktop that only records what it was asked. */
 function setup(local: boolean) {
   const calls: string[] = [];
+  const args: Record<string, unknown[]> = {};
   const desktop = new Proxy(
     {},
     {
-      get: (_target, name) => async () => {
+      get: (_target, name) => async (...given: unknown[]) => {
         calls.push(String(name));
+        args[String(name)] = given;
         return { ok: true };
       },
     },
@@ -25,11 +29,10 @@ function setup(local: boolean) {
       ? { provenance: "local" }
       : { provenance: "remote", rootId: "root-1" },
     local,
-    notesRoom: { crewId: "crew", channelId: "code" },
     project: { buildCommand: "npm test" } as never,
     agentNameNow: "Open",
     agentHandleNow: "open",
-    agentModelNow: undefined,
+    agentModelNow: "gpt-x",
     skillLibraryOn: false,
     canWriteTools: true,
     appendChat,
@@ -49,7 +52,7 @@ function setup(local: boolean) {
       callbacks.branch?.("b"),
       callbacks.chat?.("hello"),
     ]);
-  return { calls, actAll, inCrewRef, appendChat, send };
+  return { calls, args, callbacks, actAll, inCrewRef, appendChat, send };
 }
 
 describe("repo tools after the owner left the crew", () => {
@@ -73,5 +76,37 @@ describe("repo tools after the owner left the crew", () => {
     expect(r.calls).toContain("writeProjectFile");
     expect(r.calls).toContain("pushProjectBranch");
     expect(r.appendChat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a commit by an agent", () => {
+  it.each([true, false])("names the agent and its model (local: %s)", async (local) => {
+    const r = setup(local);
+    await r.callbacks.commit?.("fix: door");
+    expect(r.args.commitProject).toEqual([
+      "crew",
+      "code",
+      "fix: door\n\nMade-by-AI: Open (gpt-x)",
+    ]);
+  });
+});
+
+describe("project notes written by an agent", () => {
+  it("wait for the owner, also in the owner's own job", async () => {
+    const room = { crewId: "crew", channelId: "code" };
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    });
+    try {
+      approveKnowledge(room, KNOWLEDGE_FILE, "old notes");
+      const r = setup(true);
+      await r.callbacks.writeFile?.(KNOWLEDGE_FILE, "new notes");
+      expect(r.calls).toContain("writeProjectFile");
+      expect(approvedKnowledge(room, KNOWLEDGE_FILE)).toBe("old notes");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

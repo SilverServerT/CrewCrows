@@ -321,29 +321,6 @@ describe("buildCrewRepoToolset", () => {
     ).toContain("unknown tool");
   });
 
-  it("tells writeFile which text a knowledge update was based on", async () => {
-    let file = "Base notes.";
-    const writeFile = vi.fn(async (path: string, content: string) => {
-      file = content;
-      return { ok: true as const, path };
-    });
-    const toolset = buildCrewRepoToolset({
-      callbacks: makeCallbacks({
-        readFile: vi.fn(async () => ({ ok: true as const, text: file })),
-        writeFile,
-      }),
-      allowWrite: true,
-    });
-    await toolset.callTool("knowledge_write", { content: "More." });
-    expect(writeFile).toHaveBeenLastCalledWith(
-      ".crewcrows/KNOWLEDGE.md",
-      "Base notes.\n\nMore.\n",
-      "Base notes.",
-    );
-    await toolset.callTool("repo_write", { path: "AGENTS.md", content: "x" });
-    expect(writeFile).toHaveBeenLastCalledWith("AGENTS.md", "x");
-  });
-
   it("lists and reads skill-library skills on demand", async () => {
     const readSkill = vi.fn(async (name: string) =>
       name.toLowerCase() === "review"

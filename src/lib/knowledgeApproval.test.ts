@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   approvedKnowledge,
   approveKnowledge,
-  approveOwnKnowledgeWrite,
   isKnowledgeFile,
   KNOWLEDGE_APPROVALS_KEY,
   knowledgeForJob,
@@ -94,49 +93,6 @@ describe("knowledgeForJob", () => {
     expect(
       knowledgeForJob({ local: false, current: null, approved: "old" }),
     ).toEqual({ text: "", unapproved: false });
-  });
-});
-
-describe("approveOwnKnowledgeWrite", () => {
-  const write = (
-    s: ReturnType<typeof fakeStorage>,
-    over: Partial<Parameters<typeof approveOwnKnowledgeWrite>[0]> = {},
-  ) =>
-    approveOwnKnowledgeWrite(
-      {
-        local: true,
-        room: ROOM,
-        path: KNOWLEDGE_FILE,
-        base: "approved",
-        content: "approved plus",
-        ...over,
-      },
-      s,
-    );
-
-  it("approves the owner's own write that started from the approved text", () => {
-    const s = fakeStorage();
-    approveKnowledge(ROOM, KNOWLEDGE_FILE, "approved", s);
-    expect(write(s)).toBe(true);
-    expect(approvedKnowledge(ROOM, KNOWLEDGE_FILE, s)).toBe("approved plus");
-  });
-
-  it.each([
-    ["a job of someone else", { local: false }],
-    ["a write on top of unapproved text", { base: "changed by a peer" }],
-    ["an unknown starting text", { base: null }],
-    ["another file", { path: "README.md" }],
-  ])("does not approve %s", (_name, over) => {
-    const s = fakeStorage();
-    approveKnowledge(ROOM, KNOWLEDGE_FILE, "approved", s);
-    expect(write(s, over)).toBe(false);
-    expect(approvedKnowledge(ROOM, KNOWLEDGE_FILE, s)).toBe("approved");
-  });
-
-  it("does not approve when nothing was approved before", () => {
-    const s = fakeStorage();
-    expect(write(s, { base: "" })).toBe(false);
-    expect(approvedKnowledge(ROOM, KNOWLEDGE_FILE, s)).toBeUndefined();
   });
 });
 

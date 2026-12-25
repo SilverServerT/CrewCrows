@@ -141,8 +141,8 @@ describe("agent job provenance wiring", () => {
     // The call, then the definition.
     const [call, definition, ...rest] = blocksAfter("buildAgentRepoCallbacks(");
     expect(rest).toEqual([]);
-    expect(call).toContain(flat("job, lineage, local, notesRoom,"));
-    expect(definition).toContain(flat("job, lineage, local, notesRoom,"));
+    expect(call).toContain(flat("job, lineage, local, project,"));
+    expect(definition).toContain(flat("job, lineage, local, project,"));
   });
 
   it("keeps the owner name a job was accepted under until it is answered", () => {
@@ -311,9 +311,8 @@ describe("limits on requests from others", () => {
 });
 
 describe("project notes approval", () => {
-  it("passes the job's own provenance to reading and approving", () => {
+  it("passes the job's own provenance to reading, and approves nothing", () => {
     expect(only("knowledgeForJob(")).toMatch(/^\(\{local,current:/);
-    expect(only("approveOwnKnowledgeWrite(")).toMatch(/^\(\{local,room:/);
     const run = only("const executeAgentJob = useCallback(");
     expect(count(run, "const local = isLocalLineage(lineage);")).toBe(1);
     expect(count(source, "approveKnowledge(")).toBe(0);

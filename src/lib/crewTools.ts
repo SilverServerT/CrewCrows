@@ -4,6 +4,7 @@ import {
   type AgentToolDefinition,
   type AgentToolset,
 } from "./agentTools";
+import { MAX_AGENT_COMMIT_CHARS } from "./aiCommitMark";
 import { wrapUntrustedToolOutput } from "./untrustedContent";
 import {
   KNOWLEDGE_AGENTS_FILE,
@@ -46,7 +47,6 @@ export type CrewRepoToolCallbacks = {
   writeFile?: (
     relPath: string,
     content: string,
-    base?: string,
   ) => Promise<{ ok: true; path: string } | { ok: false; error: string }>;
   /** Optional: run the locally-approved build command in the room's repo (only when allowWrite). */
   runBuild?: () => Promise<
@@ -141,7 +141,6 @@ export type BuildCrewRepoToolsetInput = {
 };
 
 const MAX_WRITE_CONTENT_CHARS = 200_000;
-const MAX_COMMIT_MESSAGE_CHARS = 2000;
 const MAX_CHAT_MESSAGE_CHARS = 2000;
 const TOOL_SERVER = "crew";
 const LIST_ARGS_SCHEMA: Record<string, unknown> = {
@@ -183,7 +182,7 @@ const COMMIT_ARGS_SCHEMA: Record<string, unknown> = {
   properties: {
     message: {
       type: "string",
-      description: `Commit message (non-empty, max ${MAX_COMMIT_MESSAGE_CHARS} chars).`,
+      description: `Commit message (non-empty, max ${MAX_AGENT_COMMIT_CHARS} chars).`,
     },
   },
   required: ["message"],
@@ -677,28 +676,24 @@ export function buildCrewRepoToolset(
         return invalidArgs(contentArg.error, maxResultChars);
       }
       const modeArg = args.mode;
-      let current: string | undefined;
+      let current = "";
       try {
         const existing = await callbacks.readFile(KNOWLEDGE_FILE);
         if (existing.ok) current = existing.text;
       } catch {
         // Missing or unreadable: start a new file.
       }
-      const next = nextKnowledgeText(current ?? "", contentArg.value, modeArg);
+      const next = nextKnowledgeText(current, contentArg.value, modeArg);
       if (!next.ok) {
         return invalidArgs(next.error, maxResultChars);
       }
       try {
-        const result = await callbacks.writeFile(
-          KNOWLEDGE_FILE,
-          next.text,
-          current,
-        );
+        const result = await callbacks.writeFile(KNOWLEDGE_FILE, next.text);
         if (!result.ok) {
           return errorText(result.error, maxResultChars);
         }
         return truncateText(
-          `Updated ${result.path} (${next.mode}, ${next.text.length} chars). Commit and push it with repo_commit/repo_push so teammates get it.`,
+          `Updated ${result.path} (${next.mode}, ${next.text.length} chars). Commit and push it with repo_commit/repo_push so teammates get it. The owner's own agents follow it after the owner approves it.`,
           maxResultChars,
         );
       } catch (err) {
@@ -718,9 +713,9 @@ export function buildCrewRepoToolset(
       if (!message) {
         return invalidArgs('"message" must be a non-empty string.', maxResultChars);
       }
-      if (message.length > MAX_COMMIT_MESSAGE_CHARS) {
+      if (message.length > MAX_AGENT_COMMIT_CHARS) {
         return invalidArgs(
-          `"message" exceeds ${MAX_COMMIT_MESSAGE_CHARS} chars.`,
+          `"message" exceeds ${MAX_AGENT_COMMIT_CHARS} chars.`,
           maxResultChars,
         );
       }
