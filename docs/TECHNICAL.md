@@ -83,7 +83,7 @@ Private Discord-like voice/camera rooms for small groups, powered by VDO.Ninja i
 | `src/lib/chatEcho.ts` | Whether an incoming message was shown already: our own echo, or the second copy of one message |
 | `src/hooks/useAppearance.ts`, `usePanelSizes.ts`, `useUiSounds.ts`, `useOnboarding.ts`, `useRoomNotices.ts`, `useTyping.ts`, `useLivePresence.ts`, `src/components/UpdateBanner.tsx` | Parts of `AppShell.tsx` with one job each. `AppShell` keeps the state its bridge effect writes |
 | `electron/gitRunner.cjs`, `electron/git/*.cjs` | Git for the main process. Callers use `gitRunner`; the code is in `git/`: `run` (running git, `withoutHooks`), `status`, `sync`, `remote`, `landing`, `scratch`, `verify`, `agentGit` (an agent's commit, push, pull and branch, exported without hooks) |
-| `src/lib/speakerName.ts`, `peerTime.ts`, `peerLimits.ts` | What a message from someone else may claim or cost: its name follows its connection, times ahead of ours are not kept, and rows, pictures, notifications and build checks are limited |
+| `src/lib/speakerName.ts`, `peerTime.ts`, `peerLimits.ts` | What a message from someone else may claim or cost: its name follows its connection, times ahead of ours are not kept, and rows (chat, agent answers, builds), pictures, notifications, history requests and build checks are limited |
 | `src/lib/invite.ts` | Sessions (invite/password/local), display-name handling |
 | `src/lib/accent.ts` | 15 accent presets, background-ramp derivation, apply/load/save |
 | `src/lib/theme.ts` | Auto/Dark/Light resolution (follows OS in Auto) |

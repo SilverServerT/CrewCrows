@@ -157,6 +157,9 @@ export function createPeerMessageHandlers(
     return belongsInRoom(source, peers, groups, channelId);
   };
 
+  const mayAddRow = (from: string, sender: string | null | undefined) =>
+    chatLimits.mayShow({ from, ...(sender ? { sender } : {}) });
+
   const mentionsMe = (msg: VdoChatMessage, selfName: string) =>
     Boolean(msg.from) &&
     msg.from !== selfName &&
@@ -210,7 +213,12 @@ export function createPeerMessageHandlers(
       );
     },
 
-    onChatSync: (sync, sender) => deps.receiveChatSync(sync, sender),
+    onChatSync: (sync, sender) => {
+      if (sync.kind === "request" && !chatLimits.mayCatchUp(sender ?? sync.from)) {
+        return;
+      }
+      deps.receiveChatSync(sync, sender);
+    },
 
     onPeerData: (uuid, data) => versionTracker.receive(uuid, data),
 
@@ -239,8 +247,11 @@ export function createPeerMessageHandlers(
       });
     },
 
-    onAgentResult: (result, claimedOwner) =>
-      deps.receiveAgentResult(result, channelId, claimedOwner),
+    // Answers and builds become chat rows too, so they count as chat.
+    onAgentResult: (result, claimedOwner, sender) => {
+      if (!mayAddRow(result.owner, sender)) return;
+      deps.receiveAgentResult(result, channelId, claimedOwner);
+    },
 
     onAgentStatus: (status) => {
       if (status.from === deps.selfName()) return;
@@ -266,7 +277,9 @@ export function createPeerMessageHandlers(
       ]);
     },
 
-    onHotBuild: (build) => deps.receiveHotBuild(build),
+    onHotBuild: (build, sender) => {
+      if (mayAddRow(build.from, sender)) deps.receiveHotBuild(build);
+    },
     onHotViewing: (viewing) => deps.receiveHotViewing(viewing),
     onCrewRooms: (catalog) => deps.receiveRoomCatalog(catalog),
   };

@@ -4,6 +4,8 @@
 export const CHAT_LIMIT = { max: 60, perMs: 10_000 };
 /** Pictures per member: each one is stored on disk. */
 export const PICTURE_LIMIT = { max: 30, perMs: 60_000 };
+/** Copies of the chat history a member may ask for; one per person they see. */
+export const CATCH_UP_LIMIT = { max: 30, perMs: 10_000 };
 /** Desktop notifications per member. */
 export const MENTION_LIMIT = { max: 3, perMs: 10_000 };
 /**
@@ -50,6 +52,7 @@ export function createChatLimits(now?: () => number) {
       return rows(member) && (!message.image || pictures(member));
     },
     mayNotify: createRateLimit(MENTION_LIMIT, now),
+    mayCatchUp: createRateLimit(CATCH_UP_LIMIT, now),
   };
 }
 

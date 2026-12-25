@@ -6,7 +6,7 @@ import { AgentJobLedger } from "./agentResults";
 import type { CrewAgentStatus } from "./agentStatus";
 import { createChatEcho } from "./chatEcho";
 import type { CrewLivePresence } from "./livePreview";
-import { CHAT_LIMIT, createChatLimits, MAX_NAMED_ENTRIES } from "./peerLimits";
+import { CATCH_UP_LIMIT, CHAT_LIMIT, createChatLimits, MAX_NAMED_ENTRIES } from "./peerLimits";
 import { createPeerMessageHandlers, type PeerMessageDeps } from "./peerMessages";
 import type { AgentVersionGate } from "./peerVersion";
 import type { TypingUsers } from "./typing";
@@ -306,5 +306,38 @@ describe("presence, builds and rooms from others", () => {
     expect(calls.receiveHotViewing).toHaveBeenCalledExactlyOnceWith(viewing);
     expect(calls.receiveRoomCatalog).toHaveBeenCalledExactlyOnceWith(rooms);
     expect(versionTracker.receive).toHaveBeenCalledExactlyOnceWith("u-bella", { crewVersion: {} });
+  });
+});
+
+describe("a flood from one member", () => {
+  const times = (count: number, send: (i: number) => void) => {
+    for (let i = 0; i < count; i += 1) send(i);
+  };
+
+  it("gets no further with agent answers and builds than with chat", () => {
+    const { handlers, calls } = rig();
+    const build = { from: "Bella" } as Parameters<typeof handlers.onHotBuild>[0];
+    const result = (i: number) =>
+      ({ jobId: `job-${i}`, from: "helper", owner: "Bella" }) as CrewAgentResult;
+    times(CHAT_LIMIT.max + 20, (i) => handlers.onAgentResult(result(i), "Bella", "u-bella"));
+    expect(calls.receiveAgentResult).toHaveBeenCalledTimes(CHAT_LIMIT.max);
+    handlers.onHotBuild(build, "u-bella");
+    expect(calls.receiveHotBuild).not.toHaveBeenCalled();
+    // Someone else is not held up.
+    handlers.onAgentResult(result(999), "Chris", "u-chris");
+    expect(calls.receiveAgentResult).toHaveBeenCalledTimes(CHAT_LIMIT.max + 1);
+    handlers.onHotBuild(build, "u-chris");
+    expect(calls.receiveHotBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it("gets a limited number of history copies, whatever name it uses", () => {
+    const { handlers, calls } = rig();
+    type Sync = Parameters<typeof handlers.onChatSync>[0];
+    const ask = (i: number) => ({ kind: "request", from: `n${i}` }) as Sync;
+    times(CATCH_UP_LIMIT.max + 20, (i) => handlers.onChatSync(ask(i), "u-bella"));
+    expect(calls.receiveChatSync).toHaveBeenCalledTimes(CATCH_UP_LIMIT.max);
+    // Replies are matched to our own question instead.
+    handlers.onChatSync({ kind: "reply", from: "Bella" } as Sync, "u-bella");
+    expect(calls.receiveChatSync).toHaveBeenCalledTimes(CATCH_UP_LIMIT.max + 1);
   });
 });

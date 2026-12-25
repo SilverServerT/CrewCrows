@@ -12,6 +12,7 @@ import {
   buildVdoUrl,
   parsePresenceAgentGroups,
   parsePresenceCameraVideoCounts,
+  parseChatLabel,
   parsePresenceCounts,
   parsePresenceScreenStreams,
   isLegacyScreenShareInGroup,
@@ -824,6 +825,22 @@ describe("VdoPeerTracker", () => {
       },
     });
     expect(seen).toEqual([{ text: "hello there", from: "Peer2", time: 1234 }]);
+  });
+
+  it("limits the length of a native chat message and its name", () => {
+    const seen: VdoChatMessage[] = [];
+    const tracker = new VdoPeerTracker({ onChat: (m) => seen.push(m) });
+    const say = (msg: string, name: string) =>
+      tracker.handle({
+        chat: { msg, label: `<b><span class='chat_name'>${name}</span>:</b> `, time: 1 },
+        UUID: "u-1",
+      });
+    say("x".repeat(2_000_000), "Peer2");
+    say("hi", "n".repeat(2_000_000));
+    expect(seen.map((m) => m.text.length)).toEqual([8192, 2]);
+    expect(seen.every((m) => m.from.length <= 80)).toBe(true);
+    // Text like this made the name search very slow.
+    expect(parseChatLabel("<".repeat(200_000))?.length ?? 0).toBeLessThanOrEqual(80);
   });
 
   it("parses crew chat over the sendData pipe", () => {

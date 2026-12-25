@@ -183,9 +183,13 @@ export type VdoBridgeHandlers = {
   /** A peer asked a shared agent to run a job (crewAgentJob pipe). */
   onAgentJob?: (job: CrewAgentJob, uuid: string | null) => void;
   /** A shared agent produced a job result (crewAgentResult pipe). */
-  onAgentResult?: (result: CrewAgentResult, claimedOwner: string) => void;
+  onAgentResult?: (
+    result: CrewAgentResult,
+    claimedOwner: string,
+    sender?: string | null,
+  ) => void;
   /** A peer hotloaded a build (crewHotBuild pipe; identity only, no URL). */
-  onHotBuild?: (build: CrewHotBuild) => void;
+  onHotBuild?: (build: CrewHotBuild, sender?: string | null) => void;
   /** A peer is viewing a builder's build (crewHotViewing pipe, display only). */
   onHotViewing?: (viewing: CrewHotViewing) => void;
   /** A peer published the crew's room catalog (crewRooms pipe). */
@@ -198,12 +202,20 @@ export type VdoBridgeHandlers = {
   onMicGuardReady?: (load: unknown) => void;
 };
 
+/** Longest chat message taken from someone else. */
+const CHAT_TEXT_MAX_LENGTH = 8192;
+/** A name of 80 characters with VDO's markup around it. */
+const CHAT_LABEL_MAX_LENGTH = 500;
+
 export function parseChatLabel(label: unknown): string | undefined {
   if (typeof label !== "string") return undefined;
-  const named = label.match(/chat_name[^>]*>([^<]+)</)?.[1];
-  const plain = (named ?? label.replace(/<[^>]*>/g, ""))
+  // First, because the searches below are slow on a long text.
+  const short = label.slice(0, CHAT_LABEL_MAX_LENGTH);
+  const named = short.match(/chat_name[^>]*>([^<]+)/)?.[1];
+  const plain = (named ?? short.replace(/<[^>]*>/g, ""))
     .replace(/:\s*$/, "")
-    .trim();
+    .trim()
+    .slice(0, 80);
   return plain || undefined;
 }
 
@@ -293,7 +305,7 @@ export class VdoPeerTracker {
       | undefined;
     if (chatRaw && typeof chatRaw === "object" && typeof chatRaw.msg === "string" && chatRaw.msg) {
       this.handlers.onChat?.({
-        text: chatRaw.msg,
+        text: chatRaw.msg.slice(0, CHAT_TEXT_MAX_LENGTH),
         from: nameFor(parseChatLabel(chatRaw.label) ?? ""),
         time: peerTime(chatRaw.time) ?? Date.now(),
         ...origin(),
@@ -344,6 +356,7 @@ export class VdoPeerTracker {
         this.handlers.onAgentResult?.(
           { ...result, owner: nameFor(result.owner) },
           result.owner,
+          sender,
         );
       }
       return;
@@ -355,7 +368,7 @@ export class VdoPeerTracker {
     }
     if (received?.crewHotBuild !== undefined) {
       const build = parseCrewHotBuild(received.crewHotBuild);
-      if (build) this.handlers.onHotBuild?.(named(build));
+      if (build) this.handlers.onHotBuild?.(named(build), sender);
       return;
     }
     if (received?.crewRooms !== undefined) {
@@ -423,7 +436,7 @@ export class VdoPeerTracker {
       received?.crewChat &&
       typeof received.crewChat.text === "string" &&
       received.crewChat.text &&
-      received.crewChat.text.length <= 8192
+      received.crewChat.text.length <= CHAT_TEXT_MAX_LENGTH
     ) {
       const uid = isValidChatUid(received.crewChat.uid)
         ? received.crewChat.uid
