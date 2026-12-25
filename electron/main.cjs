@@ -1,7 +1,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, protocol, Tray, session, shell } = require("electron");
-const { autoUpdater } = require("electron-updater");
+// Loaded on first use: it takes about 0.1 s and nothing before the window needs it.
+const getUpdater = () => require("electron-updater").autoUpdater;
 const { createUpdateCheck } = require("./updateCheck.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
 const {
@@ -774,7 +775,7 @@ function registerIpc() {
   ipcHandle("update:check", () => requestUpdateCheck());
   ipcHandle("update:download", async () => {
     try {
-      await autoUpdater.downloadUpdate();
+      await getUpdater().downloadUpdate();
       return { ok: true };
     } catch {
       // Unsupported self-update target (deb/portable) or feed failure:
@@ -794,7 +795,7 @@ function registerIpc() {
   ipcHandle("update:quitAndInstall", () => {
     if (!updateDownloadedVersion) return;
     try {
-      autoUpdater.quitAndInstall();
+      getUpdater().quitAndInstall();
     } catch {
       // Update no longer installable; renderer keeps its banner state.
     }
@@ -971,7 +972,7 @@ function majorOf(version) {
 }
 
 function checkForUpdates() {
-  void autoUpdater.checkForUpdates().catch(() => {});
+  void getUpdater().checkForUpdates().catch(() => {});
 }
 
 // Extra check when a peer runs a newer version; only once the updater is set
@@ -992,6 +993,7 @@ function setupAutoUpdates() {
   // listeners/timers instead of error-broadcasting on a timer.
   if (!UPDATE_RELEASES_URL) return;
   autoUpdatesInstalled = true;
+  const autoUpdater = getUpdater();
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-available", (info) => {
@@ -1125,7 +1127,7 @@ if (!hasLock) {
     const initialPinned = cli.pin !== null ? cli.pin : loadPinnedPref() ?? false;
     createMainWindow(initialPinned);
     createTray();
-    setupAutoUpdates();
+    setTimeout(setupAutoUpdates, 3000).unref?.();
     if (app.isPackaged) {
       try {
         app.setAsDefaultProtocolClient("crew");
