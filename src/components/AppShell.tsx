@@ -214,6 +214,7 @@ import { persistChatImage } from "../lib/chatImageStore";
 import {
   LOCAL_LINEAGE,
 } from "../lib/agentJobAuth";
+import { ChatSaveNotice } from "./ChatSaveNotice";
 import { ConfirmModal } from "./ConfirmModal";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
@@ -3873,6 +3874,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             </button>
           </div>
         ) : null}
+        <ChatSaveNotice />
         </div>
         <AgentWorkLine />
         {channel &&
