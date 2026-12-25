@@ -102,7 +102,8 @@ function createCloudWhisperConfig(options = {}) {
         typeof value.token === "string"
           ? value.token.trim().slice(0, MAX_TOKEN_LENGTH)
           : "";
-      rooms.set(room, { enabled, url, token });
+      const keyRoom = validRoom(value.keyRoom);
+      rooms.set(room, { enabled, url, token, ...(keyRoom ? { keyRoom } : {}) });
     }
     return rooms;
   }
@@ -114,6 +115,7 @@ function createCloudWhisperConfig(options = {}) {
         enabled: cfg.enabled === true,
         url: cfg.url,
         token: cfg.token,
+        ...(cfg.keyRoom ? { keyRoom: cfg.keyRoom } : {}),
       };
     }
     fs.mkdirSync(userDataDir, { recursive: true });
@@ -143,6 +145,7 @@ function createCloudWhisperConfig(options = {}) {
       enabled: cfg.enabled === true,
       url: cfg.url,
       token: cfg.token,
+      ...(cfg.keyRoom ? { keyRoom: cfg.keyRoom } : {}),
     };
   }
 
@@ -188,14 +191,26 @@ function createCloudWhisperConfig(options = {}) {
       return { ok: false, error: "URL is required when enabled." };
     }
 
+    // The service knows a key by the room it was made for. Taken along to a
+    // new room, the key keeps that name until another key is filled in.
+    let keyRoom = null;
+    if (input.keyRoom !== undefined) {
+      keyRoom = validRoom(input.keyRoom);
+      if (!keyRoom) return { ok: false, error: "Invalid room." };
+    }
     const rooms = loadRooms();
-    rooms.set(key, { enabled, url, token });
+    const before = rooms.get(key);
+    if (!keyRoom && token && before && before.token === token) {
+      keyRoom = before.keyRoom || null;
+    }
+    const kept = keyRoom && keyRoom !== key ? { keyRoom } : {};
+    rooms.set(key, { enabled, url, token, ...kept });
     try {
       saveRooms(rooms);
     } catch {
       return { ok: false, error: "Couldn't save cloud whisper settings." };
     }
-    return { ok: true, room: key, enabled, url, token };
+    return { ok: true, room: key, enabled, url, token, ...kept };
   }
 
   /** Delete a room's address and token. False when that failed. */

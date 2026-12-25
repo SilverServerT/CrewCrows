@@ -1,6 +1,6 @@
 ---
 name: crew-crows-workflow
-description: "Use when working in the CrewCrows repo: VDO.Ninja iframe or director changes, Electron IPC/windows/updater, builds/releases/secret hygiene, rig testing, git bind/sync or shared-agent features"
+description: "Use when working in the CrewCrows repo: VDO.Ninja iframe or director changes, Electron IPC/windows/updater, builds/releases/secret hygiene, rig testing or shared-agent features"
 ---
 
 # Crew Crows workflow
@@ -25,7 +25,7 @@ Read-first pointers by task:
 - Video-quality caps + stats spike → §12
 - Lessons hard-won, verification ladder → §16
 - Contracts: connections, whisper, media caps → §17
-- Code channels, shared agents, git bind → §18
+- Shared agents, MCP tools, Claude Code → §18
 - URL builder / theme CSS → `src/lib/vdo.ts`
 - Media caps → `src/lib/mediaCaps.ts`
 - Connections → `src/lib/connections.ts`, `src/lib/connectionSecrets.ts`
@@ -34,10 +34,9 @@ Read-first pointers by task:
 - Trust boundaries (agents, peers, commands) → `docs/security-audit-2026-12.md`
 - Screenshare hook/UI → `src/hooks/useScreenShare.ts`, `src/components/ScreenShareGuest.tsx`, `ScreenSharePreview.tsx`
 - Agent chat / image-gen hooks → `src/hooks/useAgentChat.ts`, `src/hooks/useChatImageGen.ts`
-- Chat store, live builds, agent jobs → their hooks in `src/hooks/` (file overview: §2)
+- Chat store, agent jobs → their hooks in `src/hooks/` (file overview: §2)
 - Ending agent work → `src/lib/agentWork.ts`, `src/components/AgentWorkLine.tsx`
 - Read-only UI smoke → `scripts/ui-smoke.mjs` (`npm run smoke:ui -- --port <cdp-port>`; required port, URL-redacted)
-- Git engine → `electron/gitRunner.cjs` (§18 + `docs/git-sync-design.md`)
 
 ## 1. Non-negotiables
 
@@ -238,8 +237,6 @@ Rules:
 - Probe the media layer alongside CSS: track `enabled`/`readyState`, `videoWidth`,
   readyState (§16 lesson 3).
 - Commit working states immediately; temp screenshots do not survive (§16 lesson 6).
-- Git engine: `node --test electron/gitRunner.check.cjs` (temp-repo integration) for sync
-  changes (§18).
 - Whisper logic: `src/lib/cloudWhisper.test.ts`, `electron/whisperIntake.check.cjs`, worker
   checks (§17).
 - OS-level input (global shortcuts) needs real key events (XTEST under Xvfb); CDP key events
@@ -277,14 +274,14 @@ Rules:
 - Every `localStorage` key in §3 is compat surface: never rename/remove without a
   migration (§3).
 - Keys include: session, displayName, crews, activeCrew, lastChannel, connections,
-  connections secrets, livepreview, agentshare, hotbuild,
-  chatHistory, chatWidth, sidebar/audio/mic/cam/aspect/faceCrop, accent, themeMode
+  connections secrets, agentshare,
+  chatHistory, sidebar/audio/mic/cam/aspect/faceCrop, accent, themeMode
   (full contents in §3 table).
 - `crew.chatHistory.v1` persists last 100/channel; bare legacy keys migrated to
   `builtin:<ch>` (§3, §4).
 - Device selections reconcile by label across sessions (§4) — keep labels stable.
 - Text whispers are never written to channel history; image whispers are (§17).
-- Agent-status + live-presence envelopes are ephemeral UI state only: invalid shapes
+- Agent-status envelopes are ephemeral UI state only: invalid shapes
   dropped silently, cleared on join/leave (§18).
 - Never persist whisper/agent/presence signals via `saveChatHistory` (§17, §18).
 - Whisper tokens live in main-process config files, never in localStorage (§17).
@@ -301,9 +298,6 @@ Rules:
   (§17).
 - Connections export shape is the stable contract: `{label, kind, base_url, scheme,
   crew_version}` (+ `crew_id`/`model`/`note` only when set) (§17).
-- LivePanel URL (`crew.livepreview.v1`) is per-device, never announced/shared (§18).
-- Bound repo path lives only in main-process `projectbinds.json`; renderer gets display
-  status only (basename/branch/head/dirty/ahead/behind) (§18).
 - Passkey/guardian is design-only (§11): datamode key presentation broadcasts to all lobby
   guests, so challenge–response is required; do not build admission from memory (§11).
 
@@ -354,24 +348,15 @@ Media caps + quality:
 - Never synthesize remote mute/AFK/camera flags from loudness/silence — no such signals
   exist (§7).
 
-Git / agents / code channels (§18):
+Agents (§18):
 
-- Git sync only on owner-clicked bound clone: fixed-argv git in main, no shell (§18; design: `docs/git-sync-design.md`).
-- Sequence: introspect → fetch → `decideSync` → ff-merge or rebase with abort-on-conflict
-  (§18).
-- Refusals (tracked-dirty/detached/no-upstream/in-progress) return fixed safe strings;
-  raw stderr never surfaces (§18).
-- Bound HEAD wins over manual head in presence (§18).
-- Branch switch re-validates membership in main on every call (§18).
 - Shared agents execute only on the sharer's client vs their own endpoint; jobs are
   channel-visible with caps + dedupe (§18).
 - Agent work follows the crew: switching or leaving rooms ends nothing; leaving the crew ends
   requests of others. Only the owner's buttons end or reopen, never a peer message (§18).
+- An old code room (`mode: "code"`, 1.28 and older) opens as a voice room; never drop it (§3).
 - Agent share re-announces every 15s while in a channel; join-watchdog remounts once if
   `joined-room` hasn't fired in 20s (§18).
-- Code channel: VDO guest stays mounted offscreen as transport; panel URL per-device,
-  sandboxed iframe without `allow-same-origin` (§18).
-- Older clients drop unknown channel modes (§18).
 
 ## 8. Fork delta (this repo IS the fork)
 
@@ -389,6 +374,6 @@ Git / agents / code channels (§18):
   inert-by-default tests, parser tests, token-isolation audit, TECHNICAL update, two-client
   rig check for visible changes.
 - When an upstream feature lands here, update `docs/TECHNICAL.md` (§3, §4/§17, §18) in the
-  same change; full git design lives in `docs/git-sync-design.md`.
+  same change.
 - Final product remote is **`SilverServerT/CrewCrows`**; local git backup bundles for both repos are created under
   `~/Projects/crew-backups/`.

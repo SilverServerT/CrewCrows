@@ -1,5 +1,6 @@
 /**
- * ElevenLabs text-to-speech (Chat "speak" button).
+ * Text-to-speech for chat, whispers and room voice: the free voice on this
+ * computer (freeVoice.ts), or ElevenLabs.
  *
  * Owner-only by construction: runs on THIS device with the locally saved
  * API key of a "tts" connection — never shared with the crew and never
@@ -15,6 +16,12 @@ import {
   loadConnections,
   type ConnectionEntry,
 } from "./connections";
+import {
+  hasFreeVoice,
+  isFreeVoice,
+  speakFreeVoice,
+  splitForFreeVoice,
+} from "./freeVoice";
 import { bridgeNetFetch, isAbortError, type NetFetchFn } from "./netBridge";
 import { templateById } from "./connectionTemplates";
 
@@ -45,27 +52,42 @@ export type SynthesizeElevenLabsResult =
   | { ok: false; error: string };
 
 export type ReadySpeechResult =
-  | { ok: true; audioBase64: string; connection: ConnectionEntry }
+  | {
+      ok: true;
+      audioBase64: string;
+      mime: "audio/mpeg" | "audio/wav";
+      connection: ConnectionEntry;
+    }
   | { ok: false; error: string };
 
-/**
- * TTS connections usable for speech: enabled, ElevenLabs, and with a saved
- * key (the template requires one).
- */
+/** Speech connections that can be used: turned on, and with a key if one is needed. */
 export function isTtsConnectionReady(c: ConnectionEntry): boolean {
   if (c.kind !== "tts" || !isConnectionEnabled(c)) return false;
+  if (isFreeVoice(c)) return hasFreeVoice();
   const template = templateById(c.templateId ?? undefined);
   if (template?.auth.type === "none") return true;
   return Boolean(getSecret(c.id)?.secret);
 }
 
-/** First enabled ElevenLabs connection with a saved key on this device. */
+/** The voice in use: the free one when it is turned on, else ElevenLabs. */
 export function findReadyTtsConnection(): ConnectionEntry | null {
+  const ready = loadConnections().filter(isTtsConnectionReady);
   return (
-    loadConnections().find(
-      (c) => c.templateId === "elevenlabs" && isTtsConnectionReady(c),
-    ) ?? null
+    ready.find(isFreeVoice) ??
+    ready.find((c) => c.templateId === "elevenlabs") ??
+    null
   );
+}
+
+/**
+ * The pieces to speak one after another. The free voice makes sound only a few
+ * times faster than it plays, so long text starts with its first sentence.
+ */
+export function speechParts(text: string): string[] {
+  const connection = findReadyTtsConnection();
+  if (!connection || !isFreeVoice(connection)) return [text];
+  const checked = validateTtsText(text);
+  return checked.ok ? splitForFreeVoice(checked.text) : [text];
 }
 
 /** Spoken agent replies are capped to a short summary (chat keeps full text). */
@@ -172,8 +194,8 @@ function statusError(status: number): string {
 }
 
 /**
- * Synthesize speech using a specific connection or the first ready ElevenLabs
- * TTS connection on this device. Shared by chat speaker clicks, owner-only
+ * Synthesize speech using a specific connection or the voice in use on this
+ * device. Shared by chat speaker clicks, owner-only
  * agent whispers, and public VDO room voice.
  */
 export async function synthesizeReadySpeech(
@@ -186,8 +208,14 @@ export async function synthesizeReadySpeech(
     return {
       ok: false,
       error:
-        "Add an ElevenLabs TTS connection in Settings → Connections first (owner-only — runs on this device).",
+        "Add a voice first: Settings → Connections → Free voice or ElevenLabs.",
     };
+  }
+  if (isFreeVoice(connection)) {
+    const checked = validateTtsText(text);
+    if (!checked.ok) return checked;
+    const spoken = await speakFreeVoice(checked.text, connection.model);
+    return spoken.ok ? { ...spoken, mime: "audio/wav", connection } : spoken;
   }
   const secret = getSecret(connection.id);
   if (!secret?.secret) {
@@ -209,7 +237,7 @@ export async function synthesizeReadySpeech(
     deps,
   );
   if (!result.ok) return result;
-  return { ...result, connection };
+  return { ...result, mime: "audio/mpeg", connection };
 }
 
 export async function synthesizeElevenLabsSpeech(

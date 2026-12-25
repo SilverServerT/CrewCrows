@@ -19,14 +19,18 @@ function setup(over = {}) {
     onResult: (r) => results.push(r),
     ...over,
   });
-  const ask = async () => {
+  // Electron's second question: what to record.
+  const askSource = () => {
     let answer;
-    await gate.handle({}, (value) => {
+    gate.handle({}, (value) => {
       answer = value;
     });
     return answer;
   };
-  return { gate, results, calls, ask };
+  // A normal page: first the permission, then the source.
+  const ask = async (purpose = "share") =>
+    (await gate.mayCapture(purpose)) ? askSource() : null;
+  return { gate, results, calls, ask, askSource };
 }
 
 test("a page that asks without a click in Crew gets nothing", async () => {
@@ -45,12 +49,13 @@ test("one click allows exactly one request, with the chosen source", async () =>
 
 test("the wrong page is refused and doesn't use up the click", async () => {
   let allowed = false;
-  const { gate, ask, calls } = setup({ isAllowedFrame: () => allowed });
+  const { gate, askSource } = setup({ isAllowedFrame: () => allowed });
   gate.arm("share");
-  assert.equal(await ask(), null);
-  assert.equal(calls.sources, 0);
+  assert.equal(await gate.mayCapture("still"), false);
+  assert.equal(await gate.mayCapture("share"), true);
+  assert.equal(askSource(), null);
   allowed = true;
-  assert.deepEqual(await ask(), { video: WINDOW });
+  assert.deepEqual(askSource(), { video: WINDOW });
 });
 
 test("the system's own chooser is not followed by a second question", async () => {
@@ -85,6 +90,78 @@ test("a click expires, can be withdrawn and needs a known purpose", async () => 
   gate.arm("share");
   gate.disarm();
   assert.equal(await ask(), null);
+});
+
+test("the owner chooses before a page may record anything", async () => {
+  let choose;
+  const { gate, askSource, results } = setup({
+    chooseSource: () => new Promise((resolve) => (choose = resolve)),
+  });
+  gate.arm("share");
+  let allowed = null;
+  const asking = gate.mayCapture("share").then((yes) => (allowed = yes));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(allowed, null);
+  assert.equal(askSource(), null);
+  assert.equal(await gate.mayCapture("share"), false);
+  choose(WINDOW);
+  await asking;
+  assert.equal(allowed, true);
+  assert.deepEqual(askSource(), { video: WINDOW });
+  assert.deepEqual(results, [{ purpose: "share", status: "started" }]);
+});
+
+test("a page that records without asking for the chosen source is reported", async () => {
+  const { gate, askSource, results } = setup({ followMs: 10 });
+  gate.arm("share");
+  assert.equal(await gate.mayCapture("share"), true);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(results, [{ purpose: "share", status: "misused" }]);
+  assert.equal(askSource(), null);
+});
+
+test("a normal share is not reported afterwards", async () => {
+  const { gate, ask, results } = setup({ followMs: 10 });
+  gate.arm("share");
+  await ask();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(results, [{ purpose: "share", status: "started" }]);
+});
+
+test("a share taken back while choosing gives nothing, whatever is chosen", async () => {
+  let choose;
+  const { gate, askSource, results } = setup({
+    chooseSource: () => new Promise((resolve) => (choose = resolve)),
+  });
+  for (const takeBack of [() => gate.disarm(), () => gate.arm("share")]) {
+    gate.arm("share");
+    const asking = gate.mayCapture("share");
+    await new Promise((r) => setTimeout(r, 5));
+    takeBack();
+    choose(WINDOW);
+    assert.equal(await asking, false);
+    assert.equal(askSource(), null);
+  }
+  gate.disarm();
+  assert.deepEqual(results, []);
+});
+
+test("a screenshot can't push aside a share that is being chosen or just was", async () => {
+  let choose;
+  const { gate, askSource, results } = setup({
+    chooseSource: () => new Promise((resolve) => (choose = resolve)),
+  });
+  gate.arm("share");
+  const asking = gate.mayCapture("share");
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(gate.arm("still"), false);
+  choose(WINDOW);
+  assert.equal(await asking, true);
+  assert.equal(gate.arm("still"), false);
+  assert.deepEqual(askSource(), { video: WINDOW });
+  assert.deepEqual(results, [{ purpose: "share", status: "started" }]);
+  assert.equal(gate.arm("still"), true);
+  gate.disarm();
 });
 
 test("only a real Wayland session brings its own chooser", () => {

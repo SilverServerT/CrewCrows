@@ -15,12 +15,10 @@ import {
   type ConnectionEntry,
 } from "../lib/connections";
 
-type WizardChannel = { name: string; mode: string };
-
 type Props = {
   crewName: string;
   displayName?: string;
-  channels?: WizardChannel[];
+  roomCount?: number;
   /** First-run completion (mark done, not skipped). */
   onComplete: () => void;
   /** Skip / close / Escape (mark done, skipped). */
@@ -31,9 +29,9 @@ type Props = {
   suspended?: boolean;
 };
 
-type ArtSlot = "welcome" | "ai" | "build";
+type ArtSlot = "welcome" | "ai";
 
-const STEP_COUNT = 5;
+const STEP_COUNT = 4;
 
 const ONBOARDING_PROVIDER_IDS = [
   "ollama",
@@ -121,7 +119,7 @@ function connectionDetail(conn: ConnectionEntry): string {
 export function CrewOnboardingWizard({
   crewName,
   displayName,
-  channels = [],
+  roomCount = 0,
   onComplete,
   onSkip,
   onOpenConnections,
@@ -138,8 +136,6 @@ export function CrewOnboardingWizard({
   const enabledConnections = connections.filter(isConnectionEnabled);
   const disabledConnections = connections.filter((c) => !isConnectionEnabled(c));
   const orderedConnections = [...enabledConnections, ...disabledConnections];
-  const codeRooms = channels.filter((c) => c.mode === "code");
-  const roomCount = channels.length;
 
   const providers = ONBOARDING_PROVIDER_IDS.map((id) => templateById(id)).filter(
     (t): t is NonNullable<typeof t> => t !== null,
@@ -243,10 +239,6 @@ export function CrewOnboardingWizard({
       alt: "A crow wiring up local and cloud AI connections",
     },
     3: {
-      slot: "build",
-      alt: "A crow building and sharing a project in a build room",
-    },
-    4: {
       slot: "welcome",
       alt: "The crew settled in together",
     },
@@ -310,7 +302,7 @@ export function CrewOnboardingWizard({
             ? `${crewName} has ${roomCount} ${roomCount === 1 ? "room" : "rooms"} — pick one and dive in.`
             : "A crew is a small set of rooms and the people you invite."}
         </p>
-        <div className="wizard__cards">
+        <div className="wizard__cards wizard__cards--two">
           <div className="wizard__card">
             <span className="wizard__card-icon" aria-hidden="true">💬</span>
             <strong>Chat first</strong>
@@ -320,11 +312,6 @@ export function CrewOnboardingWizard({
             <span className="wizard__card-icon" aria-hidden="true">🎙️</span>
             <strong>Voice &amp; stage</strong>
             <span>Video/voice rooms let you turn on mic or cam, share screen, or pop out the stage.</span>
-          </div>
-          <div className="wizard__card">
-            <span className="wizard__card-icon" aria-hidden="true">🔨</span>
-            <strong>Build rooms</strong>
-            <span>Code rooms pair a shared repo with build previews and optional AI helpers.</span>
           </div>
         </div>
         <div className="wizard__note">
@@ -433,46 +420,6 @@ export function CrewOnboardingWizard({
         </div>
       </>
     );
-  } else if (step === 3) {
-    body = (
-      <>
-        <p className="wizard__eyebrow">Optional repo per code room</p>
-        <h2 className="wizard__title" id="wizard-title" ref={titleRef} tabIndex={-1}>
-          Build rooms &amp; collaborating
-        </h2>
-        <p className="wizard__lead">
-          {codeRooms.length > 0
-            ? `Your crew already has ${codeRooms.map((r) => r.name).join(", ")} — open a build room to bind a repo.`
-            : "Any GitHub or git repo can live in a build room. Chat and voice work without one."}
-        </p>
-        <div className="wizard__cards wizard__cards--two">
-          <div className="wizard__card">
-            <span className="wizard__card-icon" aria-hidden="true">🌿</span>
-            <strong>Any repo, optional</strong>
-            <span>Members can join a build room for chat and audio without cloning anything.</span>
-          </div>
-          <div className="wizard__card">
-            <span className="wizard__card-icon" aria-hidden="true">🔐</span>
-            <strong>Your git, your SSH</strong>
-            <span>Clone and bind on each device with your own git/SSH — CrewCrows stores no git credentials.</span>
-          </div>
-          <div className="wizard__card">
-            <span className="wizard__card-icon" aria-hidden="true">🤖</span>
-            <strong>AI repo tools opt-in</strong>
-            <span>The owner decides per device whether agents may read or write the bound repo.</span>
-          </div>
-          <div className="wizard__card">
-            <span className="wizard__card-icon" aria-hidden="true">🚀</span>
-            <strong>Build, publish &amp; land</strong>
-            <span>Share builds as hotload cards with the crew, and land changes through verified git checks.</span>
-          </div>
-        </div>
-        <div className="wizard__note">
-          <strong>Build rooms are for collaborating, not storing secrets.</strong>{" "}
-          Keep private keys and tokens out of the repo and chat.
-        </div>
-      </>
-    );
   } else {
     body = (
       <>
@@ -510,7 +457,7 @@ export function CrewOnboardingWizard({
           <li>
             <span className="wizard__check" aria-hidden="true">✓</span>
             <div>
-              <strong>Create a build room or invite a friend</strong>
+              <strong>Create a room or invite a friend</strong>
               <span>Invite codes are passwords — share them in DMs only.</span>
             </div>
           </li>

@@ -4,7 +4,13 @@ import {
   type AgentShareSettings,
   type CrewAgentJob,
 } from "./agentJobs";
-import { resolveAgentJobConnection } from "./agentJobAuth";
+import {
+  acceptAgentJob,
+  LOCAL_LINEAGE,
+  resolveAgentJobConnection,
+  type AgentJobLineage,
+} from "./agentJobAuth";
+import type { AgentVersionGate } from "./peerVersion";
 import type { ConnectionEntry } from "./connections";
 
 const OLLAMA: ConnectionEntry = {
@@ -53,7 +59,7 @@ describe("resolveAgentJobConnection (spoofing guard)", () => {
     ).toBeUndefined();
   });
 
-  it("allows the same job when local provenance is true (own send path / local chain)", () => {
+  it("allows the same job when local provenance is true (own send path)", () => {
     const own = job({ from: "Alex", origin: "Alex", targetOwner: "Alex" });
     expect(
       resolveAgentJobConnection(own, {
@@ -126,4 +132,60 @@ describe("resolveAgentJobConnection (spoofing guard)", () => {
       }),
     ).toBeUndefined();
   });
+});
+
+describe("acceptAgentJob", () => {
+  const theirs: AgentJobLineage = { provenance: "remote", rootId: "r" };
+
+  function accept(options: {
+    lineage?: AgentJobLineage;
+    shared?: boolean;
+    version?: AgentVersionGate;
+    isNew?: boolean;
+    closed?: boolean;
+  }) {
+    const seen: string[] = [];
+    const accepted = acceptAgentJob(
+      job(),
+      "lineage" in options ? (options.lineage as AgentJobLineage) : theirs,
+      options.version,
+      {
+        isNew: () => options.isNew ?? true,
+        resolve: () => (options.shared === false ? undefined : OLLAMA),
+        refuse: (_conn, reason) => seen.push(reason),
+        closed: () => options.closed ?? true,
+        admit: () => {
+          seen.push("admit");
+          return true;
+        },
+      },
+    );
+    return { accepted, seen };
+  }
+
+  it("checks closed agents after dedupe, sharing and version, before the limits", () => {
+    const version = "run";
+    expect(accept({ version })).toEqual({ accepted: false, seen: ["closed"] });
+    expect(accept({ version: "update" })).toEqual({ accepted: false, seen: ["update"] });
+    expect(accept({ version, shared: false })).toEqual({ accepted: false, seen: [] });
+    expect(accept({ version, isNew: false })).toEqual({ accepted: false, seen: [] });
+  });
+
+  it("never turns the owner's own job away as closed", () => {
+    expect(accept({ lineage: LOCAL_LINEAGE })).toEqual({ accepted: true, seen: ["admit"] });
+  });
+
+  it("treats a missing lineage as remote", () => {
+    expect(accept({ lineage: undefined, version: "run" }).seen).toEqual(["closed"]);
+  });
+
+  it.each([undefined, "retry", "update"] as const)(
+    "refuses a peer's request, before the limits, when the version check says %s",
+    (version) => {
+      expect(accept({ version, closed: false })).toEqual({
+        accepted: false,
+        seen: [version ?? "retry"],
+      });
+    },
+  );
 });

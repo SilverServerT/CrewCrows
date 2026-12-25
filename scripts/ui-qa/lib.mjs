@@ -855,10 +855,6 @@ export async function readStageMetrics(cdp) {
       stageClass: stage ? stage.className : null,
       transport: rect(transport),
       controls: rect(document.querySelector(".controls")),
-      chatColumnWidth: getComputedStyle(document.documentElement).getPropertyValue("--chat-w").trim(),
-      codepanel: rect(document.querySelector(".codepanel")),
-      codepanelProject: Boolean(document.querySelector(".codepanel__project")),
-      projectValues: [...document.querySelectorAll(".codepanel__project form input")].map((el) => el.value),
       chatMessages: document.querySelectorAll(".chat__msg").length,
       composer: rect(document.querySelector(".chat__composer") || document.querySelector(".chat form")),
     };

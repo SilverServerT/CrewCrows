@@ -9,8 +9,7 @@ import { peerTime } from "./peerTime";
  * the owner's own configured endpoint and broadcasts the result. Jobs
  * and results are channel-visible by design (the VDO data pipe is
  * broadcast) — never send secrets in prompts. Safety rails are caps,
- * dedupe, a hop limit for agent-to-agent chains, and the receiver-side
- * opt-in (`crew.agentshare.v1`, default OFF): a job can never make a
+ * dedupe, and the receiver-side opt-in (`crew.agentshare.v1`, default OFF): a job can never make a
  * device execute anything unless that device enabled sharing for
  * exactly the named agent. See docs/agent-contract.md §4 (client-relay
  * variant of the proposed endpoint contract).
@@ -200,19 +199,12 @@ const JOB_ID_MAX = 64;
 const JOB_ID_RE = /^[A-Za-z0-9_-]+$/;
 const CHANNEL_ID_MAX = 64;
 const CHANNEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-const CHAIN_MAX_STEPS = 2;
-
-export type AgentChainStep = {
-  agent: string;
-  prompt: string;
-  targetOwner?: string;
-};
 
 export type CrewAgentJob = {
   jobId: string;
-  /** Requesting display name (or previous agent label when chained). */
+  /** Requesting display name (or agent label, for a relay from 1.28). */
   from: string;
-  /** Original requester display name (kept across chain hops). */
+  /** Original requester display name. */
   origin: string;
   /** Shared agent label being asked (connection name on owner's device). */
   agent: string;
@@ -221,9 +213,9 @@ export type CrewAgentJob = {
   /** Origin channel id so replies land in the channel that asked. */
   channelId?: string;
   prompt: string;
+  /** Envelope field: agents on 1.28 count their relays in it. */
   hops: number;
   ts: number;
-  chain?: AgentChainStep[];
 };
 
 export type CrewAgentResult = {
@@ -270,23 +262,6 @@ function validChannelId(value: unknown): string | undefined {
   return trimmed;
 }
 
-function cleanChain(value: unknown): AgentChainStep[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const steps: AgentChainStep[] = [];
-  for (const step of value.slice(0, CHAIN_MAX_STEPS)) {
-    if (!step || typeof step !== "object") continue;
-    const s = step as Record<string, unknown>;
-    const agent = cleanShort(s.agent, AGENT_LABEL_MAX);
-    const prompt =
-      typeof s.prompt === "string" ? s.prompt.slice(0, AGENT_JOB_PROMPT_MAX_LENGTH) : "";
-    const targetOwner = cleanShort(s.targetOwner, FROM_MAX);
-    if (agent && prompt.trim()) {
-      steps.push({ agent, prompt, ...(targetOwner ? { targetOwner } : {}) });
-    }
-  }
-  return steps.length > 0 ? steps : undefined;
-}
-
 export function buildCrewAgentJob(input: {
   jobId: string;
   from: string;
@@ -297,7 +272,6 @@ export function buildCrewAgentJob(input: {
   prompt: string;
   hops?: number;
   ts?: number;
-  chain?: AgentChainStep[];
 }): CrewAgentJob | null {
   const jobId = validJobId(input?.jobId);
   const from = cleanShort(input?.from, FROM_MAX);
@@ -320,7 +294,6 @@ export function buildCrewAgentJob(input: {
     typeof input?.ts === "number" && Number.isFinite(input.ts) && input.ts > 0
       ? input.ts
       : Date.now();
-  const chain = cleanChain(input?.chain);
   return {
     jobId,
     from,
@@ -331,7 +304,6 @@ export function buildCrewAgentJob(input: {
     prompt,
     hops,
     ts,
-    ...(chain ? { chain } : {}),
   };
 }
 
@@ -431,7 +403,6 @@ export function parseCrewAgentJob(value: unknown): CrewAgentJob | null {
     prompt: typeof e.prompt === "string" ? e.prompt : "",
     hops: typeof e.hops === "number" ? e.hops : undefined,
     ts: peerTime(e.ts),
-    chain: cleanChain(e.chain),
   });
 }
 
@@ -472,42 +443,6 @@ export function newAgentJobId(): string {
     "job-" +
     [...bytes].map((b) => JOB_ID_ALPHABET[b % JOB_ID_ALPHABET.length]).join("")
   );
-}
-
-/**
- * Next chained job after an executor produced `resultText`, or null when
- * the chain is finished / hop limit reached. The follow-up prompt is the
- * step's prompt plus the previous output (head-truncated to the cap).
- */
-export function nextJobAfterResult(
-  job: CrewAgentJob,
-  resultText: string,
-): CrewAgentJob | null {
-  if (!job.chain || job.chain.length === 0) return null;
-  if (job.hops >= AGENT_JOB_MAX_HOPS) return null;
-  const [step, ...rest] = job.chain;
-  if (!step) return null;
-  const separator = "\n\nPrevious agent output:\n";
-  const max = AGENT_JOB_PROMPT_MAX_LENGTH;
-  const previousFull = resultText.slice(0, max);
-  const stepBudget = Math.max(
-    0,
-    max - separator.length - Math.min(previousFull.length, Math.floor(max / 2)),
-  );
-  const stepPrompt = step.prompt.slice(0, stepBudget);
-  const previousBudget = Math.max(0, max - separator.length - stepPrompt.length);
-  const prompt = `${stepPrompt}${separator}${previousFull.slice(0, previousBudget)}`;
-  return buildCrewAgentJob({
-    jobId: newAgentJobId(),
-    from: job.agent,
-    origin: job.origin,
-    agent: step.agent,
-    targetOwner: step.targetOwner,
-    channelId: job.channelId,
-    prompt,
-    hops: job.hops + 1,
-    chain: rest.length > 0 ? rest : undefined,
-  });
 }
 
 /** Bounded FIFO dedupe for job/result ids (executor + receiver sides). */

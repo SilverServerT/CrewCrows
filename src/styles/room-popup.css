@@ -94,30 +94,6 @@
   gap: 0.5rem;
 }
 
-.new-project-form,
-.new-project-form label {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.new-project-form p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.new-project-base {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.new-project-form label,
-.new-project-form p {
-  color: var(--text-dim);
-  font-size: 0.85rem;
-}
-
 /* Keep both buttons their natural size, as in Server settings. */
 .create-room-popup .room-create__btn {
   width: auto;

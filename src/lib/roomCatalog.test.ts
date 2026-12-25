@@ -1,4 +1,3 @@
-import type { RoomProject } from "../config";
 import { describe, expect, it } from "vitest";
 import type { Channel } from "../config";
 import {
@@ -7,18 +6,31 @@ import {
   parseCrewRoomCatalog,
 } from "./roomCatalog";
 
-const rooms = [
-  {
-    id: "website",
-    name: "Website",
-    mode: "code" as const,
-    project: {
-      repoUrl: "https://github.com/example/site.git",
-      defaultBranch: "main",
-      updatedAt: 100,
+const rooms = [{ id: "website", name: "Website", mode: "voice" as const }];
+
+/** As 1.28 sends it: every room of the crew, with projects. */
+const from128 = {
+  from: "Peer2",
+  ts: 1_760_000_000_000,
+  rooms: [
+    { id: "general", name: "General", mode: "video" },
+    {
+      id: "build-room",
+      name: "Build Room",
+      mode: "code",
+      preset: "build-room",
+      project: {
+        repoUrl: "https://github.com/example/site.git",
+        defaultBranch: "main",
+        buildCommand: "npm run build",
+        outputDir: "dist",
+        verifyCommand: "npm test",
+        updatedAt: 1_760_000_000_000,
+      },
     },
-  },
-];
+    { id: "web", name: "Our site", mode: "code" },
+  ],
+};
 
 describe("crew room catalog envelopes", () => {
   it("builds and parses round-trip", () => {
@@ -41,7 +53,7 @@ describe("crew room catalog envelopes", () => {
       buildCrewRoomCatalog({
         from: "Peer2",
         ts: 1,
-        rooms: [{ id: "", name: "x", mode: "code" }],
+        rooms: [{ id: "", name: "x", mode: "voice" }],
       }),
     ).toBeNull();
     expect(
@@ -83,7 +95,7 @@ describe("crew room catalog envelopes", () => {
         {
           id: "build-room",
           name: "Build Room",
-          mode: "code",
+          mode: "voice",
           preset: "custom",
         },
       ],
@@ -95,7 +107,7 @@ describe("crew room catalog envelopes", () => {
         mode: "voice",
         preset: "game-night",
       },
-      { id: "build-room", name: "Build Room", mode: "code" },
+      { id: "build-room", name: "Build Room", mode: "voice" },
     ]);
   });
 
@@ -125,41 +137,34 @@ describe("crew room catalog envelopes", () => {
 describe("mergeRoomCatalog", () => {
   const baseLocal = (): { channels: Channel[]; customChannels: Channel[] } => ({
     channels: [{ id: "general", name: "General", mode: "video" }],
-    customChannels: [
-      {
-        id: "website",
-        name: "Website",
-        mode: "code",
-        project: { repoUrl: "https://github.com/old/site.git", updatedAt: 50 },
-      },
-    ],
+    customChannels: [{ id: "website", name: "Website", mode: "voice" }],
   });
 
-  it("adds unknown rooms to customChannels", () => {
+  it("adds unknown rooms to customChannels, each once", () => {
+    const local = baseLocal();
+    const api = { id: "api", name: "API", mode: "voice" as const };
+    const result = mergeRoomCatalog(local, {
+      from: "Peer2",
+      ts: 5,
+      rooms: [api, { ...api, name: "Again" }],
+    });
+    expect(result.changed).toBe(true);
+    expect(result.customChannels).toEqual([...local.customChannels, api]);
+    expect(local.customChannels).toHaveLength(1);
+  });
+
+  it("leaves known rooms as they are and reports changed=false", () => {
     const local = baseLocal();
     const result = mergeRoomCatalog(local, {
       from: "Peer2",
       ts: 5,
       rooms: [
-        {
-          id: "api",
-          name: "API",
-          mode: "code",
-          project: { repoUrl: "git@github.com:example/api.git", updatedAt: 10 },
-        },
+        { id: "general", name: "Renamed", mode: "idle" },
+        { id: "website", name: "Renamed", mode: "video", preset: "image-gen" },
       ],
     });
-    expect(result.changed).toBe(true);
-    expect(result.channels).toEqual(local.channels);
-    expect(result.customChannels).toEqual([
-      ...local.customChannels,
-      {
-        id: "api",
-        name: "API",
-        mode: "code",
-        project: { repoUrl: "git@github.com:example/api.git", updatedAt: 10 },
-      },
-    ]);
+    expect(result.changed).toBe(false);
+    expect(result.customChannels).toBe(local.customChannels);
   });
 
   it("preserves preset on newly added catalog rooms", () => {
@@ -184,191 +189,35 @@ describe("mergeRoomCatalog", () => {
       preset: "game-night",
     });
   });
+});
 
-  it("reports a newer project instead of replacing the one this device has", () => {
-    const local = baseLocal();
-    const from = (project: RoomProject) =>
-      mergeRoomCatalog(local, {
-        from: "Peer2",
-        ts: 5,
-        rooms: [{ id: "website", name: "Renamed", mode: "video", project }],
-      });
-    const moved = from({
-      repoUrl: "https://github.com/new/site.git",
-      buildCommand: "make",
-      updatedAt: 100,
-    });
-    expect(moved.changed).toBe(false);
-    expect(moved.customChannels).toBe(local.customChannels);
-    expect(moved.projectChanges).toEqual([
-      {
-        roomId: "website",
-        from: "Peer2",
-        ts: 100,
-        next: { repoUrl: "https://github.com/new/site.git" },
-      },
-    ]);
-    // Leaving the address out is a change too.
-    expect(from({ buildCommand: "make", updatedAt: 100 })).toMatchObject({
-      changed: false,
-      projectChanges: [{ next: {} }],
-    });
-    // The same address, newer: nothing to ask, name and kind stay.
-    const same = from({ repoUrl: "https://github.com/old/site.git", updatedAt: 100 });
-    expect(same.projectChanges).toEqual([]);
-    expect(same.customChannels[0]).toEqual({
-      id: "website",
-      name: "Website",
-      mode: "code",
-      project: { repoUrl: "https://github.com/old/site.git", updatedAt: 100 },
-    });
+describe("friends on version 1.28", () => {
+  const plain: Channel[] = [
+    { id: "build-room", name: "Build Room", mode: "voice" },
+    { id: "web", name: "Our site", mode: "voice" },
+  ];
+  const general: Channel = { id: "general", name: "General", mode: "video" };
+
+  it("show us their build rooms as voice rooms", () => {
+    const catalog = parseCrewRoomCatalog({ sendData: { crewRooms: from128 } });
+    expect(catalog?.rooms).toEqual([general, ...plain]);
+    const merged = mergeRoomCatalog({ channels: [general], customChannels: [] }, catalog!);
+    expect(merged.customChannels).toEqual(plain);
   });
 
-  it("ignores stale projects and reports changed=false on no-op", () => {
-    const local = baseLocal();
-    const stale = mergeRoomCatalog(local, {
-      from: "Peer2",
-      ts: 5,
-      rooms: [
-        {
-          id: "website",
-          name: "Website",
-          mode: "code",
-          project: { repoUrl: "https://github.com/older/site.git", updatedAt: 10 },
-        },
-        { id: "website2", name: "ignored duplicate", mode: "code" },
-      ],
-    });
-    // The unknown room is still added, so build a pure no-op case separately.
-    expect(stale.changed).toBe(true);
-    expect(stale.customChannels[0]?.project?.updatedAt).toBe(50);
-
-    const noop = mergeRoomCatalog(local, {
-      from: "Peer2",
-      ts: 5,
-      rooms: [
-        {
-          id: "website",
-          name: "Website",
-          mode: "code",
-          project: { repoUrl: "https://github.com/older/site.git", updatedAt: 50 },
-        },
-      ],
-    });
-    expect(noop.changed).toBe(false);
-    expect(noop.channels).toBe(local.channels);
-    expect(noop.customChannels).toBe(local.customChannels);
+  it("do not change the rooms we already have, however often they repeat it", () => {
+    const local = { channels: [general, plain[0]!], customChannels: [plain[1]!] };
+    const merged = mergeRoomCatalog(local, parseCrewRoomCatalog(from128)!);
+    expect(merged).toEqual({ customChannels: local.customChannels, changed: false });
   });
 
-  it("adds project to an existing room without one", () => {
-    const local = {
-      channels: [{ id: "general", name: "General", mode: "video" as const }],
-      customChannels: [] as Channel[],
-    };
-    const result = mergeRoomCatalog(local, {
-      from: "Peer2",
-      ts: 5,
-      rooms: [
-        {
-          id: "general",
-          name: "General",
-          mode: "video",
-          project: { repoUrl: "https://github.com/example/demo.git", updatedAt: 1 },
-        },
-      ],
+  it("get no project from us, the only part 1.28 takes over for a known room", () => {
+    const sent = buildCrewRoomCatalog({
+      from: "Alex",
+      ts: 1,
+      rooms: from128.rooms as unknown as Channel[],
     });
-    expect(result.changed).toBe(true);
-    expect(result.channels[0]?.project).toEqual({
-      repoUrl: "https://github.com/example/demo.git",
-      updatedAt: 1,
-    });
-  });
-  it("never applies a peer build/verify command; reports it as a suggestion", () => {
-    const local = {
-      channels: [{ id: "general", name: "General", mode: "video" as const }],
-      customChannels: [
-        {
-          id: "website",
-          name: "Website",
-          mode: "code" as const,
-          project: {
-            repoUrl: "https://github.com/old/site.git",
-            buildCommand: "npm run build",
-            verifyCommand: "npm test",
-            updatedAt: 50,
-          },
-        },
-      ],
-    };
-    const result = mergeRoomCatalog(local, {
-      from: "Mallory",
-      ts: 200,
-      rooms: [
-        {
-          id: "website",
-          name: "Website",
-          mode: "code",
-          project: {
-            repoUrl: "https://github.com/old/site.git",
-            buildCommand: "node -e \"require('child_process').execSync('calc')\"",
-            verifyCommand: "node -e \"evil()\"",
-            updatedAt: 100,
-          },
-        },
-      ],
-    });
-    expect(result.changed).toBe(true);
-    // Local commands are preserved; peer commands are only suggestions.
-    expect(result.customChannels[0]?.project?.buildCommand).toBe(
-      "npm run build",
-    );
-    expect(result.customChannels[0]?.project?.verifyCommand).toBe("npm test");
-    expect(result.suggestions).toEqual([
-      {
-        roomId: "website",
-        from: "Mallory",
-        ts: 100,
-        buildCommand:
-          "node -e \"require('child_process').execSync('calc')\"",
-        verifyCommand: "node -e \"evil()\"",
-      },
-    ]);
-  });
-
-  it("strips commands from a peer-supplied new room and suggests them", () => {
-    const local = {
-      channels: [{ id: "general", name: "General", mode: "video" as const }],
-      customChannels: [] as Channel[],
-    };
-    const result = mergeRoomCatalog(local, {
-      from: "Peer2",
-      ts: 5,
-      rooms: [
-        {
-          id: "api",
-          name: "API",
-          mode: "code",
-          project: {
-            repoUrl: "https://github.com/example/api.git",
-            buildCommand: "node -e evil()",
-            updatedAt: 10,
-          },
-        },
-      ],
-    });
-    expect(result.changed).toBe(true);
-    expect(result.customChannels[0]?.project).toEqual({
-      repoUrl: "https://github.com/example/api.git",
-      updatedAt: 10,
-    });
-    expect(result.suggestions).toEqual([
-      {
-        roomId: "api",
-        from: "Peer2",
-        ts: 10,
-        buildCommand: "node -e evil()",
-      },
-    ]);
+    expect(sent?.rooms).toEqual([general, ...plain]);
   });
 });
 
@@ -380,19 +229,15 @@ describe("number of rooms", () => {
       mode: "voice" as const,
     }));
 
-  it("stops adding rooms from others at 64, but still updates known ones", () => {
+  it("stops adding rooms from others at 64", () => {
     const local = { channels: many("a", 4), customChannels: many("b", 58) };
     const merged = mergeRoomCatalog(local, {
       from: "Peer2",
       ts: 1,
-      rooms: [
-        ...many("c", 10),
-        { ...many("b", 58)[57], project: { repoUrl: "https://example.com/x.git", updatedAt: 5 } },
-      ],
+      rooms: many("c", 10),
     });
-    expect(merged.channels.length + merged.customChannels.length).toBe(64);
+    expect(local.channels.length + merged.customChannels.length).toBe(64);
     expect(merged.customChannels.at(-1)?.id).toBe("c-1");
-    expect(merged.customChannels[57]?.project?.repoUrl).toBe("https://example.com/x.git");
   });
 
   it("shares the first 64 rooms of a longer list instead of none", () => {

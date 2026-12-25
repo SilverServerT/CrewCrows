@@ -7,6 +7,8 @@ export const MAX_BODY_BYTES = 16 * 1024;
 export const MAX_WHISPER_BODY_BYTES = 512 * 1024;
 export const MAX_IMAGE_DATAURL_LENGTH = 400_000;
 export const MAX_IMAGE_NAME_LENGTH = 200;
+export const MAX_IMAGE_PROMPT_LENGTH = 600;
+export const MAX_IMAGE_MODEL_LENGTH = 120;
 const IMAGE_DATA_URL_RE =
   /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 export const PENDING_LIMIT = 20;
@@ -153,6 +155,11 @@ export function validateAdminUserPayload(input) {
   });
 }
 
+/** A label next to a picture: too long is cut, anything else is left out. */
+function pictureLabel(value, max) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
 /** Validate + authorize a POST /whisper JSON body against the token record. */
 export function validateWhisperPayload(input, record) {
   if (!isPlainObject(input)) return fail(400, "invalid_body");
@@ -237,6 +244,10 @@ export function validateWhisperPayload(input, record) {
   };
   if (image !== undefined) value.image = image;
   if (imageName !== undefined) value.imageName = imageName;
+  const prompt = image ? pictureLabel(input.prompt, MAX_IMAGE_PROMPT_LENGTH) : "";
+  const model = image ? pictureLabel(input.model, MAX_IMAGE_MODEL_LENGTH) : "";
+  if (prompt) value.prompt = prompt;
+  if (model) value.model = model;
   if (sender !== undefined) value.sender = sender;
   if (channelId !== undefined) value.channelId = channelId;
   return pass(value);
@@ -254,6 +265,12 @@ export function buildJob(fields, options = {}) {
   }
   if (typeof fields.imageName === "string" && fields.imageName.length > 0) {
     job.imageName = fields.imageName;
+  }
+  if (typeof fields.prompt === "string" && fields.prompt.length > 0) {
+    job.prompt = fields.prompt;
+  }
+  if (typeof fields.model === "string" && fields.model.length > 0) {
+    job.model = fields.model;
   }
   if (typeof fields.sender === "string" && fields.sender.length > 0) {
     job.sender = fields.sender;

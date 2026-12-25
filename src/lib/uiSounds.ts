@@ -150,7 +150,7 @@ const activeSounds = new Set<AudioLike>();
 export function playUiSound(
   event: UiSoundEvent,
   settings: UiSoundSettings,
-  deps: UiSoundDeps & { force?: boolean } = {},
+  deps: UiSoundDeps & { force?: boolean; onDone?: () => void } = {},
 ): boolean {
   const clean = sanitizeUiSoundSettings(settings);
   if (!deps.force) {
@@ -170,6 +170,7 @@ export function playUiSound(
     activeSounds.add(audio);
     const cleanup = () => {
       activeSounds.delete(audio);
+      deps.onDone?.();
     };
     audio.onended = cleanup;
     audio.onerror = cleanup;
@@ -181,4 +182,23 @@ export function playUiSound(
   } catch {
     return false;
   }
+}
+
+/** Longest wait for a sound that never reports its end. */
+export const UI_SOUND_MAX_WAIT_MS = 3_000;
+
+/** Play a sound and wait for its end; returns at once when it is turned off. */
+export function playUiSoundToEnd(
+  event: UiSoundEvent,
+  settings: UiSoundSettings,
+  deps: UiSoundDeps = {},
+): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, UI_SOUND_MAX_WAIT_MS);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    if (!playUiSound(event, settings, { ...deps, onDone: done })) done();
+  });
 }

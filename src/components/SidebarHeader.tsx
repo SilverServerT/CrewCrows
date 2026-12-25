@@ -1,5 +1,4 @@
 import type { FormEvent } from "react";
-import type { Crew } from "../lib/crews";
 import { APP_NAME, APP_VERSION } from "../branding";
 import crowMark from "../assets/brand/crow-mark.webp";
 import { useHeaderScene } from "../hooks/useHeaderScene";
@@ -18,7 +17,6 @@ export type SidebarHeaderState = {
 type Props = {
   activeChannelId: string | null;
   crewName: string;
-  activeCrew: Crew | null;
   selfName: string;
   onSignOut: () => void;
   onToggleSidebar: () => void;
@@ -28,7 +26,6 @@ type Props = {
 export function SidebarHeader({
   activeChannelId,
   crewName,
-  activeCrew,
   selfName,
   onSignOut,
   onToggleSidebar,
@@ -74,28 +71,6 @@ export function SidebarHeader({
           «
         </button>
       </div>
-      {activeCrew?.project?.repoUrl ? (
-        <div className="sidebar__project">
-          <span>Project:</span>{" "}
-          {activeCrew.project.repoUrl.startsWith("http") ? (
-            <a
-              href={activeCrew.project.repoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={activeCrew.project.repoUrl}
-            >
-              {activeCrew.project.repoUrl.replace(/^https?:\/\//, "")}
-            </a>
-          ) : (
-            <span title={activeCrew.project.repoUrl}>
-              {activeCrew.project.repoUrl}
-            </span>
-          )}
-          {activeCrew.project.defaultBranch ? (
-            <span> · {activeCrew.project.defaultBranch}</span>
-          ) : null}
-        </div>
-      ) : null}
       {state.editingName ? (
         <form className="name-edit" onSubmit={state.onSaveName}>
           <input

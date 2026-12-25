@@ -5,8 +5,6 @@ import { ChatMessageRow, type ChatRowActions } from "./ChatMessageRow";
 const actions: ChatRowActions = {
   openImage: vi.fn(),
   imageLoaded: vi.fn(),
-  pushImage: vi.fn(),
-  openHotBuild: vi.fn(),
   speak: vi.fn(),
 };
 
@@ -16,7 +14,6 @@ const render = (text: string) =>
       message={{ id: 1, from: "Maya", text, self: false, time: 0 }}
       time24h
       speech="off"
-      push="off"
       actions={actions}
     />,
   );
@@ -30,7 +27,6 @@ describe("ChatMessageRow of an old message", () => {
         message={{ id: 1, from: "Me", text: "hi", self: false, time: 0, via }}
         time24h
         speech="off"
-        push="off"
         actions={actions}
       />,
     );

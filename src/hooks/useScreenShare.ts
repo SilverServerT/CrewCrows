@@ -107,7 +107,9 @@ export function useScreenShare({
       setMediaNotice(
         status === "cancelled"
           ? "Screen share cancelled — no screen selected."
-          : "Screen share didn't start. Try again.",
+          : status === "misused"
+            ? "Sharing was stopped: the call page asked in an unexpected way."
+            : "Screen share didn't start. Try again.",
       );
     });
   }, [desktop, screenSession, resetScreenShare, setMediaNotice]);

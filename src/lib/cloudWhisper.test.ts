@@ -3,9 +3,57 @@ import {
   buildCloudWhisperHttpBase,
   buildCloudWhisperSocketUrl,
   createCloudWhisperAck,
+  moveCloudWhisper,
   normalizeCloudWhisperUrl,
   parseCloudWhisperMessage,
 } from "./cloudWhisper";
+
+describe("moveCloudWhisper", () => {
+  const off = { enabled: false, url: "", token: "" };
+  const on = { enabled: true, url: "wss://a.example", token: "made-up" };
+  type Saved = typeof on & { keyRoom?: string };
+  function store(rooms: Record<string, Saved>, canSave = true) {
+    return {
+      rooms,
+      getCloudWhisper: async (room: string) => ({
+        ok: true as const,
+        room,
+        ...(rooms[room] ?? off),
+      }),
+      setCloudWhisper: async (room: string, opts: Saved) => {
+        if (!canSave) return { ok: false as const, error: "disk full" };
+        rooms[room] = opts;
+        return { ok: true as const, room, ...opts };
+      },
+    };
+  }
+
+  it("takes the setting along to the new room and clears the old one", async () => {
+    const desktop = store({ old: on });
+    expect(await moveCloudWhisper(desktop, "old", "new")).toBe("moved");
+    // The service knows the key by the room it was made for.
+    expect(desktop.rooms).toEqual({ old: off, new: { ...on, keyRoom: "old" } });
+  });
+
+  it("still knows the first room after a second replacement", async () => {
+    const desktop = store({ old: on });
+    await moveCloudWhisper(desktop, "old", "new");
+    await moveCloudWhisper(desktop, "new", "newer");
+    expect(desktop.rooms.newer).toEqual({ ...on, keyRoom: "old" });
+  });
+
+  it("does nothing when whispers were never set up", async () => {
+    const desktop = store({});
+    expect(await moveCloudWhisper(desktop, "old", "new")).toBe("none");
+    expect(desktop.rooms).toEqual({});
+  });
+
+  it("keeps the old setting when the new one cannot be saved", async () => {
+    const desktop = store({ old: on }, false);
+    expect(await moveCloudWhisper(desktop, "old", "new")).toBe("failed");
+    expect(desktop.rooms).toEqual({ old: on });
+  });
+});
 
 describe("createCloudWhisperAck", () => {
   it("sends the ack only when called, and only on an open socket", () => {
@@ -217,6 +265,8 @@ describe("parseCloudWhisperMessage", () => {
           text: "  caption  ",
           image: png,
           imageName: "gen.png",
+          prompt: `  ${"p".repeat(700)}  `,
+          model: " flux ",
           sender: "Agent",
           ts: 1234,
         },
@@ -229,6 +279,8 @@ describe("parseCloudWhisperMessage", () => {
         public: false,
         image: png,
         imageName: "gen.png",
+        prompt: "p".repeat(600),
+        model: "flux",
         sender: "Agent",
         ts: 1234,
       },

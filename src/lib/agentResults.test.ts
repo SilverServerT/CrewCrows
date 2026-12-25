@@ -168,8 +168,8 @@ describe("placePeerAgentResult", () => {
   it("allows no follow-up for jobs this user did not start", () => {
     const ledger = new AgentJobLedger();
     ledger.acceptPeer(job({ jobId: "job-peer" }), HERE);
-    ledger.rememberOwn(job({ jobId: "job-relay" }), "remote");
-    for (const jobId of ["job-peer", "job-relay", "job-unknown"]) {
+    ledger.rememberOwn(job({ jobId: "job-not-typed" }), "remote");
+    for (const jobId of ["job-peer", "job-not-typed", "job-unknown"]) {
       expect(place(ledger, result({ jobId }))).toEqual({
         channelId: HERE,
         executedHere: false,
@@ -233,19 +233,6 @@ describe("AgentJobLedger", () => {
       ledger.acceptPeer(job({ jobId: "job-2", channelId: "other" }), HERE),
     ).toBeNull();
     expect(ledger.get("job-2")).toBeUndefined();
-  });
-
-  it("keeps the user's jobs when peers trigger many relays here", () => {
-    const ledger = new AgentJobLedger(2);
-    ledger.rememberOwn(job(), "local");
-    for (const jobId of ["job-a", "job-b", "job-c"]) {
-      ledger.rememberOwn(job({ jobId }), "remote");
-    }
-    expect(ledger.get("job-1")?.byUser).toBe(true);
-    expect(ledger.isOwn("job-1")).toBe(true);
-    expect(ledger.isOwn("job-c")).toBe(true);
-    expect(ledger.get("job-c")?.byUser).toBe(false);
-    expect(ledger.get("job-a")).toBeUndefined();
   });
 
   it("does not let peers change or push out own jobs", () => {

@@ -10,28 +10,6 @@ import {
   seedState,
 } from "../lib.mjs";
 
-function seedWithCodeRoom(extra = {}) {
-  const channels = [
-    { id: "general", name: "General", mode: "video" },
-    { id: "voice", name: "Voice", mode: "voice" },
-    { id: "afk", name: "AFK", mode: "idle" },
-    {
-      id: "dev",
-      name: "Build Room",
-      mode: "code",
-      project: {
-        repoUrl: "https://github.com/example/sample-app",
-        defaultBranch: "main",
-        buildCommand: "npm run build",
-        outputDir: "dist",
-        verifyCommand: "npm test",
-        updatedAt: 1760000000000,
-      },
-    },
-  ];
-  return seedState({ ...extra, channels });
-}
-
 export default [
   {
     id: "stage-stack-1440x900",
@@ -192,83 +170,6 @@ export default [
               m.controls.bottom <= m.viewport.height + 1,
             "no overflow at default window size",
             { doc: m.doc, controls: m.controls },
-          ),
-        ],
-      };
-    },
-  },
-  {
-    id: "code-room-1440x900",
-    title:
-      "Build room panel renders tabs, saved project summary, and keeps layout inside viewport",
-    async run(ctx) {
-      await ctx.seed(seedWithCodeRoom({ lastChannel: "dev" }), {
-        width: 1440,
-        height: 900,
-      });
-      const tabs = JSON.parse(
-        await ctx.evaluate(
-          `JSON.stringify([...document.querySelectorAll(".codepanel__main-tab")].map((el) => ({
-            tab: el.getAttribute("data-tab"),
-            label: (el.textContent || "").trim(),
-            selected: el.getAttribute("aria-selected") === "true",
-          })))`,
-        ),
-      );
-      const defaultSelected = tabs.find((t) => t.selected)?.tab ?? null;
-
-      await ctx.click('.codepanel__main-tab[data-tab="project"]');
-      await ctx.waitForSelector(".codepanel__project-summary", 3000);
-      const summaryText = await ctx.evaluate(
-        `(document.querySelector(".codepanel__project-summary")?.textContent || "").replace(/\\s+/g, " ").trim()`,
-      );
-      await ctx.click(".codepanel__project-edit");
-      await ctx.waitForSelector(".codepanel__project form", 3000);
-      const projectValues = JSON.parse(
-        await ctx.evaluate(
-          `JSON.stringify([...document.querySelectorAll(".codepanel__project form input")].map((el) => el.value))`,
-        ),
-      );
-      const m = await ctx.stageMetrics();
-      return {
-        checks: [
-          assert(m.codepanel, "code panel rendered", m.codepanel),
-          assert(
-            tabs.length === 4 &&
-              tabs.map((t) => t.label).join("|") ===
-                "Project|Agents|Build|Preview" &&
-              defaultSelected === "preview",
-            "build room tabs render and default to Preview when a project exists",
-            { tabs, defaultSelected },
-          ),
-          assert(
-            summaryText.includes("https://github.com/example/sample-app") &&
-              summaryText.includes("main") &&
-              summaryText.includes("npm run build") &&
-              summaryText.includes("dist") &&
-              summaryText.includes("npm test"),
-            "Project tab shows compact saved project summary",
-            summaryText,
-          ),
-          assert(
-            projectValues.length === 5 &&
-              projectValues[0] === "https://github.com/example/sample-app" &&
-              projectValues[2] === "npm run build" &&
-              projectValues[3] === "dist",
-            "Edit project opens form with saved room config",
-            projectValues,
-          ),
-          assert(
-            m.codepanel &&
-              m.codepanel.x >= m.stageRow.x - 1 &&
-              m.codepanel.right <= m.viewport.width + 1,
-            "code panel stays inside the stage column",
-            { panel: m.codepanel, viewport: m.viewport },
-          ),
-          assert(
-            m.doc.scrollWidth <= m.viewport.width + 1,
-            "no horizontal overflow in code room",
-            m.doc,
           ),
         ],
       };

@@ -113,6 +113,39 @@ export default [
         await ctx.waitFor(`!document.querySelector(".wizard")`, 3000);
       }
 
+      // Replacing the room takes the whisper setting along. It stays off, so
+      // nothing connects.
+      const activeRoom = `(() => {
+        const raw = JSON.parse(localStorage.getItem(${JSON.stringify(CREWS_KEY)}) || "[]");
+        const crews = Array.isArray(raw) ? raw : (raw.crews || []);
+        return crews.find((c) => c.name === "QA New Server").room;
+      })()`;
+      const oldRoom = await ctx.evaluate(activeRoom);
+      await ctx.evaluate(
+        `window.crewDesktop.setCloudWhisper(${JSON.stringify(oldRoom)}, { enabled: false, url: "wss://whisper.example", token: "made-up" }).then((r) => r.ok)`,
+      );
+      await ctx.clickByText(".sidebar button", "Server settings", { exact: true });
+      await ctx.waitForSelector(".server-settings-popup", 2500);
+      await ctx.clickByText(".server-settings-popup button", "Rotate");
+      await ctx.waitForSelector('.server-settings-popup input[type="checkbox"]', 2500);
+      await ctx.click('.server-settings-popup input[type="checkbox"]');
+      await ctx.clickByText(".server-settings-popup button", "Rotate now", { exact: true });
+      await ctx.waitFor(`${activeRoom} !== ${JSON.stringify(oldRoom)}`, 3000);
+      const newRoom = await ctx.evaluate(activeRoom);
+      const whisperToken = (room) =>
+        ctx.evaluate(`window.crewDesktop.getCloudWhisper(${JSON.stringify(room)}).then((r) => r.token)`);
+      let movedToken = "";
+      for (let i = 0; i < 20 && !movedToken; i += 1) {
+        movedToken = await whisperToken(newRoom);
+        if (!movedToken) await new Promise((done) => setTimeout(done, 100));
+      }
+      const oldToken = await whisperToken(oldRoom);
+      const keyRoom = await ctx.evaluate(
+        `window.crewDesktop.getCloudWhisper(${JSON.stringify(newRoom)}).then((r) => r.keyRoom)`,
+      );
+      await ctx.press("Escape");
+      await ctx.waitFor(`!document.querySelector(".server-settings-popup")`, 2500);
+
       // Reopen and close with Escape.
       await ctx.clickByText(".sidebar button", "Server settings", { exact: true });
       const reopened = await ctx.waitFor(
@@ -177,6 +210,11 @@ export default [
               after.docScrollWidth <= after.innerWidth + 1,
             "Create server from the window persists the new crew and closes the window",
             after,
+          ),
+          assert(
+            newRoom !== oldRoom && movedToken === "made-up" && oldToken === "" && keyRoom === oldRoom,
+            "Replacing the room takes the whisper setting along",
+            { roomChanged: newRoom !== oldRoom, movedToken, oldToken, keyRoomKept: keyRoom === oldRoom },
           ),
           assert(
             reopened && closed,

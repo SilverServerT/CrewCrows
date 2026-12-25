@@ -1,4 +1,4 @@
-// The environment for programs that run project code or come from others: this
+// The environment for programs that come from others (MCP tool servers): this
 // computer's own, without variables that look like a key, token or login.
 
 const SENSITIVE_ENV_RE =

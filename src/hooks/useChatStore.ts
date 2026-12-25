@@ -29,7 +29,6 @@ import {
   addChatEntry,
   appendCapped,
   computeUnreadByCrew,
-  patchEntry,
   setEntryImage,
   storedImageRefs,
   upgradeEntryUid,
@@ -231,38 +230,6 @@ export function useChatStore({
     [channelIdRef, crewRef],
   );
 
-  // Update metadata on a single existing chat entry (used by Build Room
-  // image pushes to store the pushed git path/branch persistently).
-  const updateChatEntryMeta = useCallback(
-    (
-      messageId: number,
-      channelId: string,
-      crewId: string,
-      patch: Partial<ChatEntry>,
-    ) => {
-      const storageKey = `${crewId}:${channelId}`;
-      const apply = (entries: ChatEntry[]) =>
-        patchEntry(entries, messageId, patch);
-      const visible =
-        mountedRef.current &&
-        crewRef.current.id === crewId &&
-        channelId === channelIdRef.current;
-      if (visible) {
-        setChatMessages((prev) => {
-          const next = apply(prev);
-          if (next === prev) return prev;
-          saveChatHistory(storageKey, next);
-          return next;
-        });
-        return;
-      }
-      const existing = loadChatHistory(storageKey);
-      const next = apply(existing);
-      if (next !== existing) saveChatHistory(storageKey, next);
-    },
-    [channelIdRef, crewRef],
-  );
-
   // Attach the sender's stable uid to an entry first stored from VDO's native
   // chat echo (no uid), avoiding a duplicate when the crewChat pipe lands next.
   const upgradeChatUid = useCallback(
@@ -315,7 +282,6 @@ export function useChatStore({
     markChannelRead,
     appendChat,
     replaceChatImage,
-    updateChatEntryMeta,
     upgradeChatUid,
     pruneChatImages,
     clearVisibleChat,

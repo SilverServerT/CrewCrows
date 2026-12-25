@@ -32,9 +32,7 @@ guests, so it answered `@openrouter` / `@gemini-free` / `@cloudflare-workers-ai`
    that answered in this channel within `AGENT_FOLLOWUP_WINDOW_MS` = 2 min)
    or a room default agent can answer plain follow-ups; never a broadcast.
    Follow-up takes precedence over default agent; offline targets ignored.
-   Only answers to this user's own jobs count. With "ask B, then C" on other
-   people's devices, C's step is started by B's device, so the follow-up
-   target stays B.
+   Only answers to this user's own jobs count.
 6. **One answer per agent per message**, owner-device execution only, results
    rendered as `[AI] owner: @handle · model`.
 
@@ -50,8 +48,7 @@ guests, so it answered `@openrouter` / `@gemini-free` / `@cloudflare-workers-ai`
   - local wins name collisions.
 - `appendAgentResult` records `lastAgentAnswerRef[channelId] = {agent, ts}` for
   the follow-up window.
-- Targets → `dispatchAgentJob(name, prompt, undefined, false)` (no duplicate
-  prompt echo row).
+- Targets → `dispatchAgentJob(lineage, name, prompt, targetOwner)`.
 
 ## Retiring the bridge chat path (P1)
 
@@ -64,13 +61,10 @@ guests, so it answered `@openrouter` / `@gemini-free` / `@cloudflare-workers-ai`
 ## Roadmap
 
 - **P2:** room default-agent setting (Agents & models room) + UI indicator for
-  the active follow-up agent + optional chain mode for multiple mentions
-  (pass previous output to next agent, capped hops).
+  the active follow-up agent.
 - **P3 (partial):** chat message speech via an ElevenLabs TTS connection
   (`useChatTts`) is implemented; the bridge/PC2 whisper pipeline has been
   removed from Crew.
-- **P4:** project coding agent via Crew's OpenCode connection + MCP tools
-  (replaces the external OpenCode session/brain).
 
 ## Owner-aware identities (multiple members, same provider)
 

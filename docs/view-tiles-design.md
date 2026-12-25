@@ -76,9 +76,7 @@ Stage (parent page)
   Appearance). Default remains `stack` until rig-proved/stable.
 - In `tiles` preset the guest iframe is visually hidden
   (1px/offscreen transport pattern) and `.stage__tiles` grid renders
-  in the stage slot instead; CodePanel mode unchanged (tiles grid
-  replaces CodePanel preview area? No — CodePanel is code channels;
-  tiles apply to video/voice stage only).
+  in the stage slot instead; tiles apply to video/voice stage only.
 - Backdrop alignment: premade bands are at exact quarters of the
   stage box (contain-fit); tile grid rows are quarters of the same
   box — crow bands sit behind tiles and show through empty slots.

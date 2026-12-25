@@ -637,6 +637,64 @@ export default [
     },
   },
   {
+    id: "connections-free-voice",
+    title: "Free voice: explained, not downloaded yet, saved and listed",
+    async run(ctx) {
+      await ctx.seed(
+        {
+          ...seedState({ layout: "stack", lastChannel: "general" }),
+          "crew.connections.v1": "[]",
+        },
+        { width: 1440, height: 900 },
+      );
+      await openConnectionsSettings(ctx);
+      await selectProvider(ctx, "Free voice");
+      const section = 'section[aria-label="Free voice settings"]';
+      await ctx.waitFor(
+        `document.querySelector('${section} [role="status"]')?.textContent === "Not downloaded yet"`,
+        3000,
+      );
+      // Only looks: the download itself is never clicked here.
+      const text = await ctx.evaluate(
+        `document.querySelector('${section}').textContent.replace(/\\s+/g, " ")`,
+      );
+      const form = await readFormSnapshot(ctx);
+      const checks = [
+        assert(
+          text.includes("isn’t sent anywhere") && text.includes("67 MB") && text.includes("Not downloaded yet"),
+          "The form says where it runs and what it downloads",
+          text,
+        ),
+        assert(form.url === null && !form.secretFieldPresent, "It asks for no address or key", form),
+      ];
+      await ctx.select('select[aria-label="Voice"]', "zoey");
+      await ctx.sleep(200);
+      await ctx.artifact("free-voice-form");
+      await ctx.clickByText("button", "Test connection", { exact: true });
+      const refused = await ctx.waitFor(
+        `document.querySelector(".connections__banner--error")?.textContent.includes("Download the free voice first")`,
+        3000,
+      );
+      checks.push(assert(refused, "Testing before the download says what to do"));
+      await ctx.clickByText("button", "Add connection", { exact: true });
+      await ctx.waitForSelector(".connections__row", 3000);
+      const saved = (await ctx.readStorage("crew.connections.v1"))?.[0];
+      const row = await ctx.evaluate(`document.querySelector(".connections__row").textContent`);
+      checks.push(
+        assert(
+          saved?.templateId === "free-voice" && saved.kind === "tts" && saved.model === "zoey",
+          "The chosen voice is saved",
+          saved,
+        ),
+        assert(row.includes("Zoey (US, female)") && !row.includes("free-voice://"), "The list shows the voice by name", row),
+      );
+      await ctx.evaluate(`document.querySelector(".connections__row").scrollIntoView({ block: "center", behavior: "instant" })`);
+      await ctx.sleep(200);
+      await ctx.artifact("free-voice-row");
+      return { checks };
+    },
+  },
+  {
     id: "connections-tool-server-no-name",
     title: "A tool server offers no @ name and says who uses it",
     async run(ctx) {

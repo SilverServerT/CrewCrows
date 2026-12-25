@@ -114,19 +114,13 @@ describe("pages", () => {
     }
   });
 
-  it("keeps a call page and a live build on their own address", () => {
+  it("keeps a call page on its own address", () => {
     const { trust } = rig();
     const call = `${VDO}/?room=a`;
-    const build = `http://127.0.0.1:4100/hot/${"0a".repeat(16)}/`;
     assert.equal(trust.mayFrameNavigate(call, `${VDO}/?room=b`), true);
-    assert.equal(trust.mayFrameNavigate(build, `${build}level2.html?x=1`), true);
-    for (const from of [call, build]) {
-      for (const to of ["https://example.com/", "http://127.0.0.1:4101/", "http://localhost:4100/", "about:blank", ...LOOKALIKES]) {
-        assert.equal(trust.mayFrameNavigate(from, to), false, `${from} ${to}`);
-      }
+    for (const to of ["https://example.com/", "http://127.0.0.1:4101/", "about:blank", ...LOOKALIKES]) {
+      assert.equal(trust.mayFrameNavigate(call, to), false, String(to));
     }
-    // The owner's own preview address may send you on, for example to sign in.
-    assert.equal(trust.mayFrameNavigate("http://localhost:5174/", "https://example.com/"), true);
     // A frame's first page is Crew's choice.
     for (const from of ["", "about:blank", undefined]) {
       assert.equal(trust.mayFrameNavigate(from, call), true);
@@ -206,7 +200,7 @@ describe("senders", () => {
 
   it("takes the pop-out's own channels from the pop-out, all others from the main page", () => {
     const { trust, windows } = rig();
-    for (const channel of [...STAGE_SENDER_CHANNELS, "project:sync", "stage:open", "made:up"]) {
+    for (const channel of [...STAGE_SENDER_CHANNELS, "crew:forget", "stage:open", "made:up"]) {
       const forStage = STAGE_SENDER_CHANNELS.has(channel);
       assert.equal(trust.isTrustedIpcSender(channel, sentBy(windows.stage)), forStage, channel);
       assert.equal(trust.isTrustedIpcSender(channel, sentBy(windows.main)), !forStage, channel);

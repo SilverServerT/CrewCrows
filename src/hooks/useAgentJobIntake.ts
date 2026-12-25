@@ -130,31 +130,30 @@ export function useAgentJobIntake({
       if (abandoned()) return false;
       const selfName = sessionRef.current.displayName;
       const local = isLocalLineage(lineage);
-      const rootId = isLocalLineage(lineage) ? null : lineage.rootId;
-      let conn: ConnectionEntry | undefined;
+      let resolved: ConnectionEntry | undefined;
       const accepted = acceptAgentJob(job, lineage, versionGate, {
         isNew: (jobId) => agentJobDedupeRef.current.add(jobId),
-        resolve: () => (conn = resolveJobConnection(job, lineage, selfName)),
-        closed: () => agentWork.refuses(rootId),
+        resolve: () => (resolved = resolveJobConnection(job, lineage, selfName)),
+        closed: () => agentWork.refusesOthers(),
         refuse: (conn, reason) =>
           refuseAgentJob(job, conn, selfName, reason, connection),
         admit: admitJob,
       });
       if (!accepted) return false;
       // Accepted means it resolved; this narrows the type.
-      if (!conn) return false;
+      if (!resolved) return false;
+      const conn = resolved;
       // Marked before it queues, so a result in our name is refused already.
       agentJobLedgerRef.current.markRunHere(job.jobId, selfName);
       const work = agentWork.add({
         job,
         conn,
         askedBy: local ? null : job.origin,
-        rootId,
         gone: abandoned,
         onDropped: () => jobDropped(lineage),
-        onEnded: (at) => {
+        onEnded: () => {
           if (!local) {
-            refuseAgentJob(at.job, at.conn, selfName, "ended", connection);
+            refuseAgentJob(job, conn, selfName, "ended", connection);
           }
         },
       });

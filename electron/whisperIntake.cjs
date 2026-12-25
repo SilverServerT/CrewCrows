@@ -21,6 +21,8 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_IMAGE_BODY_BYTES = 512 * 1024;
 const MAX_IMAGE_DATAURL_LENGTH = 400_000;
 const MAX_IMAGE_NAME_LENGTH = 200;
+const MAX_IMAGE_PROMPT_LENGTH = 600;
+const MAX_IMAGE_MODEL_LENGTH = 120;
 const IMAGE_DATA_URL_RE =
   /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_TEXT_LENGTH = 2500;
@@ -305,6 +307,11 @@ function createWhisperIntake(options = {}) {
           }
           if (cleanedName && image) imageName = cleanedName;
         }
+        // Labels next to a picture: too long is cut, anything else is left out.
+        const label = (value, max) =>
+          image && typeof value === "string" ? value.trim().slice(0, max) : "";
+        const prompt = label(body.prompt, MAX_IMAGE_PROMPT_LENGTH);
+        const model = label(body.model, MAX_IMAGE_MODEL_LENGTH);
         if (!text && !image) {
           writeJson(res, 400, { ok: false, error: "text or image required" });
           return;
@@ -346,6 +353,8 @@ function createWhisperIntake(options = {}) {
           public: body.public === true,
           ...(image ? { image } : {}),
           ...(imageName ? { imageName } : {}),
+          ...(prompt ? { prompt } : {}),
+          ...(model ? { model } : {}),
           ...(sender ? { sender } : {}),
           ...(channelId ? { channelId } : {}),
           ts: now(),

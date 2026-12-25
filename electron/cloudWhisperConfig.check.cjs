@@ -249,3 +249,21 @@ test("forgetting a room deletes its key from disk and leaves the others", () => 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a key taken along to a new room remembers the room it was made for", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crew-cloud-"));
+  try {
+    const config = createCloudWhisperConfig({ userDataDir: dir });
+    const cfg = { enabled: true, url: "https://a.example", token: "made-up" };
+    assert.equal(config.setConfig("new", { ...cfg, keyRoom: "old" }).keyRoom, "old");
+    assert.equal(config.getConfig("new").keyRoom, "old");
+    // Saving the form again keeps it; another key belongs to this room.
+    config.setConfig("new", { ...cfg, enabled: false });
+    assert.equal(config.getConfig("new").keyRoom, "old");
+    config.setConfig("new", { ...cfg, token: "made-up-2" });
+    assert.ok(!("keyRoom" in config.getConfig("new")));
+    assert.equal(config.setConfig("new", { ...cfg, keyRoom: 5 }).ok, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

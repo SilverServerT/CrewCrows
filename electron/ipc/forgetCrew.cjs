@@ -1,30 +1,24 @@
 // Leaving a crew for good: delete what main stores about it on this device.
-// Project folders themselves are never touched.
+const { forgetFolderLinks } = require("../oldFolderLinks.cjs");
 
 function registerForgetCrewIpc({
-  ipcRepoChange,
-  projects,
-  hotload,
+  ipcHandle,
+  userDataDir,
   getCloudWhisperConfig,
 }) {
-  const { loadBinds, saveBinds, validCrewId } = projects;
-  // Approvals of its rooms' folders need no reset here: linking a folder
-  // again does that.
-  ipcRepoChange("crew:forget", async (_event, crewIdRaw, _channelId, roomRaw) => {
-    const crewId = validCrewId(crewIdRaw);
-    if (!crewId || typeof roomRaw !== "string") {
+  ipcHandle("crew:forget", (_event, crewId, room) => {
+    if (
+      typeof crewId !== "string" ||
+      !crewId ||
+      crewId.length > 128 ||
+      typeof room !== "string"
+    ) {
       return { ok: false, error: "Unknown server." };
     }
-    const otherBinds = () =>
-      Object.entries(loadBinds()).filter(
-        ([key]) => key !== crewId && !key.startsWith(`${crewId}:`),
-      );
-    saveBinds(Object.fromEntries(otherBinds()));
     const cloudWhisperConfig = getCloudWhisperConfig();
     const done = [
-      otherBinds().length === Object.keys(loadBinds()).length,
-      hotload.forgetHotDesignated(crewId),
-      cloudWhisperConfig ? cloudWhisperConfig.forgetRoom(roomRaw) : false,
+      forgetFolderLinks(userDataDir(), crewId),
+      cloudWhisperConfig ? cloudWhisperConfig.forgetRoom(room) : false,
     ];
     return done.every(Boolean)
       ? { ok: true }

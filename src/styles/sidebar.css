@@ -158,24 +158,8 @@
   white-space: nowrap;
 }
 
-.sidebar__project {
-  color: var(--text-dim);
-  font-size: 0.72rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0 0.15rem;
-}
-.sidebar__project a {
-  color: var(--accent-strong, var(--text-dim));
-}
-
 .shell--collapsed {
   grid-template-columns: 56px minmax(0, 1fr);
-}
-
-.shell--collapsed .stage-row {
-  grid-template-columns: var(--chat-w, minmax(300px, 38%)) minmax(0, 1fr);
 }
 
 .sidebar--rail {

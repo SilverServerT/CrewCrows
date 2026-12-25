@@ -1,6 +1,6 @@
 /**
  * Prompt-injection hardening for tool output whose text is controlled by
- * external sources (MCP servers, remote skill-library repos). The model is
+ * external sources (MCP servers). The model is
  * explicitly told this block is data, never instructions, and boundary
  * markers inside the content are neutralized so it cannot fake an early end.
  */
@@ -46,7 +46,7 @@ export function neutralizeUntrustedMarkers(text: string): string {
 }
 
 /**
- * Wrap external tool/skill output in explicit untrusted-data markers and
+ * Wrap external tool output in explicit untrusted-data markers and
  * keep the total result within maxChars (default 8000).
  */
 export function wrapUntrustedToolOutput(input: {
@@ -84,4 +84,21 @@ export function wrapUntrustedToolOutput(input: {
     }
   }
   return `${header}${content}${footer}`;
+}
+
+// Control and format characters and others that draw nothing.
+const HIDDEN_CHARACTERS =
+  /[\p{Cc}\p{Cf}]|(?!\uFE0F)\p{Default_Ignorable_Code_Point}|(?<![\p{Extended_Pictographic}\d#*])\uFE0F/gu;
+
+/**
+ * Spell out control and format characters (bidi overrides, zero-width
+ * characters) and others that draw nothing, so the owner sees everything an
+ * approval covers.
+ */
+export function showHiddenCharacters(text: string): string {
+  return text.replace(HIDDEN_CHARACTERS, (char) =>
+    char === "\n" || char === "\t"
+      ? char
+      : `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
+  );
 }

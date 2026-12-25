@@ -3,7 +3,7 @@
  * message sync between peers). No storage or DOM access; safe for tests and
  * shared client code.
  *
- * v1 is text-only: image bytes (`image`), crew-image refs, hotBuild cards and
+ * v1 is text-only: image bytes (`image`), crew-image refs and
  * `system` entries are local-only and never transferred by catch-up.
  */
 
@@ -298,7 +298,7 @@ export function buildChatSyncReply(
 
 /**
  * Select the latest syncable text entries for a reply. Skips `system` entries,
- * images/crew-image refs, hotBuild cards and empty text. Preserves uid/from/
+ * images/crew-image refs and empty text. Preserves uid/from/
  * time/agent; trims text to the max; drops oldest entries until the total
  * content-char budget fits. Output is chronological ascending (newest last).
  */
@@ -327,7 +327,6 @@ export function selectChatSyncEntries(
     if (!entry || typeof entry !== "object") continue;
     if (entry.system === true || entry.private === true) continue;
     if (entry.image !== undefined) continue;
-    if (entry.hotBuild !== undefined) continue;
     if (typeof entry.text !== "string" || !entry.text.trim()) continue;
     const parsed = parseWireEntry(
       {

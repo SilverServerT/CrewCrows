@@ -35,9 +35,9 @@ describe("parseChannels", () => {
     ]);
   });
 
-  it("parses code mode for live-preview channels", () => {
+  it("turns the code mode of 1.28 into a voice room", () => {
     expect(parseChannels("code:Code:code")).toEqual([
-      { id: "code", name: "Code", mode: "code" },
+      { id: "code", name: "Code", mode: "voice" },
     ]);
   });
 
@@ -51,18 +51,12 @@ describe("parseChannels", () => {
     expect(parseChannels("a:A:video,a:A2:voice").length).toBe(1);
   });
 
-  it("falls back to the five default rooms when nothing parses", () => {
+  it("falls back to the default rooms when nothing parses", () => {
     const fallback = parseChannels(",,,");
     expect(fallback).toEqual([
       { id: "general", name: "General", mode: "video" },
       { id: "hangout", name: "Hangout", mode: "video" },
       { id: "afk", name: "AFK", mode: "idle" },
-      {
-        id: "build-room",
-        name: "Build Room",
-        mode: "code",
-        preset: "build-room",
-      },
       {
         id: "image-gen",
         name: "ImageGen",

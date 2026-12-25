@@ -149,6 +149,8 @@ test("whisper intake accepts bounded agent images and captions", async () => {
       body: JSON.stringify({
         image: png,
         imageName: "generation.png",
+        prompt: `  ${"p".repeat(700)}  `,
+        model: " flux ",
         text: "Fresh from the generator",
         sender: "Agent",
         channelId: "general",
@@ -161,6 +163,8 @@ test("whisper intake accepts bounded agent images and captions", async () => {
     assert.equal(job.image, png);
     assert.equal(job.imageName, "generation.png");
     assert.equal(job.text, "Fresh from the generator");
+    assert.equal(job.prompt, "p".repeat(600));
+    assert.equal(job.model, "flux");
     assert.equal(intake.ack(json.id), true);
 
     const bad = await fetch(`http://127.0.0.1:${port}/whisper`, {

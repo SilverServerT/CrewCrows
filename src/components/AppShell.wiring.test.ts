@@ -4,13 +4,9 @@ import controlBar from "./ControlBar.tsx?raw";
 import sidebarMembers from "./SidebarMembers.tsx?raw";
 import chatStore from "../hooks/useChatStore.ts?raw";
 import chatSync from "../hooks/useChatSync.ts?raw";
-import hotSessions from "../hooks/useHotSessions.ts?raw";
-import ownHotBuild from "../hooks/useOwnHotBuild.ts?raw";
-import peerHotBuilds from "../hooks/usePeerHotBuilds.ts?raw";
 import agentShare from "../hooks/useAgentShare.ts?raw";
 import agentJobDesk from "../hooks/useAgentJobDesk.ts?raw";
 import agentExecutor from "../hooks/useAgentExecutor.ts?raw";
-import agentRepoCallbacks from "../lib/agentRepoCallbacks.ts?raw";
 import agentJobIntake from "../hooks/useAgentJobIntake.ts?raw";
 import agentDispatch from "../hooks/useAgentDispatch.ts?raw";
 import agentSpeech from "../hooks/useAgentSpeech.ts?raw";
@@ -49,7 +45,6 @@ const source = [
   agentShare,
   agentJobDesk,
   agentExecutor,
-  agentRepoCallbacks,
   agentJobIntake,
   agentDispatch,
   agentSpeech,
@@ -107,42 +102,20 @@ function expectOrder(text: string, parts: string[]) {
 }
 
 describe("agent job provenance wiring", () => {
-  it("passes the running job's lineage to relays, chain steps and the runner", () => {
-    expect(only("relayAgentChat(")).toContain(flat("{ job, lineage, message,"));
-    expect(blocksAfter("executeAgentJobSelf(")).toEqual([
-      flat(`(job: CrewAgentJob, lineage: AgentJobLineage, selfName: string,
-        work: AgentWorkItem)`),
-      flat("(next, stepLineage, selfName, work)"),
-    ]);
+  it("passes the running job's lineage to the runner", () => {
     expect(only("runAgentJobForConnection(")).toContain(
       flat(`, provenance: lineage.provenance, jobId: job.jobId,
         ownerTyped: isOwnerTyped(lineage) }`),
     );
     expect(only("startAgentJob(")).toContain(flat("(job, lineage, {"));
     expect(blocksAfter(".rememberOwn(")).toEqual([
-      flat("(next, stepLineage.provenance)"),
       flat("(job, lineage.provenance)"),
     ]);
   });
 
-  it("never passes the owner's typing on to a chain step", () => {
-    expect(source).toContain(
-      flat("const stepLineage = followUpLineage(lineage);"),
-    );
-  });
-
-  it("gates the MCP and write tools on the job's own provenance", () => {
+  it("gates the MCP tools on the job's own provenance", () => {
     const run = only("const executeAgentJob = useCallback(");
     expect(run).toContain(flat("claudeCode ? [] : mcpConnectionsForJob(loadConnections(), local, crewRef.current.id)"));
-    expect(run).toContain(
-      flat("const canWriteTools = allowsAgentWriteTools(access, local);"),
-    );
-    expect(run).toContain(flat("allowWrite: canWriteTools,"));
-    // The call, then the definition.
-    const [call, definition, ...rest] = blocksAfter("buildAgentRepoCallbacks(");
-    expect(rest).toEqual([]);
-    expect(call).toContain(flat("job, lineage, local, project,"));
-    expect(definition).toContain(flat("job, lineage, local, project,"));
   });
 
   it("keeps the owner name a job was accepted under until it is answered", () => {
@@ -152,15 +125,13 @@ describe("agent job provenance wiring", () => {
     expect(blocksAfter("executeAgentJob(")).toEqual([
       flat("(job, lineage, selfName, work)"),
     ]);
-    // Running, continuing a chain and accepting all resolve the same way.
+    // Running and accepting resolve the same way.
     expect(blocksAfter("resolveJobConnection(")).toEqual([
       flat("(job, lineage, selfName)"),
-      flat("(next, stepLineage, selfName)"),
       flat("(job, lineage, selfName)"),
     ]);
     // Marked as run here once accepted, and only then.
     expect(blocksAfter(".markRunHere(")).toEqual([
-      flat("(next.jobId, selfName)"),
       flat("(job.jobId, selfName)"),
     ]);
     const results = blocksAfter("buildCrewAgentResult(");
@@ -202,15 +173,14 @@ describe("agent job provenance wiring", () => {
       args.includes("LOCAL_LINEAGE"),
     );
     expect(localCalls).toEqual([
-      flat("(LOCAL_LINEAGE, agent, prompt, chainStep, true, targetOwner)"),
-      flat(`(LOCAL_LINEAGE, agent, prompt, undefined, false,
+      flat(`(LOCAL_LINEAGE, agent, prompt,
         owner || sessionRef.current.displayName)`),
     ]);
     // One import in each of the two files that call, then only these calls;
     // no hand-written "local" anywhere.
     // The one other user action: a picture bot named in a typed message.
     expect(count(source, "startImageMention(LOCAL_LINEAGE,")).toBe(1);
-    expect(count(source, "LOCAL_LINEAGE")).toBe(3 + localCalls.length);
+    expect(count(source, "LOCAL_LINEAGE")).toBe(2 + localCalls.length);
     expect(count(source, '"local"')).toBe(0);
   });
 });
@@ -267,7 +237,7 @@ describe("requests from others and leaving the crew", () => {
 describe("limits on requests from others", () => {
   it("dedupes, resolves and admits a job before queueing it", () => {
     expectOrder(only("const receiveAgentJob = useCallback("), [
-      // acceptAgentJob runs these in this order (see agentRelay.test.ts).
+      // acceptAgentJob runs these in this order (see agentJobAuth.test.ts).
       "agentJobDedupeRef.current.add(jobId)",
       "resolveJobConnection(job, lineage, selfName)",
       "admit: admitJob",
@@ -279,20 +249,8 @@ describe("limits on requests from others", () => {
     ]);
   });
 
-  it("charges a chain step before announcing or running it", () => {
-    expectOrder(only("const executeAgentJob = useCallback("), [
-      "nextJobAfterResult(job, text)",
-      "takeFollowUp(lineage)",
-      "resolveJobConnection(next, stepLineage, selfName)",
-      "admitJob(lineage)",
-      "crewAgentJob: next",
-      "jobStarted(lineage);",
-      "executeAgentJobSelf(next, stepLineage, selfName, work)",
-    ]);
-  });
-
   it("never limits the owner's own jobs", () => {
-    for (const name of ["admitJob", "takeFollowUp"]) {
+    for (const name of ["admitJob"]) {
       expectOrder(only(`const ${name} = useCallback(`), [
         "if (isLocalLineage(lineage)) return true;",
         "remoteJobLimiter.",
@@ -310,15 +268,6 @@ describe("limits on requests from others", () => {
   });
 });
 
-describe("project notes approval", () => {
-  it("passes the job's own provenance to reading, and approves nothing", () => {
-    expect(only("knowledgeForJob(")).toMatch(/^\(\{local,current:/);
-    const run = only("const executeAgentJob = useCallback(");
-    expect(count(run, "const local = isLocalLineage(lineage);")).toBe(1);
-    expect(count(source, "approveKnowledge(")).toBe(0);
-  });
-});
-
 describe("agent job addressing", () => {
   it("sends an Ask to the chosen owner", () => {
     expect(count(source, "onAsk={(agent, prompt, owner) =>")).toBe(1);
@@ -327,14 +276,14 @@ describe("agent job addressing", () => {
   it("files a job under its originating channel when it has one", () => {
     const dispatch = only("const dispatchAgentJob = useCallback(");
     expect(dispatch).toContain(
-      flat("const channelId = context?.channelId ?? channelIdRef.current;"),
+      flat("channelId: channelIdRef.current ?? undefined,"),
     );
     expect(count(dispatch, "channelIdRef.current")).toBe(1);
   });
 });
 
 describe("crew edits", () => {
-  it.each(["receiveRoomCatalog", "updateRoomProject"])(
+  it.each(["receiveRoomCatalog"])(
     "%s lets the next edit in the same tick build on it",
     (name) => {
       expectOrder(only(`const ${name} = useCallback(`), [
@@ -400,11 +349,13 @@ describe("chat callbacks", () => {
 
 describe("chat stays in its room", () => {
   const shell = flat(raw);
-  it("sends chat, pictures and typing to the people in the room", () => {
+  it("sends chat and pictures to the crew with their room, and typing to the room", () => {
     expect(shell).toContain("constsendToRoom=useCallback((data:Record<string,unknown>):number=>{consttargets=roomTargets(visibleHumanPeersRef.current,");
     const sending = shell + flat(typing);
+    expect(sending).toContain("sendToCrew(channel.id,{crewChat:{text:trimmed,from,uid,channelId:channel.id}}");
+    expect(sending).toContain("sendToCrew(channelId,{crewChatImage:{dataUrl,from,name,channelId,");
+    expect(sending).toContain("sendToRoom({crewTyping:{");
     for (const kind of ["crewChat", "crewChatImage", "crewTyping"]) {
-      expect(sending).toContain(`sendToRoom({${kind}:{`);
       expect(sending).not.toContain(`sendData:{${kind}:`);
     }
   });
@@ -413,8 +364,13 @@ describe("chat stays in its room", () => {
   });
   it("checks the room before showing or storing anything", () => {
     const entrance = flat(peerMessages);
-    expect(entrance).toContain("onChat:(msg)=>{if(!isFromThisRoom(msg))return;");
+    expect(entrance).toContain("onChat:(msg)=>{constnamed=msg.channelId;if(named&&named!==channelId){if(deps.roomIds().includes(named))keepElsewhere(msg,named);return;}if(!isFromThisRoom(msg))return;");
     expect(entrance).toContain("if(!isFromThisRoom(typing))return;");
+  });
+  it("shares what an outside AI says only when it is public", () => {
+    expect(shell).toContain(flat("...(job.public ? {} : { private: true })"));
+    expect(shell).toContain(flat("if (job.public) { sendToCrew(room, { crewChat: { text, from, uid: job.id, agent, channelId: room } }); }"));
+    expect(shell).toContain(flat("if (firstTry && mayPublish) writeAiText(job, text);"));
   });
   it("records a command for one's own agent as private", () => {
     expect(shell).toContain("if(handleLocalModelChat(channel.id,trimmed,()=>record(true)))return;record(false);");
@@ -480,11 +436,21 @@ describe("whisper wiring", () => {
     const at = (part: string) => source.indexOf(flat(part));
     expect(at("if (image && !mayPublish)")).toBeGreaterThan(0);
     expect(at("if (image && !mayPublish)")).toBeLessThan(
-      at("sendChatImage(dataUrl, name, { connection: sender }"),
+      at("sendChatImage(dataUrl, name, aiImage"),
     );
     // Whispers that were already waiting have an unknown origin.
     expect(count(source, "jobs.forEach((job) => receive(job, false))")).toBe(1);
     expect(count(source, "onWhisperJob?.((job) => receive(job, true))")).toBe(1);
+  });
+
+  it("hands the sound to the speech, and rings by itself only without it", () => {
+    const body = only(
+      "const playWhisper: WhisperPlay = async (job, { firstTry, mayPublish, isOpen }) => {",
+    );
+    expect(count(body, "speakAuto(text, false, whisperCue)")).toBe(2);
+    expect(count(body, "text, whisperCue)")).toBe(1);
+    expect(count(body, 'playSound("whisper")')).toBe(1);
+    expect(body).toContain(flat("const silent = image || !findReadyTtsConnection(); const now = Date.now(); if (silent && firstTry &&"));
   });
 
   it("starts nothing for a closed shell", () => {
@@ -518,10 +484,9 @@ describe("agent result wiring", () => {
     expect(count(source, "placeOwnAgentResult(")).toBe(1);
   });
 
-  it("chimes and speaks only for results executed here", () => {
+  it("speaks only for results executed here", () => {
     expect(only("const appendAgentResult = useCallback(")).toContain(
       flat(`if (executedHere) {
-        playSound("whisper");
         agentSpeechRef.current?.(result);
       }`),
     );
@@ -728,83 +693,9 @@ describe("work repeated on every render", () => {
   });
 });
 
-describe("live build callbacks", () => {
-  /** The dependency list of one useCallback, as written. */
-  function deps(text: string, name: string): string[] {
-    const block = only(`const ${name} = useCallback(`, flat(text));
-    const list = block.match(/\[([^[\]]*)\]\)$/);
-    expect(list, `${name} dependency list`).not.toBeNull();
-    return (list?.[1] ?? "").split(",").filter(Boolean);
-  }
-
-  // The bridge effect depends on announceOwnHot, receiveHotBuild and
-  // receiveHotViewing, so they and everything they are built from must keep
-  // their identity across ordinary renders.
-  it.each([
-    ["announceOwnHot", ownHotBuild, ["sendHotBuild", "sessionRef"]],
-    ["sendHotBuild", ownHotBuild, ["bridgeRef"]],
-    ["roomOutputDirFor", hotSessions, ["crewRef", "customChannelsRef"]],
-    [
-      "receiveHotBuild",
-      peerHotBuilds,
-      [
-        "activeHotTabRef",
-        "appendChat",
-        "channelIdRef",
-        "crewRef",
-        "desktop",
-        "hotSessionsRef",
-        "ownHotSlugRef",
-        "refreshHotLocal",
-        "roomOutputDirFor",
-        "sessionRef",
-        "setHotSessions",
-      ],
-    ],
-    ["receiveHotViewing", peerHotBuilds, ["sessionRef"]],
-    [
-      "refreshHotLocal",
-      peerHotBuilds,
-      ["channelIdRef", "crewRef", "desktop", "roomOutputDirFor"],
-    ],
-    // Joining and leaving, and the changed-files watcher, depend on these.
-    ["clearPeerHotBuilds", peerHotBuilds, []],
-    [
-      "applyPeerHotChange",
-      peerHotBuilds,
-      ["activeHotTabRef", "hotSessionsRef", "setHotSessions"],
-    ],
-    [
-      "stopAllHotSessions",
-      ownHotBuild,
-      [
-        "clearPeerHotBuilds",
-        "crewRef",
-        "desktop",
-        "hotSessionsRef",
-        "ownHotRef",
-        "ownHotSlugRef",
-        "setActiveHotTab",
-        "setHotSessions",
-      ],
-    ],
-  ])("keeps %s stable", (name, text, stable) => {
-    expect(deps(text, name).filter((d) => !stable.includes(d))).toEqual([]);
-  });
-
+describe("desktop bridge", () => {
   it("feeds the hooks the one desktop bridge of this window", () => {
     expect(count(source, "const desktop = useMemo(() => getDesktop(), []);")).toBe(1);
-  });
-
-  it("takes the hook results apart instead of depending on them", () => {
-    for (const hook of [
-      "useHotSessions",
-      "usePeerHotBuilds",
-      "useHotBuildActions",
-      "useOwnHotBuild",
-    ]) {
-      expect(count(source, `} = ${hook}({`), hook).toBe(1);
-    }
   });
 });
 
@@ -815,41 +706,29 @@ describe("agent callbacks", () => {
   it.each([
     ["sendAgentStatus", ["bridgeRef", "sessionRef"]],
     ["playSound", []],
-    ["appendAgentResult", ["appendChat", "playSound"]],
+    ["whisperCue", []],
+    ["handleAgentSpeech", ["speakAuto", "speakPublic", "playSound", "whisperCue", "channelIdRef", "crewRef"]],
+    ["appendAgentResult", ["appendChat"]],
     ["resolveJobConnection", ["agentShareRef", "crewRef"]],
     ["reportJobLimit", ["sendAgentStatus", "setMediaNotice"]],
     ["admitJob", ["reportJobLimit"]],
     ["jobStarted", []],
     ["jobDropped", []],
-    ["takeFollowUp", ["reportJobLimit"]],
     [
       "executeAgentJob",
       [
         // One set of questions for the whole shell (useToolQuestions).
         "askTool",
-        "admitJob",
-        "agentJobDedupeRef",
         "agentJobLedgerRef",
         "agentResultDedupeRef",
-        "agentShareRef",
         "appendAgentResult",
-        "appendChat",
-        "bridgeRef",
-        "buildRoomAccessRef",
         "channelIdRef",
         "crewRef",
-        "customChannelsRef",
-        "desktop",
         "inCrewRef",
-        "jobStarted",
         "resolveJobConnection",
-        "routeAgentChatRef",
         "sendAgentStatus",
-        "sessionRef",
         "setMediaNotice",
         "shareResult",
-        "sharedAgentsRef",
-        "takeFollowUp",
       ],
     ],
     ["refuseAgentJob", ["agentResultDedupeRef", "appendChat", "shareResult"]],
@@ -857,7 +736,6 @@ describe("agent callbacks", () => {
       "dispatchAgentJob",
       [
         "agentJobLedgerRef",
-        "appendChat",
         "bridgeRef",
         "channelIdRef",
         "receiveAgentJob",
@@ -914,14 +792,11 @@ describe("agent callbacks", () => {
 });
 
 describe("ending work and closed agents", () => {
-  it("checks closed with the request's own root, from the call path", () => {
+  it("checks whether others are turned away before anything is queued", () => {
     const body = only("const receiveAgentJob = useCallback(");
-    expect(body).toContain(
-      flat("const rootId = isLocalLineage(lineage) ? null : lineage.rootId;"),
-    );
     expectOrder(body, [
       "resolveJobConnection(job, lineage, selfName)",
-      "closed: () => agentWork.refuses(rootId)",
+      "closed: () => agentWork.refusesOthers()",
       "admit: admitJob",
       "agentWork.add({",
       "agentQueueRef.current.add(",
@@ -1018,9 +893,6 @@ describe("the entrance for messages from others", () => {
       "onAgentJob",
       "onAgentResult",
       "onAgentStatus",
-      "onLivePresence",
-      "onHotBuild",
-      "onHotViewing",
       "onCrewRooms",
     ]) {
       expect(count(shell, `${name}:`), name).toBe(0);

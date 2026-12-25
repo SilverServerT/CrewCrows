@@ -29,10 +29,15 @@ const toolReply: Record<string, unknown> = {
 const reply = (value: unknown) =>
   ({ status: 200, text: async () => JSON.stringify(value) }) as Response;
 
+/** One tool server with the tool "t". */
 const tools = (callTool: () => Promise<string>) => ({
-  definitions: [{ name: "t", description: "", inputSchema: {}, server: "s", originalName: "t" }],
-  callTool,
-  warnings: [],
+  mcpConnections: [
+    { connection: { ...connection("mcp-stdio", "mcp"), url: "stdio://tools" } },
+  ],
+  mcpToolDeps: {
+    stdioToolsFn: async () => ({ ok: true as const, tools: [{ name: "t" }] }),
+    stdioCallFn: async () => ({ ok: true as const, text: await callTool() }),
+  },
 });
 
 describe.each(["ollama", "openai", "anthropic"])("ending a %s run", (template) => {
@@ -48,7 +53,7 @@ describe.each(["ollama", "openai", "anthropic"])("ending a %s run", (template) =
     await expect(
       runAgentJobForConnection(input, {
         fetchFn,
-        builtinTools: tools(callTool),
+        ...tools(callTool),
         signal: stop.signal,
       }),
     ).rejects.toThrow();
@@ -66,7 +71,7 @@ describe.each(["ollama", "openai", "anthropic"])("ending a %s run", (template) =
     await expect(
       runAgentJobForConnection(input, {
         fetchFn,
-        builtinTools: tools(callTool),
+        ...tools(callTool),
         signal: stop.signal,
       }),
     ).rejects.toThrow();

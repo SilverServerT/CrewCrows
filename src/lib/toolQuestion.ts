@@ -1,4 +1,4 @@
-import { showHiddenCharacters } from "./knowledgeApproval";
+import { showHiddenCharacters } from "./untrustedContent";
 
 /**
  * Asked before an agent uses a tool of a server the owner set to "ask me

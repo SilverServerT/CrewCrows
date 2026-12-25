@@ -169,7 +169,10 @@ export function unreadInfoForEntries(
   let mentions = 0;
   for (const entry of entries ?? []) {
     if (!entry || typeof entry !== "object") continue;
-    if (entry.system === true || entry.self === true) continue;
+    if (entry.system === true) continue;
+    // The owner's own AIs post under the owner's name, but are news to them.
+    const byAi = Boolean(entry.agent || entry.aiImage);
+    if (entry.self === true && !byAi) continue;
     const time =
       typeof entry.time === "number" && Number.isFinite(entry.time)
         ? entry.time
@@ -177,6 +180,7 @@ export function unreadInfoForEntries(
     // A time in the future would stay unread for ever.
     if (time <= last || peerTime(time) === undefined) continue;
     if (
+      !byAi &&
       selfKey &&
       typeof entry.from === "string" &&
       entry.from.trim().toLowerCase() === selfKey

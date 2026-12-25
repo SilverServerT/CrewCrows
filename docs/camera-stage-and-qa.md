@@ -13,8 +13,8 @@ it still works.
   "video"`) uses VDO.Ninja's iframe API in the **single group iframe** — no
   parent row overlay, no extra viewing iframes, no VDO.Ninja server changes.
 - **Other layouts/channels keep their previous paths:** `tiles` stays the
-  separate-view iframe preset; `grid` (2×2), `row` (single row), voice/idle/
-  code rooms, and standalone browser links keep the `base64css` CSS-grid path.
+  separate-view iframe preset; `grid` (2×2), `row` (single row), voice/idle
+  rooms, and standalone browser links keep the `base64css` CSS-grid path.
 
 ### URL and in-iframe background
 
@@ -115,21 +115,20 @@ Camera-specific coverage:
 
 ### 2. Electron helper checks — `npm run test:electron` (178 checks)
 
-Node-side `node:test` checks for main-process helpers (git runner, build
-room, project setup/clone, hotload server, MCP stdio, whisper intake, cloud
-whisper config, chat image store, skill library). Camera UI logic is
+Node-side `node:test` checks for main-process helpers (MCP stdio, whisper
+intake, cloud whisper config, chat image store, and more). Camera UI logic is
 renderer-side, so the directed coverage lives in units + UI/sync QA.
 
 ### 3. Isolated single-instance UI QA — `CI=true node scripts/ui-qa.mjs`
-(45 scenarios, strict visual baselines)
+(70 scenarios, strict visual baselines)
 
 - Private Xvfb display, throwaway `HOME`, random CDP port — never the live
   profile. App-origin console errors fail the run.
 - `stage.mjs`: backdrop geometry / single-row / tiles / 4-crow invariants,
-  stage sizing across viewports, code-room panel.
+  stage sizing across viewports.
 - `chat.mjs` also covers locked stage width (380px) + flexible 300px-min chat.
-- `visual.mjs` checks settings/chat/code-panel baselines.
-- Overall latest run: **45/45 passed** (also gates the Linux release job in
+- `visual.mjs` checks settings/chat baselines.
+- Latest results: `PROJECT.md` §11 (also gates the Linux release job in
   `.github/workflows/release.yml`; Windows release jobs skip Xvfb-only QA).
 
 ### 4. Two-instance live VDO sync QA — `node scripts/ui-qa/sync.mjs`

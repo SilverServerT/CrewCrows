@@ -211,7 +211,7 @@ export const Stage = forwardRef<HTMLIFrameElement, Props>(function Stage(
             aria-hidden
           />
           {/* Hidden offscreen transport guest (2px pattern, same as
-              the presence/code transports): chat, presence, publish
+              the presence transport): chat, presence, publish
               and the single audio path. Never visible. */}
           <iframe
             key={`${channel.id}:${frameKey ?? ""}`}

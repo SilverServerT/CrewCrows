@@ -4,16 +4,10 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type { AgentDispatchContext } from "./useAgentChat";
 import type { useAgentJobDesk } from "./useAgentJobDesk";
 import type { useAgentJobIntake } from "./useAgentJobIntake";
-import {
-  LOCAL_LINEAGE,
-  startAgentJob,
-  type AgentJobLineage,
-} from "../lib/agentJobAuth";
+import { startAgentJob, type AgentJobLineage } from "../lib/agentJobAuth";
 import { buildCrewAgentJob, newAgentJobId } from "../lib/agentJobs";
-import type { ChatEntry } from "../lib/chatHistory";
 import type { Session } from "../lib/invite";
 import type { VdoBridge } from "../lib/vdo";
 
@@ -22,7 +16,6 @@ export function useAgentDispatch({
   channelIdRef,
   sessionRef,
   bridgeRef,
-  appendChat,
   agentJobLedgerRef,
   receiveAgentJob,
   setMediaNotice,
@@ -30,7 +23,6 @@ export function useAgentDispatch({
   channelIdRef: RefObject<string | null>;
   sessionRef: RefObject<Session>;
   bridgeRef: RefObject<VdoBridge | null>;
-  appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
   agentJobLedgerRef: ReturnType<typeof useAgentJobDesk>["agentJobLedgerRef"];
   receiveAgentJob: ReturnType<typeof useAgentJobIntake>["receiveAgentJob"];
   setMediaNotice: Dispatch<SetStateAction<string | null>>;
@@ -40,35 +32,17 @@ export function useAgentDispatch({
       lineage: AgentJobLineage,
       agent: string,
       prompt: string,
-      chainStep?: { agent: string; prompt: string; targetOwner?: string },
-      echo = true,
       targetOwner?: string,
-      context?: AgentDispatchContext,
     ) => {
-      const channelId = context?.channelId ?? channelIdRef.current;
       const job = buildCrewAgentJob({
         jobId: newAgentJobId(),
-        from: context?.from ?? sessionRef.current.displayName,
-        origin: context?.origin,
+        from: sessionRef.current.displayName,
         agent,
         targetOwner,
-        channelId: channelId ?? undefined,
+        channelId: channelIdRef.current ?? undefined,
         prompt,
-        hops: context?.hops ?? 0,
-        chain: chainStep ? [chainStep] : undefined,
       });
       if (!job) return;
-      if (echo && channelId) {
-        appendChat(
-          {
-            text: `[${agent}] ${prompt}`,
-            from: sessionRef.current.displayName,
-            self: true,
-            time: job.ts,
-          },
-          channelId,
-        );
-      }
       agentJobLedgerRef.current.rememberOwn(job, lineage.provenance);
       // Run here too when this device owns the shared agent: dedupe by
       // jobId makes a room-echoed copy harmless, and own agents work even
@@ -85,7 +59,6 @@ export function useAgentDispatch({
       });
     },
     [
-      appendChat,
       receiveAgentJob,
       agentJobLedgerRef,
       bridgeRef,
@@ -95,16 +68,5 @@ export function useAgentDispatch({
     ],
   );
 
-  const sendAgentJob = useCallback(
-    (
-      agent: string,
-      prompt: string,
-      chainStep?: { agent: string; prompt: string; targetOwner?: string },
-      targetOwner?: string,
-    ) =>
-      dispatchAgentJob(LOCAL_LINEAGE, agent, prompt, chainStep, true, targetOwner),
-    [dispatchAgentJob],
-  );
-
-  return { dispatchAgentJob, sendAgentJob };
+  return { dispatchAgentJob };
 }

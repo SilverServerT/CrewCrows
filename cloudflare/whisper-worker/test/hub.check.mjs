@@ -645,6 +645,8 @@ test("POST /whisper and MCP send_image carry bounded agent images", async () => 
     whisperPost(AGENT_TOKEN, {
       image: png,
       imageName: "generated.png",
+      prompt: `  ${"p".repeat(700)}  `,
+      model: " flux ",
       text: "caption",
       sender: "Agent",
     }),
@@ -657,6 +659,8 @@ test("POST /whisper and MCP send_image carry bounded agent images", async () => 
   assert.equal(job.image, png);
   assert.equal(job.imageName, "generated.png");
   assert.equal(job.text, "caption");
+  assert.equal(job.prompt, "p".repeat(600));
+  assert.equal(job.model, "flux");
 
   const bad = await hub.fetch(
     whisperPost(AGENT_TOKEN, { image: "data:text/html;base64,AAAA" }),
@@ -674,6 +678,8 @@ test("POST /whisper and MCP send_image carry bounded agent images", async () => 
           image: png,
           caption: "from MCP",
           name: "mcp.png",
+          prompt: "a crow",
+          model: "gemini",
           sender: "Agent",
         },
       },
@@ -686,6 +692,9 @@ test("POST /whisper and MCP send_image carry bounded agent images", async () => 
   pending = await hub.readPending();
   const imageJobs = Object.values(pending).filter((e) => e.job.image);
   assert.equal(imageJobs.length, 2);
+  const fromMcp = imageJobs.find((e) => e.job.text === "from MCP").job;
+  assert.equal(fromMcp.prompt, "a crow");
+  assert.equal(fromMcp.model, "gemini");
 });
 
 const DUO_TOKEN = "duo-token-01234567890";

@@ -177,7 +177,6 @@ export function startImageMention(
     job,
     conn,
     askedBy: null,
-    rootId: null,
     gone: () => false,
     onDropped: () => {},
     onEnded: () => {},

@@ -1,9 +1,11 @@
-import type { WhisperIntakeJob } from "./desktop";
+import type { CrewDesktop, WhisperIntakeJob } from "./desktop";
 
 export type CloudWhisperConfig = {
   enabled: boolean;
   url: string;
   token: string;
+  /** Room the key was made for, when the crew has moved since. */
+  keyRoom?: string;
 };
 
 export type CloudWhisperStatus =
@@ -29,6 +31,8 @@ export const MAX_CLOUD_WHISPER_SENDER_LENGTH = 80;
 export const MAX_CLOUD_WHISPER_CHANNEL_ID_LENGTH = 64;
 export const MAX_CLOUD_WHISPER_IMAGE_LENGTH = 400_000;
 export const MAX_CLOUD_WHISPER_IMAGE_NAME_LENGTH = 200;
+const MAX_IMAGE_PROMPT_LENGTH = 600;
+const MAX_IMAGE_MODEL_LENGTH = 120;
 const IMAGE_DATA_URL_RE =
   /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -85,6 +89,42 @@ export function buildCloudWhisperSocketUrl(base: unknown): string {
   return `${normalized}/crew`;
 }
 
+type CloudWhisperStore = Pick<
+  CrewDesktop,
+  "getCloudWhisper" | "setCloudWhisper"
+>;
+
+/** Take a crew's whisper setting along when its room is replaced. */
+export async function moveCloudWhisper(
+  desktop: CloudWhisperStore,
+  fromRoom: string,
+  toRoom: string,
+): Promise<"moved" | "none" | "failed"> {
+  try {
+    const old = await desktop.getCloudWhisper(fromRoom);
+    if (!old.ok) return "failed";
+    if (!old.url && !old.token) return "none";
+    const { enabled, url, token } = old;
+    const saved = await desktop.setCloudWhisper(toRoom, {
+      enabled,
+      url,
+      token,
+      // The service keeps knowing the key by its first room.
+      keyRoom: old.keyRoom ?? fromRoom,
+    });
+    if (!saved.ok) return "failed";
+    // Only now: a failed save must not lose the token.
+    await desktop.setCloudWhisper(fromRoom, {
+      enabled: false,
+      url: "",
+      token: "",
+    });
+    return "moved";
+  } catch {
+    return "failed";
+  }
+}
+
 /**
  * Acknowledgement of one delivered whisper. The worker keeps the whisper and
  * sends it again on the next connection until this went out.
@@ -139,6 +179,8 @@ function parseWhisperJob(value: unknown): WhisperIntakeJob | null {
     if (cleanedName.length > MAX_CLOUD_WHISPER_IMAGE_NAME_LENGTH) return null;
     if (cleanedName && image) imageName = cleanedName;
   }
+  const prompt = image && trimmedString(raw.prompt, MAX_IMAGE_PROMPT_LENGTH);
+  const model = image && trimmedString(raw.model, MAX_IMAGE_MODEL_LENGTH);
   if (!text && !image) return null;
   if (raw.public !== undefined && typeof raw.public !== "boolean") return null;
   if (raw.sender !== undefined && typeof raw.sender !== "string") return null;
@@ -167,6 +209,8 @@ function parseWhisperJob(value: unknown): WhisperIntakeJob | null {
     public: raw.public === true,
     ...(image ? { image } : {}),
     ...(imageName ? { imageName } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(model ? { model } : {}),
     ...(sender ? { sender } : {}),
     ...(channelId ? { channelId } : {}),
     ts,

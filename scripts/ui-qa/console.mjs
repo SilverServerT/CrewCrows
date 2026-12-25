@@ -226,7 +226,12 @@ function classifyLog(entry) {
  * needs a narrow pattern and a documented reason; do not add real app errors.
  */
 export const CONSOLE_ALLOWLIST = [
-  // Entries will be added only after observing the current QA suite.
+  // frames-stay-put puts its own local page in a frame to see it refused.
+  {
+    test: (record) =>
+      record.type === "log:security" &&
+      /^Framing 'http:\/\/127\.0\.0\.1:\d+\/' violates .*"frame-src /.test(record.text),
+  },
 ];
 
 export function isAllowlisted(record) {

@@ -13,7 +13,6 @@ function registerMcpIpc({ ipcHandle, confirmLocalCommandOnce }) {
       if (
         command &&
         !confirmLocalCommandOnce(`mcp:${command}`, command, {
-          full: true,
           title: "Approve local MCP command",
           message:
             "Allow CrewCrows to run this local MCP server command?",
@@ -38,7 +37,6 @@ function registerMcpIpc({ ipcHandle, confirmLocalCommandOnce }) {
       if (
         command &&
         !confirmLocalCommandOnce(`mcp:${command}`, command, {
-          full: true,
           title: "Approve local MCP command",
           message:
             "Allow CrewCrows to run this local MCP server command?",

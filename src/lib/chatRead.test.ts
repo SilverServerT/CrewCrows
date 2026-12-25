@@ -139,6 +139,16 @@ describe("mention detection", () => {
 });
 
 describe("unread counting", () => {
+  it("counts what the owner's own AIs post", () => {
+    const own = { self: true, from: "Alex" };
+    const entries = [
+      entry(1, "typed", { time: 3000, ...own }),
+      entry(2, "said", { time: 3001, ...own, agent: { name: "Claude Crow" } }),
+      entry(3, "", { time: 3002, ...own, aiImage: { connection: "Claude Crow" } }),
+    ];
+    expect(unreadInfoForEntries(entries, 2000, "Alex").count).toBe(2);
+  });
+
   it("counts non-self non-system entries newer than lastReadAt", () => {
     const entries = [
       entry(1, "old", { time: 1000 }),

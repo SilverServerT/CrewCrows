@@ -5,7 +5,6 @@ import {
   isConnectionRunnable,
   openAiCompatChatUrl,
   runAgentJobForConnection,
-  type AgentToolset,
 } from "./agentRunner";
 import { CHAT_AGENT_RULES } from "./agentIdentity";
 import { templateById, type ConnectionTemplate } from "./connectionTemplates";
@@ -611,39 +610,6 @@ function stdioMcpConnection(): ConnectionEntry {
   };
 }
 
-function builtinToolset(
-  tools: Array<{
-    name: string;
-    description?: string;
-    inputSchema?: Record<string, unknown>;
-  }>,
-  onCall: (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<string> | string,
-) {
-  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-  const toolset: AgentToolset = {
-    definitions: tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description ?? `${tool.name} builtin tool`,
-      inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
-      server: "builtin",
-      originalName: tool.name,
-    })),
-    warnings: [],
-    callTool: async (name, args) => {
-      const safeArgs =
-        args && typeof args === "object" && !Array.isArray(args)
-          ? (args as Record<string, unknown>)
-          : {};
-      calls.push({ name, args: safeArgs });
-      return await onCall(name, safeArgs);
-    },
-  };
-  return { toolset, calls };
-}
-
 function toolMcpDeps(tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>, onCall: (name: string, args: Record<string, unknown>) => Promise<{ ok: true; text: string } | { ok: false; error: string }>) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   return {
@@ -1108,7 +1074,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
     });
   });
 
-  it("runs a builtin tool loop and returns the final answer", async () => {
+  it("runs an MCP tool loop and returns the final answer", async () => {
     const responses = [
       jsonResponse(200, {
         message: {
@@ -1117,7 +1083,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
           tool_calls: [
             {
               function: {
-                name: "repo_status",
+                name: "door_status",
                 arguments: { verbose: true },
               },
             },
@@ -1132,18 +1098,21 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
     const { fetchFn, calls } = makeFetch(
       () => responses[Math.min(index++, responses.length - 1)]!,
     );
-    const builtin = builtinToolset(
+    const mcp = toolMcpDeps(
       [
         {
-          name: "repo_status",
-          description: "Show repo status",
+          name: "door_status",
+          description: "Show the door",
           inputSchema: {
             type: "object",
             properties: { verbose: { type: "boolean" } },
           },
         },
       ],
-      async (_name, args) => `status verbose=${String(args.verbose)}`,
+      async (_name, args) => ({
+        ok: true,
+        text: `status verbose=${String(args.verbose)}`,
+      }),
     );
 
     const text = await runAgentJobForConnection(
@@ -1153,15 +1122,19 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
           model: "qwen3:8b",
           templateId: "ollama",
         }),
-        prompt: "check repo",
+        prompt: "check the door",
       },
-      { fetchFn, builtinTools: builtin.toolset },
+      {
+        fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
     );
 
     expect(text).toBe("All clean");
     expect(calls).toHaveLength(2);
-    expect(builtin.calls).toEqual([
-      { name: "repo_status", args: { verbose: true } },
+    expect(mcp.calls).toEqual([
+      { name: "door_status", args: { verbose: true } },
     ]);
     const firstBody = JSON.parse(String(calls[0]?.body)) as Record<
       string,
@@ -1171,8 +1144,8 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
       {
         type: "function",
         function: {
-          name: "repo_status",
-          description: "Show repo status",
+          name: "door_status",
+          description: "Show the door",
           parameters: {
             type: "object",
             properties: { verbose: { type: "boolean" } },
@@ -1189,112 +1162,12 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
     expect(assistant?.tool_calls).toEqual([
       {
         type: "function",
-        function: { name: "repo_status", arguments: { verbose: true } },
+        function: { name: "door_status", arguments: { verbose: true } },
       },
     ]);
     const toolMessage = secondBody.messages.find((m) => m.role === "tool");
-    expect(toolMessage).toEqual({
-      role: "tool",
-      content: "status verbose=true",
-    });
-  });
-
-  it("merges builtin and MCP tools with unique names and routes each call", async () => {
-    const responses = [
-      jsonResponse(200, {
-        message: {
-          role: "assistant",
-          content: "",
-          tool_calls: [
-            { function: { name: "repo_status", arguments: "{}" } },
-            { function: { name: "search", arguments: '{"q":"cats"}' } },
-            { function: { name: "Mock_MCP_repo_status", arguments: {} } },
-          ],
-        },
-      }),
-      jsonResponse(200, {
-        message: { role: "assistant", content: "merged done" },
-      }),
-    ];
-    let index = 0;
-    const { fetchFn, calls } = makeFetch(
-      () => responses[Math.min(index++, responses.length - 1)]!,
-    );
-    const builtin = builtinToolset(
-      [
-        {
-          name: "repo_status",
-          description: "Builtin repo status",
-          inputSchema: { type: "object", properties: {} },
-        },
-      ],
-      async () => "builtin clean",
-    );
-    const mcp = toolMcpDeps(
-      [
-        {
-          name: "search",
-          description: "Search docs",
-          inputSchema: { type: "object", properties: { q: { type: "string" } } },
-        },
-        {
-          name: "repo_status",
-          description: "MCP repo status",
-          inputSchema: { type: "object", properties: {} },
-        },
-      ],
-      async (name, args) => ({
-        ok: true,
-        text: `mcp ${name} ${JSON.stringify(args)}`,
-      }),
-    );
-
-    const text = await runAgentJobForConnection(
-      {
-        connection: conn({
-          url: "http://localhost:11434",
-          model: "qwen3:8b",
-          templateId: "ollama",
-        }),
-        prompt: "check everything",
-      },
-      {
-        fetchFn,
-        builtinTools: builtin.toolset,
-        mcpConnections: [{ connection: stdioMcpConnection() }],
-        mcpToolDeps: mcp.deps,
-      },
-    );
-
-    expect(text).toBe("merged done");
-    expect(calls).toHaveLength(2);
-    expect(builtin.calls).toEqual([
-      { name: "repo_status", args: {} },
-    ]);
-    expect(mcp.calls).toEqual([
-      { name: "search", args: { q: "cats" } },
-      { name: "repo_status", args: {} },
-    ]);
-
-    const firstBody = JSON.parse(String(calls[0]?.body)) as {
-      tools: Array<{ function: { name: string; description: string } }>;
-    };
-    const names = firstBody.tools.map((tool) => tool.function.name);
-    expect(names).toEqual(["repo_status", "search", "Mock_MCP_repo_status"]);
-    expect(new Set(names).size).toBe(names.length);
-    expect(firstBody.tools[0]?.function.description).toBe("Builtin repo status");
-    expect(firstBody.tools[2]?.function.description).toBe("MCP repo status");
-
-    const secondBody = JSON.parse(String(calls[1]?.body)) as {
-      messages: Array<Record<string, unknown>>;
-    };
-    const toolMessages = secondBody.messages.filter((m) => m.role === "tool");
-    const toolContents = toolMessages.map((m) => String(m.content));
-    expect(toolContents[0]).toBe("builtin clean");
-    expect(toolContents[1]).toContain("<<<UNTRUSTED_TOOL_OUTPUT>>>");
-    expect(toolContents[1]).toContain('mcp search {"q":"cats"}');
-    expect(toolContents[2]).toContain("<<<UNTRUSTED_TOOL_OUTPUT>>>");
-    expect(toolContents[2]).toContain("mcp repo_status {}");
+    expect(toolMessage?.content).toContain("<<<UNTRUSTED_TOOL_OUTPUT>>>");
+    expect(toolMessage?.content).toContain("status verbose=true");
   });
 
   it("tolerates malformed and unknown tool calls and still answers", async () => {
@@ -1305,7 +1178,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
           content: "",
           tool_calls: [
             { function: { name: "does_not_exist", arguments: "" } },
-            { function: { name: "repo_status", arguments: "{not json" } },
+            { function: { name: "door_status", arguments: "{not json" } },
             { not_a_function: true },
           ],
         },
@@ -1316,15 +1189,9 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
     const { fetchFn, calls } = makeFetch(
       () => responses[Math.min(index++, responses.length - 1)]!,
     );
-    const builtin = builtinToolset(
-      [{ name: "repo_status" }],
-      async () => {
-        throw new Error("repo boom");
-      },
-    );
-    const mcp = toolMcpDeps([{ name: "search" }], async () => ({
-      ok: true,
-      text: "unused",
+    const mcp = toolMcpDeps([{ name: "door_status" }], async () => ({
+      ok: false,
+      error: "door boom",
     }));
 
     const text = await runAgentJobForConnection(
@@ -1338,14 +1205,13 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
       },
       {
         fetchFn,
-        builtinTools: builtin.toolset,
         mcpConnections: [{ connection: stdioMcpConnection() }],
         mcpToolDeps: mcp.deps,
       },
     );
 
     expect(text).toBe("recovered");
-    expect(builtin.calls).toEqual([{ name: "repo_status", args: {} }]);
+    expect(mcp.calls).toEqual([{ name: "door_status", args: {} }]);
     const secondBody = JSON.parse(String(calls[1]?.body)) as {
       messages: Array<Record<string, unknown>>;
     };
@@ -1355,7 +1221,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
       expect(String(message.content)).toMatch(/^Error:/);
     }
     expect(String(toolMessages[0]?.content)).toContain("unknown tool");
-    expect(toolMessages[1]?.content).toBe("Error: repo boom");
+    expect(String(toolMessages[1]?.content)).toContain("door boom");
     expect(String(toolMessages[2]?.content)).toContain("unknown tool");
   });
 
@@ -1376,7 +1242,10 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
     const { fetchFn, calls } = makeFetch(
       () => responses[Math.min(index++, responses.length - 1)]!,
     );
-    const builtin = builtinToolset([{ name: "ping" }], async () => "pong");
+    const mcp = toolMcpDeps([{ name: "ping" }], async () => ({
+      ok: true,
+      text: "pong",
+    }));
 
     const text = await runAgentJobForConnection(
       {
@@ -1387,12 +1256,16 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
         }),
         prompt: "many calls",
       },
-      { fetchFn, builtinTools: builtin.toolset },
+      {
+        fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
     );
 
     expect(text).toBe("done after limit");
     expect(calls).toHaveLength(2);
-    expect(builtin.calls).toHaveLength(12);
+    expect(mcp.calls).toHaveLength(12);
     const secondBody = JSON.parse(String(calls[1]?.body)) as {
       messages: Array<Record<string, unknown>>;
     };
@@ -1403,7 +1276,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
     );
   });
 
-  it("caps the loop at 10 iterations and 12 total calls across builtin and MCP", async () => {
+  it("caps the loop at 10 iterations and 12 total calls", async () => {
     const { fetchFn, calls } = makeFetch(() => {
       return jsonResponse(200, {
         message: {
@@ -1411,7 +1284,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
           content: "",
           tool_calls: [
             {
-              function: { name: "builtin_ping", arguments: "{}" },
+              function: { name: "mcp_ping", arguments: "{}" },
             },
             {
               function: { name: "mcp_ping", arguments: "{}" },
@@ -1420,10 +1293,6 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
         },
       });
     });
-    const builtin = builtinToolset(
-      [{ name: "builtin_ping" }],
-      async () => "builtin pong",
-    );
     const mcp = toolMcpDeps([{ name: "mcp_ping" }], async () => ({
       ok: true,
       text: "mcp pong",
@@ -1441,8 +1310,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
         },
         {
           fetchFn,
-          builtinTools: builtin.toolset,
-          mcpConnections: [{ connection: stdioMcpConnection() }],
+            mcpConnections: [{ connection: stdioMcpConnection() }],
           mcpToolDeps: mcp.deps,
         },
       ),
@@ -1451,8 +1319,7 @@ describe("runAgentJobForConnection: Ollama tool use", () => {
       message: "The agent didn't finish an answer within the tool-call limit.",
     });
     expect(calls).toHaveLength(10);
-    expect(builtin.calls).toHaveLength(6);
-    expect(mcp.calls).toHaveLength(6);
+    expect(mcp.calls).toHaveLength(12);
   });
 });
 
@@ -1495,7 +1362,10 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
         choices: [{ message: { role: "assistant", content: "tool done" } }],
       }),
     );
-    const builtin = builtinToolset([{ name: "ping" }], () => "pong");
+    const mcp = toolMcpDeps([{ name: "ping" }], async () => ({
+      ok: true,
+      text: "pong",
+    }));
     await runAgentJobForConnection(
       {
         connection: conn({
@@ -1508,7 +1378,11 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
         agentName: "Crowly",
         crewName: "Night Watch",
       },
-      { fetchFn: toolsFetch.fetchFn, builtinTools: builtin.toolset },
+      {
+        fetchFn: toolsFetch.fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
     );
     const toolBody = JSON.parse(
       String(toolsFetch.calls[0]?.body),
@@ -1586,7 +1460,10 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
     const toolsFetch = makeFetch(() =>
       jsonResponse(200, { content: [{ type: "text", text: "tools" }] }),
     );
-    const builtin = builtinToolset([{ name: "ping" }], () => "pong");
+    const mcp = toolMcpDeps([{ name: "ping" }], async () => ({
+      ok: true,
+      text: "pong",
+    }));
     await runAgentJobForConnection(
       {
         connection: conn({
@@ -1599,7 +1476,11 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
         agentName: "Crowly",
         crewName: "Night Watch",
       },
-      { fetchFn: toolsFetch.fetchFn, builtinTools: builtin.toolset },
+      {
+        fetchFn: toolsFetch.fetchFn,
+        mcpConnections: [{ connection: stdioMcpConnection() }],
+        mcpToolDeps: mcp.deps,
+      },
     );
     const toolBody = JSON.parse(String(toolsFetch.calls[0]?.body)) as {
       system?: string;
@@ -1608,59 +1489,6 @@ describe("runAgentJobForConnection: agent identity prompt", () => {
     expect(toolBody.system).toContain(identity);
     expect(toolBody.system).toContain("You can call the provided tools");
     expect(toolBody.messages).toEqual([{ role: "user", content: "use tool" }]);
-  });
-
-  it("injects shared workspace knowledge context into adapter system prompts", async () => {
-    const context =
-      "Shared workspace knowledge (from the bound repo on this device):\n\n### .crewcrows/KNOWLEDGE.md\nBranch collab.";
-    const openAi = makeFetch(() =>
-      jsonResponse(200, {
-        choices: [{ message: { role: "assistant", content: "ok" } }],
-      }),
-    );
-    await runAgentJobForConnection(
-      {
-        connection: conn({
-          id: "openai-context",
-          url: "https://api.openai.com/v1",
-          model: "gpt-4o-mini",
-          templateId: "openai",
-        }),
-        prompt: "use context",
-        agentName: "Crowly",
-        crewName: "Night Watch",
-        systemContext: context,
-      },
-      { fetchFn: openAi.fetchFn },
-    );
-    const openAiBody = JSON.parse(String(openAi.calls[0]?.body)) as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    expect(openAiBody.messages[0]?.content).toContain(identity);
-    expect(openAiBody.messages[0]?.content).toContain(context);
-
-    const anthropic = makeFetch(() =>
-      jsonResponse(200, { content: [{ type: "text", text: "ok" }] }),
-    );
-    await runAgentJobForConnection(
-      {
-        connection: conn({
-          id: "anthropic-context",
-          url: "https://api.anthropic.com/v1",
-          model: "claude-3-5-sonnet",
-          templateId: "anthropic",
-        }),
-        prompt: "use context",
-        agentName: "Crowly",
-        crewName: "Night Watch",
-        systemContext: context,
-      },
-      { fetchFn: anthropic.fetchFn },
-    );
-    const anthropicBody = JSON.parse(String(anthropic.calls[0]?.body)) as {
-      system?: string;
-    };
-    expect(anthropicBody.system).toContain(context);
   });
 
   it("prepends identity to the OpenCode job prompt", async () => {

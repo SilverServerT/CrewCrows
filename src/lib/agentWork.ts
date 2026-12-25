@@ -21,21 +21,19 @@ export type AgentWorkStep = { job: CrewAgentJob; conn: ConnectionEntry };
 
 export type AgentWorkEntry = AgentWorkStep & {
   askedBy: string | null;
-  /** Request of another person this belongs to; null for the owner's own. */
-  rootId: string | null;
   /** True once this is another person's job and the owner left its crew. */
   gone: () => boolean;
   /** Free the limiter slot of a job that will now never run. */
   onDropped: () => void;
   /** Tell whoever asked that the owner ended it. */
-  onEnded: (step: AgentWorkStep) => void;
+  onEnded: () => void;
 };
 
 export type AgentWorkItem = {
   readonly signal: AbortSignal;
   /** False when it was ended while it waited: do not run it. */
   start(): boolean;
-  /** A chain step became the running job. */
+  /** Another bot took the job over. */
   step(next: AgentWorkStep): void;
   done(): void;
 };
@@ -118,7 +116,7 @@ export function createAgentWork() {
       const all = items;
       stop(all);
       for (const t of all) {
-        if (!t.entry.gone()) t.entry.onEnded(t.current);
+        if (!t.entry.gone()) t.entry.onEnded();
       }
       emit();
     },
@@ -140,16 +138,8 @@ export function createAgentWork() {
       emit();
     },
 
-    /**
-     * Whether a request is turned away. `rootId` is null for the owner's own.
-     * While the queue finishes, work it already holds may still continue.
-     */
-    refuses(rootId: string | null): boolean {
-      if (rootId === null || mode === "open") return false;
-      return !(
-        mode === "finishing" && items.some((t) => t.entry.rootId === rootId)
-      );
-    },
+    /** Whether a new request from someone else is turned away. */
+    refusesOthers: (): boolean => mode !== "open",
 
     subscribe(listener: () => void): () => void {
       listeners = [...listeners, listener];

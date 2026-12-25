@@ -73,6 +73,7 @@ describe("AgentVoicePublisher", () => {
       synthesize: async () => ({
         ok: true,
         audioBase64: btoa("mp3"),
+        mime: "audio/mpeg",
         connection: {} as never,
       }),
     });
@@ -134,6 +135,7 @@ describe("AgentVoicePublisher", () => {
     const synthesize = vi.fn(async () => ({
       ok: true as const,
       audioBase64: btoa("mp3"),
+      mime: "audio/mpeg" as const,
       connection: {} as never,
     }));
     const publisher = new AgentVoicePublisher({
@@ -207,6 +209,7 @@ describe("AgentVoicePublisher", () => {
       synthesize: async () => ({
         ok: true,
         audioBase64: btoa("mp3"),
+        mime: "audio/mpeg",
         connection: {} as never,
       }),
     });
@@ -331,6 +334,7 @@ describe("AgentVoicePublisher", () => {
       synthesize: async () => ({
         ok: true,
         audioBase64: btoa("mp3"),
+        mime: "audio/mpeg",
         connection: {} as never,
       }),
     });
@@ -338,5 +342,35 @@ describe("AgentVoicePublisher", () => {
     await vi.waitFor(() => expect(audio.source.start).toHaveBeenCalled());
     publisher.dispose();
     await expect(speaking).resolves.toEqual({ ok: true, stopped: "cut" });
+  });
+
+  it("plays the whisper sound once the room speech is ready to start", async () => {
+    const audio = setupAudio({ autoEnd: false });
+    const sdk = setupSdk();
+    const publisher = new AgentVoicePublisher({
+      createSdk: async () => sdk,
+      createAudioContext: () => audio.ctx as unknown as AudioContext,
+      synthesize: async () => ({
+        ok: true,
+        audioBase64: btoa("mp3"),
+        mime: "audio/mpeg",
+        connection: {} as never,
+      }),
+    });
+    let endSound = () => {};
+    const cue = vi.fn(
+      () => new Promise<void>((resolve) => (endSound = resolve)),
+    );
+    const speaking = publisher.speak(target, "hello room", cue);
+    await vi.waitFor(() => expect(cue).toHaveBeenCalledTimes(1));
+    expect(sdk.publish).toHaveBeenCalledTimes(1);
+    expect(audio.ctx.decodeAudioData).toHaveBeenCalledTimes(1);
+    expect(audio.source.start).not.toHaveBeenCalled();
+    endSound();
+    await vi.waitFor(() => expect(audio.source.start).toHaveBeenCalled());
+    audio.source._end?.();
+    await expect(speaking).resolves.toEqual({ ok: true });
+    expect(cue).toHaveBeenCalledTimes(1);
+    publisher.dispose();
   });
 });

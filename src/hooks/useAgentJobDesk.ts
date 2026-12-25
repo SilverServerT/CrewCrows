@@ -18,7 +18,6 @@ import {
   isOwnerTyped,
   resolveAgentJobConnection,
   type AgentJobLineage,
-  type RouteAgentChat,
 } from "../lib/agentJobAuth";
 import {
   IdDedupe,
@@ -32,7 +31,6 @@ import { sweepWhenLeft } from "../lib/agentWork";
 import { loadConnections } from "../lib/connections";
 import type { Crew } from "../lib/crews";
 import type { Session } from "../lib/invite";
-import type { UiSoundEvent } from "../lib/uiSounds";
 import type { VdoBridge } from "../lib/vdo";
 
 /**
@@ -53,7 +51,6 @@ export function useAgentJobDesk({
   crewRef,
   agentShareRef,
   appendChat,
-  playSound,
   setMediaNotice,
 }: {
   bridgeRef: RefObject<VdoBridge | null>;
@@ -61,7 +58,6 @@ export function useAgentJobDesk({
   crewRef: RefObject<Crew>;
   agentShareRef: RefObject<AgentShareSettings>;
   appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
-  playSound: (event: UiSoundEvent) => void;
   setMediaNotice: Dispatch<SetStateAction<string | null>>;
 }) {
   const lastAgentAnswerRef = useRef<
@@ -79,7 +75,6 @@ export function useAgentJobDesk({
   const agentSpeechRef = useRef<((result: CrewAgentResult) => void) | null>(
     null,
   );
-  const routeAgentChatRef = useRef<RouteAgentChat>(null);
   // False once this crew's shell is gone (crew switch, leaving the server).
   // Changing rooms keeps it. Set again on a StrictMode remount.
   const inCrewRef = useRef(true);
@@ -142,11 +137,10 @@ export function useAgentJobDesk({
         channelId,
       );
       if (executedHere) {
-        playSound("whisper");
         agentSpeechRef.current?.(result);
       }
     },
-    [appendChat, playSound],
+    [appendChat],
   );
 
   /** The connection that runs this job here, if any. */
@@ -198,17 +192,6 @@ export function useAgentJobDesk({
     if (!isLocalLineage(lineage)) remoteJobLimiter.dropped(lineage.rootId);
   }, []);
 
-  /** Charge a relay or chain step to the request that caused it. */
-  const takeFollowUp = useCallback(
-    (lineage: AgentJobLineage): boolean => {
-      if (isLocalLineage(lineage)) return true;
-      if (remoteJobLimiter.takeFollowUp(lineage.rootId)) return true;
-      reportJobLimit("one request used up its follow-ups and was stopped.");
-      return false;
-    },
-    [reportJobLimit],
-  );
-
   return {
     lastAgentAnswerRef,
     sharedAgentsRef,
@@ -216,7 +199,6 @@ export function useAgentJobDesk({
     agentResultDedupeRef,
     agentJobLedgerRef,
     agentSpeechRef,
-    routeAgentChatRef,
     agentQueueRef,
     inCrewRef,
     sendAgentStatus,
@@ -225,6 +207,5 @@ export function useAgentJobDesk({
     admitJob,
     jobStarted,
     jobDropped,
-    takeFollowUp,
   };
 }

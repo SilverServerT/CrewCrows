@@ -139,6 +139,7 @@ function channelSnapshotExpression() {
         active: btn.classList.contains("channel--active"),
         ariaCurrent: btn.getAttribute("aria-current"),
         rect: rect(btn),
+        nameWeight: Number(getComputedStyle(btn.querySelector(".channel__name")).fontWeight),
         unread: chip(btn.querySelector(".channel__unread")),
         mention: chip(btn.querySelector(".channel__mention")),
         count: chip(btn.querySelector(".channel__count")),
@@ -246,8 +247,10 @@ export default [
             hangout.active === false &&
             hangout.unread &&
             hangout.unread.text === "2" &&
-            /2 unread messages/i.test(hangout.unread.title || ""),
-          "Inactive Hangout shows unread count badge 2",
+            /2 unread messages/i.test(hangout.unread.title || "") &&
+            hangout.nameWeight >= 800 &&
+            general.nameWeight < 800,
+          "Inactive Hangout has a bold name and shows unread count badge 2",
           hangout,
         ),
       );

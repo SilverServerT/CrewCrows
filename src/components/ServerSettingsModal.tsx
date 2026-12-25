@@ -325,8 +325,8 @@ export function ServerSettingsModal({
                   onChange={(e) => setDeleteData(e.target.checked)}
                 />
                 <span>
-                  Also delete its chats, project links and whisper key from this
-                  device. This cannot be undone.
+                  Also delete its chats and whisper key from this device.
+                  This cannot be undone.
                 </span>
               </label>
               {leaveError ? (
@@ -340,7 +340,7 @@ export function ServerSettingsModal({
           You leave <strong>{activeCrew.name}</strong> and can rejoin with an
           invite code.{" "}
           {deleteData
-            ? "Your project folders and connections stay."
+            ? "Your connections stay."
             : "Its chats and settings stay on this device and come back when you rejoin."}
         </ConfirmModal>
       ) : null}

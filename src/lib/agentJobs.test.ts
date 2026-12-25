@@ -9,14 +9,12 @@ import {
   buildCrewAgentResult,
   IdDedupe,
   loadAgentShareSettings,
-  nextJobAfterResult,
   parseCrewAgentJob,
   parseCrewAgentResult,
   saveAgentShareSettings,
   shouldAppendAgentResult,
   validateAgentShareSettings,
   AGENT_JOB_MAX_HOPS,
-  type CrewAgentJob,
 } from "./agentJobs";
 import type { CrewStorage } from "./crews";
 
@@ -145,34 +143,20 @@ describe("job/result envelopes", () => {
   });
 });
 
-describe("nextJobAfterResult", () => {
-  const base: CrewAgentJob = {
-    jobId: "job-1",
-    from: "Maya",
-    origin: "Maya",
-    agent: "Coder",
-    prompt: "Write the parser.",
-    hops: 0,
-    ts: 1,
-    chain: [{ agent: "Reviewer", prompt: "Review this parser:" }],
-  };
-
-  it("chains to the next agent with previous output embedded", () => {
-    const next = nextJobAfterResult(base, "fn parse() {}");
-    expect(next?.agent).toBe("Reviewer");
-    expect(next?.from).toBe("Coder");
-    expect(next?.origin).toBe("Maya");
-    expect(next?.hops).toBe(1);
-    expect(next?.prompt).toContain("fn parse() {}");
-    expect(next?.chain).toBeUndefined();
-    expect(next?.jobId).not.toBe("job-1");
-  });
-
-  it("stops at hop limit and without a chain", () => {
-    expect(nextJobAfterResult({ ...base, hops: AGENT_JOB_MAX_HOPS }, "x")).toBeNull();
-    expect(
-      nextJobAfterResult({ ...base, chain: undefined }, "x"),
-    ).toBeNull();
+describe("a job from a friend on 1.28", () => {
+  it("is a plain job: its extra step is ignored", () => {
+    const plain = {
+      jobId: "job-1",
+      from: "Maya",
+      origin: "Maya",
+      agent: "Coder",
+      prompt: "Write the parser.",
+      hops: 0,
+      ts: 1,
+    };
+    const chain = [{ agent: "Reviewer", prompt: "Review this parser:" }];
+    expect(parseCrewAgentJob({ ...plain, chain })).toEqual(plain);
+    expect(parseCrewAgentJob({ ...plain, chain: "broken" })).toEqual(plain);
   });
 });
 
@@ -332,43 +316,6 @@ describe("agent job/result channelId attribution", () => {
       text: "just me",
     });
     expect(privateResult).not.toHaveProperty("public");
-  });
-
-  it("carries channelId to chained follow-up jobs", () => {
-    const base = buildCrewAgentJob({
-      jobId: "job-chan-5",
-      from: "Bob",
-      agent: "Coder",
-      channelId: "general",
-      prompt: "first",
-      chain: [{ agent: "Reviewer", prompt: "review" }],
-    });
-    const next = base ? nextJobAfterResult(base, "output") : null;
-    expect(next?.channelId).toBe("general");
-  });
-});
-
-describe("nextJobAfterResult prompt budgeting", () => {
-  it("keeps previous output when the step prompt is at the max length", () => {
-    const base = buildCrewAgentJob({
-      jobId: "job-budget-1",
-      from: "Owner",
-      origin: "peer-1",
-      agent: "AgentA",
-      channelId: "general",
-      prompt: "x".repeat(8192),
-      chain: [
-        {
-          agent: "AgentB",
-          prompt: "y".repeat(8192),
-        },
-      ],
-    });
-    expect(base).not.toBeNull();
-    const next = nextJobAfterResult(base!, "PREVIOUS_OUTPUT_MARKER");
-    expect(next).not.toBeNull();
-    expect(next!.prompt.length).toBeLessThanOrEqual(8192);
-    expect(next!.prompt).toContain("PREVIOUS_OUTPUT_MARKER");
   });
 });
 

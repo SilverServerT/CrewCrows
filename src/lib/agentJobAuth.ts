@@ -1,6 +1,4 @@
 import {
-  AGENT_JOB_MAX_HOPS,
-  agentDisplayName,
   agentMatchesLabel,
   agentShareCoversCrew,
   type CrewAgentJob,
@@ -8,15 +6,14 @@ import {
 import { isConnectionEnabled, type ConnectionEntry } from "./connections";
 import { isConnectionRunnable } from "./agentRunner";
 import { isOwnerOnlyConnection } from "./claudeCode";
-import { agentHandleFor } from "./agentHandles";
 import type { AgentShareSettings } from "./agentJobs";
 import type { AgentVersionGate } from "./peerVersion";
 
 /**
  * Who started the work a job belongs to: "local" for this device's user,
  * "remote" for any peer. Set at the entry point, then passed along
- * unchanged through chain steps and crew_chat relays; never read from the
- * job payload. Anything other than "local" is treated as remote.
+ * unchanged; never read from the job payload. Anything other than "local" is
+ * treated as remote.
  */
 export type AgentJobProvenance = "local" | "remote";
 
@@ -26,8 +23,7 @@ export type AgentJobProvenance = "local" | "remote";
  * (RemoteJobLimiter.openRoot) and is never read from a message.
  */
 export type AgentJobLineage =
-  // `typed`: the owner wrote this very job. Chain steps and relays of a local
-  // job stay local without it.
+  // `typed`: the owner wrote this very job.
   | { provenance: "local"; typed?: boolean }
   | { provenance: "remote"; rootId: string };
 
@@ -37,14 +33,9 @@ export const LOCAL_LINEAGE: AgentJobLineage = {
   typed: true,
 };
 
-/** A message the owner typed, as opposed to anything a job went on to send. */
+/** A message the owner typed on this device. */
 export function isOwnerTyped(lineage: AgentJobLineage): boolean {
   return lineage?.provenance === "local" && lineage.typed === true;
-}
-
-/** The lineage of a chain step or relay: the same, but not typed by anyone. */
-export function followUpLineage(lineage: AgentJobLineage): AgentJobLineage {
-  return isLocalLineage(lineage) ? { provenance: "local" } : lineage;
 }
 
 /** Owner-only connections take typed messages; all others take any job. */
@@ -75,29 +66,13 @@ export type AgentJobAuthInput = {
 const runnable = (c: ConnectionEntry) =>
   (c.kind === "llm" || c.kind === "agent") && isConnectionRunnable(c);
 
-/** Whether the owner shared this connection with the room's current crew. */
-export function isConnectionSharedWithRoom(
-  conn: ConnectionEntry,
-  input: Pick<AgentJobAuthInput, "crewId" | "agentShare">,
-): boolean {
-  if (!runnable(conn) || !isConnectionEnabled(conn)) return false;
-  if (isOwnerOnlyConnection(conn)) return false;
-  const { agentShare, crewId } = input;
-  return (
-    (agentShare.enabled &&
-      conn.id === agentShare.connectionId &&
-      agentShareCoversCrew(agentShare, crewId)) ||
-    (conn.shared === true && (!conn.crewId || conn.crewId === crewId))
-  );
-}
-
 /**
  * Pick the connection that may execute an incoming agent job.
  *
- * SECURITY: `local` comes only from a user action on this device, or is
- * inherited from such a job by a chain step or crew_chat relay. Remote
- * jobs arrive through onAgentJob, stay remote at every hop, and must NEVER use `job.from`/`job.origin` to impersonate the owner and reach
- * unshared connections. Remote jobs can only run connections explicitly
+ * SECURITY: `local` comes only from a user action on this device. Remote
+ * jobs arrive through onAgentJob, stay remote, and must NEVER use
+ * `job.from`/`job.origin` to impersonate the owner and reach unshared
+ * connections. Remote jobs can only run connections explicitly
  * shared via per-connection `shared: true` or legacy Agent share.
  * Owner-only connections (Claude Code) are never shared, whatever is stored,
  * and run only when `local` and `typed` are both true.
@@ -207,80 +182,7 @@ export function startAgentJob(
   },
 ): void {
   deps.broadcast(job);
-  // Built here: by the user, or by a job that passed the version check when it
-  // arrived. Only that check is settled; the lineage and its limits stay.
+  // Built here, so there is no version to check. Only that is settled; the
+  // lineage and its limits stay.
   deps.receive(job, lineage, "run");
-}
-
-export type RouteAgentChatOptions = {
-  /** Lineage of the job whose agent wrote the message. */
-  lineage: AgentJobLineage;
-  hops?: number;
-  origin?: string;
-  channelId?: string;
-  fromAgent?: { name: string; owner: string; handle?: string };
-};
-
-export type RouteAgentChat = (
-  text: string,
-  opts: RouteAgentChatOptions,
-) => { relayed: string[]; note: string };
-
-/**
- * Relay the @mentions in a crew_chat message written by a running job.
- * Returns the tool result text for the model.
- */
-export function relayAgentChat(
-  input: {
-    job: CrewAgentJob;
-    lineage: AgentJobLineage;
-    message: string;
-    channelId: string;
-    fromAgent: { name: string; owner: string; handle?: string };
-  },
-  route: RouteAgentChat | null,
-): string {
-  const { job, lineage } = input;
-  if (job.hops >= AGENT_JOB_MAX_HOPS) {
-    return "Message posted. Mention relay skipped: hop limit reached.";
-  }
-  const routed = route?.(input.message, {
-    lineage: followUpLineage(lineage),
-    hops: job.hops + 1,
-    origin: job.origin,
-    channelId: input.channelId,
-    fromAgent: input.fromAgent,
-  });
-  return routed?.note ? `Message posted. ${routed.note}` : "Message posted.";
-}
-
-/**
- * `@handle (Owner)` names a running agent is told it can mention. A remote
- * job only learns about own agents that are shared with the room.
- */
-export function agentChatPeers(
-  self: ConnectionEntry,
-  roster: Array<{ agent: string; owner: string; handle: string }>,
-  input: AgentJobAuthInput,
-): string[] {
-  const selfAgent = agentDisplayName(self);
-  const peers = roster
-    .filter((s) =>
-      s.owner === input.selfName
-        ? input.local && s.agent !== selfAgent
-        : true,
-    )
-    .map((s) => `@${s.handle} (${s.owner})`);
-  const own = input.connections
-    .filter(
-      (c) =>
-        c.id !== self.id &&
-        !isOwnerOnlyConnection(c) &&
-        runnable(c) &&
-        isConnectionEnabled(c) &&
-        (input.local || isConnectionSharedWithRoom(c, input)) &&
-        agentDisplayName(c) !== selfAgent,
-    )
-    .map((c) => `@${agentHandleFor(c, input.connections)} (${input.selfName})`);
-  return [...new Set([...peers, ...own])].slice(0, 12);
 }

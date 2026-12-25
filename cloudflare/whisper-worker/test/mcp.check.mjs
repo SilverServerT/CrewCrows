@@ -197,6 +197,8 @@ test("mcp initialize, initialized notification, ping, tools/list", async () => {
   assert.equal(tool.inputSchema.required[0], "text");
   assert.equal(tool.inputSchema.properties.public.type, "boolean");
   assert.equal(imageTool.inputSchema.required[0], "image");
+  assert.equal(imageTool.inputSchema.properties.prompt.type, "string");
+  assert.equal(imageTool.inputSchema.properties.model.type, "string");
 });
 
 test("mcp tools/call queues whisper for targetOwner and allows public", async () => {

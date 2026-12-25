@@ -274,7 +274,7 @@ export default [
   {
     id: "sync-agent-job",
     title:
-      "Peer B's agent request runs once on Peer A, only for a shared agent and without write or MCP tools",
+      "Peer B's agent request runs once on Peer A, only for a shared agent and without MCP tools",
     async run(ctx) {
       const fake = await startFakeAgentServer();
       try {
@@ -289,8 +289,8 @@ export default [
           enabled: true,
           shared,
         });
-        // Peer A: a code room agents may read and write, one shared agent,
-        // one private agent and an MCP server not allowed for others.
+        // Peer A: one shared agent, one private agent and an MCP server not
+        // allowed for others.
         const suffix = randomSuffix();
         const [crew] = JSON.parse(makeSyncCrewSeed({ suffix })["crew.crews.v1"]);
         await pairFresh(ctx, {
@@ -312,18 +312,9 @@ export default [
                 enabled: true,
               },
             ]),
-            "crew.buildroom.access.v1": JSON.stringify({
-              "qa-crew:build-room": {
-                read: true,
-                write: true,
-                allowRemoteWrite: false,
-              },
-            }),
           },
         });
-        await joinChannelByName(ctx.cdpA, "Build Room");
-        await joinChannelByName(ctx.cdpB, "Build Room");
-        await waitConnectedPair(ctx, { channelName: "Build Room" });
+        await waitConnectedPair(ctx);
         const agentSeen = await waitFor(
           ctx.cdpB,
           `[...document.querySelectorAll(".sidebar .member--agent")].some(
@@ -369,7 +360,7 @@ export default [
                   from: "Alex",
                   origin: "Alex",
                   agent,
-                  channelId: "build-room",
+                  channelId: "general",
                   prompt,
                   hops: 0,
                   ts: Date.now(),
@@ -408,31 +399,9 @@ export default [
             },
           ),
         );
-        const readTools = [
-          "crew_chat",
-          "knowledge_read",
-          "repo_list",
-          "repo_log",
-          "repo_read",
-          "repo_status",
-        ];
-        const writeTools = [
-          "knowledge_write",
-          "repo_branch",
-          "repo_build",
-          "repo_commit",
-          "repo_pull",
-          "repo_push",
-          "repo_write",
-        ];
-        const same = (got, want) =>
-          JSON.stringify(got) === JSON.stringify([...want].sort());
+        const same = (got, want) => JSON.stringify(got) === JSON.stringify(want);
         ctx.check(
-          assert(
-            same(remote[0]?.tools, readTools),
-            "Peer B's job gets the read tools only, no write or MCP tools",
-            remote[0]?.tools,
-          ),
+          assert(same(remote[0]?.tools, []), "Peer B's job gets no tools", remote[0]?.tools),
         );
         const own = runs("qa-own");
         ctx.check(
@@ -444,8 +413,8 @@ export default [
         );
         ctx.check(
           assert(
-            same(own[0]?.tools, [...readTools, ...writeTools, "qa_mcp_tool"]),
-            "Peer A's own job gets the write and MCP tools",
+            same(own[0]?.tools, ["qa_mcp_tool"]),
+            "Peer A's own job gets the MCP tool",
             own[0]?.tools,
           ),
         );

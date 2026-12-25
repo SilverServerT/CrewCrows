@@ -28,7 +28,7 @@ describe("the bridge between the page and main", () => {
     );
     const handled = names(
       handlers,
-      /ipc(?:Handle|On|RepoChange)\(\s*"([^"]+)"/g,
+      /ipc(?:Handle|On)\(\s*"([^"]+)"/g,
     );
     assert.ok(called.length > 50);
     assert.deepEqual(called, handled);
@@ -39,6 +39,37 @@ describe("the bridge between the page and main", () => {
     assert.equal(handlers.match(/ipcMain\.handle\(/g).length, 1);
     assert.equal(handlers.match(/ipcMain\.on\(/g).length, 1);
     assert.doesNotMatch(handlers, /ipcMain\.(?:once|handleOnce|addListener)\(/);
+  });
+
+  it("registers every channel once, by literal name, and only in main.cjs and ipc/", () => {
+    const isCode = (name) => /\.c?js$/.test(name) && !name.endsWith(".check.cjs");
+    const withoutComments = (text) => text.replace(/^\s*\/\/.*$/gm, "");
+    const channels = [];
+    for (const [i, file] of handlerFiles.entries()) {
+      const source = withoutComments(read(file));
+      const literal = /\b(ipcHandle|ipcOn)\s*\(\s*"([^"]+)"/g;
+      channels.push(...[...source.matchAll(literal)].map((match) => match[2]));
+      // An area names a helper only to register or to take it whole. main.cjs
+      // also defines each one and hands it over.
+      const rest = source
+        .replace(literal, "")
+        .replace(/\bregister\w+\(\{[^{}]*\}\)/g, "");
+      for (const helper of ["ipcHandle", "ipcOn"]) {
+        const uses = rest.match(new RegExp(`\\b${helper}\\b`, "g"))?.length ?? 0;
+        assert.equal(uses, i === 0 ? 2 : 0, `${file} ${helper}`);
+      }
+      assert.doesNotMatch(source, /\bipc(?:Handle|On)\s*:/, file);
+      // The import, ipcHandle's .handle and ipcOn's .on.
+      const direct = source.match(/\bipcMain\b/g)?.length ?? 0;
+      assert.equal(direct, i === 0 ? 3 : 0, file);
+    }
+    assert.deepEqual(channels.filter((name, i) => channels.indexOf(name) !== i), []);
+    const strangers = fs
+      .readdirSync(__dirname, { recursive: true })
+      .filter(isCode)
+      .filter((name) => !handlerFiles.includes(name))
+      .filter((name) => /\bipc(?:Handle|On|Main)\b/.test(read(name)));
+    assert.deepEqual(strangers, []);
   });
 
   it("offers the page exactly what desktop.ts describes", () => {

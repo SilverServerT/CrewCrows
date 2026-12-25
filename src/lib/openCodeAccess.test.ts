@@ -1,7 +1,6 @@
 // An OpenCode server has its own file and shell tools, so it is the owner's alone.
 import { describe, expect, it } from "vitest";
 import {
-  isConnectionSharedWithRoom,
   resolveAgentJobConnection,
   type AgentJobAuthInput,
 } from "./agentJobAuth";
@@ -47,7 +46,6 @@ describe("OpenCode access", () => {
   });
 
   it("is no longer shared or announced, whatever is stored", () => {
-    expect(isConnectionSharedWithRoom(BUILDER, auth(true, true))).toBe(false);
     expect(sharedConnectionsForCrew([BUILDER], "crew")).toEqual([]);
     expect(ownShareLabel(share, "crew", [BUILDER])).toBeNull();
     const checked = validateConnection({ ...BUILDER });

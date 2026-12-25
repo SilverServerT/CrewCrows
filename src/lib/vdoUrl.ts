@@ -302,7 +302,7 @@ export function buildVdoUrl(opts: BuildVdoUrlOptions): string {
   // &proaudio overrides all three (and forces stereo/256 kbps).
   // Otherwise raise outbound audio bitrate from VDO's 32 kbps default
   // (&oab) so Opus compression artifacts don't compound source limits.
-  // Bandwidth-tuned: video channels keep 128 kbps; voice/code/idle are
+  // Bandwidth-tuned: video channels keep 128 kbps; voice/idle are
   // speech-first, where 64 kbps Opus is transparent and halves the
   // always-on audio cost per publisher.
   const filters = opts.audioFilters;

@@ -3,7 +3,6 @@ import {
   createKeyedThrottle,
   createJobQueue,
   createThrottle,
-  REMOTE_FOLLOW_UPS_PER_REQUEST,
   REMOTE_MAX_WAITING,
   REMOTE_RUNS_PER_HOUR,
   REMOTE_RUN_WINDOW_MS,
@@ -19,32 +18,18 @@ function setup() {
 describe("RemoteJobLimiter", () => {
   it("uses the agreed defaults", () => {
     expect([
-      REMOTE_FOLLOW_UPS_PER_REQUEST,
       REMOTE_MAX_WAITING,
       REMOTE_RUNS_PER_HOUR,
       REMOTE_RUN_WINDOW_MS,
-    ]).toEqual([8, 12, 60, 3_600_000]);
+    ]).toEqual([12, 60, 3_600_000]);
   });
 
   it("refuses roots it did not open", () => {
     const { limiter } = setup();
-    expect(limiter.takeFollowUp("root-1")).toBe(false);
     expect(limiter.admit("root-1")).toBe("unknown-root");
     const root = limiter.openRoot();
     limiter.closeRoot(root);
-    expect(limiter.takeFollowUp(root)).toBe(false);
     expect(limiter.admit(root)).toBe("unknown-root");
-  });
-
-  it("shares one follow-up budget over a whole request", () => {
-    const { limiter } = setup();
-    const root = limiter.openRoot();
-    const other = limiter.openRoot();
-    for (let i = 0; i < REMOTE_FOLLOW_UPS_PER_REQUEST; i += 1) {
-      expect(limiter.takeFollowUp(root)).toBe(true);
-    }
-    expect(limiter.takeFollowUp(root)).toBe(false);
-    expect(limiter.takeFollowUp(other)).toBe(true);
   });
 
   it("frees the slot of a dropped job without counting a run", () => {
@@ -55,7 +40,7 @@ describe("RemoteJobLimiter", () => {
       return root;
     });
     for (const root of roots) limiter.dropped(root);
-    expect(limiter.takeFollowUp(roots[0])).toBe(false);
+    expect(limiter.admit(roots[0])).toBe("unknown-root");
     for (let i = 0; i < REMOTE_RUNS_PER_HOUR; i += 1) {
       expect(limiter.admit(limiter.openRoot())).toBe("ok");
       limiter.started();
@@ -90,12 +75,11 @@ describe("RemoteJobLimiter", () => {
     expect(limiter.admit(limiter.openRoot())).toBe("hourly-limit");
   });
 
-  it("keeps a running request alive while others are refused and closed", () => {
+  it("keeps an open request while others are refused and closed", () => {
     const { limiter } = setup();
     const root = limiter.openRoot();
-    limiter.admit(root);
     for (let i = 0; i < 1000; i += 1) limiter.closeRoot(limiter.openRoot());
-    expect(limiter.takeFollowUp(root)).toBe(true);
+    expect(limiter.admit(root)).toBe("ok");
   });
 });
 

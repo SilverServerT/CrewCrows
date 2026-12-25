@@ -23,7 +23,6 @@ function basicChannels() {
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
     { id: "afk", name: "AFK", mode: "idle" },
-    { id: "build-room", name: "Build Room", mode: "code", preset: "build-room" },
     { id: "image-gen", name: "ImageGen", mode: "video", preset: "image-gen" },
   ];
 }
@@ -44,7 +43,7 @@ export function makeSyncCrewSeed({ layout = "stack", suffix = randomSuffix() } =
   return seed;
 }
 
-function encodeInviteFromCrew(crew) {
+export function encodeInviteFromCrew(crew) {
   const payload = {
     v: 1,
     name: crew.name,
@@ -52,7 +51,6 @@ function encodeInviteFromCrew(crew) {
     password: crew.password,
     channels: [...(crew.channels || []), ...(crew.customChannels || [])],
   };
-  if (crew.project) payload.project = crew.project;
   return "crew1." + Buffer.from(JSON.stringify(payload)).toString("base64url");
 }
 
@@ -148,7 +146,6 @@ export function summarizeCrew(crew) {
       id: c.id,
       name: c.name,
       mode: c.mode,
-      project: c.project || null,
     })),
   };
 }

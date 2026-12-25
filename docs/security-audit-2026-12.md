@@ -1,5 +1,9 @@
 # CrewCrows Security Audit — Learnings (December 2026)
 
+> **Update, 25 December 2026:** build rooms, landing, live builds, the skill library, agent
+> repo tools and agents handing work to each other were removed from the app. Findings about
+> them below are kept as history; files and tests they name may no longer exist.
+
 A focused external review of the CrewCrows desktop app and Cloudflare Worker
 found a chain of trust-boundary bugs around agents, peer messages, repo tools,
 redirects, and credential lifecycle. Every reported hole was fixed with tests;
@@ -98,15 +102,10 @@ the next validation step.
 
 ## 4. Residual risks and operating guidance
 
-- **Remote writes are not sandboxed.** Enabling them means trusting the room
-  with the machine until builds run in a container/worktree sandbox.
 - **“The room can use this” shares every tool on that MCP server** and its
   saved key. Do not allow email or broad file-access MCP servers to rooms;
   prefer narrow per-purpose servers.
-- **Shared agents with repo read access can expose project files to the room.**
-  Only bind folders that contain nothing private.
-- **Prompt-injection framing reduces risk but is not a hard boundary**, especially
-  when the same agent can write files or run builds.
+- **Prompt-injection framing reduces risk but is not a hard boundary.**
 - **LAN whisper intake uses plain HTTP + token**; it is off by default and must
   stay off on untrusted networks.
 - **Dependencies need a controlled update** (moderate prod via
@@ -120,33 +119,7 @@ the next validation step.
 
 ---
 
-## 5. Next architecture step: safe agent collaboration
-
-The goal is to keep agents collaborating freely without letting their output
-touch the real machine or trunk without a human check:
-
-- **Per-task branch/worktree:** agents read/write/discuss there; owner working
-  copy stays untouched.
-- **Roles:** writer + reviewer loop using the existing agent-to-agent follow-up
-  chain.
-- **Sandboxed builds:** container without home-folder/keys access and without
-  network unless needed. A worktree alone is not a sandbox.
-- **Human landing check:** show diff, verify results, and who asked for what
-  before landing. Main-process proof + confirmation already cover part of this.
-- **Sensitive-file highlighting:** changes to `package.json`, lockfiles, CI
-  workflows, and build scripts change what runs later.
-- **Task limits:** max turns/spend cap to stop loop runaway, plus a visible
-  Stop button.
-- **Two modes:** Sandboxed (agents build freely inside sandbox) and
-  Unsandboxed (approve each build after files changed), if containers are too
-  heavy for friends to install.
-
-Start with one reliable flow: user asks → Agent A writes → Agent B reviews →
-sandbox runs tests → human approves landing.
-
----
-
-## 6. Verification snapshot
+## 5. Verification snapshot
 
 At the end of the audit fixes:
 
@@ -164,7 +137,7 @@ At the end of the audit fixes:
 
 ---
 
-## 7. Recheck of 24 December 2026 (evening)
+## 6. Recheck of 24 December 2026 (evening)
 
 Covered what changed since section 1 (`1e7a706..0d2c8b3`, 100 commits) and the
 parts that were only sampled then: agent requests, the Claude Code connection,

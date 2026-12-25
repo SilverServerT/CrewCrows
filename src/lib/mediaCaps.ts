@@ -119,9 +119,6 @@ export function decideMediaPublish(opts: {
     };
   }
 
-  // voice — and code channels explicitly: `code` is a voice-grade
-  // transport (chat/presence/preview), so the generous voice caps apply
-  // rather than the tight video caps.
   const allowCam =
     otherVideoCount !== null
       ? otherVideoCount < VOICE_CAM_CAP

@@ -45,14 +45,6 @@ export const ROOM_PRESETS: readonly RoomPresetDefinition[] = [
       "Screen-share audio is video-only right now — coming soon",
   },
   {
-    id: "build-room",
-    label: "Build Room",
-    defaultName: "Build Room",
-    mode: "code",
-    icon: "</>",
-    description: "Code room with live preview and shared agent.",
-  },
-  {
     id: "image-gen",
     label: "ImageGen",
     defaultName: "ImageGen",
@@ -74,7 +66,6 @@ export const ROOM_PRESETS: readonly RoomPresetDefinition[] = [
 const CHANNEL_PRESET_IDS: readonly ChannelPreset[] = [
   "game-night",
   "watch-party",
-  "build-room",
   "image-gen",
 ];
 

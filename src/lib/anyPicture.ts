@@ -52,7 +52,6 @@ export function startAnyPicture(prompt: string, deps: ImageMentionDeps): void {
     job,
     conn: stand,
     askedBy: null,
-    rootId: null,
     gone: () => false,
     onDropped: () => {},
     onEnded: () => {},

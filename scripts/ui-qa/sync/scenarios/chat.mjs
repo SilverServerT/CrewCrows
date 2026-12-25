@@ -430,7 +430,7 @@ export default [
   {
     id: "sync-chat-rooms",
     title:
-      "Peer A in General and Peer B in Hangout see nothing of each other's chat; B later catches up General without A's private command",
+      "Peer A in General and Peer B in Hangout see each other's chat only as unread; B later catches up General without A's private command",
     async run(ctx) {
       const suffix = randomSuffix();
       await pairFresh(ctx, { layoutA: "stack" });
@@ -482,6 +482,15 @@ export default [
         }),
       );
 
+      // Nobody can reach Bella while Bella's page switches rooms, so wait until
+      // Alex's app counts someone in Hangout and has heard that app's version.
+      await waitFor(
+        ctx.cdpA,
+        `[...document.querySelectorAll(".channel")].find((b) => b.innerText.includes("Hangout"))?.querySelector(".channel__count")?.textContent === "1"`,
+        25000,
+      );
+      await sleep(3000);
+
       const inGeneral = `General only ${suffix}`;
       const inHangout = `Hangout only ${suffix}`;
       const command = "@roomsbot help";
@@ -506,12 +515,16 @@ export default [
       ctx.check(
         assert(
           typed.every(Boolean) &&
-            count(a, inHangout).rooms.length === 0 && count(a, inHangout).shown === 0 &&
-            count(b, inGeneral).rooms.length === 0 && count(b, inGeneral).shown === 0,
-          "No message crosses to the other room",
+            count(a, inHangout).rooms.join() === "hangout" && count(a, inHangout).shown === 0 &&
+            count(b, inGeneral).rooms.join() === "general" && count(b, inGeneral).shown === 0,
+          "A message for the other room is kept there and not shown here",
           { typed, a: count(a, inHangout), b: count(b, inGeneral) },
         ),
       );
+      const unread = (cdp, room) =>
+        cdp.eval(`[...document.querySelectorAll(".channel")].find((b) => b.innerText.includes(${JSON.stringify(room)}))?.querySelector(".channel__unread")?.textContent ?? ""`);
+      const marks = [await unread(ctx.cdpA, "Hangout"), await unread(ctx.cdpB, "General")];
+      ctx.check(assert(marks[0] === "1" && Number(marks[1]) >= 1, "Both see the other room has something unread", marks));
       ctx.check(assert(!sawTyping, "Typing doesn't show in the other room"));
       ctx.check(
         assert(!/joined Hangout/.test(b.shown), "Hangout announces nobody from General", b.shown.slice(-300)),
@@ -547,7 +560,7 @@ export default [
       );
       ctx.check(
         assert(
-          count(a, inHangout).rooms.length === 0 && count(b, inHangout).rooms.join() === "hangout",
+          count(a, inHangout).rooms.join() === "hangout" && count(b, inHangout).rooms.join() === "hangout",
           "Hangout's message stays in Hangout's history",
           { a: count(a, inHangout), b: count(b, inHangout) },
         ),

@@ -1,5 +1,4 @@
-// Runs the job hooks through a server render with a fake desktop and a fake
-// model runner. A test file mocks "../lib/agentRunner" with `runnerMock`.
+// Runs the job hooks through a server render with a fake model runner. A test file mocks "../lib/agentRunner" with `runnerMock`.
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -20,7 +19,6 @@ export type ModelRun = {
     signal?: AbortSignal;
     mcpConnections: Array<{ connection: { id: string } }>;
     mcpToolDeps?: Pick<AgentToolDeps, "mayUseTool">;
-    builtinTools?: { definitions: Array<{ name: string }> };
   };
 };
 
@@ -28,6 +26,8 @@ export const runs: ModelRun[] = [];
 /** What the owner was asked, and what the owner answers. */
 export const toolQuestions: string[] = [];
 export const toolConsent: { current: ToolConsent } = { current: "no" };
+/** What the model answers. */
+export const modelAnswer = { current: "done" };
 /** While set, model runs wait for it. */
 let held: Promise<void> | null = null;
 
@@ -49,7 +49,7 @@ export async function runnerMock(
       async (input: ModelRun["input"], deps: ModelRun["deps"]) => {
         runs.push({ input, deps });
         await held;
-        return "done";
+        return modelAnswer.current;
       },
     ),
   };
@@ -63,6 +63,7 @@ export function resetRig(): void {
   runs.length = 0;
   toolQuestions.length = 0;
   toolConsent.current = "no";
+  modelAnswer.current = "done";
   held = null;
 }
 
@@ -94,7 +95,7 @@ export const job = (jobId: string, agent: string, extra = {}): CrewAgentJob => (
   from: "Me",
   origin: "Me",
   agent,
-  channelId: "code",
+  channelId: "general",
   prompt: jobId,
   hops: 0,
   ts: 1,
@@ -141,20 +142,14 @@ export function rig() {
     } as never,
   };
   const sessionRef = { current: { displayName: "Me" } as never };
-  const channels = [{ id: "code", name: "Code", mode: "code" as const }];
   const crewRef = {
-    current: { id: "crew", name: "Crew", channels } as never,
+    current: { id: "crew", name: "Crew" } as never,
   };
   const agentShareRef = { current: { enabled: false, connectionId: "", crewId: "" } };
   const appendChat = (entry: { text: string }) => {
     chat.push(entry.text);
   };
-  // A test may replace these, to hold one of them.
-  const desktop = {
-    readProjectFile: async () => ({ ok: false, error: "no repo" }),
-    getSkillLibrary: async () => ({ enabled: false, skills: [] }),
-  };
-  const channelIdRef: { current: string | null } = { current: "code" };
+  const channelIdRef: { current: string | null } = { current: "general" };
   let inCrewRef = { current: true };
   const hooks = render(() => {
     const desk = useAgentJobDesk({
@@ -163,27 +158,15 @@ export function rig() {
       crewRef,
       agentShareRef,
       appendChat,
-      playSound: () => {},
       setMediaNotice,
     });
     inCrewRef = desk.inCrewRef;
     const shareResult = useAgentResultOutbox(bridgeRef, []);
     const { executeAgentJob } = useAgentExecutor({
       ...desk,
-      desktop: desktop as never,
-      bridgeRef,
       shareResult,
       channelIdRef,
       crewRef,
-      customChannelsRef: { current: [] },
-      sessionRef,
-      buildRoomAccessRef: {
-        current: {
-          "crew:code": { read: true, write: true, allowRemoteWrite: false },
-        },
-      },
-      agentShareRef,
-      appendChat,
       setMediaNotice,
       askTool: async (question) => {
         toolQuestions.push(question.tool);
@@ -206,7 +189,6 @@ export function rig() {
   };
   return {
     ...hooks,
-    desktop,
     sent,
     chat,
     notices,
@@ -220,5 +202,3 @@ export function rig() {
 }
 
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-export const toolNames = (run: ModelRun) =>
-  run.deps.builtinTools?.definitions.map((t) => t.name) ?? [];

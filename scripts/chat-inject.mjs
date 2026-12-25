@@ -11,7 +11,7 @@
  *
  * Usage:
  *   node scripts/chat-inject.mjs --port 93xx "@crows status"
- *   node scripts/chat-inject.mjs --port 93xx --channel "Build Room" "@opencode status"
+ *   node scripts/chat-inject.mjs --port 93xx --channel "Hangout" "@opencode status"
  *
  * There is no default port. The owner's live app also needs --live.
  */
@@ -29,7 +29,7 @@ const USAGE = `Usage: node scripts/chat-inject.mjs [options] <message>
 Options:
   --port <n>         CDP port of the window to use (required)
   --live             Allow the owner's live app; only when the owner asks
-  --channel <name>   Switch to this channel first (e.g. "Build Room")
+  --channel <name>   Switch to this channel first (e.g. "Hangout")
   --help, -h         Show this help
 
 The message is injected as the current user through the app's real send path.`;

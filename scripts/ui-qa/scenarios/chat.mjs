@@ -13,6 +13,9 @@ const CHAT_KEY = "crew.chatHistory.v1";
 const CHANNEL_KEY = "qa-crew:general";
 const FIXED_TIME = Date.UTC(2026, 0, 15, 18, 30);
 
+const SMALL_PICTURE =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 export default [
   {
     id: "chat-send-1440x900",
@@ -707,6 +710,16 @@ export default [
           self: false,
           time: FIXED_TIME,
         },
+        { id: 202, text: "first\nsecond\nthird", from: "Maya", self: false, time: FIXED_TIME },
+        {
+          id: 203,
+          text: "",
+          from: "Maya",
+          self: false,
+          time: FIXED_TIME,
+          image: SMALL_PICTURE,
+          aiImage: { prompt: "a crow", connection: "Gemini", model: "test" },
+        },
       ];
       await ctx.seed(
         seedState({
@@ -740,6 +753,15 @@ export default [
             textClientWidth: textEl ? textEl.clientWidth : null,
             docScrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
+            lines: [...document.querySelectorAll(".chat__text")].find((el) => el.textContent.includes("second"))?.innerText.trim().split("\\n").length,
+            aiMark: (() => {
+              const el = document.querySelector(".chat__ai-badge--image");
+              if (!el) return null;
+              const text = document.createRange();
+              text.selectNodeContents(el);
+              const lines = text.getClientRects().length;
+              return { lines, fits: lines === 1 };
+            })(),
           };
         })())`),
       );
@@ -767,6 +789,8 @@ export default [
               textClientWidth: m.textClientWidth,
             },
           ),
+          assert(m.lines === 3, "a message keeps its line breaks", m.lines),
+          assert(m.aiMark?.fits === true, "the AI mark of a picture fits its label", m.aiMark),
           assert(
             m.docScrollWidth <= m.innerWidth + 1,
             "no horizontal page overflow from long message",
@@ -805,23 +829,16 @@ export default [
       });
       await ctx.waitFor(`window.innerWidth === 1024`, 2500);
       const narrow = await ctx.stageMetrics();
-      const resizer = await ctx.evaluate(
-        `getComputedStyle(document.querySelector(".chat__resizer")).display`,
-      );
       // Collapsed sidebar: stage stays locked, chat takes the extra width.
       const collapseIndex = await ctx.evaluate(
         `[...document.querySelectorAll(".sidebar button")].findIndex((b) => b.getAttribute("aria-label") === "Collapse sidebar")`,
       );
-      let collapsed = null;
       let collapsedStage = null;
       if (collapseIndex >= 0) {
         await ctx.click(".sidebar button", collapseIndex);
         await ctx.waitFor(
           `Boolean(document.querySelector(".shell--collapsed"))`,
           2500,
-        );
-        collapsed = await ctx.evaluate(
-          `getComputedStyle(document.querySelector(".chat__resizer")).display`,
         );
         collapsedStage = await ctx.stageMetrics();
       }
@@ -848,19 +865,12 @@ export default [
             { doc: narrow.doc, viewport: narrow.viewport, controls: narrow.controls },
           ),
           assert(
-            resizer === "none",
-            "manual chat resizer is hidden while the stage width is locked",
-            { resizer },
-          ),
-          assert(
             collapsedStage &&
               near(collapsedStage.stage.width, 380, 2) &&
               collapsedStage.chat.width > narrow.chat.width + 150 &&
-              collapsedStage.doc.scrollWidth <= collapsedStage.viewport.width + 1 &&
-              collapsed === "none",
+              collapsedStage.doc.scrollWidth <= collapsedStage.viewport.width + 1,
             "Collapsing the sidebar grows chat while stage remains locked at 380px",
             {
-              collapsed,
               stage: collapsedStage?.stage?.width,
               chat: collapsedStage?.chat?.width,
               doc: collapsedStage?.doc,

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createJobQueue } from "./agentJobLimits";
 import {
-  followUpLineage,
   LOCAL_LINEAGE,
   resolveAgentJobConnection,
   type AgentJobLineage,
@@ -106,7 +105,6 @@ describe("who may start a picture", () => {
 
   it.each<[string, AgentJobLineage]>([
     ["a peer", { provenance: "remote", rootId: "r1" }],
-    ["a chain step or relay", followUpLineage(LOCAL_LINEAGE)],
     ["an untyped local job", { provenance: "local" }],
   ])("refuses %s", async (_name, lineage) => {
     const r = rig();

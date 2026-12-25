@@ -1,4 +1,4 @@
-import { showHiddenCharacters } from "../lib/knowledgeApproval";
+import { showHiddenCharacters } from "../lib/untrustedContent";
 import {
   describeToolArgs,
   type ToolConsent,

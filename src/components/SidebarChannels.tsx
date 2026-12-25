@@ -93,7 +93,7 @@ export function SidebarChannels({
             <li key={channel.id}>
               <button
                 type="button"
-                className={`channel ${active ? "channel--active" : ""}`}
+                className={`channel${active ? " channel--active" : ""}${unreadCount > 0 ? " channel--unread" : ""}`}
                 aria-current={active ? "true" : undefined}
                 aria-label={`${channel.name} (${channel.mode === "video" ? "cam" : channel.mode}, ${count ?? "…"} people${showAi ? ", AI in room" : ""}${unreadAria})`}
                 onClick={() => onSelectChannel(channel)}
@@ -105,8 +105,6 @@ export function SidebarChannels({
                     <CrowBadge kind="voice" size={22} />
                   ) : channel.mode === "idle" ? (
                     <CrowBadge kind="afk" size={22} />
-                  ) : channel.mode === "code" ? (
-                    "</>"
                   ) : (
                     "◉"
                   )}

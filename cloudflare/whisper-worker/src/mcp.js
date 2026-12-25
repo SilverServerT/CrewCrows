@@ -81,7 +81,7 @@ export function buildSendImageTool() {
     name: MCP_IMAGE_TOOL_NAME,
     title: "Send Image to Crew",
     description:
-      "Send an image into the Crew chat channel (visible to the crew). Use after finishing an image generation. image must be a data:image/(jpeg|png|webp);base64,... URL.",
+      "Send an image into the Crew chat channel (visible to the crew). Use after finishing an image generation, with the prompt and model it was made with. image must be a data:image/(jpeg|png|webp);base64,... URL.",
     inputSchema: {
       type: "object",
       properties: {
@@ -99,6 +99,17 @@ export function buildSendImageTool() {
           type: "string",
           description: "Optional filename shown with the image (max 200 chars).",
           maxLength: 200,
+        },
+        prompt: {
+          type: "string",
+          description:
+            "The prompt the image was made with, shown under it to the whole crew (max 600 chars).",
+          maxLength: 600,
+        },
+        model: {
+          type: "string",
+          description: "The model that made the image, shown under it.",
+          maxLength: 120,
         },
         channelId: {
           type: "string",

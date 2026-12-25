@@ -1,10 +1,11 @@
 /**
  * Which room a peer is in. VDO.Ninja sends data and chat to the whole crew,
- * in every room, so both sides check: we send to the people in our room, and
- * drop what came from another one.
+ * in every room, so both sides check. Chat names its room and is kept there;
+ * the rest goes to the people in our room, and from elsewhere it is dropped.
  */
 
-import { screenGroupFor, isScreenShareLabel, type PresenceStreamGroups, type VdoPeer } from "./vdo";
+import { compareVersions } from "./peerVersion";
+import { isAgentGuest, isListedPeer, screenGroupFor, isScreenShareLabel, type PresenceStreamGroups, type VdoPeer } from "./vdo";
 
 type ScopePeer = Pick<VdoPeer, "uuid" | "streamID" | "label">;
 
@@ -60,6 +61,27 @@ export function roomTargets(
     return said?.channelId === channelId && now - said.at < HEARD_MS;
   });
   return [...new Set([...shown, ...arrived].map((p) => p.uuid))];
+}
+
+/** Older apps show a message for another room in the room they have open. */
+const KEEPS_ROOMS_APART = "1.26.0";
+
+/**
+ * Connections that get chat for a room: the people in it, plus everyone in
+ * another room whose app keeps it there as unread.
+ */
+export function crewTargets(
+  inRoom: readonly string[],
+  peers: readonly VdoPeer[],
+  appVersion: (uuid: string) => string | null,
+): string[] {
+  const elsewhere = peers.filter((p) => {
+    if (!isListedPeer(p) || isScreenShareLabel(p.label)) return false;
+    if (isAgentGuest(p.streamID, p.label)) return false;
+    const app = appVersion(p.uuid);
+    return app !== null && compareVersions(app, KEEPS_ROOMS_APART) >= 0;
+  });
+  return [...new Set([...inRoom, ...elsewhere.map((p) => p.uuid)])];
 }
 
 export type IncomingSource = {

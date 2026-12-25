@@ -48,10 +48,9 @@ describe("mcp IPC", () => {
         error: "Command was not approved.",
       });
       assert.equal(asked.length, 1);
-      const [key, detail, options] = asked[0];
+      const [key, detail] = asked[0];
       assert.equal(key, `mcp:${command}`);
       assert.equal(detail, command);
-      assert.equal(options.full, true);
       assert.deepEqual(calls, []);
     });
 

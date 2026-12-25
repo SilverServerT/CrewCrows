@@ -33,7 +33,7 @@ jobs:
           VITE_INVITE_HASHES: ""
           VITE_GUEST_PASSWORD_HASH: ""
       # Isolated Electron UI QA (Xvfb + throwaway profile): modular scenarios
-      # (stage, onboarding, build-room, chat, modals-theme, visual baselines),
+      # (stage, onboarding, rooms, chat, modals-theme, visual baselines),
       # console-error budget, and strict screenshot baselines (CI=true fails on
       # missing/diffed baselines). The two-instance live sync suite
       # (`npm run qa:ui:sync`) needs external VDO.Ninja signaling and stays a

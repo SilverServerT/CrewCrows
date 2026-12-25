@@ -19,7 +19,7 @@ const settings = (mode: Channel["mode"]): GuestSettings => ({
   faceCrop: true,
   quality: "1080p" as GuestSettings["quality"],
 });
-const modes: Channel["mode"][] = ["video", "voice", "idle", "code"];
+const modes: Channel["mode"][] = ["video", "voice", "idle"];
 const publishing = [false, true].flatMap((micEnabled) =>
   [false, true].map((camEnabled) => ({ micEnabled, camEnabled, videoDevice: "cam-1" })),
 );

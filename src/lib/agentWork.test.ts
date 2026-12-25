@@ -12,7 +12,6 @@ function entry(name: string, extra: Partial<AgentWorkEntry> = {}): AgentWorkEntr
   return {
     ...step(name),
     askedBy: "Alex",
-    rootId: `root-${name}`,
     gone: () => false,
     onDropped: vi.fn(),
     onEnded: vi.fn(),
@@ -27,7 +26,7 @@ describe("agent work board", () => {
     work.subscribe(() => seen.push(work.snapshot().waiting));
     expect(work.snapshot()).toEqual({ mode: "open", running: null, waiting: 0 });
     const first = work.add(entry("Bot"));
-    work.add(entry("Other", { askedBy: null, rootId: null }));
+    work.add(entry("Other", { askedBy: null }));
     expect(first.start()).toBe(true);
     expect(work.snapshot()).toEqual({
       mode: "open",
@@ -43,15 +42,12 @@ describe("agent work board", () => {
     expect(work.snapshot()).toBe(work.snapshot());
   });
 
-  it("follows a chain step", () => {
+  it("shows the bot that took the job over", () => {
     const work = createAgentWork();
-    const one = entry("Bot");
-    const item = work.add(one);
+    const item = work.add(entry("Bot"));
     item.start();
     item.step(step("Next"));
     expect(work.snapshot().running?.agent).toBe("Next");
-    work.endNow();
-    expect(one.onEnded).toHaveBeenCalledWith(step("Next"));
   });
 
   it("End now aborts the running job, drops waiting ones and closes", () => {
@@ -75,28 +71,25 @@ describe("agent work board", () => {
     expect(work.snapshot()).toEqual({ mode: "ended", running: null, waiting: 0 });
   });
 
-  it("End after queue keeps the jobs and lets only their follow-ups in", () => {
+  it("End after queue keeps the jobs and lets nothing new in", () => {
     const work = createAgentWork();
     const item = work.add(entry("Bot"));
     item.start();
     work.endAfterQueue();
     expect(item.signal.aborted).toBe(false);
-    expect(work.refuses("root-Bot")).toBe(false);
-    expect(work.refuses("root-new")).toBe(true);
-    expect(work.refuses(null)).toBe(false);
+    expect(work.refusesOthers()).toBe(true);
     item.done();
-    expect(work.refuses("root-Bot")).toBe(true);
+    expect(work.refusesOthers()).toBe(true);
   });
 
   it("is closed to everybody else after End now, until opened again", () => {
     const work = createAgentWork();
     work.add(entry("Bot"));
-    expect(work.refuses("root-new")).toBe(false);
+    expect(work.refusesOthers()).toBe(false);
     work.endNow();
-    expect(work.refuses("root-Bot")).toBe(true);
-    expect(work.refuses(null)).toBe(false);
+    expect(work.refusesOthers()).toBe(true);
     work.openAgain();
-    expect(work.refuses("root-new")).toBe(false);
+    expect(work.refusesOthers()).toBe(false);
     expect(work.snapshot().mode).toBe("open");
   });
 
@@ -105,7 +98,7 @@ describe("agent work board", () => {
     let left = false;
     const running = entry("Run", { gone: () => left });
     const waiting = entry("Wait", { gone: () => left });
-    const own = entry("Own", { askedBy: null, rootId: null });
+    const own = entry("Own", { askedBy: null });
     const a = work.add(running);
     work.add(waiting);
     const c = work.add(own);

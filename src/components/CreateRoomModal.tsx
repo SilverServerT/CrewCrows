@@ -135,7 +135,6 @@ export function CreateRoomModal({ onClose, channels, onCreateRoom }: Props) {
                 <option value="video">Video</option>
                 <option value="voice">Voice</option>
                 <option value="idle">Idle (chat only)</option>
-                <option value="code">Code (live preview)</option>
               </select>
             </div>
             <div className="room-create__row">

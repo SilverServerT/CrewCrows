@@ -21,10 +21,7 @@ import type { createChatEcho } from "./chatEcho";
 import type { ChatEntry } from "./chatHistory";
 import type { CrewChatSync } from "./chatSync";
 import type { CrewAgentStatus } from "./agentStatus";
-import type { CrewHotBuild, CrewHotViewing } from "./hotload";
-import type { CrewLivePresence } from "./livePreview";
 import {
-  MAX_NAMED_ENTRIES,
   withNewest,
   type createChatLimits,
 } from "./peerLimits";
@@ -48,6 +45,8 @@ export type PeerMessageDeps = {
   channelId: string;
   selfName: () => string;
   crewId: () => string;
+  /** Ids of the rooms this crew has. */
+  roomIds: () => readonly string[];
   roomMembers: () => {
     peers: Parameters<typeof belongsInRoom>[1];
     groups: Parameters<typeof belongsInRoom>[2];
@@ -96,9 +95,6 @@ export type PeerMessageDeps = {
   setPeerSharedAnnouncements: Update<PeerSharedAnnouncements>;
   setAgentStatusByFrom: Update<Record<string, CrewAgentStatus>>;
 
-  setCrewLivePresence: Update<CrewLivePresence[]>;
-  receiveHotBuild: (build: CrewHotBuild) => void;
-  receiveHotViewing: (viewing: CrewHotViewing) => void;
   receiveRoomCatalog: (catalog: CrewRoomCatalog) => void;
 };
 
@@ -112,9 +108,6 @@ export type PeerMessageHandlers = Required<
     | "onAgentJob"
     | "onAgentResult"
     | "onAgentStatus"
-    | "onLivePresence"
-    | "onHotBuild"
-    | "onHotViewing"
     | "onCrewRooms"
   >
 >;
@@ -166,8 +159,44 @@ export function createPeerMessageHandlers(
     Boolean(msg.text) &&
     msg.text.toLowerCase().includes(selfName.toLowerCase());
 
+  const keepImage = (
+    entry: Omit<ChatEntry, "id">,
+    messageId: number,
+    room: string,
+    crewId: string,
+  ) => {
+    const { image } = entry;
+    if (!image) return;
+    void deps.persistChatImage(image).then((imageRef) => {
+      if (imageRef === image) return;
+      deps.replaceChatImage(messageId, imageRef, room, crewId, entry);
+    });
+  };
+
+  const notifyMention = (msg: VdoChatMessage, selfName: string) => {
+    if (!mentionsMe(msg, selfName) || deps.hasFocus()) return;
+    if (!chatLimits.mayNotify(msg.sender ?? msg.from)) return;
+    deps.notify(`${msg.from} mentioned you`, msg.text.slice(0, MENTION_CHARS));
+  };
+
+  /** Chat for a room that is not open: kept there, and counted as unread. */
+  const keepElsewhere = (msg: VdoChatMessage, room: string) => {
+    const selfName = deps.selfName();
+    if (chatEcho.isOwnEcho(msg, selfName, Date.now())) return;
+    if (!chatLimits.mayShow(msg)) return;
+    const crewId = deps.crewId();
+    const entry = chatEntryFrom(msg, selfName);
+    keepImage(entry, deps.appendChat(entry, room, crewId), room, crewId);
+    notifyMention(msg, selfName);
+  };
+
   return {
     onChat: (msg) => {
+      const named = msg.channelId;
+      if (named && named !== channelId) {
+        if (deps.roomIds().includes(named)) keepElsewhere(msg, named);
+        return;
+      }
       if (!isFromThisRoom(msg)) return;
       const selfName = deps.selfName();
       const now = Date.now();
@@ -185,23 +214,8 @@ export function createPeerMessageHandlers(
       const entry = chatEntryFrom(msg, selfName);
       const messageId = deps.appendChat(entry, channelId, crewId);
       chatEcho.noteShown(msg, messageId, now);
-      const { image } = msg;
-      if (image) {
-        void deps.persistChatImage(image).then((imageRef) => {
-          if (imageRef === image) return;
-          deps.replaceChatImage(messageId, imageRef, channelId, crewId, entry);
-        });
-      }
-      if (
-        mentionsMe(msg, selfName) &&
-        !deps.hasFocus() &&
-        chatLimits.mayNotify(msg.sender ?? msg.from)
-      ) {
-        deps.notify(
-          `${msg.from} mentioned you`,
-          msg.text.slice(0, MENTION_CHARS),
-        );
-      }
+      keepImage(entry, messageId, channelId, crewId);
+      notifyMention(msg, selfName);
     },
 
     onTyping: (typing) => {
@@ -247,7 +261,7 @@ export function createPeerMessageHandlers(
       });
     },
 
-    // Answers and builds become chat rows too, so they count as chat.
+    // Answers become chat rows too, so they count as chat.
     onAgentResult: (result, claimedOwner, sender) => {
       if (!mayAddRow(result.owner, sender)) return;
       deps.receiveAgentResult(result, channelId, claimedOwner);
@@ -267,20 +281,6 @@ export function createPeerMessageHandlers(
       deps.setAgentStatusByFrom((prev) => withAgentStatus(prev, status));
     },
 
-    onLivePresence: (presence) => {
-      if (presence.from === deps.selfName()) return;
-      deps.setCrewLivePresence((prev) => [
-        ...prev
-          .filter((p) => p.from !== presence.from)
-          .slice(1 - MAX_NAMED_ENTRIES),
-        presence,
-      ]);
-    },
-
-    onHotBuild: (build, sender) => {
-      if (mayAddRow(build.from, sender)) deps.receiveHotBuild(build);
-    },
-    onHotViewing: (viewing) => deps.receiveHotViewing(viewing),
     onCrewRooms: (catalog) => deps.receiveRoomCatalog(catalog),
   };
 }

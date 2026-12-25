@@ -56,26 +56,10 @@ const ONLY = process.argv.includes("--only")
   : null;
 const CONNECTIONS_KEY = "crew.connections.v1";
 
-const SEEDED_PROJECT = {
-  repoUrl: "https://github.com/example/crew-site",
-  defaultBranch: "main",
-  buildCommand: "npm run build",
-  outputDir: "dist",
-  verifyCommand: "npm test",
-  updatedAt: 1766500000000,
-};
-
 const DEFAULT_CHANNELS = [
   { id: "general", name: "General", mode: "video" },
   { id: "hangout", name: "Hangout", mode: "video" },
   { id: "afk", name: "AFK", mode: "idle" },
-  {
-    id: "build-room",
-    name: "Build Room",
-    mode: "code",
-    preset: "build-room",
-    project: { ...SEEDED_PROJECT },
-  },
   {
     id: "image-gen",
     name: "ImageGen",
@@ -84,7 +68,7 @@ const DEFAULT_CHANNELS = [
   },
 ];
 
-const BUILDER_CONNECTION = {
+const ROOK_CONNECTION = {
   id: "conn-local",
   name: "Local Ollama",
   kind: "llm",
@@ -92,8 +76,8 @@ const BUILDER_CONNECTION = {
   templateId: "ollama",
   model: "qwen3:8b",
   enabled: true,
-  agentName: "Builder",
-  agentHandle: "builder",
+  agentName: "Rook",
+  agentHandle: "rook",
   shared: true,
 };
 
@@ -142,16 +126,16 @@ const SCOUT_CONNECTION = {
   shared: true,
 };
 
-const REVIEWER_CONNECTION = {
-  id: "conn-reviewer",
+const QUILL_CONNECTION = {
+  id: "conn-quill",
   name: "Anthropic",
   kind: "llm",
   url: "https://api.anthropic.com/v1",
   templateId: "anthropic",
   model: "claude-sonnet-5-6",
   enabled: true,
-  agentName: "Reviewer",
-  agentHandle: "reviewer",
+  agentName: "Quill",
+  agentHandle: "quill",
 };
 
 function agentsChat() {
@@ -164,19 +148,19 @@ function agentsChat() {
     time: FIXED_TIME + n * 60000,
     ...(agent ? { agent } : {}),
   });
-  const builder = { name: "Builder", handle: "builder", model: "qwen3:8b" };
+  const rook = { name: "Rook", handle: "rook", model: "qwen3:8b" };
   const scout = { name: "Scout", handle: "scout", model: "nvidia/nemotron-3.5-lightning-30b-a3b" };
-  const reviewer = { name: "Reviewer", handle: "reviewer", model: "claude-sonnet-5-6" };
+  const quill = { name: "Quill", handle: "quill", model: "claude-sonnet-5-6" };
   return {
     [`${CREW_ID}:general`]: [
-      line(1, "Maya", false, "Game night needs a sign-up page. Who's in?"),
-      line(2, "Alex", true, "@scout what should a good sign-up page have?"),
-      line(3, "Alex", false, "Keep it short: a name, which games you like, and what snack you'll bring. One button.", scout),
-      line(4, "Alex", true, "@builder how would you build that?"),
-      line(5, "Alex", false, "One small page with three fields and a list of who's coming. I'd start with the form, then the list.", builder),
-      line(6, "Alex", true, "@reviewer anything we're missing?"),
-      line(7, "Alex", false, "Yes: say what happens after you press the button, and let people change their answer.", reviewer),
-      line(8, "Maya", false, "Love it. I'm bringing popcorn 🍿"),
+      line(1, "Maya", false, "Game night tonight! What are we playing?"),
+      line(2, "Alex", true, "@scout something for four people, an hour at most?"),
+      line(3, "Alex", false, "A quick drawing-and-guessing game. Easy to explain, and nobody sits out.", scout),
+      line(4, "Maya", false, "@rook what snack goes with that?"),
+      line(5, "Alex", false, "Popcorn. One hand to eat, one hand to draw.", rook),
+      line(6, "Alex", true, "@quill write us an invitation, two lines"),
+      line(7, "Alex", false, "Pencils up, crows! Tonight at eight we draw badly and guess worse.\nBring popcorn, leave your dignity at the door.", quill),
+      line(8, "Maya", false, "Stealing that 😄 see you at eight"),
     ],
   };
 }
@@ -360,6 +344,27 @@ function baseSeed(fluxDataUrl, overrides = {}) {
   return seed;
 }
 
+/** What Maya's own AI sent from outside Crew. */
+function aiPosts(fluxDataUrl) {
+  return [
+    {
+      id: 301,
+      uid: "docs-301",
+      text: "First try for tonight's poster. Too many laptops?",
+      from: "Maya",
+      self: false,
+      time: FIXED_TIME + 5 * 60000,
+      image: fluxDataUrl,
+      imageName: "game-night.jpg",
+      aiImage: {
+        prompt: "Crow friends around a laptop on game night, snacks, warm cabin light",
+        connection: "Claude Code",
+        model: "flux-1-schnell",
+      },
+    },
+  ];
+}
+
 function mainChat(fluxDataUrl) {
   return {
     [`${CREW_ID}:general`]: [
@@ -391,7 +396,7 @@ function mainChat(fluxDataUrl) {
       {
         id: 104,
         uid: "docs-104",
-        text: "Can the AI drop a poster in here?",
+        text: "@rook we need a poster. What should be on it?",
         from: "Alex",
         self: true,
         time: FIXED_TIME + 180000,
@@ -399,11 +404,11 @@ function mainChat(fluxDataUrl) {
       {
         id: 105,
         uid: "docs-105",
-        text: "On it — a cozy crow game-night poster coming right up.",
+        text: "Four crows, one laptop, far too many snacks.",
         from: "Alex",
         self: false,
         time: FIXED_TIME + 210000,
-        agent: { name: "Builder", handle: "builder", model: "qwen3:8b" },
+        agent: { name: "Rook", handle: "rook", model: "qwen3:8b" },
       },
       {
         id: 106,
@@ -421,6 +426,8 @@ function mainChat(fluxDataUrl) {
         },
       },
     ],
+    // Not opened yet, so the room list shows it as unread.
+    [`${CREW_ID}:image-gen`]: aiPosts(fluxDataUrl),
   };
 }
 
@@ -448,8 +455,6 @@ async function main() {
   const display = findFreeDisplay();
   const xvfb = await startXvfb(display);
   const home = profileRoot();
-  // New projects can't be inside a git project, and `CREW_DOCS_TMP` may be.
-  const projectsRoot = tempRoot();
   const port = await freePort();
   let app = null;
   let cdp = null;
@@ -518,7 +523,7 @@ async function main() {
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
         onboardingComplete: false,
-        connections: [BUILDER_CONNECTION],
+        connections: [ROOK_CONNECTION],
       }),
       { width: 1440, height: 900 },
     );
@@ -531,7 +536,7 @@ async function main() {
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
-        connections: [BUILDER_CONNECTION],
+        connections: [ROOK_CONNECTION],
         chatHistory: mainChat(fluxDataUrl),
       }),
       { width: 1440, height: 900 },
@@ -541,75 +546,25 @@ async function main() {
     await sleep(900);
     await shot("app-main");
 
-    // 4) Build Room: tabs + Join project card + saved project summary
-    log("▶ build-room");
-    await seed(
-      baseSeed(fluxDataUrl, {
-        lastChannel: "build-room",
-        connections: [BUILDER_CONNECTION],
-        chatHistory: {
-          [`${CREW_ID}:build-room`]: [
-            {
-              id: 201,
-              uid: "docs-201",
-              text: "Pushed the new header — try Build & publish when you're ready.",
-              from: "Maya",
-              self: false,
-              time: FIXED_TIME,
-            },
-            {
-              id: 202,
-              uid: "docs-202",
-              text: "Nice! Preview is looking sharp.",
-              from: "Alex",
-              self: true,
-              time: FIXED_TIME + 60000,
-            },
-          ],
-        },
-      }),
-      { width: 1440, height: 900 },
-    );
-    await waitSel(".codepanel", 5000);
-    await clickText(".codepanel__main-tab", "Project", { exact: true });
-    await waitSel(".codepanel__join, .codepanel__project-summary", 5000);
-    await imagesLoaded();
-    await sleep(600);
-    await shot("build-room");
-
-    // 5) ImageGen room: AI image composer + generated image card
+    // 5) ImageGen room: a picture from a friend's AI, and the picture button
     log("▶ imagegen");
     const genChat = {
       [`${CREW_ID}:image-gen`]: [
-        {
-          id: 301,
-          uid: "docs-301",
-          text: "Make something cozy for game night?",
-          from: "Maya",
-          self: false,
-          time: FIXED_TIME,
-        },
+        ...aiPosts(fluxDataUrl),
         {
           id: 302,
           uid: "docs-302",
-          text: "",
+          text: "Never too many laptops. Love it!",
           from: "Alex",
           self: true,
-          time: FIXED_TIME + 60000,
-          image: fluxDataUrl,
-          imageName: "crow-game-night.jpg",
-          aiImage: {
-            prompt: "Cozy crow friends gathered around a laptop, warm cabin light",
-            connection: "Local ComfyUI",
-            model: "sdxl-turbo",
-          },
+          time: FIXED_TIME + 6 * 60000,
         },
       ],
     };
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: "image-gen",
-        connections: [BUILDER_CONNECTION, COMFY_CONNECTION],
+        connections: [ROOK_CONNECTION, COMFY_CONNECTION],
         chatHistory: genChat,
       }),
       { width: 1440, height: 900 },
@@ -631,7 +586,7 @@ async function main() {
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
-        connections: [BUILDER_CONNECTION, COMFY_CONNECTION, GEMINI_CONNECTION],
+        connections: [ROOK_CONNECTION, COMFY_CONNECTION, GEMINI_CONNECTION],
         chatHistory: mainChat(fluxDataUrl),
         extra: {
           "crew.connections.secrets.v1": JSON.stringify({
@@ -655,12 +610,12 @@ async function main() {
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
-        connections: [BUILDER_CONNECTION, SCOUT_CONNECTION, REVIEWER_CONNECTION],
+        connections: [ROOK_CONNECTION, SCOUT_CONNECTION, QUILL_CONNECTION],
         chatHistory: agentsChat(),
         extra: {
           "crew.connections.secrets.v1": JSON.stringify({
             [SCOUT_CONNECTION.id]: { secret: "docs-fake-key" },
-            [REVIEWER_CONNECTION.id]: { secret: "docs-fake-key" },
+            [QUILL_CONNECTION.id]: { secret: "docs-fake-key" },
           }),
         },
       }),
@@ -679,39 +634,6 @@ async function main() {
     }
     await shot("agents-online");
 
-    // 5c) New project: a folder with git, from a build room without a repo
-    log("▶ new-project");
-    const projects = path.join(projectsRoot, "projects");
-    fs.mkdirSync(projects, { recursive: true });
-    fs.writeFileSync(
-      path.join(home, ".config", "crewcrows", "newproject.json"),
-      JSON.stringify({ base: fs.realpathSync(projects) }),
-    );
-    await seed(
-      baseSeed(fluxDataUrl, {
-        lastChannel: "build-room",
-        connections: [BUILDER_CONNECTION],
-        channels: DEFAULT_CHANNELS.map((c) =>
-          c.id === "build-room" ? { ...c, project: undefined } : c,
-        ),
-      }),
-      { width: 1440, height: 900 },
-    );
-    await waitSel(".codepanel", 5000);
-    await clickText(".codepanel__main-tab", "Project", { exact: true });
-    await waitSel(".codepanel__new-project", 5000);
-    await imagesLoaded();
-    await click(".codepanel__new-project");
-    if (!(await waitSel(".new-project-popup input", 3000))) throw new Error("no New project popup");
-    await fill(".new-project-popup input", "Game Night Site");
-    await wait(
-      `(document.querySelector(".new-project-folder")?.textContent || "").includes("Game-Night-Site")`,
-      3000,
-    );
-    await sleep(400);
-    await shot("new-project", ".new-project-popup");
-    await pressKey(cdp, "Escape");
-
     // 6) Settings popup: Appearance section + Replay welcome tour in header
     log("▶ settings");
     // No active channel so VDO never queries the host device list; the
@@ -719,7 +641,7 @@ async function main() {
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: null,
-        connections: [BUILDER_CONNECTION],
+        connections: [ROOK_CONNECTION],
         chatHistory: mainChat(fluxDataUrl),
         extra: {
           "crew.videoDevices.v1": JSON.stringify([
@@ -759,51 +681,12 @@ async function main() {
     await pressKey(cdp, "Escape");
     await wait('!document.querySelector(".settings-popup")', 2000);
 
-    // 6b) Skills: Try demo skills + 3-step setup flow (no GitHub/token needed)
-    log("▶ skills");
-    await clickText("button", "Settings");
-    await waitSel('.settings-popup[role="dialog"][aria-label="Settings"]', 3000);
-    const skillsNavIndex = await cdp.eval(
-      `[...document.querySelectorAll(".settings-nav-btn")].findIndex(
-        (el) => (el.textContent || "").trim() === "Skills"
-      )`,
-    );
-    await click(".settings-nav-btn", skillsNavIndex);
-    await waitSel("#settings-section-skills", 3000);
-    await clickText(".skill-library__demo button", "Try demo skills", {
-      exact: true,
-    });
-    await wait(
-      `(() => {
-        const status = document.querySelector("#settings-section-skills .skill-library__status");
-        return Boolean(status && /Demo/.test(status.textContent || "") && /3 sample skills/.test(status.textContent || ""));
-      })()`,
-      4000,
-    );
-    await cdp.eval(
-      `(() => {
-        const el = document.querySelector("#settings-section-skills .skill-library__status");
-        el?.scrollIntoView({ block: "end" });
-        // A little further, so no line of text is cut in half at the top.
-        for (let box = el?.parentElement; box; box = box.parentElement) {
-          if (box.scrollHeight > box.clientHeight && getComputedStyle(box).overflowY === "auto") {
-            box.scrollTop += 12;
-            break;
-          }
-        }
-      })()`,
-    );
-    await sleep(500);
-    await shot("skills", ".settings-popup");
-    await pressKey(cdp, "Escape");
-    await wait('!document.querySelector(".settings-popup")', 2000);
-
     // 7) Agents & models modal: custom AI agent name + connection binding
     log("▶ agents-room");
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
-        connections: [BUILDER_CONNECTION, SECOND_CONNECTION],
+        connections: [ROOK_CONNECTION, SECOND_CONNECTION],
         chatHistory: mainChat(fluxDataUrl),
       }),
       { width: 1440, height: 900 },
@@ -822,7 +705,7 @@ async function main() {
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
-        connections: [BUILDER_CONNECTION],
+        connections: [ROOK_CONNECTION],
         chatHistory: mainChat(fluxDataUrl),
         mediaPromptUnanswered: true,
       }),
@@ -839,7 +722,7 @@ async function main() {
     await seed(
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
-        connections: [BUILDER_CONNECTION],
+        connections: [ROOK_CONNECTION],
         chatHistory: {
           [`${CREW_ID}:general`]: [
             {
@@ -882,7 +765,7 @@ async function main() {
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
         layout: "tiles",
-        connections: [BUILDER_CONNECTION],
+        connections: [ROOK_CONNECTION],
         chatHistory: mainChat(fluxDataUrl),
       }),
       { width: 1440, height: 900 },
@@ -901,7 +784,7 @@ async function main() {
       baseSeed(fluxDataUrl, {
         lastChannel: "general",
         room: "crew-docs-fake-phone-room",
-        connections: [BUILDER_CONNECTION],
+        connections: [ROOK_CONNECTION],
         chatHistory: mainChat(fluxDataUrl),
       }),
       { width: 1440, height: 900 },
@@ -929,11 +812,9 @@ async function main() {
     } catch {}
     await stopChild(app?.child);
     await stopChild(xvfb);
-    for (const dir of [home, projectsRoot]) {
-      try {
-        fs.rmSync(dir, { recursive: true, force: true });
-      } catch {}
-    }
+    try {
+      fs.rmSync(home, { recursive: true, force: true });
+    } catch {}
   }
 }
 

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  connection,
   holdModel,
   job,
   remote,
@@ -12,12 +11,18 @@ import {
 import { remoteJobLimiter } from "./useAgentJobDesk";
 import { LOCAL_LINEAGE } from "../lib/agentJobAuth";
 import { agentWork } from "../lib/agentWork";
+import { prepareLocalGpuFor } from "../lib/localGpu";
 
 // Ending work and closing the agents, through the real hooks.
 
 vi.mock("../lib/agentRunner", async (original) =>
   (await import("./agentJobRig")).runnerMock(original),
 );
+
+vi.mock("../lib/localGpu", async (original) => ({
+  ...(await original<typeof import("../lib/localGpu")>()),
+  prepareLocalGpuFor: vi.fn(async () => {}),
+}));
 
 const ENDED = "Ended by the owner before it finished.";
 const CLOSED = "Not taking questions right now.";
@@ -43,8 +48,7 @@ describe("ending agent work", () => {
     const started = vi.spyOn(remoteJobLimiter, "started");
     const r = rig();
     const release = holdModel();
-    const chain = [{ agent: "Open", prompt: "then" }];
-    r.receiveAgentJob(job("running", "Open", { chain }), remote(), "run", `p${uuid}`);
+    r.receiveAgentJob(job("running", "Open"), remote(), "run", `p${uuid}`);
     r.receiveAgentJob(job("waiting", "Open"), remote(), "run", `p${uuid}`);
     r.receiveAgentJob(job("mine", "Open"), LOCAL_LINEAGE, "run");
     await settle();
@@ -102,11 +106,10 @@ describe("ending agent work", () => {
     expect(r.sent).toEqual([]);
   });
 
-  it("End after queue finishes what it holds, chain steps included", async () => {
+  it("End after queue finishes what it holds", async () => {
     const r = rig();
     const release = holdModel();
-    const chain = [{ agent: "Open", prompt: "then" }];
-    r.receiveAgentJob(job("running", "Open", { chain }), remote(), "run", `p${uuid}`);
+    r.receiveAgentJob(job("running", "Open"), remote(), "run", `p${uuid}`);
     r.receiveAgentJob(job("waiting", "Open"), remote(), "run", `p${uuid}`);
     await settle();
     agentWork.endAfterQueue();
@@ -115,8 +118,8 @@ describe("ending agent work", () => {
     ).toBe(false);
     release();
     await settle();
-    expect(runs).toHaveLength(3);
-    expect(texts(r.results())).toEqual([CLOSED, "done", "done", "done"]);
+    expect(runs).toHaveLength(2);
+    expect(texts(r.results())).toEqual([CLOSED, "done", "done"]);
     expect(agentWork.snapshot()).toEqual({
       mode: "finishing",
       running: null,
@@ -168,27 +171,22 @@ describe("leaving the crew", () => {
     expect(r.results()).toHaveLength(1);
   });
 
-  it.each(["readProjectFile", "getSkillLibrary"] as const)(
-    "calls no model when left while %s is pending",
-    async (slow) => {
-      const r = rig();
-      r.stored["crew.connections.v1"] = JSON.stringify([connection("Open", true)]);
-      let answer = () => {};
-      const held = new Promise<void>((resolve) => (answer = resolve));
-      const real = r.desktop[slow];
-      r.desktop[slow] = (async () => {
-        await held;
-        return real();
-      }) as never;
-      r.receiveAgentJob(job("theirs", "Open"), remote(), "run");
-      await settle();
-      expect(runs).toEqual([]);
-      r.leaveCrew();
-      agentWork.sweep();
-      answer();
-      await settle();
-      expect(runs).toEqual([]);
-      expect(r.results()).toEqual([]);
-    },
-  );
+  it("calls no model when left while the GPU is made free", async () => {
+    const r = rig();
+    let free = () => {};
+    vi.mocked(prepareLocalGpuFor).mockReturnValueOnce(
+      new Promise<Awaited<ReturnType<typeof prepareLocalGpuFor>>>((resolve) => {
+        free = () => resolve([]);
+      }),
+    );
+    r.receiveAgentJob(job("theirs", "Open"), remote(), "run");
+    await settle();
+    expect(runs).toEqual([]);
+    r.leaveCrew();
+    // No sweep: the check right before the model must do it.
+    free();
+    await settle();
+    expect(runs).toEqual([]);
+    expect(r.results()).toEqual([]);
+  });
 });

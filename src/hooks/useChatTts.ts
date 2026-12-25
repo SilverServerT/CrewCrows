@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FifoQueue } from "../lib/audioQueue";
-import { synthesizeReadySpeech } from "../lib/tts";
+import { playParts, type SpeechCue } from "../lib/playParts";
+import {
+  speechParts,
+  synthesizeReadySpeech,
+  type ReadySpeechResult,
+} from "../lib/tts";
 import type { SpeechStopped } from "../lib/whisperInbox";
 
 export type SpeakMessageResult = {
@@ -14,8 +19,8 @@ const UNHEARD: SpeakMessageResult = { ok: true, stopped: "unheard" };
 const PLAY_ERROR = "Couldn't play the audio.";
 
 /**
- * Owner-only chat speech: calls ElevenLabs with this device's saved key,
- * plays the returned audio locally. Automatic owner-only agent whispers are
+ * Owner-only chat speech: made by the voice in use on this device (lib/tts.ts)
+ * and played locally. Automatic owner-only agent whispers are
  * queued FIFO and play one after another; an explicit speaker click
  * stops/replaces the current utterance (and any queued auto speech). Never
  * shares the key or sends anything to the crew.
@@ -63,11 +68,58 @@ export function useChatTts() {
     [],
   );
 
+  /** Play one piece to its end. */
+  const playPart = useCallback(
+    async (
+      speech: ReadySpeechResult,
+      epoch: number,
+      cue?: SpeechCue,
+    ): Promise<SpeakMessageResult> => {
+      if (epochRef.current !== epoch) return UNHEARD;
+      if (!speech.ok) return { ok: false, error: speech.error };
+      if (cue) {
+        await cue();
+        if (epochRef.current !== epoch) return UNHEARD;
+      }
+      const audio = new Audio(
+        `data:${speech.mime};base64,${speech.audioBase64}`,
+      );
+      audioRef.current = audio;
+      let failed = false;
+      let finish = () => {};
+      const ended = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      pendingFinishRef.current = finish;
+      audio.onended = () => finish();
+      audio.onerror = () => {
+        failed = true;
+        finish();
+      };
+      try {
+        await audio.play();
+      } catch {
+        // stop() during start-up also rejects play().
+        if (epochRef.current !== epoch) return UNHEARD;
+        audioRef.current = null;
+        pendingFinishRef.current = null;
+        return { ok: false, error: PLAY_ERROR };
+      }
+      // The FIFO queue starts the next one only after this one finishes.
+      await ended;
+      if (epochRef.current !== epoch) return { ok: true, stopped: "cut" };
+      audioRef.current = null;
+      pendingFinishRef.current = null;
+      return failed ? { ok: false, error: PLAY_ERROR } : { ok: true };
+    },
+    [],
+  );
+
   const playSpeech = useCallback(
     async (
       rawText: string,
       messageId: number | null,
-      opts: { silent?: boolean },
+      opts: { silent?: boolean; cue?: SpeechCue },
       epoch: number,
     ): Promise<SpeakMessageResult> => {
       if (epochRef.current !== epoch) return UNHEARD;
@@ -79,80 +131,30 @@ export function useChatTts() {
       }
       setTtsError(null);
       if (messageId !== null) setSpeakingMessageId(messageId);
-      const result = await synthesizeReadySpeech(text);
-      if (epochRef.current !== epoch) return UNHEARD;
-      if (!result.ok) {
-        if (messageId !== null) setSpeakingMessageId(null);
-        if (!opts.silent) setTtsError(result.error);
-        return { ok: false, error: result.error };
-      }
-      let failed = false;
-      const audio = new Audio(`data:audio/mpeg;base64,${result.audioBase64}`);
-      audioRef.current = audio;
-      let resolveDone: (() => void) | null = null;
-      const donePromise = new Promise<void>((resolve) => {
-        resolveDone = resolve;
-      });
-      const finish = () => {
-        if (resolveDone) {
-          const resolve = resolveDone;
-          resolveDone = null;
-          resolve();
-        }
-      };
-      pendingFinishRef.current = finish;
-      const clearIfCurrent = () => {
-        if (epochRef.current === epoch && audioRef.current === audio) {
-          audioRef.current = null;
-          setSpeakingMessageId(null);
-        }
-      };
-      audio.onended = () => {
-        clearIfCurrent();
-        finish();
-      };
-      audio.onerror = () => {
-        failed = true;
-        if (epochRef.current === epoch && audioRef.current === audio) {
-          audioRef.current = null;
-          setSpeakingMessageId(null);
-          if (!opts.silent) setTtsError(PLAY_ERROR);
-        }
-        finish();
-      };
-      try {
-        await audio.play();
-      } catch {
-        if (epochRef.current === epoch && audioRef.current === audio) {
-          audioRef.current = null;
-          setSpeakingMessageId(null);
-          if (!opts.silent) setTtsError(PLAY_ERROR);
-        }
-        finish();
-        // stop() during start-up also rejects play().
-        if (epochRef.current !== epoch) return UNHEARD;
-        return { ok: false, error: PLAY_ERROR };
-      }
-      // Always wait for playback to end: the FIFO queue starts the next
-      // utterance only after this one finishes.
-      await donePromise;
-      if (pendingFinishRef.current === finish) pendingFinishRef.current = null;
-      if (failed) return { ok: false, error: PLAY_ERROR };
-      if (epochRef.current !== epoch) return { ok: true, stopped: "cut" };
-      return { ok: true };
+      const result = await playParts(
+        speechParts(text),
+        synthesizeReadySpeech,
+        (speech, cue) => playPart(speech, epoch, cue),
+        opts.cue,
+      );
+      // stop() has cleaned up already, and something else may be speaking.
+      if (epochRef.current !== epoch) return result;
+      if (messageId !== null) setSpeakingMessageId(null);
+      if (!result.ok && !opts.silent) setTtsError(result.error ?? PLAY_ERROR);
+      return result;
     },
-    [],
+    [playPart],
   );
 
   const startSpeech = useCallback(
     (
       rawText: string,
       messageId: number | null,
-      opts: { silent?: boolean; wait?: boolean } = {},
+      opts: { silent?: boolean; cue?: SpeechCue } = {},
     ): Promise<SpeakMessageResult> => {
       const epoch = epochRef.current;
       return queue.enqueue(() =>
-        playSpeech(rawText, messageId, { silent: opts.silent }, epoch),
+        playSpeech(rawText, messageId, opts, epoch),
       );
     },
     [playSpeech, queue],
@@ -171,10 +173,17 @@ export function useChatTts() {
     [speakingMessageId, startSpeech, stop],
   );
 
-  /** Auto-whisper an agent result/external whisper to its owner (queued FIFO). */
+  /**
+   * Auto-whisper an agent result/external whisper to its owner (queued FIFO).
+   * `cue` plays at its turn, once the speech is ready to start.
+   */
   const speakAuto = useCallback(
-    (rawText: string, silent = true, wait = false): Promise<SpeakMessageResult> =>
-      startSpeech(rawText, null, { silent, wait }),
+    (
+      rawText: string,
+      silent = true,
+      cue?: SpeechCue,
+    ): Promise<SpeakMessageResult> =>
+      startSpeech(rawText, null, { silent, cue }),
     [startSpeech],
   );
 

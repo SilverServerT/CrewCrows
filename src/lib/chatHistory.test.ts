@@ -229,12 +229,16 @@ describe("stored image validation", () => {
   });
 });
 
-describe("Build Room image git metadata", () => {
-  it("round-trips valid imageRepo push metadata and drops invalid entries", () => {
+describe("entries stored by version 1.28", () => {
+  it("keep the text of a live-build card as a notice, and a pushed picture", () => {
     const s = fakeStorage();
-    const valid = entry(1, "", {
-      image: "crew-image://local/" + "a".repeat(64) + ".webp",
-      imageName: "logo.webp",
+    const image = `crew-image://local/${"a".repeat(64)}.webp`;
+    const card = {
+      ...entry(1, "Maya hotloaded a build — demo", { from: "Maya", self: false }),
+      hotBuild: { from: "Maya", topic: "demo", buildId: "a".repeat(64), title: "demo" },
+    };
+    const picture = {
+      ...entry(2, "", { image, imageName: "logo.webp" }),
       imageRepo: {
         path: ".crewcrows/images/logo-1a2b3c4d.webp",
         branch: "crew-images",
@@ -242,18 +246,14 @@ describe("Build Room image git metadata", () => {
         remote: "origin",
         pushedAt: 1760000000000,
       },
-    });
-    const invalid = entry(2, "", {
-      imageRepo: {
-        path: "../escape.png",
-        branch: "bad branch",
-        pushedAt: "x" as unknown as number,
-      },
-    });
-    s.setItem("crew.chatHistory.v1", JSON.stringify({ dev: [valid, invalid] }));
+    };
+    s.setItem("crew.chatHistory.v1", JSON.stringify({ dev: [card, picture] }));
     const loaded = loadChatHistory("dev", s);
-    expect(loaded).toHaveLength(2);
-    expect(loaded[0]?.imageRepo).toEqual(valid.imageRepo);
-    expect(loaded[1]?.imageRepo).toBeUndefined();
+    expect(loaded).toEqual([
+      entry(1, card.text, { from: "Maya", self: false, system: true }),
+      entry(2, "", { image, imageName: "logo.webp" }),
+    ]);
+    saveChatHistory("dev", loaded, s);
+    expect(loadChatHistory("dev", s)).toEqual(loaded);
   });
 });

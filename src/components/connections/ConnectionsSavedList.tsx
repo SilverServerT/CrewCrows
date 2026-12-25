@@ -14,6 +14,7 @@ import {
 import { hasSecret } from "../../lib/connectionSecrets";
 import { agentDisplayName } from "../../lib/agentJobs";
 import { isClaudeCode } from "../../lib/claudeCode";
+import { FREE_VOICES, freeVoiceId, isFreeVoice } from "../../lib/freeVoice";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { BANNER_ICONS, KIND_LABELS } from "./connectionUtils";
 
@@ -56,6 +57,7 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
           const scheme = connectionScheme(conn.url);
           const canOpen = scheme === "http" || scheme === "https";
           const claudeCode = isClaudeCode(conn);
+          const freeVoice = isFreeVoice(conn);
           const keySaved = hasSecret(conn.id);
           const displayName =
             conn.kind === "mcp" ? conn.name : agentDisplayName(conn);
@@ -112,8 +114,12 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                       isConnectionEnabled(conn)
                         ? conn.kind === "mcp"
                           ? "On — your agents can use its tools"
-                          : "On — available to shared agents and image generation"
-                        : "Off — paused (not used by agents or image generation)"
+                          : conn.kind === "tts"
+                            ? "On — speaks messages and whispers"
+                            : "On — available to shared agents and image generation"
+                        : conn.kind === "tts"
+                          ? "Off — not used to speak"
+                          : "Off — paused (not used by agents or image generation)"
                     }
                     className={`connections__switch${isConnectionEnabled(conn) ? " connections__switch--on" : ""}`}
                     onClick={() => toggleConnectionEnabled(conn)}
@@ -148,7 +154,7 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                   </button>
                 </div>
               </div>
-              {claudeCode ? null : (
+              {claudeCode || freeVoice ? null : (
                 <span className="connections__url" title={conn.url}>
                   {conn.url}
                 </span>
@@ -182,7 +188,11 @@ export function ConnectionsSavedList({ crews, controller }: Props) {
                     {keySaved ? "Key saved" : "No key"}
                   </span>
                 ) : null}
-                {conn.model ? (
+                {freeVoice ? (
+                  <span className="connections__chip">
+                    {FREE_VOICES.find((v) => v.id === freeVoiceId(conn.model))?.label}
+                  </span>
+                ) : conn.model ? (
                   <span className="connections__chip">Model: {conn.model}</span>
                 ) : null}
                 {crewNameFor(conn.crewId) ? (

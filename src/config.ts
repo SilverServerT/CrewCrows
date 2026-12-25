@@ -1,20 +1,10 @@
-export type ChannelMode = "video" | "voice" | "idle" | "code";
+export type ChannelMode = "video" | "voice" | "idle";
 
 /** One-click room presets that can be persisted on a channel. */
 export type ChannelPreset =
   | "game-night"
   | "watch-party"
-  | "build-room"
   | "image-gen";
-
-export type RoomProject = {
-  repoUrl?: string;
-  defaultBranch?: string;
-  buildCommand?: string;
-  outputDir?: string;
-  verifyCommand?: string;
-  updatedAt?: number;
-};
 
 export type Channel = {
   id: string;
@@ -22,20 +12,25 @@ export type Channel = {
   mode: ChannelMode;
   /** Optional one-click preset the room was created from (additive). */
   preset?: ChannelPreset;
-  project?: RoomProject;
 };
+
+/**
+ * A room type from storage, an invite, a friend or the build settings; null
+ * when unknown. "code" is the build room of version 1.28 and older. It becomes
+ * a voice room: the same media limits, and mic and camera off until a click.
+ */
+export function parseChannelMode(value: unknown): ChannelMode | null {
+  if (value === "code") return "voice";
+  return value === "video" || value === "voice" || value === "idle"
+    ? value
+    : null;
+}
 
 export function parseChannels(raw: string | undefined): Channel[] {
   const fallback: Channel[] = [
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
     { id: "afk", name: "AFK", mode: "idle" },
-    {
-      id: "build-room",
-      name: "Build Room",
-      mode: "code",
-      preset: "build-room",
-    },
     {
       id: "image-gen",
       name: "ImageGen",
@@ -58,10 +53,7 @@ export function parseChannels(raw: string | undefined): Channel[] {
       return {
         id,
         name: name || id,
-        mode:
-          mode === "voice" || mode === "idle" || mode === "code"
-            ? mode
-            : "video",
+        mode: parseChannelMode(mode) ?? "video",
       } satisfies Channel;
     })
     .filter((c): c is Channel => c !== null);

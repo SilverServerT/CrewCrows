@@ -13,14 +13,15 @@
  * getUserMedia({ video: { mandatory: { chromeMediaSource: "desktop" } } }).
  * That skips the display media handler, but Electron asks for the
  * "display-capture" permission in both cases. So that permission, too, is
- * given only once per click on a share button in Crew.
+ * given only once per click on a share button in Crew, and only after the
+ * owner chose what to share.
  */
 function createPermissionRules({
   isOwnPage,
   isVdoUrl,
   isMainContents,
   isCallContents,
-  takeCapture,
+  mayCapture,
 }) {
   let devicesOn = { mic: false, camera: false };
 
@@ -58,7 +59,10 @@ function createPermissionRules({
     );
   }
 
-  /** Decide one permission request. Uses up the click for a screen capture. */
+  /**
+   * Decide one permission request. For a screen capture this uses up the
+   * click and gives a promise: the owner is choosing.
+   */
   function mayUse(contents, permission, details) {
     if (permission === "media") return mayUseDevices(contents, details);
     const url = urlOf(details);
@@ -66,10 +70,28 @@ function createPermissionRules({
     if (permission !== "display-capture") return false;
     if (!isOwnPage(url) && !isVdoUrl(url)) return false;
     const purpose = capturePurpose(contents, details);
-    return purpose !== null && takeCapture(purpose);
+    return purpose !== null && mayCapture(purpose);
   }
 
   return { mayUse, setDevicesOn };
 }
 
-module.exports = { createPermissionRules };
+/**
+ * Answers one permission question exactly once. Only a plain `true` is a yes;
+ * an error is a no.
+ */
+async function answerPermission(mayUse, callback) {
+  let allowed = false;
+  try {
+    allowed = (await mayUse()) === true;
+  } catch (err) {
+    console.error("[crew] permission check failed:", err?.message ?? err);
+  }
+  try {
+    callback(allowed);
+  } catch {
+    // The page went away while the owner was choosing.
+  }
+}
+
+module.exports = { answerPermission, createPermissionRules };

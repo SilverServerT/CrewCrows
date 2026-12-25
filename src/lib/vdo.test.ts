@@ -1012,40 +1012,21 @@ describe("VdoPeerTracker", () => {
     ]);
   });
 
-  it("parses crewLivePresence pipe messages and drops invalid ones", () => {
+  it("ignores the build messages a friend on version 1.28 still sends", () => {
     const seen: unknown[] = [];
+    const see = (value: unknown) => seen.push(value);
     const tracker = new VdoPeerTracker({
-      onLivePresence: (p) => seen.push(p),
+      onChat: see,
+      onCrewRooms: see,
+      onAgentStatus: see,
     });
-    tracker.handle({
-      dataReceived: {
-        crewLivePresence: {
-          from: "Peer2",
-          topic: "feat/ui",
-          head: "abc123",
-          state: "paused-conflict",
-        },
-      },
-      UUID: "u-9",
-    });
-    // Invalid envelopes (no sender, non-slug topic) are dropped, not
-    // forwarded as chat.
-    tracker.handle({
-      dataReceived: { crewLivePresence: { topic: "feat/ui" } },
-    });
-    tracker.handle({
-      dataReceived: {
-        crewLivePresence: { from: "Peer3", topic: "Bad Topic!" },
-      },
-    });
-    expect(seen).toEqual([
-      {
-        from: "Peer2",
-        topic: "feat/ui",
-        head: "abc123",
-        state: "paused-conflict",
-      },
-    ]);
+    const old: Record<string, unknown>[] = [
+      { crewLivePresence: { from: "Peer2", topic: "feat/ui", head: "abc123", state: "current" } },
+      { crewHotBuild: { from: "Peer2", topic: "x", buildId: "a".repeat(16), action: "publish", ts: 1 } },
+      { crewHotViewing: { from: "Peer2", builder: "Kim", topic: "x", buildId: "a".repeat(16) } },
+    ];
+    for (const dataReceived of old) tracker.handle({ dataReceived, UUID: "u-9" });
+    expect(seen).toEqual([]);
   });
 
   it("parses crewRooms pipe messages and drops invalid ones", () => {
@@ -1090,11 +1071,7 @@ describe("VdoPeerTracker", () => {
           {
             id: "website",
             name: "Website",
-            mode: "code",
-            project: {
-              repoUrl: "https://github.com/example/site.git",
-              updatedAt: 55,
-            },
+            mode: "voice",
           },
         ],
       },

@@ -19,7 +19,7 @@ type Props = {
  * Whisper settings: Cloudflare Worker WebSocket connection (per-user token,
  * crew/group scoped, no LAN binding) plus the optional local LAN HTTP intake.
  * External agents send text only; Crew synthesizes/plays it with the owner's
- * ElevenLabs connection (or publishes to the VDO room when public).
+ * voice connection (or publishes to the VDO room when public).
  */
 export function WhisperSettings({ crewRoom, ownerName }: Props) {
   const desktop = getDesktop();
@@ -257,7 +257,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
     `MCP endpoint: ${cloudMcpEndpoint}`,
     `Auth header: Authorization: Bearer ${cloudTokenValue || "<token>"}`,
     'POST JSON: {"text":"<message>","sender":"home-assistant"}',
-    'Agent image: add "image":"data:image/png;base64,..." (+ optional "imageName", "text" caption)',
+    'Agent image: add "image":"data:image/png;base64,..." (+ optional "prompt", "model", "imageName", "text" caption)',
     'Public voice room: add "public":true',
   ].join("\n");
   const cloudMcpSetup = [
@@ -280,13 +280,15 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
         : null;
   const cloudOwnerName =
     shownCloudLink?.ownerName || ownerName || "<display name>";
+  // New senders must be registered under the same room as the saved key.
+  const keyRoom = (cloudStatus?.ok && cloudStatus.keyRoom) || crewRoom;
   const cloudKeyNames = [
-    `crewId=${crewRoom || "<room>"}`,
+    `crewId=${keyRoom || "<room>"}`,
     `ownerName=${cloudOwnerName}`,
     `targetOwner=${cloudOwnerName}`,
     "permissions=receive,send,public",
     "headers=Authorization: Bearer | X-Whisper-Token | X-Admin-Token",
-    "bodyKeys=text,image,imageName,sender,public,channelId,to",
+    "bodyKeys=text,image,imageName,prompt,model,sender,public,channelId,to",
     `mcpUrl=${cloudMcpEndpoint}`,
   ].join("\n");
   const cloudLinkLabel = shownCloudLink
@@ -509,7 +511,7 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
           {crewRoom ? (
             <>
               {" "}
-              · crew scope <code>{crewRoom}</code>
+              · crew scope <code>{keyRoom}</code>
             </>
           ) : null}
         </p>
@@ -574,8 +576,8 @@ export function WhisperSettings({ crewRoom, ownerName }: Props) {
         <p className="connections__hint">
           <strong>LAN fallback (optional):</strong> local token-gated HTTP
           endpoint for agents on this network — plain HTTP, so only enable it
-          on a trusted local network. Off by default; uses your
-          ElevenLabs connection locally.
+          on a trusted local network. Off by default; speaks
+          with your own voice connection (Free voice or ElevenLabs).
         </p>
         <label className="audio-filter">
           <input

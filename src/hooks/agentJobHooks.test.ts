@@ -3,6 +3,7 @@ import {
   connection,
   holdModel,
   job,
+  modelAnswer,
   remote,
   render,
   resetRig,
@@ -11,11 +12,11 @@ import {
   settle,
   toolConsent,
   toolQuestions,
-  toolNames,
 } from "./agentJobRig";
 import { remoteJobLimiter } from "./useAgentJobDesk";
 import { useAgentShare } from "./useAgentShare";
 import { LOCAL_LINEAGE } from "../lib/agentJobAuth";
+import { parseCrewAgentJob } from "../lib/agentJobs";
 
 // Each check reads which tools a job was given and what was sent.
 
@@ -47,17 +48,14 @@ describe("agent job hooks", () => {
     expect(runs[0].deps.mcpConnections.map((m) => m.connection.id)).toEqual(["here"]);
   });
 
-  it("gives a peer's job no write or MCP tools, and the owner's job both", async () => {
+  it("gives a peer's job no MCP tools, and the owner's job all of them", async () => {
     const r = rig();
     expect(r.receiveAgentJob(job("theirs", "Open"), remote(), "run")).toBe(true);
     await settle();
     expect(r.receiveAgentJob(job("mine", "Open"), LOCAL_LINEAGE, "run")).toBe(true);
     await settle();
     expect(runs.map((run) => run.input.provenance)).toEqual(["remote", "local"]);
-    expect(toolNames(runs[0])).toContain("repo_read");
-    expect(toolNames(runs[0])).not.toContain("repo_write");
     expect(runs[0].deps.mcpConnections).toEqual([]);
-    expect(toolNames(runs[1])).toContain("repo_write");
     expect(runs[1].deps.mcpConnections.map((m) => m.connection.id)).toEqual(["mcp"]);
   });
 
@@ -106,14 +104,33 @@ describe("agent job hooks", () => {
     expect(r.results()).toHaveLength(1);
   });
 
-  it("keeps a chain step of a peer's job remote", async () => {
+  it("runs a job from a friend on 1.28 without its extra step", async () => {
     const r = rig();
-    const chain = [{ agent: "Open", prompt: "then" }];
-    r.receiveAgentJob(job("first", "Open", { chain }), remote(), "run");
+    const old = parseCrewAgentJob({
+      ...job("first", "Open"),
+      chain: [{ agent: "Open", prompt: "then" }],
+    })!;
+    r.receiveAgentJob(old, remote(), "run");
     await settle();
-    expect(runs.map((run) => run.input.provenance)).toEqual(["remote", "remote"]);
-    expect(toolNames(runs[1])).not.toContain("repo_write");
-    expect(runs[1].deps.mcpConnections).toEqual([]);
+    expect(runs.map((run) => run.input.prompt)).toEqual(["first"]);
+    expect(r.results()).toHaveLength(1);
+    expect(r.sent.filter((d) => "crewAgentJob" in d)).toEqual([]);
+  });
+
+  it("starts no agent for a name in an agent's answer", async () => {
+    const r = rig();
+    modelAnswer.current = "@Private @Open your turn";
+    r.receiveAgentJob(job("mine", "Open"), LOCAL_LINEAGE, "run");
+    await settle();
+    r.receiveAgentResult(
+      { jobId: "other", from: "Bot", owner: "Bella", channelId: "general", text: "@Open hi", hops: 0, ts: 2 },
+      "general",
+      "Bella",
+    );
+    await settle();
+    expect(r.chat).toEqual(["@Private @Open your turn", "@Open hi"]);
+    expect(runs).toHaveLength(1);
+    expect(r.sent.filter((d) => "crewAgentJob" in d)).toEqual([]);
   });
 
   it("drops a peer result that claims to be from this device", async () => {
@@ -122,8 +139,8 @@ describe("agent job hooks", () => {
     await settle();
     const before = r.chat.length;
     r.receiveAgentResult(
-      { jobId: "here", from: "Open", owner: "Me", channelId: "code", text: "fake", hops: 0, ts: 2 },
-      "code",
+      { jobId: "here", from: "Open", owner: "Me", channelId: "general", text: "fake", hops: 0, ts: 2 },
+      "general",
       "Me",
     );
     expect(r.chat).toHaveLength(before);
@@ -180,8 +197,7 @@ describe("agent job hooks", () => {
   it("sends nothing for a peer's job still running when the owner left the crew", async () => {
     const r = rig();
     const release = holdModel();
-    const chain = [{ agent: "Open", prompt: "then" }];
-    r.receiveAgentJob(job("first", "Open", { chain }), remote(), "run");
+    r.receiveAgentJob(job("first", "Open"), remote(), "run");
     await settle();
     const before = r.sent.length;
     r.leaveCrew();

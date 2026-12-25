@@ -11,19 +11,17 @@ export type KnownAgentJob = {
   channelId?: string;
   /** Only this owner's device may answer, when set. */
   targetOwner?: string;
-  /** Started by this device's user, or by a relay/chain of such a job. */
+  /** Started by this device's user. */
   byUser: boolean;
 };
 
 /**
- * Jobs seen on this device, by id. The user's own jobs, relays and chain
- * steps of peers' jobs, and jobs received from peers are stored apart and
- * capped apart, so work caused by peers can neither overwrite nor push out
- * what is known about the user's jobs.
+ * Jobs seen on this device, by id. The user's own jobs and jobs received from
+ * peers are stored apart and capped apart, so work caused by peers can neither
+ * overwrite nor push out what is known about the user's jobs.
  */
 export class AgentJobLedger {
   private own = new Map<string, KnownAgentJob>();
-  private relayed = new Map<string, KnownAgentJob>();
   private peers = new Map<string, KnownAgentJob>();
   /** Jobs that ran (or wait to run) here, with the owner name used. */
   private runs = new Map<string, string>();
@@ -42,13 +40,12 @@ export class AgentJobLedger {
     }
   }
 
-  /** Record a job this device sends out: user action, relay or chain step. */
+  /** Record a job this device sends out. */
   rememberOwn(job: CrewAgentJob, provenance: AgentJobProvenance): void {
-    const byUser = provenance === "local";
-    this.remember(byUser ? this.own : this.relayed, job.jobId, {
+    this.remember(this.own, job.jobId, {
       channelId: job.channelId,
       targetOwner: job.targetOwner,
-      byUser,
+      byUser: provenance === "local",
     });
   }
 
@@ -79,13 +76,11 @@ export class AgentJobLedger {
 
   /** Whether this device sent the job itself (its room echo is ignored). */
   isOwn(jobId: string): boolean {
-    return this.own.has(jobId) || this.relayed.has(jobId);
+    return this.own.has(jobId);
   }
 
   get(jobId: string): KnownAgentJob | undefined {
-    return (
-      this.own.get(jobId) ?? this.relayed.get(jobId) ?? this.peers.get(jobId)
-    );
+    return this.own.get(jobId) ?? this.peers.get(jobId);
   }
 }
 

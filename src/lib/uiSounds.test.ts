@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_UI_SOUND_SETTINGS,
   UI_SOUNDS_STORAGE_KEY,
+  UI_SOUND_MAX_WAIT_MS,
   loadUiSoundSettings,
   playUiSound,
+  playUiSoundToEnd,
   sanitizeUiSoundSettings,
   saveUiSoundSettings,
   uiSoundUrl,
@@ -144,5 +146,40 @@ describe("ui sound playback", () => {
     expect(
       playUiSound("whisper", DEFAULT_UI_SOUND_SETTINGS, { AudioCtor: null }),
     ).toBe(false);
+  });
+});
+
+describe("waiting for a ui sound", () => {
+  const play = (settings = DEFAULT_UI_SOUND_SETTINGS) => {
+    let done = false;
+    const ended = playUiSoundToEnd("whisper", settings, {
+      AudioCtor: FakeAudio,
+    }).then(() => {
+      done = true;
+    });
+    return { ended, isDone: () => done };
+  };
+
+  it("ends with the sound", async () => {
+    const sound = play();
+    await Promise.resolve();
+    expect(sound.isDone()).toBe(false);
+    FakeAudio.created.at(-1)?.onended?.();
+    await sound.ended;
+  });
+
+  it("does not wait when the sound is off", async () => {
+    await play({ ...DEFAULT_UI_SOUND_SETTINGS, enabled: false }).ended;
+  });
+
+  it("never holds speech back for long when the sound hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const sound = play();
+      await vi.advanceTimersByTimeAsync(UI_SOUND_MAX_WAIT_MS);
+      expect(sound.isDone()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

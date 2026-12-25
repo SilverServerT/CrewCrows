@@ -147,7 +147,7 @@ export function useCloudWhisper({
       }, delay);
     }
 
-    function openSocket(baseUrl: string, token: string) {
+    function openSocket(baseUrl: string, token: string, keyRoom: string) {
       if (disposed) return;
       closeSocket();
       if (typeof WebSocket === "undefined") {
@@ -174,7 +174,7 @@ export function useCloudWhisper({
         if (disposed || socket !== ws) return;
         try {
           ws.send(
-            JSON.stringify({ type: "hello", token, crewId: room }),
+            JSON.stringify({ type: "hello", token, crewId: keyRoom }),
           );
         } catch {
           // The close handler schedules a retry.
@@ -267,7 +267,7 @@ export function useCloudWhisper({
         publish("off", null, null);
         return;
       }
-      openSocket(result.url, result.token);
+      openSocket(result.url, result.token, result.keyRoom ?? room);
     }
 
     function handleChanged() {

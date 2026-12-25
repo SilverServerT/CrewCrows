@@ -8,11 +8,6 @@ export const PICTURE_LIMIT = { max: 30, perMs: 60_000 };
 export const CATCH_UP_LIMIT = { max: 30, perMs: 10_000 };
 /** Desktop notifications per member. */
 export const MENTION_LIMIT = { max: 3, perMs: 10_000 };
-/**
- * Announced live builds that make us read our own copy, from everyone together.
- * They are announced again every few seconds, so a skipped one is checked soon.
- */
-export const BUILD_CHECK_LIMIT = { max: 8, perMs: 10_000 };
 /** Entries kept in a list with one entry per name someone sends. */
 export const MAX_NAMED_ENTRIES = 100;
 

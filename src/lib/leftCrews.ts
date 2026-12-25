@@ -1,11 +1,7 @@
 import { ACTIVE_CREW_KEY, BUILTIN_CREW_ID, LAST_CHANNEL_KEY, type Crew } from "./crews";
-import { BUILD_ROOM_ACCESS_KEY } from "./buildRoomAccess";
 import { CHAT_HISTORY_KEY } from "./chatHistory";
 import { CHAT_READ_KEY } from "./chatRead";
-import { KNOWLEDGE_APPROVALS_KEY } from "./knowledgeApproval";
 import { ONBOARDING_STORAGE_KEY } from "./onboarding";
-import { KEPT_PROJECTS_KEY } from "./projectChange";
-import { PROJECT_JOIN_SKIP_KEY } from "./projectJoinSkip";
 
 /**
  * What stays on this device after leaving a crew. Everything is stored under
@@ -21,11 +17,12 @@ const CREW_KEYS = [
   CHAT_HISTORY_KEY,
   CHAT_READ_KEY,
   LAST_CHANNEL_KEY,
-  BUILD_ROOM_ACCESS_KEY,
-  KNOWLEDGE_APPROVALS_KEY,
   ONBOARDING_STORAGE_KEY,
-  PROJECT_JOIN_SKIP_KEY,
-  KEPT_PROJECTS_KEY,
+  // Only written by version 1.28 and older.
+  "crew.buildroom.access.v1",
+  "crew.knowledge.approvals.v1",
+  "crew.projectJoinSkip.v1",
+  "crew.keptProjects.v1",
 ];
 
 type LeftCrew = Pick<Crew, "id" | "room" | "password">;

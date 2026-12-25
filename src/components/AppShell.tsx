@@ -1,4 +1,6 @@
+import { aiRoom } from "../lib/aiRooms";
 import {
+  crewTargets,
   guestChatRoute,
   isPeerInRoom,
   roomTargets,
@@ -24,7 +26,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
 import {
   uniqueRoomId,
@@ -41,7 +42,6 @@ import {
 } from "../hooks/useChatImageGen";
 import { useChatTts } from "../hooks/useChatTts";
 import { useAgentVoice } from "../hooks/useAgentVoice";
-import { useBuildRoomAccess } from "../hooks/useBuildRoomAccess";
 import { useAgentAnnouncements } from "../hooks/useAgentAnnouncements";
 import { useAgentPresence } from "../hooks/useAgentPresence";
 import { useAgentRoster } from "../hooks/useAgentRoster";
@@ -59,13 +59,7 @@ import { useAgentShare } from "../hooks/useAgentShare";
 import { useChatStore } from "../hooks/useChatStore";
 import { useChatSync } from "../hooks/useChatSync";
 import { useCloudWhisper } from "../hooks/useCloudWhisper";
-import { useHotBuildActions } from "../hooks/useHotBuildActions";
-import { useHotSessions } from "../hooks/useHotSessions";
-import { useOwnHotBuild } from "../hooks/useOwnHotBuild";
-import { useProjectRepo } from "../hooks/useProjectRepo";
 import { useCustomChannels, useRoomCatalog } from "../hooks/useRoomCatalog";
-import { usePeerHotBuilds } from "../hooks/usePeerHotBuilds";
-import { buildHotCardStates, buildHotTabs } from "../lib/hotTabs";
 import { usePeerVersions } from "../hooks/usePeerVersions";
 import { useLostPeers } from "../hooks/useLostPeers";
 import { useOwnPhones } from "../hooks/useOwnPhones";
@@ -75,9 +69,8 @@ import { usePeerVolumes } from "../hooks/usePeerVolumes";
 import { useDevicesOn } from "../hooks/useDevicesOn";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { useAppearance } from "../hooks/useAppearance";
-import { useLivePresence } from "../hooks/useLivePresence";
 import { useOnboarding } from "../hooks/useOnboarding";
-import { usePanelSizes } from "../hooks/usePanelSizes";
+import { useSidebarCollapsed } from "../hooks/useSidebarCollapsed";
 import { useRoomNotices } from "../hooks/useRoomNotices";
 import { useTyping } from "../hooks/useTyping";
 import { useUiSounds } from "../hooks/useUiSounds";
@@ -90,7 +83,6 @@ import {
   getDesktop,
   type WhisperIntakeJob,
 } from "../lib/desktop";
-import { presenceHeadFor } from "../lib/projectBind";
 import { isVirtualCamera } from "../lib/obsCamera";
 import { createLevelStore, mergeLevels } from "../lib/levels";
 import {
@@ -139,6 +131,7 @@ import {
   type CrewVersionMessage,
 } from "../lib/peerVersion";
 import { shouldPlayBurstChime } from "../lib/intakeLimits";
+import { findReadyTtsConnection } from "../lib/tts";
 import {
   createWhisperInbox,
   createWhisperLedger,
@@ -164,21 +157,10 @@ import {
   slotVacateAt,
   type TileSlot,
 } from "../lib/viewTiles";
-import {
-  buildCrewLivePresence,
-  loadLivePreviewSettings,
-  type CrewLivePresence,
-  type LivePreviewSettings,
-} from "../lib/livePreview";
-import {
-  DEV_HOT_TAB_ID,
-  ownHotTabId,
-} from "../lib/hotload";
-import { LIVE_PREVIEW_TOPIC_RE } from "../lib/livePreview";
 import { ChatPanel } from "./ChatPanel";
-import { CodePanel } from "./CodePanel";
 import {
   clearChatHistory,
+  loadChatHistory,
   type ChatAiImageMeta,
   type ChatEntry,
 } from "../lib/chatHistory";
@@ -189,7 +171,6 @@ import {
   LOCAL_LINEAGE,
 } from "../lib/agentJobAuth";
 import { ChatSaveNotice } from "./ChatSaveNotice";
-import { ConfirmModal } from "./ConfirmModal";
 import { ControlBar } from "./ControlBar";
 import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
@@ -345,8 +326,6 @@ function loadSpeakerMuted(): boolean {
 /** Shared by all shells of this run: a crew switch mounts a new one. */
 const whisperLedger = createWhisperLedger();
 
-/** Time for a last message to reach the others before we hang up. */
-const LEAVE_MESSAGE_MS = 250;
 
 /** Also shared: rejoining must not start the count again. */
 const chatLimits = createChatLimits();
@@ -487,8 +466,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     selectedMainCam?.deviceId ?? physicalVideoDevices[0]?.deviceId;
   const [typingUsers, setTypingUsers] = useState<TypingUsers>({});
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
-  const { uiSoundSettings, playSound, changeUiSoundSettings, testUiSound } =
-    useUiSounds();
+  const {
+    uiSoundSettings,
+    playSound,
+    whisperCue,
+    changeUiSoundSettings,
+    testUiSound,
+  } = useUiSounds();
   const [muteHotkey, setMuteHotkey] = useState<MuteHotkeySettings>(() =>
     loadMuteHotkeySettings(),
   );
@@ -594,10 +578,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const {
     sidebarCollapsed,
     toggleSidebar,
-    chatWidth,
-    handleChatWidthChange,
-    handleChatWidthCommit,
-  } = usePanelSizes();
+  } = useSidebarCollapsed();
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
@@ -639,24 +620,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     notify: setMediaNotice,
   });
 
-  // Live preview (`code` channels): preview URL + topic persist locally
-  // (crew.livepreview.v1); the settings form lives inside CodePanel.
-  // Sending is wired below; receiving goes through the tracker's
-  // onLivePresence hook (vdo.ts), upserted by sender below. Presence is
-  // ephemeral UI state only — never persisted to channel history.
-  const [previewSettings, setPreviewSettings] =
-    useState<LivePreviewSettings>(() => loadLivePreviewSettings());
-  const previewSettingsRef = useRef(previewSettings);
-  useEffect(() => {
-    previewSettingsRef.current = previewSettings;
-  }, [previewSettings]);
-  // Peers' presence lands here via the tracker's onLivePresence hook,
-  // upserted by sender; our own chip is derived in render below instead
-  // of stored, so clearing/changing the topic updates it automatically.
-  const [crewLivePresence, setCrewLivePresence] = useState<CrewLivePresence[]>(
-    [],
-  );
-  // (Stale rows are cleared synchronously in joinChannel/leaveChannel.)
   const {
     agentStatusByFrom,
     setAgentStatusByFrom,
@@ -691,22 +654,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     replayOnboarding,
   } = useOnboarding({ crewId: crew.id, closeAgentsRoom });
 
-  // Hotload builds v1 (docs/hotload-design.md): announce-and-follow over
-  // replica-per-device serving. Announced builds are ephemeral pipe
-  // state; local sessions live in the main process (token URLs never
-  // announced/logged/persisted). Follow prefs persist (crew.hotbuild.v1).
-  const {
-    hotSessions,
-    setHotSessions,
-    hotSessionsRef,
-    ownHotSlugRef,
-    activeHotTab,
-    setActiveHotTab,
-    activeHotTabRef,
-    hotloadError,
-    setHotloadError,
-    roomOutputDirFor,
-  } = useHotSessions({ crewRef, customChannelsRef });
   const {
     screenSharing,
     screenSharingRef,
@@ -815,35 +762,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     }, delay);
     return () => window.clearTimeout(timer);
   }, [tileSlots]);
-  const [watchSharedScreen, setWatchSharedScreen] = useState(false);
-
-  const {
-    projectStatus,
-    projectStatusRef,
-    projectBranches,
-    setProjectBranches,
-    switchingBranch,
-    syncingRepo,
-    refreshProjectStatus,
-    loadProjectBranches,
-    pickProjectRepo,
-    newProject,
-    syncProjectRepo,
-    switchProjectBranch,
-    unbindProjectRepo,
-  } = useProjectRepo({ desktop, crewId: crew.id, channel, setMediaNotice });
-
-  const { savePreview, codePresence } = useLivePresence({
-    previewSettings,
-    setPreviewSettings,
-    previewSettingsRef,
-    crewLivePresence,
-    channelMode: channel?.mode ?? null,
-    displayName: session.displayName,
-    projectStatus,
-    screenSharing,
-    bridgeRef,
-  });
 
   const channels = useMemo<Channel[]>(
     () => [
@@ -876,7 +794,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     markChannelRead,
     appendChat,
     replaceChatImage,
-    updateChatEntryMeta,
     upgradeChatUid,
     pruneChatImages,
     clearVisibleChat,
@@ -899,24 +816,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     return out;
   }, [unreadByCrew]);
 
-  const { activeRoomAccess, setActiveRoomAccess, buildRoomAccessRef } =
-    useBuildRoomAccess({
-      crewId: crew.id,
-      channel,
-      channelIdRef,
-      crewRef,
-    });
   const {
-    roomCommandSuggestions,
     sendRoomCatalog,
     announceRoomCatalog,
     receiveRoomCatalog,
-    updateRoomProject,
-    projectChanges,
-    acceptProjectChange,
-    keepOwnProject,
-    acceptRoomCommandSuggestion,
-    dismissRoomCommandSuggestion,
     persistCustomChannels,
   } = useRoomCatalog({
     crewChannels: crew.channels,
@@ -933,61 +836,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   // One per shell: a new one on a render would show messages twice.
   const [chatEcho] = useState(createChatEcho);
-
-  const pushChatImageToRepo = useCallback(
-    async (
-      messageId: number,
-      dataUrl: string,
-      name: string,
-    ): Promise<{
-      ok: boolean;
-      error?: string;
-      path?: string;
-      branch?: string;
-      commit?: string;
-    }> => {
-      if (!desktop?.pushChatImageToProject || !channel) {
-        return {
-          ok: false,
-          error: "Pushing images to git is only available in the desktop app.",
-        };
-      }
-      const crewId = crewRef.current.id;
-      const channelId = channel.id;
-      try {
-        const result = await desktop.pushChatImageToProject(
-          crewId,
-          channelId,
-          dataUrl,
-          name,
-        );
-        if (!result.ok) {
-          return {
-            ok: false,
-            error: result.error || "Couldn't push image to the repo.",
-          };
-        }
-        updateChatEntryMeta(messageId, channelId, crewId, {
-          imageRepo: {
-            path: result.path,
-            branch: result.branch,
-            ...(result.commit ? { commit: result.commit } : {}),
-            ...(result.remote ? { remote: result.remote } : {}),
-            pushedAt: Date.now(),
-          },
-        });
-        return {
-          ok: true,
-          path: result.path,
-          branch: result.branch,
-          commit: result.commit,
-        };
-      } catch {
-        return { ok: false, error: "Couldn't push image to the repo." };
-      }
-    },
-    [channel, desktop, updateChatEntryMeta],
-  );
 
   const { requestChatSync, receiveChatSync, resetChatSync } = useChatSync({
     connected,
@@ -1023,7 +871,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     agentResultDedupeRef,
     agentJobLedgerRef,
     agentSpeechRef,
-    routeAgentChatRef,
     agentQueueRef,
     inCrewRef,
     sendAgentStatus,
@@ -1032,46 +879,31 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     admitJob,
     jobStarted,
     jobDropped,
-    takeFollowUp,
   } = useAgentJobDesk({
     bridgeRef,
     sessionRef,
     crewRef,
     agentShareRef,
     appendChat,
-    playSound,
     setMediaNotice,
   });
-  // Burst protection for external/agent whisper sounds: at most one chime
-  // every few seconds so image bursts don't overlap dozens of chimes.
+  // Burst protection for whispers without speech: at most one chime every
+  // few seconds so image bursts don't overlap dozens of chimes.
   const intakeChimeLastRef = useRef<number | null>(null);
   const shareResult = useAgentResultOutbox(bridgeRef, peers);
   const { ask: askTool, dialog: toolDialog } = useToolQuestions();
   const { executeAgentJob } = useAgentExecutor({
     askTool,
-    desktop,
-    bridgeRef,
     shareResult,
     channelIdRef,
     crewRef,
-    customChannelsRef,
-    sessionRef,
-    buildRoomAccessRef,
-    agentShareRef,
-    appendChat,
     setMediaNotice,
-    sharedAgentsRef,
-    routeAgentChatRef,
-    agentJobDedupeRef,
     agentResultDedupeRef,
     agentJobLedgerRef,
     inCrewRef,
     sendAgentStatus,
     appendAgentResult,
     resolveJobConnection,
-    admitJob,
-    jobStarted,
-    takeFollowUp,
   });
 
   useAgentAnnouncements({
@@ -1100,130 +932,55 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     appendAgentResult,
   });
 
-  const {
-    hotBuilds,
-    hotBuildsRef,
-    hotLocal,
-    hotPills,
-    setHotPills,
-    hotFollow,
-    hotFollowRef,
-    setHotFollow,
-    hotViewing,
-    refreshHotLocal,
-    receiveHotBuild,
-    receiveHotViewing,
-    applyPeerHotChange,
-    clearPeerHotBuilds,
-  } = usePeerHotBuilds({
-    desktop,
-    channelIdRef,
-    crewRef,
-    sessionRef,
-    appendChat,
-    hotSessionsRef,
-    ownHotSlugRef,
-    setHotSessions,
-    activeHotTabRef,
-    roomOutputDirFor,
-  });
-  const {
-    hotReloadNonces,
-    openHotBuild,
-    onHotPillClick,
-    toggleHotFollowTab,
-    reloadHotTab,
-  } = useHotBuildActions({
-    desktop,
-    bridgeRef,
-    channelIdRef,
-    crewRef,
-    sessionRef,
-    setMediaNotice,
-    hotSessionsRef,
-    ownHotSlugRef,
-    setHotSessions,
-    setActiveHotTab,
-    setHotloadError,
-    roomOutputDirFor,
-    hotBuildsRef,
-    hotFollowRef,
-    setHotFollow,
-    setHotPills,
-    refreshHotLocal,
-  });
-  const {
-    ownHot,
-    ownHotRef,
-    hotloadBusy,
-    hotDetectedBuildId,
-    announceOwnHot,
-    publishOwnHot,
-    buildingPublish,
-    buildPublishError,
-    buildPublishOutput,
-    buildAndPublishOwnHot,
-    stopOwnHot,
-    stopAllHotSessions,
-  } = useOwnHotBuild({
-    desktop,
-    crewId: crew.id,
-    channel,
-    topic: previewSettings.topic,
-    bridgeRef,
-    channelIdRef,
-    crewRef,
-    customChannelsRef,
-    sessionRef,
-    previewSettingsRef,
-    appendChat,
-    hotSessionsRef,
-    ownHotSlugRef,
-    setHotSessions,
-    setActiveHotTab,
-    setHotloadError,
-    roomOutputDirFor,
-    applyPeerHotChange,
-    clearPeerHotBuilds,
-  });
-
-  const { dispatchAgentJob, sendAgentJob } = useAgentDispatch({
+  const { dispatchAgentJob } = useAgentDispatch({
     channelIdRef,
     sessionRef,
     bridgeRef,
-    appendChat,
     agentJobLedgerRef,
     receiveAgentJob,
     setMediaNotice,
   });
 
-  const { handleLocalModelChat, routeChat, routeAgentChat } = useAgentChat({
+  const { handleLocalModelChat, routeChat } = useAgentChat({
     appendChat,
     refreshConnections,
     dispatchAgentJob,
-    takeFollowUp,
     setMediaNotice,
     channelIdRef,
     channelKey: channel ? `${crew.id}:${channel.id}` : null,
     sessionRef,
     sharedAgentsRef,
     lastAgentAnswerRef,
-    crewRef,
-    agentShareRef,
   });
 
-  useEffect(() => {
-    routeAgentChatRef.current = routeAgentChat;
-  }, [routeAgentChat, routeAgentChatRef]);
-
+  /** Chat for `room`: friends there see it, friends elsewhere get it as unread. */
+  const sendToCrew = useCallback(
+    (room: string, data: Record<string, unknown>) => {
+      const { peers: crewPeers, groups, channelId } = roomLookupRef.current;
+      const shown =
+        room === channelId
+          ? visibleHumanPeersRef.current
+          : crewPeers.filter((p) => isPeerInRoom(p, groups, room) === true);
+      const inRoom = roomTargets(shown, crewPeers, heardRoomsRef.current, room, Date.now());
+      const targets = crewTargets(inRoom, crewPeers, (uuid) => {
+        const status = versionTracker.statusOf(uuid);
+        return status.kind === "known" ? status.app : null;
+      });
+      for (const uuid of targets) {
+        bridgeRef.current?.send({ sendData: data, UUID: uuid });
+      }
+    },
+    [versionTracker],
+  );
   const sendChatImage = useCallback(
     (
       dataUrl: string,
       name: string,
       aiImage?: ChatAiImageMeta,
       caption?: string,
+      room: string | undefined = channel?.id,
     ) => {
-      if (!channel) return;
+      if (!room) return;
       const meta = aiImage
         ? {
             ...(aiImage.prompt ? { prompt: aiImage.prompt } : {}),
@@ -1235,14 +992,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           }
         : undefined;
       const hasMeta = Boolean(meta && Object.keys(meta).length > 0);
-      const channelId = channel.id;
+      const channelId = room;
       const crewId = crewRef.current.id;
       const from = sessionRef.current.displayName;
       const sentAt = Date.now();
       chatEcho.noteSentImage(dataUrl, sentAt);
-      const stillInChannel = channelIdRef.current === channelId;
-      if (stillInChannel) {
-        sendToRoom({
+      if (channelIdRef.current) {
+        sendToCrew(channelId, {
           crewChatImage: {
             dataUrl,
             from,
@@ -1254,7 +1010,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         });
       } else {
         setMediaNotice(
-          "Image finished after you switched channels — saved to that channel's history but not sent.",
+          "The picture is saved on this device. Friends didn't get it, because you're not in a room.",
         );
       }
       const entry: Omit<ChatEntry, "id"> = {
@@ -1275,7 +1031,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         }
       });
     },
-    [appendChat, replaceChatImage, channel, sendToRoom, chatEcho],
+    [appendChat, replaceChatImage, channel, sendToCrew, chatEcho],
   );
   const { generateChatImage, warmImageConnection } =
     useChatImageGen(sendChatImage);
@@ -1339,7 +1095,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       // goes out only while someone here may need it and no guest is elsewhere
       // (the receiver dedupes it against the pipe copy).
       try {
-        sendToRoom({ crewChat: { text: trimmed, from, uid, channelId: channel.id } });
+        sendToCrew(channel.id, { crewChat: { text: trimmed, from, uid, channelId: channel.id } });
         const { peers: crewPeers, groups } = roomLookupRef.current;
         const route = guestChatRoute(
           crewPeers,
@@ -1406,7 +1162,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       sharedAgentsRef,
       refreshConnections,
       askPicture,
-      sendToRoom,
+      sendToCrew,
       versionTracker,
       chatEcho,
     ],
@@ -1449,10 +1205,38 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useAgentSpeech({
     speakAuto,
     speakPublic,
+    playSound,
+    whisperCue,
     channelIdRef,
     crewRef,
     agentSpeechRef,
   });
+
+  /** What an outside AI says, in Build Room. Friends get it only when public. */
+  const writeAiText = (job: WhisperIntakeJob, text: string) => {
+    const room = aiRoom("text", channelsRef.current);
+    if (!room) return;
+    // A whisper that was cut off by a restart comes in again.
+    const known = loadChatHistory(`${crewRef.current.id}:${room}`);
+    if (known.some((entry) => entry.uid === job.id)) return;
+    const from = sessionRef.current.displayName;
+    const agent = { name: job.sender || "Agent" };
+    appendChat(
+      {
+        text,
+        from,
+        self: true,
+        time: Date.now(),
+        uid: job.id,
+        agent,
+        ...(job.public ? {} : { private: true }),
+      },
+      room,
+    );
+    if (job.public) {
+      sendToCrew(room, { crewChat: { text, from, uid: job.id, agent, channelId: room } });
+    }
+  };
 
   const playWhisper: WhisperPlay = async (
     job,
@@ -1470,8 +1254,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       );
       return "dropped";
     }
+    // Speech brings its own sound, played when it starts (whisperCue).
+    const silent = image || !findReadyTtsConnection();
     const now = Date.now();
-    if (firstTry && shouldPlayBurstChime(now, intakeChimeLastRef.current)) {
+    if (
+      silent &&
+      firstTry &&
+      shouldPlayBurstChime(now, intakeChimeLastRef.current)
+    ) {
       intakeChimeLastRef.current = now;
       playSound("whisper");
     }
@@ -1480,11 +1270,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       channelIdRef.current,
       channelsRef.current.map((c) => c.id),
     );
-    if (image && job.channelId && !channelId) {
-      setMediaNotice("An agent image was for a room this crew doesn't have.");
-      return "dropped";
-    }
     if (!image) {
+      if (firstTry && mayPublish) writeAiText(job, text);
       // A public whisper from elsewhere is only played on this device.
       if (job.public && channelId && mayPublish) {
         const currentCrew = crewRef.current;
@@ -1496,14 +1283,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             agentName: job.sender || "Agent",
           },
           text,
-          true,
+          whisperCue,
         );
         if (!res.ok && isOpen()) {
-          return speechOutcome(await speakAuto(text, false, true));
+          return speechOutcome(await speakAuto(text, false, whisperCue));
         }
         return speechOutcome(res);
       }
-      return speechOutcome(await speakAuto(text, false, true));
+      return speechOutcome(await speakAuto(text, false, whisperCue));
     }
     let dataUrl: string;
     try {
@@ -1516,39 +1303,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const name = job.imageName || `agent-image-${stamp}.jpg`;
     const sender = job.sender || "Agent";
-    const crewId = crewRef.current.id;
-    const activeChannel = channelIdRef.current;
+    const aiImage: ChatAiImageMeta = {
+      connection: sender,
+      ...(job.model ? { model: job.model } : {}),
+      ...(job.prompt ? { prompt: job.prompt } : {}),
+    };
     const targetChannel =
+      aiRoom("picture", channelsRef.current) ||
       channelId ||
-      loadLastChannelId(crewId) ||
-      crewRef.current.channels[0]?.id ||
-      null;
+      loadLastChannelId(crewRef.current.id) ||
+      crewRef.current.channels[0]?.id;
     if (!targetChannel) {
       setMediaNotice("Agent image couldn't be posted — no channel found.");
       return "dropped";
     }
-    if (targetChannel === activeChannel) {
-      sendChatImage(dataUrl, name, { connection: sender }, text || undefined);
-      return "played";
-    }
-    const entry: Omit<ChatEntry, "id"> = {
-      text,
-      from: sender,
-      self: false,
-      time: Date.now(),
-      image: dataUrl,
-      imageName: name,
-      agent: { name: sender },
-    };
-    const messageId = appendChat(entry, targetChannel, crewId);
-    void persistChatImage(dataUrl).then((imageRef) => {
-      if (imageRef !== dataUrl) {
-        replaceChatImage(messageId, imageRef, targetChannel, crewId, entry);
-      }
-    });
-    setMediaNotice(
-      "Agent image saved to that channel's history (it isn't the active channel).",
-    );
+    sendChatImage(dataUrl, name, aiImage, text || undefined, targetChannel);
     return "played";
   };
   const playWhisperRef = useRef(playWhisper);
@@ -1747,7 +1516,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setSelfLevelId(null);
   }, [levelStore]);
 
-  const leaveChannel = useCallback(({ keepBuild = false } = {}) => {
+  const leaveChannel = useCallback(() => {
     bridgeRef.current?.hangup();
     teardownBridge();
     if (desktop && stagePopped) {
@@ -1763,16 +1532,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     // no channel, so showing its history (or a stale "typing…") is wrong.
     clearVisibleChat();
     resetTyping();
-    setCrewLivePresence([]);
     setAgentStatusByFrom({});
-    stopAllHotSessions({ keepOwn: keepBuild });
     resetScreenShare();
     stopSpeaking();
     stopVoice();
-    setWatchSharedScreen(false);
     setMediaNotice(null);
-    setHotloadError(null);
-    setProjectBranches(null);
     chatEcho.reset();
     resetChatSync();
     setMicMuted(true);
@@ -1780,11 +1544,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, chatEcho, resetTyping, forgetGuest]);
+  }, [desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setAgentStatusByFrom, chatEcho, resetTyping, forgetGuest]);
 
   // AppShell unmounts when the active crew changes (create/join/leave/switch
   // or a crew:// deep link). Run the full leave cleanup so the call, stage
-  // pop-out, screen window, and main-process hotload sessions never leak.
+  // pop-out and screen window never leak.
   const leaveChannelRef = useRef<() => void>(() => {});
   useEffect(() => {
     leaveChannelRef.current = leaveChannel;
@@ -1830,20 +1594,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       setTileSlots([]);
       setCameraStreamId(null);
       resetTyping();
-      setCrewLivePresence([]);
     setAgentStatusByFrom({});
     stopSpeaking();
     stopVoice();
-    // Hotload announcements are per-join ephemeral state; this device's
-    // own published session survives a same-crew channel switch.
-    clearPeerHotBuilds();
-    setActiveHotTab(
-      ownHotRef.current
-        ? ownHotTabId(ownHotRef.current.slug)
-        : DEV_HOT_TAB_ID,
-    );
     resetScreenShare();
-    setWatchSharedScreen(false);
       openChannelHistory(crew.id, next.id);
       chatEcho.reset();
       resetChatSync();
@@ -1871,36 +1625,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (joinNotice) setMediaNotice(joinNotice);
       capNoticeArmedForRef.current = joinNotice ? null : next.id;
     },
-    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, chatEcho, resetTyping, forgetGuest],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, setAgentStatusByFrom, chatEcho, resetTyping, forgetGuest],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
   // crew. Internal leaves (crew switch, rotate, sign-out) go through
   // leaveChannel directly and keep the memory, so returning to a crew
   // restores its last channel.
-  // Set while asking what to do with our live build, which leaving would end.
-  const [leaveAskBuild, setLeaveAskBuild] = useState<string | null>(null);
-  const leaveForGood = useCallback(
-    (options?: { keepBuild?: boolean }) => {
-      setLeaveAskBuild(null);
-      clearLastChannelId(crew.id);
-      leaveChannel(options);
-    },
-    [crew.id, leaveChannel],
-  );
   const handleExplicitLeave = useCallback(() => {
-    if (ownHotRef.current) setLeaveAskBuild(ownHotRef.current.slug);
-    else leaveForGood();
-  }, [leaveForGood, ownHotRef]);
-  const cancelLeave = useCallback(() => setLeaveAskBuild(null), []);
-  const endBuildAndLeave = async () => {
-    const leaving = channelIdRef.current;
-    setLeaveAskBuild(null);
-    await stopOwnHot();
-    // Hanging up at once would drop the message that the build ended.
-    await new Promise((resolve) => setTimeout(resolve, LEAVE_MESSAGE_MS));
-    if (channelIdRef.current === leaving) leaveForGood();
-  };
+    clearLastChannelId(crew.id);
+    leaveChannel();
+  }, [crew.id, leaveChannel]);
 
   // Auto-join the remembered channel on mount (once per crew mount;
   // AppShell is keyed by crew in App.tsx). Joining stays chat-first /
@@ -2157,6 +1892,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         channelId: channel.id,
         selfName: () => sessionRef.current.displayName,
         crewId: () => crewRef.current.id,
+        roomIds: () => channelsRef.current.map((c) => c.id),
         roomMembers: () => roomLookupRef.current,
         chatEcho,
         chatLimits,
@@ -2175,9 +1911,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         receiveAgentResult,
         setPeerSharedAnnouncements,
         setAgentStatusByFrom,
-        setCrewLivePresence,
-        receiveHotBuild,
-        receiveHotViewing,
         receiveRoomCatalog,
       }),
       onCameraStream: cameraStack ? setCameraStreamId : undefined,
@@ -2422,32 +2155,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           crewId: crewRef.current.id,
           send: sendAgentStatus,
         });
-        // Re-announce live presence on (re)join for code channels.
-        if (channel.mode === "code") {
-          const selfPresence = buildCrewLivePresence({
-            from: sessionRef.current.displayName,
-            topic: previewSettingsRef.current.topic,
-            head: presenceHeadFor(
-              projectStatusRef.current,
-              previewSettingsRef.current.head,
-            ),
-            state: "current",
-            sharing: screenSharingRef.current,
-          });
-          if (selfPresence) {
-            try {
-              bridgeRef.current?.send({
-                sendData: { crewLivePresence: selfPresence },
-              });
-            } catch {
-              // Presence send is best-effort.
-            }
-          }
-        }
-        // Re-announce our published hotload build on (re)join.
-        if (ownHotRef.current) {
-          announceOwnHot(ownHotRef.current.slug, ownHotRef.current.buildId);
-        }
         bridgeRef.current?.send({ getLoudness: true });
         bridgeRef.current?.send({ getDeviceList: true, cib: "crew-devices" });
         // Re-apply preferences in case the connection reloaded internally.
@@ -2520,16 +2227,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     receiveAgentResult,
     receiveChatSync,
     requestChatSync,
-    receiveHotBuild,
-    receiveHotViewing,
     receiveRoomCatalog,
     announceRoomCatalog,
-    announceOwnHot,
-    ownHotRef,
     sendAgentStatus,
     screenSharingRef,
     reapplyPeerVolumes,
-    projectStatusRef,
     versionTracker,
     agentJobLedgerRef,
     agentShareRef,
@@ -2856,22 +2558,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     sharedAgentsRef,
   });
 
-  // Live build chat-card states and preview tabs, from what this device verified.
-  const hotCardStates = buildHotCardStates(hotBuilds, hotLocal);
-  const hotTabs = desktop
-    ? buildHotTabs({
-        previewUrl: previewSettings.url,
-        ownHot,
-        hotBuilds,
-        hotLocal,
-        hotSessions,
-        hotPills,
-        hotFollow,
-        hotViewing,
-        hotReloadNonces,
-      })
-    : undefined;
-
   return (
     <div className={`shell${sidebarCollapsed ? " shell--collapsed" : ""}`}>
       <PresenceObserver
@@ -2992,12 +2678,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onReplayOnboarding={replayOnboarding}
       />
       <div className="shell__main">
-        <div
-          className={`stage-row${
-            channel?.mode === "code" ? "" : " stage-row--fixed-stage"
-          }`}
-          style={{ "--chat-w": `${chatWidth}px` } as CSSProperties}
-        >
+        <div className="stage-row">
           <ChatPanel
             channelName={channel?.name ?? null}
             channelKey={channel ? `${crew.id}:${channel.id}` : null}
@@ -3018,8 +2699,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             }
             typingLabel={typingLabel}
             onTyping={onTypingActivity}
-            onChatWidthChange={handleChatWidthChange}
-            onChatWidthCommit={handleChatWidthCommit}
             onSend={sendChat}
             onSendImage={sendChatImage}
             onGenerateImage={desktop ? generateAskedImage : undefined}
@@ -3047,165 +2726,34 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 ? (dataUrl, name) => desktop.saveImageAs({ dataUrl, name })
                 : undefined
             }
-            onPushImageToRepo={
-              desktop && channel?.mode === "code"
-                ? pushChatImageToRepo
-                : undefined
-            }
-            onOpenHotBuild={
-              desktop
-                ? (entry) => {
-                    if (entry.hotBuild) void openHotBuild(entry.hotBuild);
-                  }
-                : undefined
-            }
-            hotBuildState={hotCardStates}
           />
           <div className="stage-wrap">
-            {channel?.mode === "code" ? (
-              <>
-                {/* Limitation: pop-out still opens the VDO stage window
-                    (existing toggleStage behaviour); CodePanel itself
-                    has no pop-out. Stage stays mounted offscreen only
-                    as the bridge transport — without its guest iframe
-                    the bridge effect bails (iframeRef null) and chat /
-                    presence sending would have no connection. */}
-                <div
-                  className={`codepanel__transport${
-                    watchSharedScreen ? " codepanel__transport--visible" : ""
-                  }`}
-                  aria-hidden={!watchSharedScreen}
-                >
-                  <Stage
-                    ref={iframeRef}
-                    channel={channel}
-                    iframeSrc={iframeSrc}
-                    popped={stagePopped}
-                    frameKey={inlineReloadNonce}
-                    showSlotsBg={Boolean(
-                      channel &&
-                        !camEnabled &&
-                        !legacyScreenShareActive &&
-                        (!connected ||
-                          (roomVideoCounts?.[channel.id] ?? 0) <= 1),
-                    )}
-                  />
-                </div>
-                <CodePanel
-                  key={channel.id}
-                  previewUrl={previewSettings.url}
-                  topic={previewSettings.topic}
-                  head={presenceHeadFor(projectStatus, previewSettings.head)}
-                  presence={codePresence}
-                  selfName={session.displayName}
-                  crewId={crew.id}
-                  channelId={channel.id}
-                  roomProject={
-                    channels.find((c) => c.id === channel.id)?.project
-                  }
-                  onSaveProject={(project) =>
-                    updateRoomProject(channel.id, project)
-                  }
-                  projectChange={projectChanges[channel.id]}
-                  onAcceptProjectChange={acceptProjectChange}
-                  onKeepProject={keepOwnProject}
-                  commandSuggestion={roomCommandSuggestions[channel.id]}
-                  onAcceptCommandSuggestion={(field, command) =>
-                    acceptRoomCommandSuggestion(channel.id, field, command)
-                  }
-                  onDismissCommandSuggestion={(field, command) =>
-                    dismissRoomCommandSuggestion(channel.id, field, command)
-                  }
-                  agentRepoAccess={activeRoomAccess}
-                  onSetAgentRepoAccess={setActiveRoomAccess}
-                  onBuildPublish={
-                    desktop ? () => void buildAndPublishOwnHot() : undefined
-                  }
-                  buildingPublish={buildingPublish}
-                  buildPublishError={buildPublishError}
-                  buildLog={buildPublishOutput}
-                  desktop={desktop}
-                  projectStatus={desktop ? projectStatus : undefined}
-                  onPickRepo={desktop ? pickProjectRepo : undefined}
-                  newProject={desktop ? newProject : undefined}
-                  onRefreshRepo={desktop ? refreshProjectStatus : undefined}
-                  onUnbindRepo={desktop ? unbindProjectRepo : undefined}
-                  onSyncRepo={desktop ? syncProjectRepo : undefined}
-                  syncingRepo={syncingRepo}
-                  projectBranches={desktop ? projectBranches : undefined}
-                  onLoadBranches={desktop ? loadProjectBranches : undefined}
-                  onSwitchBranch={
-                    desktop ? switchProjectBranch : undefined
-                  }
-                  switchingBranch={switchingBranch}
-                  sharedAgents={sharedAgents}
-                  ownSharedLabel={ownSharedLabel}
-                  onAskAgent={sendAgentJob}
-                  onSavePreview={savePreview}
-                  watchShared={watchSharedScreen}
-                  onToggleWatchShared={() =>
-                    setWatchSharedScreen((v) => !v)
-                  }
-                  hotTabs={hotTabs}
-                  activeHotTab={activeHotTab}
-                  onSelectHotTab={setActiveHotTab}
-                  onToggleFollowHot={toggleHotFollowTab}
-                  onHotPillClick={(id) => void onHotPillClick(id)}
-                  onReloadHotTab={reloadHotTab}
-                  hotloadStatus={
-                    ownHot
-                      ? {
-                          name: ownHot.name,
-                          buildId: ownHot.buildId,
-                          fileCount: ownHot.fileCount,
-                          publishing: true,
-                        }
-                      : null
-                  }
-                  hotloadBusy={hotloadBusy}
-                  hotloadError={hotloadError}
-                  hotDetectedBuildId={
-                    LIVE_PREVIEW_TOPIC_RE.test(previewSettings.topic)
-                      ? hotDetectedBuildId
-                      : null
-                  }
-                  onHotloadPublish={
-                    desktop ? () => void publishOwnHot() : undefined
-                  }
-                  onHotloadStop={
-                    desktop ? () => void stopOwnHot() : undefined
-                  }
-                  hotloadUnavailable={!desktop}
-                />
-              </>
-            ) : (
-              <Stage
-                ref={iframeRef}
-                channel={channel}
-                iframeSrc={iframeSrc}
-                popped={stagePopped}
-                frameKey={inlineReloadNonce}
-                tilesMode={layoutPreset === "tiles"}
-                tileSlots={tileSlots}
-                tileRoom={crew.room}
-                tilePassword={crew.password}
-                mutedPeerLabels={mutedPeerLabels}
-                onOpenPeerVolume={openPeerVolumeMenu}
-                onTogglePeerMute={togglePeerMute}
-                selfMic={selfMic}
-                stackOverlay={cameraStack && !legacyScreenShareActive}
-                showSlotsBg={Boolean(
-                  channel &&
-                    !camEnabled &&
-                    !legacyScreenShareActive &&
-                    (cameraStack || !connected ||
-                      (roomVideoCounts?.[channel.id] ?? 0) <= 1),
-                )}
-                singleRowBackdrop={Boolean(
-                  channel && !cameraStack && !legacyScreenShareActive,
-                )}
-              />
-            )}
+            <Stage
+              ref={iframeRef}
+              channel={channel}
+              iframeSrc={iframeSrc}
+              popped={stagePopped}
+              frameKey={inlineReloadNonce}
+              tilesMode={layoutPreset === "tiles"}
+              tileSlots={tileSlots}
+              tileRoom={crew.room}
+              tilePassword={crew.password}
+              mutedPeerLabels={mutedPeerLabels}
+              onOpenPeerVolume={openPeerVolumeMenu}
+              onTogglePeerMute={togglePeerMute}
+              selfMic={selfMic}
+              stackOverlay={cameraStack && !legacyScreenShareActive}
+              showSlotsBg={Boolean(
+                channel &&
+                  !camEnabled &&
+                  !legacyScreenShareActive &&
+                  (cameraStack || !connected ||
+                    (roomVideoCounts?.[channel.id] ?? 0) <= 1),
+              )}
+              singleRowBackdrop={Boolean(
+                channel && !cameraStack && !legacyScreenShareActive,
+              )}
+            />
           </div>
         </div>
         <div className="shell__notices">
@@ -3274,22 +2822,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onRetryConnect={showConnectRetry ? retryConnection : null}
         />
       </div>
-      {leaveAskBuild ? (
-        <ConfirmModal
-          title="Leave with your live build on?"
-          confirmLabel="End build"
-          onConfirm={() => void endBuildAndLeave()}
-          alternative={{
-            label: "Keep it running",
-            onChoose: () => leaveForGood({ keepBuild: true }),
-          }}
-          onCancel={cancelLeave}
-        >
-          Leaving the channel ends your live build “{leaveAskBuild}”, unless you
-          keep it running. If you keep it, others get your updates again once
-          you are back in a room.
-        </ConfirmModal>
-      ) : null}
       <AgentsRoom
         open={agentsRoomOpen}
         onClose={closeAgentsRoom}
@@ -3298,8 +2830,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             LOCAL_LINEAGE,
             agent,
             prompt,
-            undefined,
-            false,
             // Own agents are listed without an owner.
             owner || sessionRef.current.displayName,
           )
@@ -3315,7 +2845,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           key={`${crew.id}-${onboardingRun}`}
           crewName={crew.name}
           displayName={session.displayName}
-          channels={channels.map((c) => ({ name: c.name, mode: c.mode }))}
+          roomCount={channels.length}
           suspended={onboardingSuspended}
           onComplete={() => finishOnboarding()}
           onSkip={() => finishOnboarding({ skipped: true })}

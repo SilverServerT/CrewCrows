@@ -1,6 +1,5 @@
-import { config, isUsableRoomId, slugifyRoomId, uniqueRoomId, type Channel } from "../config";
+import { config, isUsableRoomId, parseChannelMode, slugifyRoomId, uniqueRoomId, type Channel } from "../config";
 import { CHAT_HISTORY_KEY } from "./chatHistory";
-import { parseRoomProject } from "./roomProject";
 import { isChannelPreset } from "./roomPresets";
 
 /**
@@ -28,74 +27,7 @@ export type Crew = {
   channels: Channel[];
   /** User-created rooms inside this crew. */
   customChannels: Channel[];
-  /**
-   * Optional shared-project descriptor carried by invites (additive,
-   * contract §2): where the crew's code lives. Display/suggestion only —
-   * the local clone path is per-device (project bind), never invited.
-   */
-  project?: CrewProjectDescriptor;
 };
-
-/** Parse/validate an invite project descriptor; invalid fields drop out. */
-export type CrewProjectDescriptor = {
-  repoUrl?: string;
-  defaultBranch?: string;
-};
-
-const PROJECT_REPO_URL_MAX_LENGTH = 512;
-const PROJECT_BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
-const PROJECT_SCP_LIKE_RE = /^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+$/;
-
-export function parseProjectDescriptor(
-  value: unknown,
-): CrewProjectDescriptor | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const p = value as Record<string, unknown>;
-  let repoUrl: string | undefined;
-  if (typeof p.repoUrl === "string") {
-    const raw = p.repoUrl.trim();
-    if (raw && raw.length <= PROJECT_REPO_URL_MAX_LENGTH && !/\s/.test(raw)) {
-      if (PROJECT_SCP_LIKE_RE.test(raw)) {
-        repoUrl = raw;
-      } else {
-        try {
-          const parsed = new URL(raw);
-          if (
-            (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-            parsed.hostname &&
-            !parsed.username &&
-            !parsed.password
-          ) {
-            repoUrl = parsed.href.replace(/\/+$/, "");
-          }
-        } catch {
-          // Invalid URL: drop the field, keep the invite valid.
-        }
-      }
-    }
-  }
-  let defaultBranch: string | undefined;
-  if (typeof p.defaultBranch === "string") {
-    const raw = p.defaultBranch.trim();
-    if (
-      raw.length > 0 &&
-      raw.length <= 128 &&
-      PROJECT_BRANCH_RE.test(raw) &&
-      !raw.includes("..") &&
-      !raw.endsWith("/") &&
-      !raw.endsWith(".")
-    ) {
-      defaultBranch = raw;
-    }
-  }
-  if (!repoUrl && !defaultBranch) return undefined;
-  return {
-    ...(repoUrl ? { repoUrl } : {}),
-    ...(defaultBranch ? { defaultBranch } : {}),
-  };
-}
 
 export type CrewStorage = {
   getItem: (key: string) => string | null;
@@ -118,17 +50,6 @@ function defaultStorage(): CrewStorage | null {
   }
 }
 
-export function defaultBuildRoomChannel(
-  existingIds: Iterable<string> = [],
-): Channel {
-  return {
-    id: uniqueRoomId("Build Room", existingIds),
-    name: "Build Room",
-    mode: "code",
-    preset: "build-room",
-  };
-}
-
 export function defaultImageGenChannel(
   existingIds: Iterable<string> = [],
 ): Channel {
@@ -145,31 +66,7 @@ export function defaultChannels(): Channel[] {
     { id: "general", name: "General", mode: "video" },
     { id: "hangout", name: "Hangout", mode: "video" },
     { id: "afk", name: "AFK", mode: "idle" },
-    defaultBuildRoomChannel(),
     defaultImageGenChannel(),
-  ];
-}
-
-/**
- * Ensure a crew's built-in channel list includes the default Build Room when
- * it has no code-mode room. Any existing code room (built-in or custom) or
- * any room carrying the `build-room` preset suppresses the default; rooms
- * named/renamed by the user are preserved as-is. If an unrelated room already
- * owns the `build-room` id, the default gets the next unique id
- * (`build-room-2`, …). Returns the original array when nothing changes and
- * never modifies `customChannels`.
- */
-export function ensureDefaultBuildRoom(
-  channels: Channel[],
-  customChannels: Channel[] = [],
-): Channel[] {
-  const all = [...channels, ...customChannels];
-  if (all.some((channel) => channel.mode === "code" || channel.preset === "build-room")) {
-    return channels;
-  }
-  return [
-    ...channels,
-    defaultBuildRoomChannel(all.map((channel) => channel.id)),
   ];
 }
 
@@ -224,17 +121,15 @@ export function upgradeImageGenChannelModes(channels: Channel[]): Channel[] {
   return changed ? upgraded : channels;
 }
 
-/** Apply all default-room migrations (ImageGen mode, Build Room, ImageGen). */
+/** Apply all default-room migrations (ImageGen mode, ImageGen room). */
 export function ensureDefaultChannels(
   channels: Channel[],
   customChannels: Channel[] = [],
 ): Channel[] {
-  const upgradedChannels = upgradeImageGenChannelModes(channels);
-  const withBuildRoom = ensureDefaultBuildRoom(
-    upgradedChannels,
+  return ensureDefaultImageGenRoom(
+    upgradeImageGenChannelModes(channels),
     customChannels,
   );
-  return ensureDefaultImageGenRoom(withBuildRoom, customChannels);
 }
 
 /**
@@ -249,8 +144,7 @@ export function isLegacyDefaultVoiceChannel(value: unknown): boolean {
     channel.id === "voice" &&
     channel.name === "Voice" &&
     channel.mode === "voice" &&
-    channel.preset === undefined &&
-    channel.project === undefined
+    channel.preset === undefined
   );
 }
 
@@ -268,37 +162,25 @@ function migrateDefaultChannels(
   return ensureDefaultChannels(base, customChannels);
 }
 
-function isValidChannel(value: unknown): value is Channel {
-  if (!value || typeof value !== "object") return false;
-  const c = value as Record<string, unknown>;
-  return (
-    typeof c.id === "string" &&
-    isUsableRoomId(c.id) &&
-    typeof c.name === "string" &&
-    (c.mode === "video" ||
-      c.mode === "voice" ||
-      c.mode === "idle" ||
-      c.mode === "code")
-  );
-}
-
 function validChannels(value: unknown): Channel[] | null {
   if (!Array.isArray(value)) return null;
   const seen = new Set<string>();
   const out: Channel[] = [];
   for (const entry of value) {
-    if (!isValidChannel(entry) || seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    const raw = entry as unknown as Record<string, unknown>;
-    const project = parseRoomProject(raw.project);
-    const preset = isChannelPreset(raw.preset) ? raw.preset : undefined;
-    out.push({
-      id: entry.id,
-      name: entry.name,
-      mode: entry.mode,
-      ...(preset ? { preset } : {}),
-      ...(project ? { project } : {}),
-    });
+    if (!entry || typeof entry !== "object") continue;
+    const { id, name, mode: rawMode, preset } = entry as Record<string, unknown>;
+    const mode = parseChannelMode(rawMode);
+    if (
+      typeof id !== "string" ||
+      !isUsableRoomId(id) ||
+      typeof name !== "string" ||
+      !mode ||
+      seen.has(id)
+    ) {
+      continue;
+    }
+    seen.add(id);
+    out.push({ id, name, mode, ...(isChannelPreset(preset) ? { preset } : {}) });
   }
   return out.length > 0 ? out : null;
 }
@@ -333,7 +215,6 @@ function parseCrew(value: unknown): Crew | null {
       customChannels,
     ),
     customChannels,
-    project: parseProjectDescriptor(c.project),
   };
 }
 
@@ -691,8 +572,6 @@ export type CrewInvitePayload = {
   room: string;
   password: string;
   channels?: Channel[];
-  /** Additive optional shared-project descriptor (contract §2). */
-  project?: CrewProjectDescriptor;
 };
 
 function base64UrlEncode(text: string): string {
@@ -714,14 +593,12 @@ function base64UrlDecode(encoded: string): string {
 }
 
 export function encodeCrewInvite(crew: Crew): string {
-  const project = parseProjectDescriptor(crew.project);
   const payload: CrewInvitePayload = {
     v: 1,
     name: crew.name,
     room: crew.room,
     password: crew.password,
     channels: [...crew.channels, ...crew.customChannels],
-    ...(project ? { project } : {}),
   };
   return CREW_INVITE_PREFIX + base64UrlEncode(JSON.stringify(payload));
 }
@@ -738,7 +615,6 @@ function payloadFromObject(value: unknown): CrewInvitePayload | null {
     typeof p.name === "string" && p.name.trim()
       ? p.name.trim().slice(0, 40)
       : "Joined Crew";
-  const project = parseProjectDescriptor(p.project);
   const validatedChannels = validChannels(p.channels);
   const strippedChannels = validatedChannels
     ? stripLegacyDefaultVoiceChannels(validatedChannels)
@@ -756,7 +632,6 @@ function payloadFromObject(value: unknown): CrewInvitePayload | null {
       migratedChannels && migratedChannels.length > 0
         ? migratedChannels
         : undefined,
-    ...(project ? { project } : {}),
   };
 }
 
@@ -834,7 +709,6 @@ export function crewFromInvite(
     owned: false,
     channels: ensureDefaultChannels(baseChannels),
     customChannels: [],
-    project: payload.project,
   };
 }
 
@@ -886,13 +760,9 @@ export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Cr
   const additions = crew.channels.filter(
     (c) => !knownIds.has(c.id) && !isLegacyDefaultVoiceChannel(c),
   );
-  // Project descriptor adoption follows the same append-only rule: a
-  // local descriptor always wins; an invite fills in only when absent.
-  const adoptProject =
-    !existing.project && crew.project ? crew.project : undefined;
-  // Migrate an existing crew missing default rooms (Build Room, ImageGen)
-  // and upgrade old preset ImageGen idle rooms; incoming code/ImageGen rooms
-  // or local custom rooms suppress defaults.
+  // Migrate an existing crew missing the default ImageGen room and upgrade
+  // old preset ImageGen idle rooms; an incoming ImageGen room or a local
+  // custom one suppresses the default.
   const mergedChannels = ensureDefaultChannels(
     additions.length > 0
       ? [...existing.channels, ...additions]
@@ -901,11 +771,7 @@ export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Cr
   );
   const customChannelsChanged =
     existingCustomChannels !== existing.customChannels;
-  if (
-    mergedChannels === existing.channels &&
-    !customChannelsChanged &&
-    !adoptProject
-  ) {
+  if (mergedChannels === existing.channels && !customChannelsChanged) {
     return { crews, crew: existing };
   }
   const merged: Crew = {
@@ -914,7 +780,6 @@ export function upsertCrew(crews: Crew[], crew: Crew): { crews: Crew[]; crew: Cr
     ...(customChannelsChanged
       ? { customChannels: existingCustomChannels }
       : {}),
-    ...(adoptProject ? { project: adoptProject } : {}),
   };
   return {
     crews: crews.map((c) => (c.id === existing.id ? merged : c)),

@@ -663,7 +663,6 @@
 
 @media (max-width: 700px) {
   .stage-row {
-    grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
   }
 
@@ -672,10 +671,6 @@
     border-bottom: 1px solid var(--line);
     max-height: 46vh;
     overflow-y: auto;
-  }
-
-  .shell--collapsed .stage-row {
-    grid-template-columns: 1fr;
   }
 
   .sidebar--rail {
@@ -708,51 +703,8 @@
 }
 
 
-/* Build Room chat image push-to-git action + pushed status */
-.chat__imgpush {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 3;
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  background: rgba(8, 13, 11, 0.74);
-  color: #fff;
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 800;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-.chat__imgpush:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 65%, rgba(255, 255, 255, 0.22));
-  background: color-mix(in srgb, var(--accent) 28%, rgba(8, 13, 11, 0.86));
-}
-
-.chat__imgpush:disabled {
-  opacity: 0.65;
-  cursor: progress;
-}
-
-.chat__repo-pushed {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
+.chat__genrow .chat__genconn {
+  width: auto;
+  flex: 1 1 auto;
   max-width: 100%;
-  margin: 0.1rem 0 0.2rem;
-  padding: 0.14rem 0.48rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text-dim);
-  font-size: 0.64rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }

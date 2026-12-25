@@ -3,7 +3,7 @@
  *
  * Private agent whispers play locally on the owner's device. When an agent
  * connection has public speech enabled, its owner synthesizes the reply with
- * ElevenLabs and publishes the audio into the channel's VDO room/group using
+ * the voice in use (tts.ts) and publishes the audio into the channel's VDO room/group using
  * the VDO.Ninja SDK, so everyone in the room hears it live through normal
  * VDO room audio. The publisher is audio-only and labelled `<agent> (voice)`
  * so Crew classifies it as AI presence, not a human guest.
@@ -12,7 +12,9 @@
 import { FifoQueue } from "./audioQueue";
 import { agentVoiceLabel } from "./vdo";
 import type { SpeechStopped } from "./whisperInbox";
+import { playParts, type SpeechCue } from "./playParts";
 import {
+  speechParts,
   synthesizeReadySpeech,
   type ReadySpeechResult,
   type SynthesizeElevenLabsDeps,
@@ -195,22 +197,36 @@ export class AgentVoicePublisher {
   async speak(
     target: PublicSpeechTarget,
     text: string,
-    _waitForEnd = false,
+    cue?: SpeechCue,
   ): Promise<PublicSpeechResult> {
     const epoch = this.epoch;
     // Public agent replies/whispers are queued FIFO: each utterance plays
     // to completion before the next starts (never cutting off the previous).
-    return this.queue.enqueue(() => this.speakNow(target, text, epoch));
+    return this.queue.enqueue(() => this.speakNow(target, text, epoch, cue));
   }
 
   private async speakNow(
     target: PublicSpeechTarget,
     text: string,
     epoch: number,
+    cue?: SpeechCue,
   ): Promise<PublicSpeechResult> {
     if (epoch !== this.epoch) return UNHEARD;
     const synthesize = this.deps.synthesize ?? synthesizeReadySpeech;
-    const speech = await synthesize(text);
+    return playParts(
+      speechParts(text),
+      (part) => synthesize(part),
+      (speech, partCue) => this.playPart(target, speech, epoch, partCue),
+      cue,
+    );
+  }
+
+  private async playPart(
+    target: PublicSpeechTarget,
+    speech: ReadySpeechResult,
+    epoch: number,
+    cue?: SpeechCue,
+  ): Promise<PublicSpeechResult> {
     if (epoch !== this.epoch) return UNHEARD;
     if (!speech.ok) return speech;
     let session: VoiceSession;
@@ -229,6 +245,11 @@ export class AgentVoicePublisher {
         base64ToArrayBuffer(speech.audioBase64),
       );
       if (epoch !== this.epoch) return UNHEARD;
+      if (cue) {
+        // Heard only on this device; the room gets just the speech.
+        await cue();
+        if (epoch !== this.epoch) return UNHEARD;
+      }
       if (session.source) {
         try {
           session.source.stop();
@@ -270,7 +291,7 @@ export class AgentVoicePublisher {
       if (epoch !== this.epoch) return UNHEARD;
       return {
         ok: false,
-        error: "Couldn't decode ElevenLabs audio for the room.",
+        error: "Couldn't decode the speech for the room.",
       };
     }
   }

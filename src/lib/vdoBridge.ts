@@ -3,10 +3,8 @@
 import { parseInboundLinks, type LinkSample } from "./linkHealth";
 import { config } from "../config";
 import { MAX_IMAGE_DATAURL_LENGTH } from "./image";
-import { parseCrewLivePresence, type CrewLivePresence } from "./livePreview";
 import { parseCrewAgentStatus, type CrewAgentStatus } from "./agentStatus";
 import { parseCrewAgentJob, parseCrewAgentResult, type CrewAgentJob, type CrewAgentResult } from "./agentJobs";
-import { parseCrewHotBuild, parseCrewHotViewing, type CrewHotBuild, type CrewHotViewing } from "./hotload";
 import { parseCrewRoomCatalog, type CrewRoomCatalog } from "./roomCatalog";
 import { parseCrewChatSync, type CrewChatSync } from "./chatSync";
 import { isValidChatUid } from "./chatHistory";
@@ -174,8 +172,6 @@ export type VdoBridgeHandlers = {
   onChat?: (message: VdoChatMessage) => void;
   /** A peer started typing (crewTyping pipe message, sender display name). */
   onTyping?: (typing: { from: string; channelId?: string; sender?: string }) => void;
-  /** A peer announced code-channel live presence (crewLivePresence pipe). */
-  onLivePresence?: (presence: CrewLivePresence) => void;
   /** A peer's agent announced activity (crewAgentStatus pipe). */
   onAgentStatus?: (status: CrewAgentStatus) => void;
   /** Any object received from a peer, with the real connection it came on. */
@@ -188,10 +184,6 @@ export type VdoBridgeHandlers = {
     claimedOwner: string,
     sender?: string | null,
   ) => void;
-  /** A peer hotloaded a build (crewHotBuild pipe; identity only, no URL). */
-  onHotBuild?: (build: CrewHotBuild, sender?: string | null) => void;
-  /** A peer is viewing a builder's build (crewHotViewing pipe, display only). */
-  onHotViewing?: (viewing: CrewHotViewing) => void;
   /** A peer published the crew's room catalog (crewRooms pipe). */
   onCrewRooms?: (catalog: CrewRoomCatalog) => void;
   /** A peer sent a chat catch-up request/reply (crewChatSync pipe). */
@@ -332,12 +324,9 @@ export class VdoPeerTracker {
             channelId?: unknown;
           };
           crewTyping?: { from?: unknown; channelId?: unknown };
-          crewLivePresence?: unknown;
           crewAgentStatus?: unknown;
           crewAgentJob?: unknown;
           crewAgentResult?: unknown;
-          crewHotBuild?: unknown;
-          crewHotViewing?: unknown;
           crewRooms?: unknown;
           crewChatSync?: unknown;
         }
@@ -366,11 +355,6 @@ export class VdoPeerTracker {
       if (status) this.handlers.onAgentStatus?.(named(status));
       return;
     }
-    if (received?.crewHotBuild !== undefined) {
-      const build = parseCrewHotBuild(received.crewHotBuild);
-      if (build) this.handlers.onHotBuild?.(named(build), sender);
-      return;
-    }
     if (received?.crewRooms !== undefined) {
       const catalog = parseCrewRoomCatalog(received.crewRooms);
       if (catalog) this.handlers.onCrewRooms?.(named(catalog));
@@ -379,16 +363,6 @@ export class VdoPeerTracker {
     if (received?.crewChatSync !== undefined) {
       const sync = parseCrewChatSync(received.crewChatSync);
       if (sync) this.handlers.onChatSync?.(named(sync), sender);
-      return;
-    }
-    if (received?.crewHotViewing !== undefined) {
-      const viewing = parseCrewHotViewing(received.crewHotViewing);
-      if (viewing) this.handlers.onHotViewing?.(named(viewing));
-      return;
-    }
-    if (received?.crewLivePresence !== undefined) {
-      const presence = parseCrewLivePresence(received.crewLivePresence);
-      if (presence) this.handlers.onLivePresence?.(named(presence));
       return;
     }
     if (

@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, protocol, Tray, session, shell } = require("electron");
+const { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, Tray, session, shell, utilityProcess } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const { createUpdateCheck } = require("./updateCheck.cjs");
 const { createMicShortcut } = require("./micShortcut.cjs");
@@ -11,26 +11,20 @@ const {
 } = require("./screenShare.cjs");
 const { createClaudeCode } = require("./claudeCode.cjs");
 const { createDownloadHandler } = require("./downloads.cjs");
-const { createPermissionRules } = require("./mediaPermissions.cjs");
+const { answerPermission, createPermissionRules } = require("./mediaPermissions.cjs");
 const { createDirectoryPicker } = require("./directoryPicker.cjs");
 const { createWhisperIntake } = require("./whisperIntake.cjs");
 const { createCloudWhisperConfig } = require("./cloudWhisperConfig.cjs");
 const chatImageStore = require("./chatImageStore.cjs");
 const commandApproval = require("./commandApproval.cjs");
-const { createProjectBinds } = require("./projectBinds.cjs");
 const { crewCodeFromDeepLink } = require("./joinLink.cjs");
-const { registerBuildRoomIpc } = require("./ipc/buildRoom.cjs");
 const { registerForgetCrewIpc } = require("./ipc/forgetCrew.cjs");
-const { registerHotloadIpc } = require("./ipc/hotload.cjs");
-const { registerLandingIpc } = require("./ipc/landing.cjs");
 const { registerMcpIpc } = require("./ipc/mcp.cjs");
 const { registerMediaIpc } = require("./ipc/media.cjs");
 const { registerNetIpc } = require("./ipc/net.cjs");
-const { registerProjectsIpc } = require("./ipc/projects.cjs");
 const { registerSecretsIpc } = require("./ipc/secrets.cjs");
-const { registerSkillsIpc } = require("./ipc/skills.cjs");
+const { registerVoiceIpc } = require("./ipc/voice.cjs");
 const { registerWhispersIpc } = require("./ipc/whispers.cjs");
-const { createRepoGuard } = require("./repoApprovals.cjs");
 const {
   MAX_STAGE_URL_LENGTH,
   MAX_SCREEN_URL_LENGTH,
@@ -210,10 +204,13 @@ function installDownloadHandler() {
 function installPermissionHandlers() {
   const ses = session.defaultSession;
   ses.setDisplayMediaRequestHandler((request, callback) => {
-    void screenShare.handle(request, callback);
+    screenShare.handle(request, callback);
   });
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    callback(mediaRules.mayUse(webContents, permission, details));
+    void answerPermission(
+      () => mediaRules.mayUse(webContents, permission, details),
+      callback,
+    );
   });
   ses.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
     trust.mayCheckPermission(permission, requestingOrigin, details),
@@ -263,7 +260,7 @@ const mediaRules = createPermissionRules({
   isVdoUrl: trust.isVdoOriginUrl,
   isMainContents: trust.isMainContents,
   isCallContents: trust.isCallContents,
-  takeCapture: (purpose) => screenShare.takeCapture(purpose),
+  mayCapture: (purpose) => screenShare.mayCapture(purpose),
 });
 let stageWindow = null;
 let whisperIntake = null;
@@ -292,8 +289,8 @@ function isTrustedIpcSender(channel, event) {
   return trust.isTrustedIpcSender(channel, event);
 }
 // Commands explicitly approved by the owner in this app session (native
-// confirm dialog on first use of each distinct command/argv). Build
-// commands always pass full: true so the entire command text is shown.
+// confirm dialog on first use of each distinct command). The
+// entire command text is shown.
 const commandApprover = commandApproval.createCommandApprover({
   ask: (detail, options) => {
     const opts = options || {};
@@ -315,16 +312,13 @@ const commandApprover = commandApproval.createCommandApprover({
     TEST_HOOK_ENABLED && process.env.CREW_QA_AUTO_APPROVE_COMMANDS === "1",
 });
 function confirmLocalCommandOnce(key, detail, options = {}) {
-  const text = options.full
-    ? String(detail || "")
-    : String(detail || "").slice(0, 500);
-  return commandApprover.approve(key, text, options);
+  return commandApprover.approve(key, String(detail || ""), options);
 }
 
 /**
  * Links that try to open a new window (chat links use target=_blank)
  * go to the user's default browser instead of spawning app windows.
- * One per click: a call page or preview can also ask by itself.
+ * One per click: a call page can also ask by itself.
  */
 function installExternalLinkHandler(win) {
   const clicks = createClickWatch();
@@ -466,7 +460,7 @@ function createMainWindow(pinned) {
   win.webContents.on("will-navigate", (event, url) => {
     if (!trust.mayMainNavigate(url)) event.preventDefault();
   });
-  // Also fires for frames in the page (VDO.Ninja, previews): not for those.
+  // Also fires for frames in the page (VDO.Ninja): not for those.
   win.webContents.on("will-redirect", (event, url) => {
     if (event.isMainFrame && !trust.mayMainNavigate(url)) event.preventDefault();
   });
@@ -639,6 +633,7 @@ function closeScreenWindow() {
 let ipcRegistered = false;
 // Set in registerIpc; the window and quit handlers end its programs.
 let claudeCode = null;
+let freeVoice = null;
 
 function registerIpc() {
   // ipcMain.handle throws on a duplicate channel registration.
@@ -656,23 +651,6 @@ function registerIpc() {
       if (!isTrustedIpcSender(channel, event)) return;
       listener(event, ...args);
     });
-  const repoGuard = createRepoGuard({ approver: commandApprover });
-  const projects = createProjectBinds({
-    userDataDir: () => app.getPath("userData"),
-  });
-  // For every channel that can change a repo's files, HEAD or binding: it is
-  // refused while a command runs there, and approvals are dropped afterwards.
-  // Arguments start with crewId, channelId. repoApprovals.check.cjs fails
-  // when a project:* channel is neither registered here nor read-only.
-  const ipcRepoChange = (channel, listener) =>
-    ipcHandle(
-      channel,
-      repoGuard.changesRepo(
-        (_event, crewIdRaw, channelIdRaw) =>
-          projects.resolveBoundProject(crewIdRaw, channelIdRaw).repoPath ?? null,
-        listener,
-      ),
-    );
   ipcHandle("window:focus", () => {
     focusMainWindow();
   });
@@ -681,7 +659,7 @@ function registerIpc() {
   // hold-to-talk keydown/keyup (see micShortcut.cjs).
   ipcHandle("shortcut:set-mic", (_event, args) => micShortcut.set(args));
 
-  const shared = { ipcHandle, ipcOn, ipcRepoChange, repoGuard, projects };
+  const shared = { ipcHandle, ipcOn };
   const getMainWindow = () => mainWindow;
   registerWhispersIpc({
     ...shared,
@@ -689,23 +667,24 @@ function registerIpc() {
     getCloudWhisperConfig: () => cloudWhisperConfig,
   });
   registerMediaIpc({ ...shared, getMainWindow, focusMainWindow });
-  registerProjectsIpc({ ...shared, pickDirectory });
-  registerLandingIpc({ ...shared, confirmLocalCommandOnce });
-  const hotload = registerHotloadIpc({
-    ...shared,
-    sendToWindow,
-    getMainWindow,
-  });
   registerForgetCrewIpc({
     ...shared,
-    hotload,
+    userDataDir: () => app.getPath("userData"),
     getCloudWhisperConfig: () => cloudWhisperConfig,
   });
-  registerBuildRoomIpc({ ...shared, confirmLocalCommandOnce, hotload });
   registerNetIpc(shared);
   registerMcpIpc({ ...shared, confirmLocalCommandOnce });
   registerSecretsIpc(shared);
-  registerSkillsIpc(shared);
+  freeVoice = registerVoiceIpc({
+    ...shared,
+    userDataDir: () => app.getPath("userData"),
+    fetchFn: (url, options) => net.fetch(url, options),
+    startWorker: (dir) =>
+      utilityProcess.fork(path.join(__dirname, "freeVoiceWorker.cjs"), [dir], {
+        serviceName: "Crew free voice",
+        stdio: "ignore",
+      }),
+  });
 
   ipcHandle("update:check", () => requestUpdateCheck());
   ipcHandle("update:download", async () => {
@@ -1088,6 +1067,7 @@ if (!hasLock) {
 
   app.on("will-quit", () => {
     claudeCode?.killAllNow();
+    freeVoice?.stop();
     try {
       globalShortcut.unregisterAll();
     } catch {

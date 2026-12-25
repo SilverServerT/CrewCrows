@@ -1,6 +1,8 @@
 import { CLAUDE_CODE_TEMPLATE_ID } from "../../lib/claudeCode";
 import type { Crew } from "../../lib/crews";
+import { FREE_VOICE_TEMPLATE_ID } from "../../lib/freeVoice";
 import { ClaudeCodeFields } from "./ClaudeCodeFields";
+import { FreeVoiceFields } from "./FreeVoiceFields";
 import type { ConnectionFormController } from "./useConnectionForm";
 import { ConnectionProviderStep } from "./ConnectionProviderStep";
 import { ConnectionAuthStep } from "./ConnectionAuthStep";
@@ -45,6 +47,8 @@ export function ConnectionForm({ crews, controller }: Props) {
         <ConnectionProviderStep controller={controller} />
         {controller.template.id === CLAUDE_CODE_TEMPLATE_ID ? (
           <ClaudeCodeFields controller={controller} />
+        ) : controller.template.id === FREE_VOICE_TEMPLATE_ID ? (
+          <FreeVoiceFields controller={controller} />
         ) : (
           <>
             <ConnectionAuthStep controller={controller} />

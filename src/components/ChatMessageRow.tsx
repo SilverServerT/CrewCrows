@@ -1,8 +1,8 @@
 import { memo, useMemo } from "react";
 import crowMark from "../assets/brand/crow-mark.webp";
+import { aiImageLabel } from "../lib/aiImageLabel";
 import type { ChatEntry } from "../lib/chatHistory";
 import type { ChatRowState } from "../lib/chatRow";
-import { shortBuildId } from "../lib/hotload";
 import { isSafeLinkHref, shortenLinkText } from "../lib/links";
 import { tokenizeMessage } from "../lib/pictureLink";
 import { formatChatTime } from "../lib/timeFormat";
@@ -20,8 +20,6 @@ export type ChatLightboxImage = {
 export type ChatRowActions = {
   openImage: (image: ChatLightboxImage) => void;
   imageLoaded: () => void;
-  pushImage: (message: ChatEntry) => void;
-  openHotBuild: (message: ChatEntry) => void;
   speak: (message: ChatEntry) => void;
 };
 
@@ -39,8 +37,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   message,
   time24h,
   speech,
-  push,
-  hotState,
   actions,
 }: Props) {
   const chunks = useMemo(
@@ -55,22 +51,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     );
   }
   const speaking = speech === "speaking";
-  const pushButton =
-    push === "off" ? null : (
-      <button
-        type="button"
-        className={`chat__imgpush${push === "busy" ? " chat__imgpush--busy" : ""}`}
-        title="Push image to git repo"
-        aria-label="Push image to git repo"
-        disabled={push !== "ready"}
-        onClick={(e) => {
-          e.stopPropagation();
-          actions.pushImage(message);
-        }}
-      >
-        {push === "busy" ? "…" : "⇧"}
-      </button>
-    );
   return (
     <div
       className={`chat__msg${message.self ? " chat__msg--self" : ""}${
@@ -138,7 +118,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                     : {}),
                   ...(message.aiImage
                     ? {
-                        meta: `${message.aiImage.handle ? `@${message.aiImage.handle} · ` : ""}${message.aiImage.connection || "AI image"}${message.aiImage.model ? ` · ${message.aiImage.model}` : ""}`,
+                        meta: aiImageLabel(message.aiImage, message.from),
                       }
                     : {}),
                 })
@@ -170,23 +150,18 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                 }
               >
                 <span aria-hidden="true">✦</span>{" "}
-                {message.aiImage.handle ? `@${message.aiImage.handle} · ` : ""}
-                {message.aiImage.connection || "AI image"}
-                {message.aiImage.model
-                  ? ` · ${message.aiImage.model}`
-                  : ""}
+                {aiImageLabel(message.aiImage, message.from)}
               </span>
               {message.aiImage.prompt ? (
                 <span
                   className="chat__aigen-prompt"
                   title={message.aiImage.prompt}
                 >
-                  {message.aiImage.prompt}
+                  <b>Prompt:</b> {message.aiImage.prompt}
                 </span>
               ) : null}
             </div>
             </div>
-            {pushButton}
             <span
               className="chat__media-chip chat__media-chip--ai"
               title="AI image"
@@ -225,7 +200,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                 onLoad={actions.imageLoaded}
               />
             </button>
-            {pushButton}
             <span
               className="chat__media-chip chat__media-chip--brand"
               title="Shared via CrewCrows"
@@ -243,42 +217,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           </div>
         )
       ) : null}
-      {message.image && message.imageRepo ? (
-        <span
-          className="chat__repo-pushed"
-          title={`Pushed to ${message.imageRepo.branch}${message.imageRepo.commit ? ` @ ${message.imageRepo.commit}` : ""}`}
-        >
-          Git · {message.imageRepo.branch} · {message.imageRepo.path}
-        </span>
-      ) : null}
-      {message.hotBuild ? (
-        <span
-          className="chat__hotcard"
-          data-hot-from={message.hotBuild.from}
-          data-hot-topic={message.hotBuild.topic}
-          data-hot-build={message.hotBuild.buildId}
-        >
-          <span>
-            {message.hotBuild.from} hotloaded a build
-            {message.hotBuild.title
-              ? ` — ${message.hotBuild.title}`
-              : ""}
-          </span>{" "}
-          <span className="chat__hotbuildid" title={message.hotBuild.buildId}>
-            build {shortBuildId(message.hotBuild.buildId)}
-          </span>
-          {hotState ? (
-            <span className="chat__hotstate">{hotState}</span>
-          ) : null}{" "}
-          <button
-            type="button"
-            className="btn btn--ghost chat__hotopen"
-            onClick={() => actions.openHotBuild(message)}
-          >
-            Open
-          </button>
-        </span>
-      ) : message.text ? (
+      {message.text ? (
         <span className="chat__text">
           {chunks.map((chunk, i) =>
             chunk.type === "picture" ? (

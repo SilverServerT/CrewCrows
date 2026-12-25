@@ -38,18 +38,15 @@ function claudeRig() {
   return hooks;
 }
 
-const prompts = () => runs.map((r) => r.input.prompt);
-
 describe("Claude Code jobs", () => {
   beforeEach(resetRig);
 
-  it("runs a typed message with no repo tools or MCP servers", async () => {
+  it("runs a typed message with no MCP servers", async () => {
     const { receiveAgentJob } = claudeRig();
     expect(receiveAgentJob(job("j1", "Claude Code"), LOCAL_LINEAGE, "run")).toBe(true);
     await settle();
     expect(runs).toHaveLength(1);
     expect(runs[0].input).toMatchObject({ jobId: "j1", ownerTyped: true });
-    expect(runs[0].deps.builtinTools).toBeUndefined();
     expect(runs[0].deps.mcpConnections).toEqual([]);
   });
 
@@ -63,15 +60,13 @@ describe("Claude Code jobs", () => {
     expect(results()).toEqual([]);
   });
 
-  it("does not take a chain step of a typed message", async () => {
+  it("does not take a local job nobody typed", async () => {
     const { receiveAgentJob } = claudeRig();
-    receiveAgentJob(
-      job("j3", "Private", { chain: [{ agent: "Claude Code", prompt: "then" }] }),
-      LOCAL_LINEAGE,
-      "run",
-    );
+    expect(
+      receiveAgentJob(job("j3", "Claude Code"), { provenance: "local" }, "run"),
+    ).toBe(false);
     await settle();
-    expect(prompts()).toEqual(["j3"]);
+    expect(runs).toEqual([]);
   });
 
   it("keeps the owner's run when the crew is left, like any own job", async () => {
@@ -114,28 +109,5 @@ describe("Claude Code jobs", () => {
       error: "The agent couldn't answer.",
     });
     expect(JSON.stringify([results(), statuses(), chat])).not.toContain("limit");
-  });
-
-  it("tells the owner that a chain step aimed at it was skipped", async () => {
-    const { receiveAgentJob, notices } = claudeRig();
-    receiveAgentJob(
-      job("j7", "Private", { chain: [{ agent: "Claude Code", prompt: "then" }] }),
-      LOCAL_LINEAGE,
-      "run",
-    );
-    await settle();
-    expect(notices).toEqual([expect.stringMatching(/Claude Code.*skipped/)]);
-  });
-
-  it("says nothing to the owner about a peer's chain step", async () => {
-    const { receiveAgentJob, notices } = claudeRig();
-    receiveAgentJob(
-      job("j8", "Open", { chain: [{ agent: "Claude Code", prompt: "then" }] }),
-      remote(),
-      "run",
-    );
-    await settle();
-    expect(prompts()).toEqual(["j8"]);
-    expect(notices).toEqual([]);
   });
 });

@@ -1,9 +1,6 @@
 /** Persistent per-channel chat history in localStorage. */
 
 import { chatSaveStatus } from "./chatSaveStatus";
-import { isValidHotBuildCard, type HotBuildCard } from "./hotload";
-
-export type { HotBuildCard } from "./hotload";
 
 export type ChatAgentMeta = {
   /** Agent/connection label that produced the reply. */
@@ -20,19 +17,6 @@ export type ChatAiImageMeta = {
   handle?: string;
 };
 
-/** Where a chat image was pushed in a Build Room's git repo. */
-export type ChatImageRepoPush = {
-  /** Repo-relative path (e.g. `.crewcrows/images/logo-1a2b3c4d.webp`). */
-  path: string;
-  /** Branch the image was committed/pushed on. */
-  branch: string;
-  /** Short commit hash when available. */
-  commit?: string;
-  /** Remote name (e.g. `origin`). */
-  remote?: string;
-  pushedAt: number;
-};
-
 export type ChatEntry = {
   id: number;
   text: string;
@@ -43,14 +27,6 @@ export type ChatEntry = {
   imageName?: string;
   /** AI-generated image attribution (owner name stays in `from`). */
   aiImage?: ChatAiImageMeta;
-  /** Git push metadata for a Build Room image (set after Push to repo). */
-  imageRepo?: ChatImageRepoPush;
-  /**
-   * Hotload announcement card (crewHotBuild envelope, constructed
-   * locally on receipt). Small bounded strings persist fine; the card
-   * never carries a URL or path.
-   */
-  hotBuild?: HotBuildCard;
   /** AI agent attribution: `from` is the owner name, this is the agent. */
   agent?: ChatAgentMeta;
   /** Globally unique stable message id used for cross-device catch-up dedupe. */
@@ -83,28 +59,6 @@ export function isValidChatUid(value: unknown): value is string {
 export const MAX_STORED_IMAGE_CHARS = 60_000;
 const CHAT_IMAGE_REF_RE =
   /^crew-image:\/\/local\/[a-f0-9]{64}\.(?:jpg|png|webp)$/;
-
-export function isValidChatImageRepoPush(value: unknown): value is ChatImageRepoPush {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const v = value as Record<string, unknown>;
-  const p = typeof v.path === "string" ? v.path.trim() : "";
-  if (
-    !p ||
-    p.length > 400 ||
-    p.startsWith("/") ||
-    /[\0\r\n\\]/.test(p) ||
-    p.split("/").some((part) => !part || part === "." || part === "..")
-  ) {
-    return false;
-  }
-  const b = typeof v.branch === "string" ? v.branch.trim() : "";
-  if (!b || b.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(b) || b.includes("..")) {
-    return false;
-  }
-  if (v.commit !== undefined && (typeof v.commit !== "string" || !/^[0-9a-f]{4,64}$/i.test(v.commit))) return false;
-  if (v.remote !== undefined && (typeof v.remote !== "string" || !v.remote || v.remote.length > 64)) return false;
-  return typeof v.pushedAt === "number" && Number.isFinite(v.pushedAt);
-}
 
 export function isValidStoredImage(src: unknown): src is string {
   if (typeof src !== "string") return false;
@@ -146,7 +100,6 @@ function isBaseEntryValid(value: unknown): value is ChatEntry {
           const v = (e.aiImage as Record<string, unknown>)[k];
           return v === undefined || typeof v === "string";
         }))) &&
-    (e.hotBuild === undefined || isValidHotBuildCard(e.hotBuild)) &&
     (e.agent === undefined ||
       (Boolean(e.agent) &&
         typeof e.agent === "object" &&
@@ -182,13 +135,13 @@ export function isLegacyAgentErrorEntry(
 function parseEntry(value: unknown): ChatEntry | null {
   if (!isBaseEntryValid(value)) return null;
   const e = value as Record<string, unknown>;
-  const out: ChatEntry = { ...(value as ChatEntry) };
+  // Version 1.28 and older stored where a picture was pushed to git, and cards
+  // for live builds. The picture stays; a card becomes a notice with its text.
+  const { hotBuild, imageRepo: _pushed, ...kept } = e;
+  const out = { ...kept, ...(hotBuild ? { system: true } : {}) } as ChatEntry;
   if (isLegacyAgentErrorEntry(out)) return null;
-  if (out.imageRepo !== undefined && !isValidChatImageRepoPush(out.imageRepo)) {
-    delete out.imageRepo;
-  }
   if (!isValidChatUid(e.uid)) delete out.uid;
-  if (e.system !== true) delete out.system;
+  if (out.system !== true) delete out.system;
   if (e.private !== true) delete out.private;
   if (typeof e.via !== "string") delete out.via;
   return out;
@@ -197,9 +150,6 @@ function parseEntry(value: unknown): ChatEntry | null {
 function sanitizeEntry(entry: ChatEntry): ChatEntry | null {
   if (isLegacyAgentErrorEntry(entry)) return null;
   const out: ChatEntry = { ...entry };
-  if (out.imageRepo !== undefined && !isValidChatImageRepoPush(out.imageRepo)) {
-    delete out.imageRepo;
-  }
   if (!isValidChatUid(out.uid)) delete out.uid;
   if (out.system !== true) delete out.system;
   if (out.private !== true) delete out.private;

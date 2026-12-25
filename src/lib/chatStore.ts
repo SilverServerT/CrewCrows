@@ -58,21 +58,6 @@ export function setEntryImage(
 }
 
 /** Returns the same array when nothing changed. */
-export function patchEntry(
-  entries: ChatEntry[],
-  messageId: number,
-  patch: Partial<ChatEntry>,
-): ChatEntry[] {
-  let changed = false;
-  const next = entries.map((entry) => {
-    if (entry.id !== messageId) return entry;
-    changed = true;
-    return { ...entry, ...patch };
-  });
-  return changed ? next : entries;
-}
-
-/** Returns the same array when nothing changed. */
 export function upgradeEntryUid(
   entries: ChatEntry[],
   messageId: number,

@@ -37,8 +37,8 @@ import chat from "./sync/scenarios/chat.mjs";
 import agents from "./sync/scenarios/agents.mjs";
 import devices from "./sync/scenarios/devices.mjs";
 import screen from "./sync/scenarios/screen.mjs";
+import rotate from "./sync/scenarios/rotate.mjs";
 import versions from "./sync/scenarios/versions.mjs";
-import hotBuild from "./sync/scenarios/hot-build.mjs";
 import layout from "./sync/scenarios/layout.mjs";
 
 const USAGE = `Usage: node scripts/ui-qa/sync.mjs [options]
@@ -54,8 +54,8 @@ Options:
   --help, -h            Show this help
 
 Scenarios:
-  sync-invite-join-rooms  Peer B joins Peer A's crew via invite; live room
-                          catalog + project config sync from A to B
+  sync-invite-join-rooms  Peer B joins Peer A's crew via invite; a new
+                          room of A shows up at B
   sync-presence-chat      Both peers in General; sidebar roster presence and
                           chat delivery from A to B
   sync-chat-catchup       Peer A sends messages in General before Peer B joins;
@@ -66,16 +66,16 @@ Scenarios:
   sync-agent-rename       Peer A shares a named agent, renames its connection
                           agentName, and Peer B replaces the old name with the
                           same single shared agent (stable connection id)
-  sync-agent-job          B's request to A's shared agent runs once without write
-                          or MCP tools; an unshared agent stays private
+  sync-agent-job          B's request to A's shared agent runs once without MCP
+                          tools; an unshared agent stays private
   sync-agent-one-answer   An answer finished while the owner is elsewhere stays
                           one row on both sides, also after a restart
   sync-agent-end          The owner ends B's request, refuses the next one and
                           answers again after Open again
+  sync-rotate-room        After Rotate now the old invite reaches nobody, and a
+                          new invite brings both peers back together
   sync-peer-versions      Both apps learn each other's version; an older one is
                           marked and its agent request refused until it updates
-  sync-hot-build          Live builds: B gets one chat line and tab for A's build,
-                          opens its own matching copy, and sees A stop
   sync-two-camera-layout  Two camera rows over two crows in Stack, two equal
                           half-height tiles in Tiles, and tile CSS for 0-4 tiles
   sync-lost-connection-*  A dropped camera shows the crow, returns or times out
@@ -150,13 +150,13 @@ const ORDER = [
   "sync-agent-end",
   "sync-devices-off",
   "sync-screen-share",
+  "sync-rotate-room",
   "sync-peer-versions",
-  "sync-hot-build",
   "sync-two-camera-layout",
   "sync-peer-tiles",
   "sync-single-camera-layout",
 ];
-const ALL = [lostConnection, connection, chat, agents, devices, screen, versions, hotBuild, layout].flat();
+const ALL = [lostConnection, connection, chat, agents, devices, screen, rotate, versions, layout].flat();
 const SCENARIOS = ORDER.map((id) => {
   const found = ALL.find((s) => s.id === id);
   if (!found) throw new Error(`No scenario ${id}`);

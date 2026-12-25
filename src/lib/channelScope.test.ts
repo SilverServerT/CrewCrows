@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { belongsInRoom, guestChatRoute, isPeerInRoom, roomTargets } from "./channelScope";
+import { belongsInRoom, crewTargets, guestChatRoute, isPeerInRoom, roomTargets } from "./channelScope";
 import type { VdoPeer } from "./vdo";
 
 const peer = (uuid: string, label: string, streamID?: string): VdoPeer => ({
@@ -120,5 +120,25 @@ describe("a peer with the name of a built-in property", () => {
         belongsInRoom({ sender: "u", from: "x" }, [peer("u", name, name)], groups, "general"),
       ).toBe(true);
     }
+  });
+});
+
+describe("crewTargets", () => {
+  const crew = [
+    peer("u-here", "Hana", "s1"),
+    peer("u-away", "Ari", "s2"),
+    peer("u-old", "Otto", "s3"),
+    peer("u-screen", "Ari (screen)", "s4"),
+    { uuid: "u-watch", label: "CrewPresence", connected: true },
+  ];
+  const versions: Record<string, string> = { "u-away": "1.26.0", "u-old": "1.25.0", "u-screen": "1.28.0", "u-watch": "1.28.0" };
+  const targets = (room: string[]) => crewTargets(room, crew, (uuid) => versions[uuid] ?? null);
+
+  it("adds people in other rooms whose app keeps rooms apart", () => {
+    expect(targets(["u-here"])).toEqual(["u-here", "u-away"]);
+  });
+
+  it("still sends to everyone in the room, whatever their version", () => {
+    expect(targets(["u-here", "u-old"])).toEqual(["u-here", "u-old", "u-away"]);
   });
 });

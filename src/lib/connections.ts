@@ -5,6 +5,7 @@ import {
   isClaudeCode,
   isOwnerOnlyConnection,
 } from "./claudeCode";
+import { FREE_VOICE_URL, isFreeVoice } from "./freeVoice";
 import {
   offersPictureModel,
 } from "./connectionTemplates";
@@ -201,10 +202,15 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
   if (!(CONNECTION_KINDS as readonly string[]).includes(input.kind)) {
     return { ok: false, error: "Pick a connection kind." };
   }
-  // Claude Code has no address.
+  // These run on this computer and have no address.
   const claudeCode = isClaudeCode(input);
-  const rawUrl = claudeCode
+  const localUrl = claudeCode
     ? CLAUDE_CODE_URL
+    : isFreeVoice(input)
+      ? FREE_VOICE_URL
+      : null;
+  const rawUrl = localUrl
+    ? localUrl
     : typeof input.url === "string"
       ? input.url.trim()
       : "";
@@ -213,8 +219,8 @@ export function validateConnection(input: ConnectionInput): ConnectionValidation
     return { ok: false, error: `URL is too long (max ${URL_MAX_LENGTH}).` };
   }
   let normalizedUrl: string;
-  if (claudeCode) {
-    normalizedUrl = CLAUDE_CODE_URL;
+  if (localUrl) {
+    normalizedUrl = localUrl;
   } else if (/^stdio:/i.test(rawUrl)) {
     if (!/^stdio:\/\//i.test(rawUrl)) {
       return {
@@ -423,8 +429,7 @@ export function isConnectionEnabled(
 /**
  * SECURITY: remote shared-agent jobs get NO MCP servers by default.
  * Local owner-started jobs can use every enabled MCP connection; remote
- * jobs (and their chain follow-ups, which inherit the same local=false
- * provenance) only see MCP connections the owner explicitly marked
+ * jobs only see MCP connections the owner explicitly marked
  * `allowRemoteTools: true`, and not one linked to another crew.
  */
 export function mcpConnectionsForJob(

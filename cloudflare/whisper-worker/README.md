@@ -167,6 +167,8 @@ Body fields:
   (with `text` as optional caption) instead of speaking it. Requires token permission
   `public` (otherwise `403`), because the whole crew sees it.
 - `imageName`: optional filename shown with the image, max 200 chars.
+- `prompt`, `model`: optional, what the image was made with. Shown under the image to the
+  whole crew; cut at 600 and 120 chars.
 - `public`: boolean, default `false`; `true` requires token permission `public`
   (otherwise `403`).
 - `sender`: optional string, trimmed, max 80 chars.
@@ -191,7 +193,7 @@ a `send` token via `Authorization: Bearer <token>` or `X-Whisper-Token: <token>`
 `tools/list`, and `tools/call`; notifications (e.g. `notifications/initialized`)
 return `202`. `GET /mcp` returns `405`.
 
-It exposes two tools: `whisper` (spoken text) and `send_image` (post a generated image to Crew chat; arguments `image` required, optional `caption`, `name`, `channelId`, `sender`).
+It exposes two tools: `whisper` (spoken text) and `send_image` (post a generated image to Crew chat; arguments `image` required, optional `caption`, `name`, `prompt`, `model`, `channelId`, `sender`).
 
 ```json
 {
@@ -208,7 +210,7 @@ It exposes two tools: `whisper` (spoken text) and `send_image` (post a generated
 `text` is required (1..2500 chars); `public` and `send_image` require the token's `public`
 permission; `channelId`/`sender` are optional. `send_image` takes `image` (a
 `data:image/(jpeg|jpg|png|webp);base64,...` URL) plus optional `caption`, `name`,
-`channelId`, and `sender`. Delivery uses the same queue and `targetOwner` routing as
+`prompt`, `model`, `channelId`, and `sender`. Delivery uses the same queue and `targetOwner` routing as
 `POST /whisper`.
 
 Example client config:

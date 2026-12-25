@@ -1,4 +1,9 @@
 import { clearPictureConsent } from "../../lib/pictureCost";
+import {
+  forgetFreeVoice,
+  isFreeVoice,
+  testFreeVoice,
+} from "../../lib/freeVoice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   addConnection,
@@ -372,6 +377,14 @@ export function useConnectionForm() {
       }));
       return;
     }
+    if (isFreeVoice(conn)) {
+      const result = await testFreeVoice(conn.model);
+      setRowTests((prev) => ({
+        ...prev,
+        [conn.id]: { status: "done", ...result },
+      }));
+      return;
+    }
     const found = templateById(conn.templateId ?? undefined);
     const saved = getSecret(conn.id);
     const deps = {
@@ -450,6 +463,12 @@ export function useConnectionForm() {
     if (template.id === "claude-code") {
       setFormTest({ status: "pending" });
       const result = await testClaudeCode(editingId ?? draftId);
+      setFormTest({ status: "done", tone: result.tone, title: result.text });
+      return;
+    }
+    if (isFreeVoice({ templateId: template.id })) {
+      setFormTest({ status: "pending" });
+      const result = await testFreeVoice(model);
       setFormTest({ status: "done", tone: result.tone, title: result.text });
       return;
     }
@@ -618,7 +637,9 @@ export function useConnectionForm() {
     clearPictureConsent(conn.id);
     deleteSecret(conn.id);
     if (isClaudeCode(conn)) forgetClaudeCodeFolder(conn.id);
-    persist(removeConnection(connections, conn.id));
+    const remaining = removeConnection(connections, conn.id);
+    if (isFreeVoice(conn) && !remaining.some(isFreeVoice)) forgetFreeVoice();
+    persist(remaining);
     if (editingId === conn.id) resetForm();
     setConfirmDeleteId(null);
     setOpenActionsId(null);

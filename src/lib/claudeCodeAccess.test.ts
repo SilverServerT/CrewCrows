@@ -4,14 +4,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   acceptAgentJob,
-  agentChatPeers,
-  isConnectionSharedWithRoom,
   isOwnerTyped,
   LOCAL_LINEAGE,
-  relayAgentChat,
   resolveAgentJobConnection,
   type AgentJobAuthInput,
-  type AgentJobLineage,
 } from "./agentJobAuth";
 import { buildCrewAgentJob, type CrewAgentJob } from "./agentJobs";
 import { ownShareLabel } from "./agentPresence";
@@ -73,33 +69,13 @@ describe("Claude Code access", () => {
     ).toBeUndefined();
   });
 
-  it("refuses a local job nobody typed: chain steps and agent relays", () => {
+  it("refuses a local job nobody typed", () => {
     expect(
       resolveAgentJobConnection(job(), auth({ typed: false })),
     ).toBeUndefined();
     expect(
       resolveAgentJobConnection(job(), auth({ typed: undefined })),
     ).toBeUndefined();
-  });
-
-  it("passes a relayed mention on as not typed", () => {
-    const route = vi.fn((_text: string, _opts: { lineage: AgentJobLineage }) => ({
-      relayed: [],
-      note: "",
-    }));
-    relayAgentChat(
-      {
-        job: job(),
-        lineage: LOCAL_LINEAGE,
-        message: "@claude-code go",
-        channelId: "c",
-        fromAgent: { name: "Ollama", owner: "Alex" },
-      },
-      route,
-    );
-    const passed = route.mock.calls[0][1].lineage;
-    expect(passed.provenance).toBe("local");
-    expect(isOwnerTyped(passed)).toBe(false);
   });
 
   it("is checked again when the job is queued", () => {
@@ -120,20 +96,9 @@ describe("Claude Code access", () => {
     expect(deps.refuse).not.toHaveBeenCalled();
   });
 
-  it("is never shared, listed for others or offered to another agent", () => {
-    expect(isConnectionSharedWithRoom(CLAUDE, auth())).toBe(false);
+  it("is never shared, or listed for others", () => {
     expect(sharedConnectionsForCrew([CLAUDE], "crew")).toEqual([]);
     expect(ownShareLabel(SHARE_CLAUDE, "crew", [CLAUDE])).toBeNull();
-    const self: ConnectionEntry = {
-      id: "o",
-      name: "Ollama",
-      kind: "llm",
-      url: "http://127.0.0.1:1/",
-      model: "m",
-    };
-    expect(
-      agentChatPeers(self, [], auth({ connections: [self, CLAUDE] })),
-    ).toEqual([]);
     const roster = buildAgentRoster({
       connections: [CLAUDE],
       idsWithSecret: new Set(),

@@ -14,11 +14,10 @@ const defaults: Channel[] = [
 ];
 
 describe("room preset definitions", () => {
-  it("offers Game Night, Build Room, and ImageGen, keeps Watch Party disabled with a reason", () => {
+  it("offers Game Night and ImageGen, keeps Watch Party disabled with a reason", () => {
     expect(ROOM_PRESETS.map((p) => p.id)).toEqual([
       "game-night",
       "watch-party",
-      "build-room",
       "image-gen",
       "custom",
     ]);
@@ -29,14 +28,6 @@ describe("room preset definitions", () => {
       mode: "voice",
     });
     expect(gameNight?.disabled).toBeFalsy();
-
-    const buildRoom = presetById("build-room");
-    expect(buildRoom).toMatchObject({
-      label: "Build Room",
-      defaultName: "Build Room",
-      mode: "code",
-    });
-    expect(buildRoom?.disabled).toBeFalsy();
 
     const imageGen = presetById("image-gen");
     expect(imageGen).toMatchObject({
@@ -60,7 +51,7 @@ describe("room preset definitions", () => {
   it("validates stored channel presets", () => {
     expect(isChannelPreset("game-night")).toBe(true);
     expect(isChannelPreset("watch-party")).toBe(true);
-    expect(isChannelPreset("build-room")).toBe(true);
+    expect(isChannelPreset("build-room")).toBe(false);
     expect(isChannelPreset("image-gen")).toBe(true);
     expect(isChannelPreset("custom")).toBe(false);
     expect(isChannelPreset("unknown")).toBe(false);
@@ -73,14 +64,6 @@ describe("createRoomFromPreset", () => {
       name: "Game Night",
       mode: "voice",
       preset: "game-night",
-    });
-  });
-
-  it("creates Build Room as a code room", () => {
-    expect(createRoomFromPreset("build-room", defaults)).toEqual({
-      name: "Build Room",
-      mode: "code",
-      preset: "build-room",
     });
   });
 

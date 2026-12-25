@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Channel } from "../config";
 import { parseCrewAgentResult } from "./agentJobs";
 import { parseCrewAgentStatus } from "./agentStatus";
 import type { ChatEntry } from "./chatHistory";
 import { unreadInfoForEntries } from "./chatRead";
 import { mergeChatCatchup } from "./chatSync";
-import { parseCrewHotBuild } from "./hotload";
 import { PEER_CLOCK_SLACK_MS, peerTime } from "./peerTime";
-import { mergeRoomCatalog } from "./roomCatalog";
 import { VdoPeerTracker, type VdoChatMessage } from "./vdo";
 
 const YEAR = 365 * 86_400_000;
@@ -46,7 +43,7 @@ describe("times from the future", () => {
     expect(merged.entries.map((e) => e.text)).toEqual(local.map((e) => e.text));
   });
 
-  it("become the time of arrival for live messages, answers, status and builds", () => {
+  it("become the time of arrival for live messages, answers and status", () => {
     const seen: VdoChatMessage[] = [];
     new VdoPeerTracker({ onChat: (m) => seen.push(m) }).handle({
       chat: { msg: "hi", label: "Sam", time: later() },
@@ -55,36 +52,11 @@ describe("times from the future", () => {
       seen[0]?.time,
       parseCrewAgentResult({ jobId: "job-aaaa1111", from: "Bot", owner: "Sam", text: "x", ts: later() })?.ts,
       parseCrewAgentStatus({ from: "Sam", kind: "thinking", detail: "", ts: later() })?.ts,
-      parseCrewHotBuild({ from: "Sam", topic: "x", buildId: "a".repeat(16), action: "publish", ts: later() })?.ts,
     ];
     for (const time of times) {
       expect(time).toBeGreaterThan(0);
       expect(time).toBeLessThanOrEqual(Date.now());
     }
-  });
-
-  const room = (repo: string, updatedAt: number): Channel => ({
-    id: "site",
-    name: "Site",
-    mode: "code",
-    project: { repoUrl: `https://example.com/${repo}.git`, defaultBranch: "main", updatedAt },
-  });
-  const merge = (channels: Channel[], theirs: Channel) =>
-    mergeRoomCatalog(
-      { channels, customChannels: [] },
-      { from: "Sam", ts: Date.now(), rooms: [theirs] },
-    );
-
-  it("do not replace a room's project", () => {
-    const merged = merge([room("mine", Date.now())], room("theirs", later()));
-    expect(merged.channels[0]?.project?.repoUrl).toBe("https://example.com/mine.git");
-  });
-
-  it("do not stay in a new room, nor block later changes where already stored", () => {
-    expect(merge([], room("theirs", later())).customChannels[0]?.project?.updatedAt).toBeUndefined();
-    const repaired = merge([room("stuck", later())], room("fixed", Date.now()));
-    // Not blocked: the owner is asked about it.
-    expect(repaired.projectChanges[0]?.next.repoUrl).toBe("https://example.com/fixed.git");
   });
 });
 

@@ -322,7 +322,6 @@
   opacity: 0.9;
 }
 
-
 .member {
   padding: 0.28rem 0.65rem;
   color: var(--text-dim);
@@ -520,127 +519,6 @@
   flex: 1;
   padding: 0.5rem 0.7rem;
   font-size: 0.85rem;
-}
-
-
-/* Skill library settings (optional read-only GitHub skill sync) */
-.skill-library__guide {
-  margin: 0.6rem 0;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg-elevated);
-}
-
-.skill-library__guide summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.skill-library__steps {
-  margin: 0.5rem 0 0.1rem 1.1rem;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  color: var(--text-dim, var(--text));
-  font-size: 0.82rem;
-  line-height: 1.45;
-}
-
-.skill-library__steps a {
-  color: var(--accent-text, var(--accent));
-}
-
-.skill-library__form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  margin: 0.65rem 0;
-}
-
-.skill-library__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 140px;
-  gap: 0.6rem;
-  align-items: end;
-}
-
-.skill-library__token-row,
-.skill-library__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.skill-library__status {
-  margin-top: 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.skill-library__connected {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.skill-library__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  max-height: 220px;
-  overflow: auto;
-}
-
-.skill-library__item {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.45rem 0.6rem;
-  background: var(--bg-elevated);
-}
-
-.skill-library__item-head {
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.skill-library__name {
-  font-weight: 600;
-}
-
-.skill-library__item .connections__meta {
-  margin: 0.2rem 0 0;
-}
-
-@media (max-width: 720px) {
-  .skill-library__row {
-    grid-template-columns: 1fr;
-  }
-}
-
-.skill-library__demo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  margin: 0.6rem 0;
-  padding: 0.65rem 0.75rem;
-  border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
-  font-size: 0.84rem;
-  line-height: 1.4;
 }
 
 /* Server settings window (Crews section) */

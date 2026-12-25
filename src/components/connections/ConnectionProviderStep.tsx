@@ -18,6 +18,8 @@ export function ConnectionProviderStep({ controller }: Props) {
     urlInputRef,
     error,
   } = controller;
+  const hasNoUrl =
+    template.id === "claude-code" || template.id === "free-voice";
 
   return (
     <section
@@ -32,7 +34,7 @@ export function ConnectionProviderStep({ controller }: Props) {
           className="connections__step-title"
           id="connections-step-provider"
         >
-          {template.id === "claude-code" ? "Provider" : "Provider & URL"}
+          {hasNoUrl ? "Provider" : "Provider & URL"}
         </h4>
       </div>
       <div className="connections__step-body">
@@ -41,7 +43,7 @@ export function ConnectionProviderStep({ controller }: Props) {
           onSelect={applyTemplate}
         />
 
-        {template.id === "claude-code" ? null : isStdioField ? (
+        {hasNoUrl ? null : isStdioField ? (
           <label className="field">
             <span>Command line (runs locally, no shell)</span>
             <input

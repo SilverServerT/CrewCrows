@@ -49,8 +49,6 @@ type Props = {
   mentionKinds?: ReadonlyMap<string, string>;
   /** 24-hour chat timestamps (default true); false switches to 12-hour. */
   time24h?: boolean;
-  onChatWidthChange?: (width: number) => void;
-  onChatWidthCommit?: (width: number) => void;
   typingLabel: string | null;
   onTyping?: () => void;
   onSend: (text: string) => void;
@@ -66,7 +64,7 @@ type Props = {
   getImageConnections?: () => Array<{ id: string; name: string }>;
   /** Preload local image models (e.g. ComfyUI) when the bar opens/selection changes. */
   onWarmImageConnections?: (connectionId?: string) => void;
-  /** Owner-only local ElevenLabs speech; omitted in browser dev. */
+  /** Owner-only local speech; omitted in browser dev. */
   onSpeakMessage?: (
     messageId: number,
     text: string,
@@ -75,10 +73,6 @@ type Props = {
   speakingMessageId?: number | null;
   /** Last TTS error (shown inline near the composer). */
   ttsError?: string | null;
-  /** Open a hotload card's build (starts/verifies the local replica). */
-  onOpenHotBuild?: (entry: ChatEntry) => void;
-  /** Sync state per hotload builder key (`from:topic`), e.g. "sync needed". */
-  hotBuildState?: Record<string, string>;
   /** Compact live preview of the active channel screen share (own/remote). */
   screenSharePreview?: ScreenSharePreviewInfo | null;
   /** Open the screen share feed in its own bigger window. */
@@ -88,12 +82,6 @@ type Props = {
     dataUrl: string,
     name: string,
   ) => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
-  /** Desktop Build Room only: push an image into the bound git repo. */
-  onPushImageToRepo?: (
-    messageId: number,
-    dataUrl: string,
-    name: string,
-  ) => Promise<{ ok: boolean; error?: string; path?: string; branch?: string }>;
 };
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
@@ -123,8 +111,6 @@ export function ChatPanel({
   mentionNames,
   mentionKinds,
   time24h = true,
-  onChatWidthChange,
-  onChatWidthCommit,
   typingLabel,
   onTyping,
   onSend,
@@ -136,12 +122,9 @@ export function ChatPanel({
   onSpeakMessage,
   speakingMessageId,
   ttsError,
-  onOpenHotBuild,
-  hotBuildState,
   screenSharePreview,
   onPopOutScreen,
   onDownloadImage,
-  onPushImageToRepo,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -160,17 +143,14 @@ export function ChatPanel({
   const [dismissedMention, setDismissedMention] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesInnerRef = useRef<HTMLDivElement>(null);
-  const panelRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
   const [showPlus, setShowPlus] = useState(false);
   const downloadBusyRef = useRef(false);
-  const [pushingImageId, setPushingImageId] = useState<number | null>(null);
 
   const atBottomRef = useRef(true);
   const prevChannelRef = useRef<string | null>(null);
-  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const [showJump, setShowJump] = useState(false);
 
   const channelIdentity = channelKey ?? channelName;
@@ -218,16 +198,6 @@ export function ChatPanel({
     const border = el.offsetHeight - el.clientHeight;
     el.style.height = `${Math.min(120, Math.max(36, el.scrollHeight + border))}px`;
   }, [draft]);
-
-  // A resize drag registers window listeners outside React's lifecycle;
-  // never leave them (or a pending commit) behind on unmount.
-  useEffect(
-    () => () => {
-      resizeCleanupRef.current?.();
-      resizeCleanupRef.current = null;
-    },
-    [],
-  );
 
   // Scroll pinning helper: re-pin after layout settles (images decode
   // after the message effect runs, so a text-only scroll misses the last
@@ -332,54 +302,6 @@ export function ChatPanel({
     setShowJump(false);
     onSend(text);
     setDraft("");
-  }
-
-  function onResizePointerDown(e: React.PointerEvent) {
-    e.preventDefault();
-    // Finish any previous drag's listeners first (e.g. its pointerup was
-    // missed); normally the up/cancel handler already cleared the ref.
-    resizeCleanupRef.current?.();
-    const target = e.currentTarget as HTMLElement;
-    // Capture so moves over the cross-origin stage iframe still reach us.
-    try {
-      target.setPointerCapture(e.pointerId);
-    } catch {
-      // Pointer capture unavailable — window listeners still get moves outside the iframe.
-    }
-    const startX = e.clientX;
-    const startW = panelRef.current?.getBoundingClientRect().width ?? 300;
-    let lastW = startW;
-    let done = false;
-    const teardown = (commit: boolean) => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", finish);
-      resizeCleanupRef.current = null;
-      try {
-        if (target.hasPointerCapture?.(e.pointerId)) {
-          target.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Capture already released (pointerup/cancel auto-release).
-      }
-      // pointercancel commits too: moves already applied the live width,
-      // so persisting it keeps storage in sync with what is on screen.
-      // Unmount teardown passes commit=false (parent is going away).
-      if (commit) onChatWidthCommit?.(lastW);
-    };
-    const move = (ev: PointerEvent) => {
-      lastW = Math.round(
-        Math.min(560, Math.max(180, startW + (ev.clientX - startX))),
-      );
-      onChatWidthChange?.(lastW);
-    };
-    const finish = () => teardown(true);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
-    resizeCleanupRef.current = () => teardown(false);
   }
 
   function onDraftChange(e: ChangeEvent<HTMLTextAreaElement>) {
@@ -542,38 +464,11 @@ export function ChatPanel({
     });
   }
 
-  async function pushImageToRepo(message: ChatEntry) {
-    if (!onPushImageToRepo || !message.image || pushingImageId !== null) return;
-    setError(null);
-    setPushingImageId(message.id);
-    try {
-      let dataUrl = message.image;
-      if (!dataUrl.startsWith("data:")) {
-        const blob = await (await fetch(dataUrl)).blob();
-        dataUrl = await blobToDataUrl(blob);
-      }
-      const result = await onPushImageToRepo(
-        message.id,
-        dataUrl,
-        message.imageName || "crew-image.jpg",
-      );
-      if (!result.ok) {
-        setError(result.error || "Couldn't push image to repo.");
-      }
-    } catch {
-      setError("Couldn't push image to repo.");
-    } finally {
-      setPushingImageId(null);
-    }
-  }
-
   // Rows are memoized, so they get one `actions` object for the life of the
   // panel. It calls through this ref to always use the latest props and state.
   const latestRowActions: ChatRowActions = {
     openImage: setLightbox,
     imageLoaded: () => pinBottomSoon(),
-    pushImage: (message) => void pushImageToRepo(message),
-    openHotBuild: (message) => onOpenHotBuild?.(message),
     speak: (message) => void onSpeakMessage?.(message.id, message.text),
   };
   const rowActionsRef = useRef(latestRowActions);
@@ -583,14 +478,11 @@ export function ChatPanel({
   const [rowActions] = useState<ChatRowActions>(() => ({
     openImage: (image) => rowActionsRef.current.openImage(image),
     imageLoaded: () => rowActionsRef.current.imageLoaded(),
-    pushImage: (message) => rowActionsRef.current.pushImage(message),
-    openHotBuild: (message) => rowActionsRef.current.openHotBuild(message),
     speak: (message) => rowActionsRef.current.speak(message),
   }));
 
   return (
     <section
-      ref={panelRef}
       className={`chat${dragOver ? " chat--dragover" : ""}`}
       aria-label="Chat"
       onDragOver={(e) => {
@@ -632,9 +524,6 @@ export function ChatPanel({
               {...chatRowState(message, {
                 canSpeak: Boolean(onSpeakMessage),
                 speakingMessageId,
-                canPush: Boolean(onPushImageToRepo),
-                pushingImageId,
-                hotBuildState,
               })}
             />
           ))
@@ -999,14 +888,6 @@ export function ChatPanel({
           </button>
         </div>
       </form>
-      <div
-        className="chat__resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize chat"
-        title="Drag to resize chat"
-        onPointerDown={onResizePointerDown}
-      />
       {lightbox ? (
         <div
           className="chat__lightbox"

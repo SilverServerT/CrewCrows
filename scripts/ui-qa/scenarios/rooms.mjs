@@ -149,7 +149,7 @@ function roomPopupScenario(width, height) {
         ["backdrop click", () => clickBackdrop(ctx)],
       ]) {
         await ctx.fill('input[aria-label="Room name"]', "Never made");
-        await ctx.select('select[aria-label="Room type"]', "code");
+        await ctx.select('select[aria-label="Room type"]', "voice");
         await close();
         const gone = await popupGone(ctx);
         const closed = await popupState(ctx);
@@ -200,7 +200,7 @@ export default [
   {
     id: "default-rooms-1440x900",
     title:
-      "New crew gets five default rooms (General, Hangout, AFK, Build Room, ImageGen) and no default Voice room",
+      "New crew gets four default rooms (General, Hangout, AFK, ImageGen) and no default Voice room",
     async run(ctx) {
       await ctx.seedAny({}, { width: 1440, height: 900 });
 
@@ -235,21 +235,12 @@ export default [
         { id: "hangout", name: "Hangout", mode: "video" },
         { id: "afk", name: "AFK", mode: "idle" },
         {
-          id: "build-room",
-          name: "Build Room",
-          mode: "code",
-          preset: "build-room",
-        },
-        {
           id: "image-gen",
           name: "ImageGen",
           mode: "video",
           preset: "image-gen",
         },
       ];
-      const buildSidebar = sidebar.find((c) =>
-        c.ariaLabel.startsWith("Build Room ("),
-      );
       const imageSidebar = sidebar.find((c) =>
         c.ariaLabel.startsWith("ImageGen ("),
       );
@@ -263,9 +254,9 @@ export default [
           crew,
         ),
         assert(
-          channels.length === 5 &&
+          channels.length === 4 &&
             JSON.stringify(channels) === JSON.stringify(expected),
-          "new crew has exactly 5 default channels (General video, Hangout video, AFK idle, Build Room code preset build-room, ImageGen video preset image-gen)",
+          "new crew has exactly 4 default channels (General video, Hangout video, AFK idle, ImageGen video preset image-gen)",
           channels,
         ),
         assert(
@@ -274,20 +265,13 @@ export default [
           channels,
         ),
         assert(
-          sidebar.length === 5 &&
-            ["General", "Hangout", "AFK", "Build Room", "ImageGen"].every((name) =>
+          sidebar.length === 4 &&
+            ["General", "Hangout", "AFK", "ImageGen"].every((name) =>
               sidebar.some((c) => c.ariaLabel.startsWith(`${name} (`)),
             ) &&
             !sidebar.some((c) => c.ariaLabel.startsWith("Voice (")),
-          "sidebar displays exactly the 5 default channels and no Voice room",
+          "sidebar displays exactly the 4 default channels and no Voice room",
           sidebar,
-        ),
-        assert(
-          buildSidebar &&
-            buildSidebar.glyph === "</>" &&
-            /code/.test(buildSidebar.ariaLabel),
-          "sidebar shows Build Room with its code icon and code label",
-          buildSidebar,
         ),
         assert(
           imageSidebar &&
@@ -309,7 +293,7 @@ export default [
   {
     id: "room-presets-1440x900",
     title:
-      "Preset rooms: create Game Night, Build Room, and ImageGen in one click, keep Watch Party disabled, and preserve the custom form",
+      "Preset rooms: create Game Night and ImageGen in one click, keep Watch Party disabled, and preserve the custom form",
     async run(ctx) {
       // Seed an existing custom preset room named "Pictures" so migration
       // suppresses the default ImageGen room (preset-based dedupe), letting
@@ -361,16 +345,15 @@ export default [
       const byId = (id) => presetSnapshot.presets.find((p) => p.id === id);
       const gamePreset = byId("game-night");
       const watchPreset = byId("watch-party");
-      const buildPreset = byId("build-room");
       const imagePreset = byId("image-gen");
 
       const checks = [
         assert(presetsReady, "+ Room opens the popup with the preset cards"),
         assert(
-          ["game-night", "watch-party", "build-room", "image-gen"].every((id) =>
+          ["game-night", "watch-party", "image-gen"].every((id) =>
             Boolean(byId(id)),
-          ) && presetSnapshot.presets.length === 4,
-          "room preset cards render for Game Night, Watch Party, Build Room and ImageGen",
+          ) && presetSnapshot.presets.length === 3,
+          "room preset cards render for Game Night, Watch Party and ImageGen",
           presetSnapshot.presets,
         ),
         assert(
@@ -380,14 +363,6 @@ export default [
             /Game Night/.test(gamePreset.text),
           "Game Night preset is enabled with a visible label",
           gamePreset,
-        ),
-        assert(
-          buildPreset &&
-            !buildPreset.disabled &&
-            buildPreset.ariaDisabled === null &&
-            /Build Room/.test(buildPreset.text),
-          "Build Room preset is enabled with a visible label",
-          buildPreset,
         ),
         assert(
           imagePreset &&
@@ -446,43 +421,6 @@ export default [
           gameSidebar && gameSidebar.glyph === "🎮" && /voice/.test(gameSidebar.ariaLabel),
           "sidebar shows Game Night with its preset icon and voice label",
           { gameSidebar, sidebar },
-        ),
-      );
-
-      // One-click Build Room: the default Build Room already exists, so the
-      // preset creates a numbered duplicate ("Build Room 2").
-      await ctx.clickByText(".section-add-btn", "+ Room");
-      await ctx.waitForSelector(".room-presets", 3000);
-      await ctx.click('button[data-preset="build-room"]');
-      const buildCreated = await ctx.waitFor(
-        customChannelExistsExpression(
-          `c.name === "Build Room 2" && c.mode === "code" && c.preset === "build-room"`,
-        ),
-        4000,
-      );
-      crews = await ctx.readStorage("crew.crews.v1");
-      qaCrew = (Array.isArray(crews) ? crews : []).find((c) => c?.id === "qa-crew");
-      const buildChannel = (qaCrew?.customChannels ?? []).find(
-        (c) => c && c.preset === "build-room" && c.mode === "code",
-      );
-      sidebar = await sidebarChannelsSnapshot(ctx);
-      const buildSidebar = sidebar.find(
-        (c) => buildChannel && c.ariaLabel.startsWith(`${buildChannel.name} (`),
-      );
-      checks.push(
-        assert(
-          buildCreated &&
-            buildChannel &&
-            buildChannel.mode === "code" &&
-            buildChannel.name === "Build Room 2" &&
-            buildChannel.id === "build-room-2",
-          "Build Room preset with the default Build Room present creates Build Room 2 with a unique id",
-          buildChannel,
-        ),
-        assert(
-          buildSidebar && buildSidebar.glyph === "</>" && /code/.test(buildSidebar.ariaLabel),
-          "sidebar shows Build Room 2 with its code icon and code label",
-          { buildSidebar, sidebar },
         ),
       );
 
@@ -638,17 +576,10 @@ export default [
           new Set(allNames.map((n) => n.toLowerCase())).size === allNames.length &&
             sidebar.some((c) => c.ariaLabel.startsWith("Game Night (")) &&
             sidebar.some((c) => c.ariaLabel.startsWith("Game Night 2 (")) &&
-            sidebar.some((c) => c.ariaLabel.startsWith("Build Room (")) &&
-            sidebar.some((c) => c.ariaLabel.startsWith("Build Room 2 (")) &&
             sidebar.some((c) => c.ariaLabel.startsWith("ImageGen (")) &&
             sidebar.some((c) => c.ariaLabel.startsWith("ImageGen 2 (")),
           "sidebar channel labels are distinct and include default, preset, and custom rooms",
           sidebar,
-        ),
-        assert(
-          gameSidebar?.glyph !== buildSidebar?.glyph,
-          "Game Night and Build Room have distinct sidebar icons",
-          { gameGlyph: gameSidebar?.glyph, buildGlyph: buildSidebar?.glyph },
         ),
         assert(
           finalOverflow.scrollWidth <= finalOverflow.innerWidth + 1,
@@ -663,7 +594,7 @@ export default [
   {
     id: "legacy-crew-defaults-migrated-1440x900",
     title:
-      "Existing crew with legacy default Voice migrates on load: Voice is removed, Build Room and ImageGen are added and persisted, last channel moves to Hangout",
+      "Existing crew with legacy default Voice migrates on load: Voice is removed, ImageGen is added and persisted, last channel moves to Hangout",
     async run(ctx) {
       await ctx.seed(
         seedState({
@@ -708,21 +639,12 @@ export default [
         { id: "hangout", name: "Hangout", mode: "video" },
         { id: "afk", name: "AFK", mode: "idle" },
         {
-          id: "build-room",
-          name: "Build Room",
-          mode: "code",
-          preset: "build-room",
-        },
-        {
           id: "image-gen",
           name: "ImageGen",
           mode: "video",
           preset: "image-gen",
         },
       ];
-      const buildSidebar = sidebar.find((c) =>
-        c.ariaLabel.startsWith("Build Room ("),
-      );
       const imageSidebar = sidebar.find((c) =>
         c.ariaLabel.startsWith("ImageGen ("),
       );
@@ -734,21 +656,19 @@ export default [
           qaCrew,
         ),
         assert(
-          channels.length === 5 &&
+          channels.length === 4 &&
             JSON.stringify(channels) === JSON.stringify(expected) &&
             !channels.some((c) => c.id === "voice" || c.name === "Voice"),
-          "migrated crew removes legacy Voice and keeps General/Hangout/AFK plus Build Room and ImageGen",
+          "migrated crew removes legacy Voice and keeps General/Hangout/AFK plus ImageGen",
           channels,
         ),
         assert(
           rawCrews.includes('"id":"hangout"') &&
             rawCrews.includes('"id":"afk"') &&
-            rawCrews.includes('"id":"build-room"') &&
-            rawCrews.includes('"preset":"build-room"') &&
             rawCrews.includes('"id":"image-gen"') &&
             rawCrews.includes('"preset":"image-gen"') &&
             !rawCrews.includes('"id":"voice","name":"Voice"'),
-          "migration (including added Build Room and ImageGen) is persisted back to crew.crews.v1",
+          "migration (including the added ImageGen) is persisted back to crew.crews.v1",
           rawCrews,
         ),
         assert(
@@ -759,20 +679,13 @@ export default [
           { lastChannelMap, hangoutActive },
         ),
         assert(
-          sidebar.length === 5 &&
-            ["General", "Hangout", "AFK", "Build Room", "ImageGen"].every((name) =>
+          sidebar.length === 4 &&
+            ["General", "Hangout", "AFK", "ImageGen"].every((name) =>
               sidebar.some((c) => c.ariaLabel.startsWith(`${name} (`)),
             ) &&
             !sidebar.some((c) => c.ariaLabel.startsWith("Voice (")),
-          "sidebar displays General/Hangout/AFK plus added Build Room and ImageGen, with no Voice channel",
+          "sidebar displays General/Hangout/AFK plus the added ImageGen, with no Voice channel",
           sidebar,
-        ),
-        assert(
-          buildSidebar &&
-            buildSidebar.glyph === "</>" &&
-            /code/.test(buildSidebar.ariaLabel),
-          "sidebar shows the migrated Build Room with its code icon and code label",
-          buildSidebar,
         ),
         assert(
           imageSidebar &&
@@ -789,6 +702,73 @@ export default [
       ];
 
       return { checks };
+    },
+  },
+  {
+    id: "old-code-room-1440x900",
+    title: "A saved room of the old code type opens as a voice room with its name and messages, microphone off",
+    async run(ctx) {
+      const time = Date.UTC(2026, 0, 15, 18, 30);
+      const seed = seedState({
+        layout: "stack",
+        lastChannel: "build-room",
+        chatHistory: {
+          "qa-crew:build-room": [
+            { id: 1, text: "Old message in the old room", from: "Maya", self: false, time },
+          ],
+        },
+      });
+      // Written as version 1.28 saved it: the default room and one made by hand.
+      const [crew] = JSON.parse(seed["crew.crews.v1"]);
+      const project = {
+        repoUrl: "https://github.com/example/sample-app",
+        defaultBranch: "main",
+        buildCommand: "npm run build",
+        outputDir: "dist",
+        verifyCommand: "npm test",
+        updatedAt: 1760000000000,
+      };
+      crew.channels.push({ id: "build-room", name: "Build Room", mode: "code", preset: "build-room", project });
+      crew.customChannels = [{ id: "our-site", name: "Our Site", mode: "code", project }];
+      seed["crew.crews.v1"] = JSON.stringify([crew]);
+      await ctx.seed(seed, { width: 1440, height: 900 });
+
+      const opened = await ctx.waitFor(
+        `(document.querySelector(".sidebar .channel--active")?.getAttribute("aria-label") || "").startsWith("Build Room (")`,
+        5000,
+      );
+      const framed = await ctx.waitForSelector(".stage__frame", 5000);
+      const messageShown = await ctx.waitFor(
+        `[...document.querySelectorAll(".chat__msg")].some((el) => el.textContent.includes("Old message in the old room"))`,
+        3000,
+      );
+      const sidebar = await sidebarChannelsSnapshot(ctx);
+      const old = ["Build Room", "Our Site"].map((name) => sidebar.filter((c) => c.ariaLabel.startsWith(`${name} (`)));
+      const m = await ctx.stageMetrics();
+      const media = await ctx.evaluate(`(() => {
+        const src = document.querySelector(".stage__frame")?.src;
+        return {
+          mic: document.querySelector(".controls button[aria-label*='microphone']")?.getAttribute("aria-label") ?? null,
+          audio: src ? new URL(src).searchParams.get("audiodevice") : null,
+        };
+      })()`);
+      return {
+        checks: [
+          assert(opened, "the old room opens under its own name", sidebar),
+          assert(
+            old.every((found) => found.length === 1 && /\(voice,/.test(found[0].ariaLabel) && found[0].hasGlyphImg),
+            "both old rooms are listed once, as voice rooms",
+            sidebar,
+          ),
+          assert(messageShown, "the old messages are still there"),
+          assert(
+            framed && m.stage && Math.abs(m.stage.width - 380) <= 2 && m.composer,
+            "it has the normal stage and message box",
+            { stage: m.stage, composer: m.composer },
+          ),
+          assert(media.mic === "Turn microphone on" && media.audio === "0", "the microphone stays off", media),
+        ],
+      };
     },
   },
 ];

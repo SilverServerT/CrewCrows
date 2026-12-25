@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SpeechCue } from "../lib/playParts";
 import {
   AgentVoicePublisher,
   type PublicSpeechTarget,
@@ -22,10 +23,10 @@ export function useAgentVoice(contextKey?: string | null) {
   );
 
   const speakPublic = useCallback(
-    async (target: PublicSpeechTarget, text: string, waitForEnd = false) => {
+    async (target: PublicSpeechTarget, text: string, cue?: SpeechCue) => {
       const engine =
         engineRef.current ?? (engineRef.current = new AgentVoicePublisher());
-      const result = await engine.speak(target, text, waitForEnd);
+      const result = await engine.speak(target, text, cue);
       setVoiceError(
         result.ok ? null : (result.error ?? "Public agent voice failed."),
       );

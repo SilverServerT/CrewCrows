@@ -330,7 +330,7 @@ describe("chat sync reply envelope", () => {
 });
 
 describe("selectChatSyncEntries", () => {
-  it("skips system/image/hotBuild/empty entries and preserves metadata", () => {
+  it("skips system/image/empty entries and preserves metadata", () => {
     const selected = selectChatSyncEntries([
       entry(1, "", { uid: "u-empty" }),
       entry(2, "   "),
@@ -338,14 +338,6 @@ describe("selectChatSyncEntries", () => {
       entry(8, "@ollama models", { private: true }),
       entry(4, "", { image: "data:image/jpeg;base64,AAAA", imageName: "x.jpg" }),
       entry(5, "", { image: `crew-image://local/${"a".repeat(64)}.png` }),
-      entry(6, "build", {
-        hotBuild: {
-          kind: "hotload",
-          buildId: "b1",
-          title: "Build",
-          by: "Tester",
-        } as never,
-      }),
       entry(7, "hello", {
         uid: "u-7",
         from: "  Alice  ",

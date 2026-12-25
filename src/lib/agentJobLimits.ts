@@ -2,14 +2,11 @@
  * Limits on agent work that other people cause on this device. The owner's
  * own jobs never pass through here.
  *
- * A request from a peer gets a root when it enters (`openRoot`). Its relays
- * and chain steps carry that root and share one budget. Nothing is keyed by
- * a name, job id or channel, because peers choose those. Counters last until
- * the app restarts.
+ * A request from a peer gets a root when it enters (`openRoot`). Nothing is
+ * keyed by a name, job id or channel, because peers choose those. Counters
+ * last until the app restarts.
  */
 
-/** Relays and chain steps one request may cause. */
-export const REMOTE_FOLLOW_UPS_PER_REQUEST = 8;
 /** Jobs from others that may wait to run. */
 export const REMOTE_MAX_WAITING = 12;
 /** Runs caused by others on this device per rolling window. */
@@ -19,7 +16,7 @@ export const REMOTE_RUN_WINDOW_MS = 60 * 60 * 1000;
 export const LIMIT_NOTICE_GAP_MS = 10 * 60 * 1000;
 /** At most one status error in the room per gap. */
 export const LIMIT_STATUS_GAP_MS = 60 * 1000;
-/** Requests whose budget is remembered; the oldest is refused after that. */
+/** Requests remembered; the oldest is refused after that. */
 const MAX_ROOTS = 500;
 
 export type RemoteJobRefusal = "unknown-root" | "queue-full" | "hourly-limit";
@@ -28,8 +25,7 @@ export type RemoteJobRefusal = "unknown-root" | "queue-full" | "hourly-limit";
 const monotonicNow = (): number => performance.now();
 
 export class RemoteJobLimiter {
-  /** Follow-ups left per open root. */
-  private roots = new Map<string, number>();
+  private roots = new Set<string>();
   private runs: number[] = [];
   private waiting = 0;
   private nextRoot = 1;
@@ -43,9 +39,9 @@ export class RemoteJobLimiter {
   openRoot(): string {
     const rootId = `root-${this.nextRoot}`;
     this.nextRoot += 1;
-    this.roots.set(rootId, REMOTE_FOLLOW_UPS_PER_REQUEST);
+    this.roots.add(rootId);
     if (this.roots.size > MAX_ROOTS) {
-      const oldest = this.roots.keys().next().value;
+      const oldest = this.roots.values().next().value;
       if (oldest !== undefined) this.roots.delete(oldest);
     }
     return rootId;
@@ -54,14 +50,6 @@ export class RemoteJobLimiter {
   /** Forget a request that was not accepted, so it cannot push out others. */
   closeRoot(rootId: string): void {
     this.roots.delete(rootId);
-  }
-
-  /** Use one follow-up of the request; false when none is left. */
-  takeFollowUp(rootId: string): boolean {
-    const left = this.roots.get(rootId) ?? 0;
-    if (left <= 0) return false;
-    this.roots.set(rootId, left - 1);
-    return true;
   }
 
   /** Reserve a run here. After "ok", call `started` or `dropped` exactly once. */

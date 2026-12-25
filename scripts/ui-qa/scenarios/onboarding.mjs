@@ -219,7 +219,7 @@ export default [
   {
     id: "onboarding-join-invite",
     title:
-      "Start screen joins a crew from a pasted invite code and preserves channel project config",
+      "Start screen joins a crew from a pasted invite code and lists its rooms, an old code room as a voice room",
     async run(ctx) {
       await ctx.seedAny({}, { width: 1440, height: 900 });
       const invite = fakeInviteCode();
@@ -255,7 +255,6 @@ export default [
         (c) => c && c.room === "crew-ui-qa-joined-room",
       );
       const devChannel = joined?.channels?.find((c) => c && c.id === "dev");
-      const project = devChannel?.project;
 
       checks.push(
         assert(
@@ -271,15 +270,9 @@ export default [
           { owned: joined?.owned },
         ),
         assert(
-          project &&
-            project.repoUrl === "https://github.com/example/sample-app" &&
-            project.defaultBranch === "main" &&
-            project.buildCommand === "npm run build" &&
-            project.outputDir === "dist" &&
-            project.verifyCommand === "npm test" &&
-            project.updatedAt === 1760000000000,
-          "dev channel project config survived invite import",
-          project ?? devChannel,
+          devChannel && devChannel.name === "Build Room" && devChannel.mode === "voice" && !devChannel.project,
+          "an old code room in the invite becomes a voice room without its project",
+          devChannel,
         ),
         assert(
           session &&
@@ -364,8 +357,8 @@ export default [
         ),
         assert(
           step1.title === "Welcome to CrewCrows" &&
-            step1.stepCount === "Step 1 of 5" &&
-            step1.dots === 5 &&
+            step1.stepCount === "Step 1 of 4" &&
+            step1.dots === 4 &&
             step1.activeDots === 1,
           "step 1 heading and progress indicator render",
           {
@@ -429,8 +422,8 @@ export default [
       const step2 = await readWizard(ctx);
       checks.push(
         assert(
-          step2.stepCount === "Step 2 of 5" &&
-            step2.cards >= 3 &&
+          step2.stepCount === "Step 2 of 4" &&
+            step2.cards >= 2 &&
             step2.hasBack &&
             step2.hasNext &&
             step2.notes.some(
@@ -466,7 +459,7 @@ export default [
       const providerIds = providers.providers.map((p) => p.id);
       checks.push(
         assert(
-          step3.stepCount === "Step 3 of 5" &&
+          step3.stepCount === "Step 3 of 4" &&
             providers.providers.length >= 6 &&
             providers.providers.every((p) => p.tag === "BUTTON") &&
             ["ollama", "lm-studio", "openai", "anthropic", "gemini", "github-mcp", "elevenlabs"].every(
@@ -544,7 +537,7 @@ export default [
         assert(
           resumed &&
             resumedTitle &&
-            resumedStep.stepCount === "Step 3 of 5" &&
+            resumedStep.stepCount === "Step 3 of 4" &&
             !(await ctx.evaluate('Boolean(document.querySelector(".settings-popup"))')),
           "closing Settings resumes the wizard on the Connect your AI step",
           { resumed, resumedTitle, stepCount: resumedStep.stepCount },
@@ -592,51 +585,29 @@ export default [
       });
       await ctx.sleep(200);
 
-      // --- Step 4: Build rooms & collaborating ---
+      // --- Step 4: You're set + Get started ---
       await ctx.click(".wizard__next");
-      await waitForWizardTitle(ctx, "Build rooms & collaborating");
+      await waitForWizardTitle(ctx, "You’re set");
       await ctx.sleep(150);
       const step4 = await readWizard(ctx);
       checks.push(
         assert(
-          step4.stepCount === "Step 4 of 5" &&
-            step4.cards >= 4 &&
-            step4.img &&
-            step4.img.src.includes("onboarding/build.webp") &&
-            step4.img.naturalWidth > 0,
-          "step 4 shows build-room cards and the build illustration",
+          step4.stepCount === "Step 4 of 4" &&
+            step4.checklist >= 3 &&
+            step4.hasStart &&
+            step4.hasBack &&
+            !step4.hasNext,
+          "final step shows the checklist and Get started button",
           {
             stepCount: step4.stepCount,
-            cards: step4.cards,
-            img: step4.img,
+            checklist: step4.checklist,
+            hasStart: step4.hasStart,
+            hasBack: step4.hasBack,
+            hasNext: step4.hasNext,
           },
         ),
       );
       await ctx.artifact("onboarding-wizard-step4", ".wizard");
-
-      // --- Step 5: You're set + Get started ---
-      await ctx.click(".wizard__next");
-      await waitForWizardTitle(ctx, "You’re set");
-      await ctx.sleep(150);
-      const step5 = await readWizard(ctx);
-      checks.push(
-        assert(
-          step5.stepCount === "Step 5 of 5" &&
-            step5.checklist >= 3 &&
-            step5.hasStart &&
-            step5.hasBack &&
-            !step5.hasNext,
-          "final step shows the checklist and Get started button",
-          {
-            stepCount: step5.stepCount,
-            checklist: step5.checklist,
-            hasStart: step5.hasStart,
-            hasBack: step5.hasBack,
-            hasNext: step5.hasNext,
-          },
-        ),
-      );
-      await ctx.artifact("onboarding-wizard-step5", ".wizard");
 
       await ctx.click(".wizard__start");
       const wizardClosed = await ctx.waitFor(
@@ -827,7 +798,7 @@ export default [
             replayLabel === "Replay welcome tour" &&
             wizardOpen &&
             settingsClosed &&
-            step1.stepCount === "Step 1 of 5",
+            step1.stepCount === "Step 1 of 4",
           "Replay welcome tour button in Settings closes Settings and opens the wizard at step 1",
           {
             settingsOpen,
@@ -907,17 +878,15 @@ export default [
 
       // Finish the replay: Get started closes without changing saved state.
       await ctx.click(".wizard__next");
-      await waitForWizardTitle(ctx, "Build rooms & collaborating");
-      await ctx.click(".wizard__next");
       await waitForWizardTitle(ctx, "You’re set");
-      const step5 = await readWizard(ctx);
+      const step4 = await readWizard(ctx);
       checks.push(
         assert(
-          step5.lead.includes("replay") &&
-            step5.lead.includes("Settings") &&
-            step5.checklist >= 3,
+          step4.lead.includes("replay") &&
+            step4.lead.includes("Settings") &&
+            step4.checklist >= 3,
           "final step mentions replaying from Settings and shows the checklist",
-          { lead: step5.lead, checklist: step5.checklist },
+          { lead: step4.lead, checklist: step4.checklist },
         ),
       );
       await ctx.click(".wizard__start");

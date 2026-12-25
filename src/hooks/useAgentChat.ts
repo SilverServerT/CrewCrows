@@ -2,19 +2,10 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   agentDisplayName,
   agentMatchesLabel,
-  type AgentShareSettings,
 } from "../lib/agentJobs";
 import { agentAliasHandles, agentHandleFor } from "../lib/agentHandles";
-import {
-  isConnectionSharedWithRoom,
-  isLocalLineage,
-  LOCAL_LINEAGE,
-  type AgentJobLineage,
-  type AgentJobProvenance,
-  type RouteAgentChatOptions,
-} from "../lib/agentJobAuth";
+import { LOCAL_LINEAGE, type AgentJobLineage } from "../lib/agentJobAuth";
 import { connectionAvailability } from "../lib/agentAvailability";
-import { isOwnerOnlyConnection } from "../lib/claudeCode";
 import {
   parseModelChatCommand,
   type ConnectionModelCommand,
@@ -52,17 +43,6 @@ import type { Session } from "../lib/invite";
 import { prepareLocalGpuFor } from "../lib/localGpu";
 import { loadModelFavorites } from "../lib/modelPrefs";
 
-export type AgentDispatchContext = {
-  /** Relay hop count for agent-to-agent chat (bounded by AGENT_JOB_MAX_HOPS). */
-  hops?: number;
-  /** Root requester display name preserved across relay hops. */
-  origin?: string;
-  /** Display name of the agent that relayed the job (for agent-to-agent). */
-  from?: string;
-  /** Channel the job belongs to; defaults to the one on screen. */
-  channelId?: string;
-};
-
 type Args = {
   appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
   refreshConnections: () => void;
@@ -70,13 +50,8 @@ type Args = {
     lineage: AgentJobLineage,
     agent: string,
     prompt: string,
-    chainStep?: { agent: string; prompt: string },
-    echo?: boolean,
     targetOwner?: string,
-    context?: AgentDispatchContext,
   ) => void;
-  /** Charge one relayed job; false when a peer's request used them all. */
-  takeFollowUp: (lineage: AgentJobLineage) => boolean;
   setMediaNotice: (notice: string | null) => void;
   channelIdRef: { current: string | null };
   /** Channel identity (crew+channel); changing/leaving clears pending pickers. */
@@ -88,8 +63,6 @@ type Args = {
   lastAgentAnswerRef: {
     current: Record<string, { agent: string; owner?: string; ts: number }>;
   };
-  crewRef: { current: { id: string } };
-  agentShareRef: { current: AgentShareSettings };
 };
 
 export type PendingModelPickerInputDecision =
@@ -129,15 +102,12 @@ export function useAgentChat({
   appendChat,
   refreshConnections,
   dispatchAgentJob,
-  takeFollowUp,
   setMediaNotice,
   channelIdRef,
   channelKey,
   sessionRef,
   sharedAgentsRef,
   lastAgentAnswerRef,
-  crewRef,
-  agentShareRef,
 }: Args) {
   const modelPickerRef = useRef<{
     channelId: string;
@@ -546,27 +516,13 @@ export function useAgentChat({
     [handleModelPickerReply, runModelChatCommand],
   );
 
-  // Own agents a message may address: all of them for this device's user,
-  // only the ones shared with the room when a remote job is behind it.
+  // Own agents a typed message may address, shared or not.
   const localAgentConnections = useCallback(
-    (provenance: AgentJobProvenance) =>
-      loadConnections().filter(
-        (c) =>
-          (c.kind === "llm" || c.kind === "agent") &&
-          (provenance === "local" ||
-            isConnectionSharedWithRoom(c, {
-              crewId: crewRef.current.id,
-              agentShare: agentShareRef.current,
-            })),
-      ),
-    [agentShareRef, crewRef],
+    () => loadConnections().filter((c) => c.kind === "llm" || c.kind === "agent"),
+    [],
   );
 
-  const buildAgentDirectory = useCallback((
-    provenance: AgentJobProvenance,
-    // False for text an agent wrote: owner-only connections are not offered.
-    typed: boolean,
-  ) => {
+  const buildAgentDirectory = useCallback(() => {
     const directory: Array<{
       agent: string;
       handle: string;
@@ -591,8 +547,7 @@ export function useAgentChat({
     };
     // Names are unique across every connection, not only the ones offered.
     const all = loadConnections();
-    for (const c of localAgentConnections(provenance)) {
-      if (!typed && isOwnerOnlyConnection(c)) continue;
+    for (const c of localAgentConnections()) {
       const av = connectionAvailability(c, Boolean(getSecret(c.id)?.secret));
       const displayName = agentDisplayName(c);
       const [handle, ...oldHandles] = agentAliasHandles(c, all);
@@ -611,10 +566,6 @@ export function useAgentChat({
       });
     }
     for (const s of sharedAgentsRef.current) {
-      // Own agents for remote jobs come only from the filtered list above.
-      if (provenance !== "local" && s.owner === sessionRef.current.displayName) {
-        continue;
-      }
       addDirectoryAgent({
         agent: s.agent,
         handle: s.handle,
@@ -631,8 +582,8 @@ export function useAgentChat({
   const routeChat = useCallback(
     (trimmed: string) => {
       const channelId = channelIdRef.current;
-      const directory = buildAgentDirectory("local", true);
-      const localConnections = localAgentConnections("local");
+      const directory = buildAgentDirectory();
+      const localConnections = localAgentConnections();
       const broadcast = parseCrowsBroadcast(trimmed);
       if (broadcast.broadcast) {
         const online = directory.filter((a) => a.online !== false);
@@ -661,7 +612,7 @@ export function useAgentChat({
           const key = `${(target.owner ?? "").trim().toLowerCase()}\u0000${agent.toLowerCase()}`;
           if (dispatched.has(key)) continue;
           dispatched.add(key);
-          dispatchAgentJob(LOCAL_LINEAGE, agent, prompt, undefined, false, target.owner);
+          dispatchAgentJob(LOCAL_LINEAGE, agent, prompt, target.owner);
         }
         return;
       }
@@ -699,14 +650,7 @@ export function useAgentChat({
           );
           if (local) agent = agentDisplayName(local);
         }
-        dispatchAgentJob(
-          LOCAL_LINEAGE,
-          agent,
-          route.prompt,
-          undefined,
-          false,
-          target.owner,
-        );
+        dispatchAgentJob(LOCAL_LINEAGE, agent, route.prompt, target.owner);
       }
     },
     [
@@ -720,122 +664,5 @@ export function useAgentChat({
     ],
   );
 
-  /**
-   * Agent-authored chat relay: only explicit @mentions of known agents
-   * dispatch a job (never follow-ups or defaults), never relays to self,
-   * and the caller enforces the hop limit before calling this. Dispatched
-   * jobs keep the lineage of the job that wrote the message. Returns a
-   * short plain-text note for the tool result.
-   */
-  const routeAgentChat = useCallback(
-    (
-      text: string,
-      opts: RouteAgentChatOptions,
-    ): { relayed: string[]; note: string } => {
-      const trimmed = (text ?? "").trim();
-      if (!trimmed) return { relayed: [], note: "" };
-      const currentChannelId = channelIdRef.current;
-      if (opts.channelId && opts.channelId !== currentChannelId) {
-        return {
-          relayed: [],
-          note: "Message saved to the origin channel; mention relay skipped because the active room changed.",
-        };
-      }
-      const provenance = isLocalLineage(opts.lineage) ? "local" : "remote";
-      const directory = buildAgentDirectory(provenance, false);
-      const localConnections = localAgentConnections(provenance);
-      const route = routeChatMessage({
-        text: trimmed,
-        agents: directory,
-        senderName: sessionRef.current.displayName,
-      });
-      if (route.targets.length === 0) {
-        if (route.reason === "ambiguous-mention") {
-          return {
-            relayed: [],
-            note: "Mention not relayed: several agents match — qualify it as @handle@Owner.",
-          };
-        }
-        if (route.reason === "unknown-mention") {
-          return { relayed: [], note: "Mention not relayed: no agent matches that @handle." };
-        }
-        if (route.reason === "offline") {
-          return { relayed: [], note: "Mention not relayed: that agent is offline." };
-        }
-        return { relayed: [], note: "" };
-      }
-      const relayed: string[] = [];
-      const skipped: string[] = [];
-      const seen = new Set<string>();
-      let limited = false;
-      for (const target of route.targets) {
-        // Aliases first, so one cannot hide a self-mention or a duplicate.
-        let agent = target.agent;
-        if (!target.owner || target.owner === sessionRef.current.displayName) {
-          const local = localConnections.find((c) => agentMatchesLabel(c, agent));
-          if (local) agent = agentDisplayName(local);
-        }
-        const isSelf =
-          Boolean(opts.fromAgent) &&
-          typeof target.owner === "string" &&
-          target.owner.toLowerCase() === opts.fromAgent!.owner.toLowerCase() &&
-          agent.toLowerCase() === opts.fromAgent!.name.toLowerCase();
-        if (isSelf) {
-          if (!skipped.includes(agent)) skipped.push(agent);
-          continue;
-        }
-        const key = `${(target.owner ?? "").toLowerCase()}\u0000${agent.toLowerCase()}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (!takeFollowUp(opts.lineage)) {
-          limited = true;
-          break;
-        }
-        relayed.push(target.owner ? `${agent}@${target.owner}` : agent);
-        const fromLabel = opts.fromAgent?.name
-          ? `Message from agent ${opts.fromAgent.name}${
-              opts.fromAgent.handle ? ` (@${opts.fromAgent.handle})` : ""
-            } (owner ${opts.fromAgent.owner}):`
-          : "";
-        const relayPrompt = fromLabel
-          ? `${fromLabel} ${route.prompt}`
-          : route.prompt;
-        dispatchAgentJob(
-          opts.lineage,
-          agent,
-          relayPrompt,
-          undefined,
-          false,
-          target.owner,
-          {
-            ...(typeof opts.hops === "number" ? { hops: opts.hops } : {}),
-            ...(opts.origin ? { origin: opts.origin } : {}),
-            ...(opts.fromAgent?.name ? { from: opts.fromAgent.name } : {}),
-            ...(opts.channelId ? { channelId: opts.channelId } : {}),
-          },
-        );
-      }
-      let note = "";
-      if (relayed.length > 0) {
-        note = `Mention relayed to ${relayed.join(", ")}.`;
-      }
-      if (skipped.length > 0) {
-        note += `${note ? " " : ""}Skipped self-mention (${skipped.join(", ")}).`;
-      }
-      if (limited) {
-        note += `${note ? " " : ""}Mention relay stopped: this request reached its follow-up limit.`;
-      }
-      return { relayed, note };
-    },
-    [
-      buildAgentDirectory,
-      channelIdRef,
-      dispatchAgentJob,
-      localAgentConnections,
-      sessionRef,
-      takeFollowUp,
-    ],
-  );
-
-  return { handleLocalModelChat, routeChat, routeAgentChat };
+  return { handleLocalModelChat, routeChat };
 }

@@ -439,8 +439,6 @@ export function Sidebar({
                   <CrowBadge kind="voice" size={22} />
                 ) : channel.mode === "idle" ? (
                   <CrowBadge kind="afk" size={22} />
-                ) : channel.mode === "code" ? (
-                  "</>"
                 ) : (
                   "◉"
                 )}
@@ -469,7 +467,6 @@ export function Sidebar({
       <SidebarHeader
         activeChannelId={activeChannelId}
         crewName={crewName}
-        activeCrew={activeCrew}
         selfName={selfName}
         onSignOut={onSignOut}
         onToggleSidebar={onToggleSidebar}

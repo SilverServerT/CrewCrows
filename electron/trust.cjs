@@ -4,7 +4,7 @@
 //
 // More rules: a VDO.Ninja address for a window (stageUrl.cjs), camera, mic and
 // notifications (mediaPermissions.cjs), a screen recording (screenShare.cjs),
-// local commands (commandApproval.cjs, repoApprovals.cjs).
+// local commands (commandApproval.cjs).
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
 
@@ -49,20 +49,6 @@ function webOriginOf(raw) {
     return protocol === "http:" || protocol === "https:" ? origin : null;
   } catch {
     return null;
-  }
-}
-
-/** A live build on this computer (hotloadServer.cjs). */
-function isLiveBuildUrl(raw) {
-  try {
-    const { protocol, hostname, pathname } = new URL(raw);
-    return (
-      protocol === "http:" &&
-      hostname === "127.0.0.1" &&
-      /^\/hot\/[a-f0-9]{32}(\/|$)/.test(pathname)
-    );
-  } catch {
-    return false;
   }
 }
 
@@ -134,12 +120,10 @@ function createTrust({
     mayScreenNavigate: isVdoOriginUrl,
     /**
      * Where a page inside a frame may send itself. Not asked when Crew's own
-     * page changes the frame. The owner's own preview address may go anywhere.
+     * page changes the frame. A call page stays on its own address.
      */
     mayFrameNavigate: (from, to) =>
-      isVdoOriginUrl(from) || isLiveBuildUrl(from)
-        ? hasOrigin(to, webOriginOf(from))
-        : true,
+      isVdoOriginUrl(from) ? isVdoOriginUrl(to) : true,
 
     isMainContents: (contents) => {
       const win = alive(mainWindow());

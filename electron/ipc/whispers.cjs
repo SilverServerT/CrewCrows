@@ -58,6 +58,7 @@ function registerWhispersIpc({
       enabled: opts.enabled === true,
       url: typeof opts.url === "string" ? opts.url : "",
       token: typeof opts.token === "string" ? opts.token : "",
+      ...(typeof opts.keyRoom === "string" ? { keyRoom: opts.keyRoom } : {}),
     });
   });
 }

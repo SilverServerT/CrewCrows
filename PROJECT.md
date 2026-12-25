@@ -1,33 +1,23 @@
 # CrewCrows / Crew — Project Handoff
 
-_Last updated: 2026-12-25, preparing v1.28.0. Read this first if you are a new model/session picking this project up cold._
+_Last updated: 2026-12-25, v1.29.0 released. Read this first if you are a new model/session picking this project up cold._
 
 ## 1. The goal (owner-stated, do not lose this)
 
-A **Discord-like small-group app to communicate and work on/with AI**, for a
+A **place to hang out with friends, where everyone brings their own AIs**, for a
 tight-knit crew (~4 people) on desktop Linux first:
 
 1. **Communicate** — channels, voice, video, chat, presence. This is the
    foundation; everything else hangs off it.
-2. **Work with AI, easily** — adding agents / MCP servers / LLMs must be a
-   first-class, easy flow ("easy adding of agents/mcp/llm" is the whole
-   point). Prefilled per-provider forms, honest probes, secrets handled
-   properly, agents executable from Crew (group-shared Ask, local owner
-   device execution).
-3. **Hotload builds by AI** — an AI (or member) builds something runnable and
-   it loads live in-app for the whole crew to see/use (Ship-inspired
-   browser fan-out), hot-swapping on rebuild. **Built (v1):** each device serves
-   its own copy, files travel through git.
-4. **Code together** — per-member changes (own topics/branches) that can be
-   merged if wanted, through a **verified gate**. **Built:** bind, sync, build
-   rooms, and landing with a main-process proof plus native confirmation.
-5. **Community fun** — presence, the crow aesthetic, playfulness (card-pack
-   pulls in chat already happen via bots).
+2. **Bring your own AIs, easily** — adding agents / MCP servers / LLMs must be a
+   first-class, easy flow. Prefilled per-provider forms, honest probes, secrets
+   handled properly. Each AI runs on its owner's device and does its own thing;
+   friends can ask the ones that are shared.
+3. **Community fun** — presence, the crow aesthetic, playfulness.
 
-Reference point: **Ship** (ship-lang.dev) — evaluated Sept/Dec spikes; its
-pinned nightly lacked follow/sync/browser fan-out/editor live-edit, so we
-borrowed its semantics (topics, paused states, verified gate) on top of
-git/jj-style stacked topics instead of depending on Ship itself.
+Building code together was a goal until 2026-12-25. The owner dropped it, and the
+code panel, build rooms, live builds, landing, skill library and agents handing work to
+each other were removed.
 
 ## 2. Repos
 
@@ -43,8 +33,7 @@ the owner's explicit word** (see §8).
 Local git backup bundles for both repos live under `~/Projects/crew-backups/`.
 
 Design docs worth reading: `docs/TECHNICAL.md` (Crew §8 URL budget, §9
-cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
-`~/Projects/CrewCrows/docs/git-sync-design.md`,
+cook/secrets, §16 lessons, §17 contracts, §18 agents),
 `~/Projects/CrewCrows/docs/agent-contract.md`,
 `~/Projects/CrewCrows/docs/view-tiles-design.md`,
 `~/Projects/CrewCrows/docs/spikes-2026-12-22.md`,
@@ -52,7 +41,6 @@ cook/secrets, §16 lessons, §17 contracts, §18 AI rooms),
 `/tmp/opencode/*REPORT.md` — **/tmp is ephemeral**, so load-bearing design
 docs are copied into `docs/design/` in the repo:
 `connections-design.md` (provider catalog + phased plan),
-`hotload-design.md`, `merge-master-design.md`, `git-landing-ux.md`,
 `cam-crash-report.md`, `viewlinks-spike-REPORT.md`. Retrospective:
 `docs/LESSONS.md` (visual, QA, failures, good patterns).
 
@@ -75,9 +63,6 @@ docs are copied into `docs/design/` in the repo:
   data pipe) execute **only on the owner's device** (`useAgentExecutor.ts` →
   `agentRunner.ts`: Ollama, OpenAI-compatible, Anthropic, OpenCode). Friends bring their own LLM/agent/MCP on
   their own devices — endpoints are registered in Connections (see §5).
-- **Git sync:** stacked topics per member, fetch→rebase/ff-only, refusal
-  matrix, landing only through the verified gate. Design+code in fork
-  (`docs/git-sync-design.md`), mirrored to Crew.
 - **Layout:** sidebar | chat | stage rail (~340px, tall). Stage presets:
   `stack` (default; 4 fixed crow-slot rows), `grid`, `row`. Premade crow
   backdrop (`cam-slots.webp`, 1020×2040) served from GitHub `assets`
@@ -118,7 +103,7 @@ Done and committed (verify via `git log` in each repo; recent first):
   **External whisper intake** (`electron/whisperIntake.cjs` + Settings →
   Whisper): optional token-gated LAN `POST /whisper` endpoint for external
   agents (e.g. Home Assistant OpenCode CLI) — text or a small image, owner-private playback
-  via ElevenLabs by default, `public: true` publishes to the active VDO channel.
+  via the voice in use (free voice or ElevenLabs), `public: true` publishes to the active VDO channel.
   **Crew sounds** (`src/lib/uiSounds.ts` + `public/sounds/{whisper,startup}.mp3`):
   soft crow/woodland-themed ElevenLabs Sound Effects (whisper/agent-reply chime
   + app-startup jingle) with Settings → Audio master toggle, volume, per-sound
@@ -147,12 +132,10 @@ Done and committed (verify via `git log` in each repo; recent first):
 - **Audio:** mic tester (Settings→Audio), loudness normalization (labels vs
   streamIDs, percent scale), speaking badges, 24h timestamps on by default
   (toggle in Appearance).
-- **Chat/presence:** code channels + LivePanel, presence chips, agent-status
+- **Chat/presence:** presence chips, agent-status
   envelopes, join watchdog (creator “Connecting…” cured by remount); chat
   agent/model routing in `useAgentChat`.
-- **Git bind/sync P1–P3** (fork-first, mirrored): bind, stacked topics,
-  ff/rebase sync, refusal matrix, verified-gate landing.
-- **Invite/crew:** invite codes w/ project descriptor, connections kinds
+- **Invite/crew:** invite codes, connections kinds
   (`web|api|ws|bot|llm|agent|mcp|image|tts`) + template-aware probe/fetch-models
   (see above).
 
@@ -163,7 +146,7 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
 
 ## 5. Publishing state (read carefully)
 
-- **v1.27.0** is the latest release (tag `v1.27.0`). A `v*` tag triggers GitHub
+- **v1.29.0** is the latest release (tag `v1.29.0`). A `v*` tag triggers GitHub
   Actions, which builds and publishes the Windows and Linux installers; packaged
   apps update from that feed. Owner releases only on explicit word.
 - **`assets` branch on origin** (orphan, one commit `9a55018`): contains
@@ -171,7 +154,12 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
   `https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp`.
   App falls back to bundled copy offline/on error. To update artwork:
   push a new commit on `assets` only (raw branch URL revalidates ~5 min).
-- **Ready for v1.28.0 (not released yet):** a security review of every way in; Crew asks
+- **New in v1.29.0:** Crew is a place to hang out where everyone brings their own AIs; working
+  on code together (build rooms, project folders, live builds, skill library, agents handing
+  each other work) is gone. AI pictures show whose AI made them, the model and the prompt.
+  Posts from outside AIs have fixed rooms (ImageGen, Build Room). Chat from rooms that are
+  not open is kept there and shown as unread. A free English voice runs on the own computer.
+- **New in v1.28.0:** a security review of every way in; Crew asks
   before an invite link, a teammate's project change or a tool server call takes effect;
   agent notes wait for the owner; agent commits name the agent; a choice what stays when
   leaving a server; OpenCode answers only its owner; lighter sound meters and live builds.
@@ -239,17 +227,16 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
   files; verify SHAs with `git cat-file -t` (one subagent once returned a
   fully fabricated completion report — always re-verify claims).
 
-## 7. Roadmap (2026-12-24)
+## 7. Roadmap (2026-12-25)
 
 The owner wants hardening and clean-up before new features. Next, in order:
 
-1. **Real two-computer test** of a room: voice, cameras, chat, shared agents, landing.
+1. **Real two-computer test** of a room: voice, cameras, chat, shared agents.
    All automated two-peer QA so far runs on one machine.
-2. **Safe agent collaboration** (`docs/security-audit-2026-12.md` §5): user asks → agent
-   A writes in its own worktree → agent B reviews → sandbox runs tests → human lands.
-3. **Agent health checks** (`docs/agent-health-polling-idea.md`): skip unreachable
+2. **Agent health checks** (`docs/agent-health-polling-idea.md`): skip unreachable
    local/LAN agents, cooldown after failures.
-4. **Join from phone (trial):** test on real phones, iPhone included, then keep or remove it.
+3. **Join from phone (trial):** test on real phones, iPhone included, then keep or remove it.
+4. **Status wall (planned, not built):** a place where everyone's AIs can show what they are doing.
 
 The `AppShell.tsx` split is finished. Mic, join/leave and the bridge effect depend on each
 other's timing and stay together there.
@@ -258,14 +245,9 @@ Parked by the owner: a large high-quality view of one person (three mockups show
 chosen), and more work on the mute hotkey.
 
 Designed, not built: passkey lobby + guardian (`docs/passkey-lobby-plan.md`, owner
-questions Q1–Q12) and merge-master AI (`docs/design/merge-master-design.md` §8).
+questions Q1–Q12).
 
-Owner decisions open:
-
-- Sandbox for agent builds: container (safer, heavier for friends to install) or
-  approve-each-build.
-- Default for local/LAN agent polling: on (recommended) or opt-in.
-- Who may land, and topic clean-up after landing (merge-master design §8).
+Owner decision open: default for local/LAN agent polling, on (recommended) or opt-in.
 
 ## 8. Working conventions (owner preferences)
 
@@ -275,8 +257,7 @@ Owner decisions open:
 - Nothing pushed/published without explicit go-ahead (assets branch was
   the one requested exception). Local commits are free and expected.
 - **Work follows the crew, not the room:** agent jobs keep running while the owner
-  switches or leaves rooms. Leaving the crew drops other people's jobs. A live build survives a
-  room switch; "Leave channel" asks whether to keep or end it. **End now** and
+  switches or leaves rooms. Leaving the crew drops other people's jobs. **End now** and
   **End after queue** are the owner's way to stop work on their device.
 - Explain things in plain words; the owner is not reading code.
 - Test what a change touches. The full check runs once per batch, and only before a release,
@@ -289,10 +270,13 @@ Owner decisions open:
 ## 9. Key files
 
 The file overview lives in one place: `docs/TECHNICAL.md` §2. Start points: `AppShell.tsx`
-(wiring), `src/hooks/` (chat, live builds, agents, screen share), `src/lib/vdo.ts` (media
+(wiring), `src/hooks/` (chat, agents, screen share), `src/lib/vdo.ts` (media
 URLs and events), `electron/main.cjs` (windows) and `electron/ipc/` (requests, one file per area).
 
 ## 10. Recent changes (newest first)
+
+- **v1.29.0:** the parts for building code together were removed (see §1).
+  A saved code room opens as a normal voice room with its name and messages.
 
 - **2026-12-24, in v1.26.0:** `AppShell.tsx` split in four steps (chat store,
   live builds, agent jobs, then rooms, project status and volume per person), 6,583 to

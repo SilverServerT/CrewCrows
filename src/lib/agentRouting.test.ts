@@ -17,7 +17,7 @@ const agents: RoutableAgent[] = [
 const t = (agent: string, owner = "Me") => ({ agent, owner });
 
 describe("routeChatMessage", () => {
-  it("routes explicit @handle / @name mentions exclusively and strips them", () => {
+  it("routes explicit @handle / @name mentions exclusively and strips an opening one", () => {
     expect(
       routeChatMessage({
         text: "@openrouter explain quicksort",
@@ -38,7 +38,7 @@ describe("routeChatMessage", () => {
       }),
     ).toEqual({
       targets: [t("Gemini Free (text)")],
-      prompt: "hey ! summarize this",
+      prompt: "hey @Gemini Free (text)! summarize this",
       reason: "explicit",
       offline: [],
     });
@@ -57,8 +57,18 @@ describe("routeChatMessage", () => {
       senderName: "Me",
     });
     expect(res.targets).toEqual([t("OpenRouter"), t("Ollama")]);
-    expect(res.prompt).toBe("compare with please");
+    expect(res.prompt).toBe("@openrouter compare with @ollama please");
     expect(res.reason).toBe("explicit");
+  });
+
+  it("keeps the names inside the text, so the agent knows whom to tell", () => {
+    const prompt = (text: string) =>
+      routeChatMessage({ text, agents, senderName: "Me" }).prompt;
+    const handOver = "@ollama write it, then say: @openrouter tell @ollama.\nDone";
+    expect(prompt(handOver)).toBe(handOver);
+    expect(prompt("ask @ollama@Me about it")).toBe("ask @ollama@Me about it");
+    // Names that only open the message are the address, not the text.
+    expect(prompt("@openrouter @ollama compare notes")).toBe("compare notes");
   });
 
   it("never falls back for an unknown @mention", () => {

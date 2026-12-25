@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createJobQueue } from "./agentJobLimits";
 import { agentHandleFor } from "./agentHandles";
-import { LOCAL_LINEAGE, followUpLineage } from "./agentJobAuth";
+import { LOCAL_LINEAGE } from "./agentJobAuth";
 import { createAgentWork } from "./agentWork";
 import type { ConnectionEntry } from "./connections";
 import { parseImageMention, startImageMention } from "./imageMention";
@@ -101,7 +101,7 @@ describe("@img", () => {
 
   it("is only for a typed message", async () => {
     const r = rig([comfy]);
-    r.run("@img a crow", followUpLineage(LOCAL_LINEAGE) as typeof LOCAL_LINEAGE);
+    r.run("@img a crow", { provenance: "local" });
     await flush();
     expect(r.order).toEqual([]);
   });

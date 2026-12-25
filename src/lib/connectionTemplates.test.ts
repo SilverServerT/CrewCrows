@@ -28,7 +28,7 @@ describe("connection template catalog", () => {
   });
 
   it("covers the catalog (24 templates)", () => {
-    expect(CONNECTION_TEMPLATES).toHaveLength(24);
+    expect(CONNECTION_TEMPLATES).toHaveLength(25);
     const byId = new Map(CONNECTION_TEMPLATES.map((t) => [t.id, t]));
     expect(byId.get("ollama")?.defaultUrl).toBe("http://localhost:11434");
     expect(byId.get("lm-studio")?.defaultUrl).toBe("http://localhost:1234/v1");

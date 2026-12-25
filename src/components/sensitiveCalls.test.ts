@@ -69,7 +69,6 @@ describe("where sensitive calls may live", () => {
       {
         [SHELL]: 3,
         "hooks/useAgentChat.ts": 3,
-        "hooks/useAgentDispatch.ts": 2,
         "lib/agentJobAuth.ts": 1,
       },
     ],

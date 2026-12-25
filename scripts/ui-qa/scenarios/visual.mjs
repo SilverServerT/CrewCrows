@@ -1,7 +1,7 @@
 /**
  * Visual baseline coverage for high-risk UI surfaces beyond the stage:
- * chat cards (text, shared image, AI image), the Settings appearance
- * section, and the build-room project form in the CodePanel.
+ * chat cards (text, shared image, AI image) and the Settings appearance
+ * section.
  * All data is fake/local.
  */
 import { assert, seedState } from "../lib.mjs";
@@ -13,30 +13,6 @@ const IMAGE_DATA_URL =
 
 const CHANNEL_KEY = "qa-crew:general";
 const FIXED_TIME = Date.UTC(2026, 0, 15, 18, 30);
-
-const SEEDED_PROJECT = {
-  repoUrl: "https://github.com/example/sample-app",
-  defaultBranch: "main",
-  buildCommand: "npm run build",
-  outputDir: "dist",
-  verifyCommand: "npm test",
-  updatedAt: 1760000000000,
-};
-
-function seedCodeRoom(extra = {}) {
-  const channels = [
-    { id: "general", name: "General", mode: "video" },
-    { id: "voice", name: "Voice", mode: "voice" },
-    { id: "afk", name: "AFK", mode: "idle" },
-    {
-      id: "dev",
-      name: "Build Room",
-      mode: "code",
-      project: { ...SEEDED_PROJECT },
-    },
-  ];
-  return seedState({ ...extra, channels });
-}
 
 export default [
   {
@@ -280,142 +256,6 @@ export default [
           "visual-settings-appearance-1440x900",
           "#settings-section-appearance",
           "Settings appearance section crop matches baseline",
-        ),
-      );
-      return { checks };
-    },
-  },
-  {
-    id: "visual-code-panel-1440x900",
-    title:
-      "Visual: CodePanel Project tab saved summary and edit form with saved config",
-    async run(ctx) {
-      await ctx.seed(
-        seedCodeRoom({ layout: "stack", lastChannel: "dev" }),
-        // Taller, so the whole form fits above the control bar in any font.
-        { width: 1440, height: 1000 },
-      );
-
-      const panelPresent = await ctx.waitForSelector(".codepanel", 4000);
-      await ctx.click('.codepanel__main-tab[data-tab="project"]');
-      const summaryPresent = await ctx.waitForSelector(
-        ".codepanel__project-summary",
-        3000,
-      );
-      const summaryText = await ctx.evaluate(
-        `(document.querySelector(".codepanel__project-summary")?.textContent || "").replace(/\\s+/g, " ").trim()`,
-      );
-      await ctx.click(".codepanel__project-edit");
-      const detailsPresent = await ctx.waitForSelector(
-        ".codepanel__project form",
-        3000,
-      );
-
-      const m = JSON.parse(
-        await ctx.evaluate(`JSON.stringify((() => {
-          const r = (el) => {
-            if (!el) return null;
-            const b = el.getBoundingClientRect();
-            return { x: b.x, y: b.y, left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
-          };
-          const panelEl = document.querySelector(".codepanel");
-          const details = document.querySelector(".codepanel__project");
-          if (details) {
-            details.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-            // System fonts above the form differ per computer: start it on a
-            // whole pixel, or its text is drawn differently.
-            const top = details.getBoundingClientRect().top;
-            details.style.position = "relative";
-            details.style.top = (Math.round(top) - top) + "px";
-          }
-          const panel = r(panelEl);
-          const detailsRect = r(details);
-          const values = [...document.querySelectorAll(".codepanel__project form input")].map(
-            (el) => el.value,
-          );
-          return {
-            panel,
-            details: detailsRect,
-            detailsInsidePanel: Boolean(
-              detailsRect &&
-                panel &&
-                detailsRect.left >= panel.left - 1 &&
-                detailsRect.right <= panel.right + 1,
-            ),
-            detailsFitsViewport: Boolean(
-              detailsRect &&
-                detailsRect.left >= -1 &&
-                detailsRect.right <= window.innerWidth + 1 &&
-                detailsRect.top >= -1 &&
-                detailsRect.bottom <= window.innerHeight + 1,
-            ),
-            detailsOpen: Boolean(details?.querySelector("form")),
-            detailsIframes: details ? details.querySelectorAll("iframe").length : null,
-            detailsScrollWidth: details ? details.scrollWidth : null,
-            detailsClientWidth: details ? details.clientWidth : null,
-            values,
-            docScrollWidth: document.documentElement.scrollWidth,
-            innerWidth: window.innerWidth,
-          };
-        })())`),
-      );
-
-      const checks = [
-        assert(
-          panelPresent &&
-            summaryPresent &&
-            summaryText.includes(SEEDED_PROJECT.repoUrl) &&
-            summaryText.includes(SEEDED_PROJECT.buildCommand) &&
-            summaryText.includes(SEEDED_PROJECT.outputDir),
-          "Project tab shows compact saved project summary",
-          { panelPresent, summaryPresent, summaryText },
-        ),
-        assert(
-          detailsPresent &&
-            m.detailsOpen &&
-            m.values.length === 5 &&
-            m.values[0] === SEEDED_PROJECT.repoUrl &&
-            m.values[1] === SEEDED_PROJECT.defaultBranch &&
-            m.values[2] === SEEDED_PROJECT.buildCommand &&
-            m.values[3] === SEEDED_PROJECT.outputDir &&
-            m.values[4] === SEEDED_PROJECT.verifyCommand,
-          "Edit project opens form with saved config",
-          { detailsPresent, detailsOpen: m.detailsOpen, values: m.values },
-        ),
-        assert(
-          m.details &&
-            m.detailsInsidePanel &&
-            m.detailsFitsViewport &&
-            m.detailsIframes === 0,
-          "project form crop stays inside panel and viewport without iframes",
-          {
-            details: m.details,
-            panel: m.panel,
-            detailsInsidePanel: m.detailsInsidePanel,
-            detailsFitsViewport: m.detailsFitsViewport,
-            detailsIframes: m.detailsIframes,
-          },
-        ),
-        assert(
-          m.detailsScrollWidth !== null &&
-            m.detailsClientWidth !== null &&
-            m.detailsScrollWidth <= m.detailsClientWidth + 1 &&
-            m.docScrollWidth <= m.innerWidth + 1,
-          "no horizontal overflow in CodePanel project form or page",
-          {
-            detailsScrollWidth: m.detailsScrollWidth,
-            detailsClientWidth: m.detailsClientWidth,
-            docScrollWidth: m.docScrollWidth,
-            innerWidth: m.innerWidth,
-          },
-        ),
-      ];
-
-      checks.push(
-        await ctx.baseline(
-          "visual-code-panel-1440x900",
-          ".codepanel__project",
-          "CodePanel project form crop matches baseline",
         ),
       );
       return { checks };

@@ -3,6 +3,7 @@ import { APP_NAME } from "./branding";
 import { applyAccent, loadAccent } from "./lib/accent";
 import { applyThemeMode, loadThemeMode, resolveTheme } from "./lib/theme";
 import { config } from "./config";
+import { moveCloudWhisper } from "./lib/cloudWhisper";
 import { getDesktop } from "./lib/desktop";
 import { loadUiSoundSettings, playUiSound } from "./lib/uiSounds";
 import { AppShell } from "./components/AppShell";
@@ -218,7 +219,17 @@ export default function App() {
     (crewId: string) => {
       const target = crewList.current().find((c) => c.id === crewId);
       if (!target || !canRotateCrewCredentials(target)) return;
-      crewList.update(rotateCrewCredentials(target));
+      const rotated = rotateCrewCredentials(target);
+      crewList.update(rotated);
+      const desktop = getDesktop();
+      if (!desktop) return;
+      void moveCloudWhisper(desktop, target.room, rotated.room).then((moved) => {
+        if (moved === "moved") {
+          window.dispatchEvent(new Event("crew-cloud-whisper-changed"));
+        } else if (moved === "failed") {
+          console.warn("Whisper settings did not move to the new room.");
+        }
+      });
     },
     [crewList],
   );

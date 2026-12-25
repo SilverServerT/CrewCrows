@@ -6,7 +6,6 @@ import {
   dropExpired,
   dropOldest,
   hasRecentSyncRequest,
-  patchEntry,
   setEntryImage,
   storedImageRefs,
   upgradeEntryUid,
@@ -51,18 +50,6 @@ describe("setEntryImage", () => {
   it("reports a missing entry so the caller can add it", () => {
     expect(setEntryImage(list(2), 9, "crew-image://a")).toBeNull();
     expect(setEntryImage([], 1, "crew-image://a")).toBeNull();
-  });
-});
-
-describe("patchEntry", () => {
-  it("merges the patch into the matching entry", () => {
-    const next = patchEntry(list(2), 1, { text: "new" });
-    expect(next.map((e) => e.text)).toEqual(["new", "m2"]);
-  });
-
-  it("returns the same array when nothing matches", () => {
-    const before = list(2);
-    expect(patchEntry(before, 9, { text: "new" })).toBe(before);
   });
 });
 

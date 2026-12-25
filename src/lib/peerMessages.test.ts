@@ -5,7 +5,6 @@ import type { PeerSharedAnnouncements } from "./agentPresence";
 import { AgentJobLedger } from "./agentResults";
 import type { CrewAgentStatus } from "./agentStatus";
 import { createChatEcho } from "./chatEcho";
-import type { CrewLivePresence } from "./livePreview";
 import { CATCH_UP_LIMIT, CHAT_LIMIT, createChatLimits, MAX_NAMED_ENTRIES } from "./peerLimits";
 import { createPeerMessageHandlers, type PeerMessageDeps } from "./peerMessages";
 import type { AgentVersionGate } from "./peerVersion";
@@ -33,7 +32,6 @@ function rig(over: Partial<PeerMessageDeps> = {}) {
   const typing = state<TypingUsers>({});
   const shared = state<PeerSharedAnnouncements>({});
   const status = state<Record<string, CrewAgentStatus>>({});
-  const presence = state<CrewLivePresence[]>([]);
   const ledger = new AgentJobLedger();
   const limiter = new RemoteJobLimiter();
   let nextId = 0;
@@ -46,8 +44,6 @@ function rig(over: Partial<PeerMessageDeps> = {}) {
     receiveChatSync: vi.fn<PeerMessageDeps["receiveChatSync"]>(),
     receiveAgentJob: vi.fn<PeerMessageDeps["receiveAgentJob"]>(() => true),
     receiveAgentResult: vi.fn<PeerMessageDeps["receiveAgentResult"]>(),
-    receiveHotBuild: vi.fn<PeerMessageDeps["receiveHotBuild"]>(),
-    receiveHotViewing: vi.fn<PeerMessageDeps["receiveHotViewing"]>(),
     receiveRoomCatalog: vi.fn<PeerMessageDeps["receiveRoomCatalog"]>(),
   };
   const versionTracker = {
@@ -70,20 +66,20 @@ function rig(over: Partial<PeerMessageDeps> = {}) {
         byLabel: {},
       },
     }),
+    roomIds: () => [ROOM, "other"],
     chatEcho: createChatEcho(),
     chatLimits: createChatLimits(),
     hasFocus: () => false,
     setTypingUsers: typing.set,
     setPeerSharedAnnouncements: shared.set,
     setAgentStatusByFrom: status.set,
-    setCrewLivePresence: presence.set,
     versionTracker,
     jobLedger: () => ledger,
     remoteJobLimiter: limiter,
     ...calls,
     ...over,
   });
-  return { handlers, calls, versionTracker, ledger, openRoot, closeRoot, typing: typing.held, shared: shared.held, status: status.held, presence: presence.held };
+  return { handlers, calls, versionTracker, ledger, openRoot, closeRoot, typing: typing.held, shared: shared.held, status: status.held };
 }
 
 const chat = (over: Partial<VdoChatMessage> = {}): VdoChatMessage => ({
@@ -122,9 +118,37 @@ describe("chat from others", () => {
     );
   });
 
-  it("drops a message for another room, or from someone in another room", () => {
+  it("keeps a message for another room in that room", async () => {
     const { handlers, calls } = rig();
-    handlers.onChat(chat({ channelId: "other" }));
+    calls.persistChatImage.mockResolvedValue("crew-image://x");
+    const image = "data:image/jpeg;base64,AAAA";
+    handlers.onChat(chat({ channelId: "other", text: "hi Alex", image }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.appendChat).toHaveBeenCalledExactlyOnceWith(
+      { text: "hi Alex", from: "Bella", self: false, time: NOW, image },
+      "other",
+      "crew-1",
+    );
+    expect(calls.replaceChatImage.mock.calls[0]?.slice(1, 4)).toEqual([
+      "crew-image://x",
+      "other",
+      "crew-1",
+    ]);
+    expect(calls.notify).toHaveBeenCalledOnce();
+  });
+
+  it("does not take a message for another room as the copy of one here", () => {
+    const { handlers, calls } = rig();
+    handlers.onChat(chat());
+    handlers.onChat(chat({ channelId: "other", uid: "u1" }));
+    expect(calls.upgradeChatUid).not.toHaveBeenCalled();
+    expect(calls.appendChat.mock.calls.map((c) => c[1])).toEqual([ROOM, "other"]);
+  });
+
+  it("drops a message for a room this crew lacks, or from someone elsewhere who names none", () => {
+    const { handlers, calls } = rig();
+    handlers.onChat(chat({ channelId: "no-such-room" }));
+    handlers.onChat(chat({ channelId: "constructor" }));
     handlers.onChat(chat({ from: "Chris", sender: "u-chris" }));
     expect(calls.appendChat).not.toHaveBeenCalled();
     expect(calls.notify).not.toHaveBeenCalled();
@@ -281,29 +305,12 @@ describe("agent answers and status from others", () => {
   });
 });
 
-describe("presence, builds and rooms from others", () => {
-  it("keeps one presence row per name, limited, never ours", () => {
-    const { handlers, presence } = rig();
-    const row = (from: string, topic = "t"): CrewLivePresence => ({ from, topic, head: "", state: "current" });
-    handlers.onLivePresence(row("Alex"));
-    handlers.onLivePresence(row("Bella", "old"));
-    handlers.onLivePresence(row("Bella", "new"));
-    expect(presence.value).toEqual([row("Bella", "new")]);
-    for (let i = 0; i < MAX_NAMED_ENTRIES + 20; i += 1) handlers.onLivePresence(row(`n${i}`));
-    expect(presence.value).toHaveLength(MAX_NAMED_ENTRIES);
-  });
-
+describe("rooms and versions from others", () => {
   it("hands the rest to the code that checks it", () => {
     const { handlers, calls, versionTracker } = rig();
-    const build = {} as Parameters<typeof handlers.onHotBuild>[0];
-    const viewing = {} as Parameters<typeof handlers.onHotViewing>[0];
     const rooms = {} as Parameters<typeof handlers.onCrewRooms>[0];
-    handlers.onHotBuild(build);
-    handlers.onHotViewing(viewing);
     handlers.onCrewRooms(rooms);
     handlers.onPeerData("u-bella", { crewVersion: {} });
-    expect(calls.receiveHotBuild).toHaveBeenCalledExactlyOnceWith(build);
-    expect(calls.receiveHotViewing).toHaveBeenCalledExactlyOnceWith(viewing);
     expect(calls.receiveRoomCatalog).toHaveBeenCalledExactlyOnceWith(rooms);
     expect(versionTracker.receive).toHaveBeenCalledExactlyOnceWith("u-bella", { crewVersion: {} });
   });
@@ -314,20 +321,15 @@ describe("a flood from one member", () => {
     for (let i = 0; i < count; i += 1) send(i);
   };
 
-  it("gets no further with agent answers and builds than with chat", () => {
+  it("gets no further with agent answers than with chat", () => {
     const { handlers, calls } = rig();
-    const build = { from: "Bella" } as Parameters<typeof handlers.onHotBuild>[0];
     const result = (i: number) =>
       ({ jobId: `job-${i}`, from: "helper", owner: "Bella" }) as CrewAgentResult;
     times(CHAT_LIMIT.max + 20, (i) => handlers.onAgentResult(result(i), "Bella", "u-bella"));
     expect(calls.receiveAgentResult).toHaveBeenCalledTimes(CHAT_LIMIT.max);
-    handlers.onHotBuild(build, "u-bella");
-    expect(calls.receiveHotBuild).not.toHaveBeenCalled();
     // Someone else is not held up.
     handlers.onAgentResult(result(999), "Chris", "u-chris");
     expect(calls.receiveAgentResult).toHaveBeenCalledTimes(CHAT_LIMIT.max + 1);
-    handlers.onHotBuild(build, "u-chris");
-    expect(calls.receiveHotBuild).toHaveBeenCalledTimes(1);
   });
 
   it("gets a limited number of history copies, whatever name it uses", () => {

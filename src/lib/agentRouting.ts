@@ -12,8 +12,10 @@
  *
  * Rules (P1):
  * - Only human text is routable; agent-generated/system messages are ignored.
- * - Explicit @mentions are exclusive: only the matched agents answer; mention
- *   tokens are stripped from the prompt (intro prompt when nothing remains).
+ * - Explicit @mentions are exclusive: only the matched agents answer.
+ *   Mentions that only open the message are stripped from the prompt (intro
+ *   prompt when nothing remains); with a mention inside the text ("then tell
+ *   @coder") the prompt is the message as typed.
  *   An explicit @token matching no known agent never falls back.
  * - No mention = quiet by default. An optional follow-up target (recently
  *   answered agent in this channel, within AGENT_FOLLOWUP_WINDOW_MS) for
@@ -79,12 +81,25 @@ export type AgentRouteReason =
 export type AgentRouteResult = {
   /** Agents to dispatch (mention order). */
   targets: RoutedAgentTarget[];
-  /** Message text with matched @mentions stripped (or intro prompt). */
+  /** Message text without its opening @mentions (or intro prompt). */
   prompt: string;
   reason: AgentRouteReason;
   /** Explicitly mentioned agents that are offline (not dispatched). */
   offline: string[];
 };
+
+/** Drop the known @mentions a message opens with. `aliases`: longest first. */
+function withoutOpeningMentions(text: string, aliases: string[]): string {
+  const opening = new RegExp(
+    `^(?:\\s*@(?:${aliases.map(escapeRegExp).join("|")})(?=$|[\\s,.;:!?]))+`,
+    "i",
+  );
+  return text.replace(opening, "");
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
 
 /** Any explicit `@token` at start or after whitespace (not emails). */
 function hasExplicitAtToken(text: string): boolean {
@@ -235,7 +250,13 @@ export function routeChatMessage(input: RouteMessageInput): AgentRouteResult {
         }
       }
     }
-    const prompt = rest.replace(/[ \t]+/g, " ").replace(/\s+/g, " ").trim();
+    const stripped = oneLine(rest);
+    const body = withoutOpeningMentions(
+      text,
+      aliasesByLength.map((group) => group.alias),
+    );
+    // Still different: a name is used inside the text and must stay there.
+    const prompt = stripped && oneLine(body) !== stripped ? text : stripped;
     if (ambiguous) {
       return {
         targets: [],
