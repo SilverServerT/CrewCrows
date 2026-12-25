@@ -89,7 +89,15 @@ jobs:
         run: |
           set -euo pipefail
           ls -la artifacts
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG" --generate-notes
+          # Published releases are locked: all files go into a draft first, so
+          # nobody gets an update that is not complete.
+          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$state" = false ]; then
+            echo "::error::$TAG is already published and locked. Use a new version."
+            exit 1
+          fi
+          if [ "$state" = none ]; then
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
           fi
           find artifacts -maxdepth 1 -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
+          gh release edit "$TAG" --draft=false --latest
