@@ -17,6 +17,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { killIfStuck } = require("./killIfStuck.cjs");
+const { envWithoutSecrets } = require("./commandEnv.cjs");
 
 const GIT_TIMEOUT_MS = 10_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -1449,15 +1450,11 @@ function verifyTimeout(timeoutMs) {
   );
 }
 
-const SENSITIVE_ENV_RE =
-  /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|COOKIE|CREDENTIAL|AUTH|SESSION)/i;
 function scrubVerifyEnv() {
   const env = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined) continue;
+  for (const [key, value] of Object.entries(envWithoutSecrets())) {
     if (key.startsWith("GIT_")) continue;
     if (key === "SSH_ASKPASS" || key === "SSH_ASKPASS_REQUIRE") continue;
-    if (SENSITIVE_ENV_RE.test(key)) continue;
     env[key] = value;
   }
   env.GIT_TERMINAL_PROMPT = "0";

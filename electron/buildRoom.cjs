@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { killIfStuck } = require("./killIfStuck.cjs");
 const { isSecretPath, isWindowsAlias } = require("./secretFiles.cjs");
+const { envWithoutSecrets } = require("./commandEnv.cjs");
 
 const MAX_READ_BYTES = 65536;
 const MAX_WRITE_BYTES = 262144;
@@ -499,7 +500,7 @@ function runBuild(repoPath, argvRaw, opts = {}) {
         shell: false,
         timeout: timeoutMs,
         maxBuffer: BUILD_MAX_BUFFER,
-        env: { ...process.env, CI: "1" },
+        env: { ...envWithoutSecrets(), CI: "1" },
         windowsHide: true,
       },
       (error, stdoutRaw, stderrRaw) => {
