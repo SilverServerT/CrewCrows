@@ -106,6 +106,7 @@ export function SidebarMembers({
             const peerName = peer.label || peer.streamID || "Peer";
             const mutedForMe =
               peerVolumes[peerVolumeKey(peerName)]?.muted === true;
+            const isLost = lostPeers.some((p) => p.streamID === peer.streamID);
             return (
               <li
                 key={peer.uuid}
@@ -122,9 +123,7 @@ export function SidebarMembers({
                 <span className="member__who">
                   <CrowAvatar name={peerName} size={26} />
                   <span className="member__name">{peerName}</span>
-                  {lostPeers.some((p) => p.streamID === peer.streamID) ? (
-                    <Reconnecting />
-                  ) : null}
+                  {isLost ? <Reconnecting /> : null}
                   {versionMarks[peer.uuid] ? (
                     <span
                       className="member__agent member__agent--outdated"
@@ -152,15 +151,17 @@ export function SidebarMembers({
                     onOpenVolume={onOpenPeerVolume}
                   />
                 ) : null}
-                <LevelMeter
-                  level={
-                    peer.streamID || peer.label
-                      ? (levels[peer.streamID ?? ""] ??
-                        (peer.label ? levels[peer.label] : undefined) ??
-                        0)
-                      : null
-                  }
-                />
+                {isLost ? null : (
+                  <LevelMeter
+                    level={
+                      peer.streamID || peer.label
+                        ? (levels[peer.streamID ?? ""] ??
+                          (peer.label ? levels[peer.label] : undefined) ??
+                          0)
+                        : null
+                    }
+                  />
+                )}
               </li>
             );
           })}

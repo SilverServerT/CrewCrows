@@ -122,4 +122,11 @@ describe("someone who lost connection", () => {
       expect(count(html, ">Maya<")).toBe(1);
     }
   });
+
+  it("leaves the sound meter out while reconnecting, so the name fits", () => {
+    const meters = (lostPeers: (typeof lost)[]) =>
+      count(members({ peers: [peer("Maya", "maya")], lostPeers }), 'class="member__meter"');
+    expect(meters([])).toBe(2);
+    expect(meters([lost])).toBe(1);
+  });
 });

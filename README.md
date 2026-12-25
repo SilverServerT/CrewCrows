@@ -12,7 +12,7 @@ no accounts, no server to run, no ads, no tracking.
 [![Latest release](https://img.shields.io/github/v/release/SilverServerT/CrewCrows?label=latest%20release)](https://github.com/SilverServerT/CrewCrows/releases/latest)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
 ![Built with Electron](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20VDO.Ninja-47848f)
-![Tests](https://img.shields.io/badge/tests-1452%20unit%20%2B%20529%20Electron%20%2B%2033%20worker-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1453%20unit%20%2B%20529%20Electron%20%2B%2033%20worker-brightgreen)
 
 [Crews](#crews-channels--chat) · [Show & tell](#-show--tell) · [AI agents](#-ai-agents-in-the-room) · [Download](#-download) · [Build](#-build-from-source)
 
