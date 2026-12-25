@@ -83,6 +83,7 @@ import { useTyping } from "../hooks/useTyping";
 import { useUiSounds } from "../hooks/useUiSounds";
 import { createChatEcho } from "../lib/chatEcho";
 import type { TypingUsers } from "../lib/typing";
+import { guestUrl, type GuestSettings } from "../lib/guestUrl";
 import { mentionNames } from "../lib/mentionNames";
 import { UpdateBanner } from "./UpdateBanner";
 import {
@@ -113,7 +114,6 @@ import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
   buildStandaloneVdoLink,
-  buildVdoUrl,
   isAgentGuest,
   isScreenShareLabel,
   createVdoBridge,
@@ -1732,6 +1732,15 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     bridgeRef.current = null;
   }, []);
 
+  /** Who was on the old call page, and how loud. Labels stay known. */
+  const forgetGuest = useCallback(() => {
+    setPeers([]);
+    levelStore.set({});
+    peerStreamIdsRef.current = new Set();
+    selfLevelStreamIdRef.current = null;
+    setSelfLevelId(null);
+  }, [levelStore]);
+
   const leaveChannel = useCallback(({ keepBuild = false } = {}) => {
     bridgeRef.current?.hangup();
     teardownBridge();
@@ -1741,13 +1750,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setStagePopped(false);
     setChannel(null);
     setConnected(false);
-    setPeers([]);
+    forgetGuest();
     setTileSlots([]);
     setCameraStreamId(null);
-    levelStore.set({});
-    peerStreamIdsRef.current = new Set();
-    selfLevelStreamIdRef.current = null;
-        setSelfLevelId(null);
     // Drop the left channel's chat/typing from view: the idle screen has
     // no channel, so showing its history (or a stale "typing…") is wrong.
     clearVisibleChat();
@@ -1769,7 +1774,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setMicEnabled(false);
     setCamEnabled(false);
     prefsRef.current.camEnabled = false;
-  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, levelStore, chatEcho, resetTyping]);
+  }, [desktop, stagePopped, teardownBridge, stopAllHotSessions, resetScreenShare, stopSpeaking, stopVoice, clearVisibleChat, resetChatSync, setHotloadError, setAgentStatusByFrom, setProjectBranches, chatEcho, resetTyping, forgetGuest]);
 
   // AppShell unmounts when the active crew changes (create/join/leave/switch
   // or a crew:// deep link). Run the full leave cleanup so the call, stage
@@ -1815,13 +1820,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       setConnected(false);
       joinWatchdogFiredForRef.current = null;
-      setPeers([]);
+      forgetGuest();
       setTileSlots([]);
       setCameraStreamId(null);
-      levelStore.set({});
-      peerStreamIdsRef.current = new Set();
-      selfLevelStreamIdRef.current = null;
-        setSelfLevelId(null);
       resetTyping();
       setCrewLivePresence([]);
     setAgentStatusByFrom({});
@@ -1864,7 +1865,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (joinNotice) setMediaNotice(joinNotice);
       capNoticeArmedForRef.current = joinNotice ? null : next.id;
     },
-    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, levelStore, chatEcho, resetTyping],
+    [crew.id, desktop, stagePopped, teardownBridge, resetScreenShare, stopSpeaking, stopVoice, markChannelRead, openChannelHistory, resetChatSync, clearPeerHotBuilds, ownHotRef, setActiveHotTab, setAgentStatusByFrom, chatEcho, resetTyping, forgetGuest],
   );
 
   // Explicit Leave (ControlBar) forgets the auto-rejoin memory for this
@@ -1972,34 +1973,39 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     ],
   );
 
+  const guestSettings = useMemo<GuestSettings | null>(
+    () =>
+      channel && {
+        displayName: session.displayName,
+        channel,
+        room: crew.room,
+        password: crew.password,
+        accent,
+        light: resolvedTheme === "light",
+        layout: layoutPreset,
+        cameraStack,
+        audioDevice: micSelection?.deviceId ?? undefined,
+        audioFilters,
+        aspectRatio: videoAspect ?? undefined,
+        faceCrop,
+        quality: videoQuality,
+      },
+    [session.displayName, channel, crew.room, crew.password, accent, resolvedTheme, layoutPreset, cameraStack, micSelection, audioFilters, videoAspect, faceCrop, videoQuality],
+  );
+
   const toggleStage = useCallback(() => {
-    if (!desktop || !channel) return;
+    if (!desktop || !channel || !guestSettings) return;
     if (stagePopped) {
       // Closing the stage window re-docks inline via onStageClosed below.
       void desktop.closeStage();
       return;
     }
     const inline = bridgeRef.current;
-    const url = buildVdoUrl({
-      displayName: session.displayName,
-      channel,
-      room: crew.room,
-      password: crew.password,
-      accent,
-      light: resolvedTheme === "light",
-      layout: layoutPreset,
-      cameraStack,
-      audioDevice: micSelection?.deviceId ?? undefined,
-      videoDevice: mainCamDeviceId,
-      micEnabled,
-      startMuted: true,
-      camEnabled,
-      audioFilters,
-      aspectRatio: videoAspect ?? undefined,
-      faceCrop,
-      quality: videoQuality,
-      receiverScale: 100,
-    });
+    const url = guestUrl(
+      guestSettings,
+      { micEnabled, camEnabled, videoDevice: mainCamDeviceId },
+      { popped: true },
+    );
     // Main answers first: a refused pop-out leaves the call as it is.
     void desktop
       .openStage({ url, title: channel.name })
@@ -2012,14 +2018,10 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         // Hang up the inline connection so the pop-out is the only guest.
         inline?.hangup();
         setConnected(false);
-        setPeers([]);
-        levelStore.set({});
-        peerStreamIdsRef.current = new Set();
-        selfLevelStreamIdRef.current = null;
-        setSelfLevelId(null);
+        forgetGuest();
         setStagePopped(true);
       });
-  }, [accent, audioFilters, camEnabled, cameraStack, channel, crew.password, crew.room, desktop, faceCrop, layoutPreset, micEnabled, micSelection, resolvedTheme, session.displayName, mainCamDeviceId, stagePopped, videoAspect, videoQuality, levelStore]);
+  }, [camEnabled, channel, desktop, forgetGuest, guestSettings, micEnabled, mainCamDeviceId, stagePopped]);
 
   // Rebuild the popped-out stage with a fresh URL (mic first-enable /
   // camera toggle change publish params the popped page can't apply live).
@@ -2029,34 +2031,22 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     async (overrides: {
       micEnabled?: boolean;
       camEnabled?: boolean;
-      videoDevice?: string | null;
       displayName?: string;
     }) => {
-      if (!desktop || !channel || !stagePopped) return;
+      if (!desktop || !channel || !guestSettings || !stagePopped) return;
       bridgeRef.current?.hangup();
-      const url = buildVdoUrl({
-        displayName: overrides.displayName ?? session.displayName,
-        channel,
-        room: crew.room,
-        password: crew.password,
-        accent,
-        light: resolvedTheme === "light",
-        layout: layoutPreset,
-        cameraStack,
-        audioDevice: micSelection?.deviceId ?? undefined,
-        videoDevice:
-          overrides.videoDevice === undefined
-            ? mainCamDeviceId
-            : (overrides.videoDevice ?? undefined),
-        micEnabled: overrides.micEnabled ?? micEnabled,
-        startMuted: true,
-        camEnabled: overrides.camEnabled ?? camEnabled,
-        audioFilters,
-        aspectRatio: videoAspect ?? undefined,
-        faceCrop,
-          quality: videoQuality,
-        receiverScale: 100,
-      });
+      const url = guestUrl(
+        {
+          ...guestSettings,
+          displayName: overrides.displayName ?? session.displayName,
+        },
+        {
+          micEnabled: overrides.micEnabled ?? micEnabled,
+          camEnabled: overrides.camEnabled ?? camEnabled,
+          videoDevice: mainCamDeviceId,
+        },
+        { popped: true },
+      );
       await desktop.closeStage();
       // There is no load event for the popped guest: start guarding it now.
       rearmMicStateRef.current?.();
@@ -2064,35 +2054,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       if (opened) {
         micGuardRef.current?.pageLoaded();
         setConnected(false);
-        setPeers([]);
-        levelStore.set({});
-        peerStreamIdsRef.current = new Set();
-        selfLevelStreamIdRef.current = null;
-        setSelfLevelId(null);
+        forgetGuest();
         setStagePopped(true);
       } else {
         setMediaNotice("Couldn't open the pop-out.");
       }
     },
-    [accent,
-      layoutPreset,
-      resolvedTheme,
-      audioFilters,
-      camEnabled,
-      cameraStack,
-      channel,
-      crew.password,
-      crew.room,
-      desktop,
-      faceCrop,
-      micEnabled,
-      micSelection,
-      mainCamDeviceId,
-      session.displayName,
-      stagePopped,
-      videoAspect,
-      videoQuality,
-      levelStore],
+    [camEnabled, channel, desktop, forgetGuest, guestSettings, micEnabled, mainCamDeviceId, session.displayName, stagePopped],
   );
 
   // Desktop-only wiring: initial pin state, stage-close re-dock.
@@ -2962,25 +2930,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   };
 
   const iframeSrc =
-    channel && !stagePopped
-      ? buildVdoUrl({
-          displayName: session.displayName,
-          channel,
-          room: crew.room,
-          password: crew.password,
-          accent,
-          light: resolvedTheme === "light",
-          layout: layoutPreset,
-          cameraStack,
-          audioDevice: micSelection?.deviceId ?? undefined,
-          videoDevice: mainCamDeviceId,
+    guestSettings && !stagePopped
+      ? guestUrl(guestSettings, {
           micEnabled,
-          startMuted: true,
           camEnabled,
-          audioFilters,
-          aspectRatio: videoAspect ?? undefined,
-          faceCrop,
-              quality: videoQuality,
+          videoDevice: mainCamDeviceId,
         })
       : null;
 

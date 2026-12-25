@@ -24,6 +24,7 @@ import peerVolumes from "../hooks/usePeerVolumes.ts?raw";
 import uiSounds from "../hooks/useUiSounds.ts?raw";
 import roomNotices from "../hooks/useRoomNotices.ts?raw";
 import typing from "../hooks/useTyping.ts?raw";
+import guestUrlLib from "../lib/guestUrl.ts?raw";
 import roomCatalog from "../hooks/useRoomCatalog.ts?raw";
 
 /**
@@ -573,11 +574,13 @@ describe("microphone privacy", () => {
   });
 
   it("starts every guest muted, whatever the current mute state", () => {
-    const urls = blocksAfter("buildVdoUrl(");
+    // One builder, in guestUrl.ts; its test pins the start-muted address.
+    expect(only("buildVdoUrl(", flat(guestUrlLib))).toContain("startMuted:true");
+    expect(count(source, "buildVdoUrl(")).toBe(0);
+    const urls = blocksAfter("guestUrl(");
     expect(urls).toHaveLength(3); // pop-out, pop-out rebuild, inline
-    for (const args of urls) {
-      expect(args).toContain("startMuted:true");
-      // Reading the mute state here would reload the guest on every toggle.
+    // Reading the mute state here would reload the guest on every toggle.
+    for (const args of [...urls, only("const guestSettings = useMemo<GuestSettings | null>(")]) {
       expect(args).not.toContain("micMuted");
     }
   });
@@ -965,7 +968,7 @@ describe("stage call safety", () => {
       flat("if (stagePopped) void repopStage({ displayName: next.displayName });"),
     );
     expect(between("const repopStage", "await desktop.closeStage()")).toContain(
-      flat("displayName: overrides.displayName ?? session.displayName,"),
+      flat("displayName: overrides.displayName ?? session.displayName"),
     );
   });
 
