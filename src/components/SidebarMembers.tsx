@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+import { ownLevel, type LevelStore } from "../lib/levels";
 import { CrowAvatar } from "./CrowAvatar";
 import {
   PeerMuteButton,
@@ -16,7 +18,14 @@ import {
   type CrewAgentStatus,
 } from "../lib/agentStatus";
 
-function LevelMeter({ level }: { level: number | null }) {
+function LevelMeter({
+  store,
+  read,
+}: {
+  store: LevelStore;
+  read: (levels: Record<string, number>) => number | null;
+}) {
+  const level = useSyncExternalStore(store.subscribe, () => read(store.get()), () => read(store.get()));
   const pct = level === null ? 0 : Math.max(0, Math.min(100, level * 100));
   const speaking = useSpeakingHold(level !== null && level > 0.08);
   return (
@@ -33,11 +42,12 @@ function LevelMeter({ level }: { level: number | null }) {
 type Props = {
   activeChannelId: string | null;
   selfName: string;
-  selfLevel: number | null;
+  selfLevelId: string | null;
+  levelPeers: VdoPeer[];
   peers: VdoPeer[];
   /** Why a peer is marked as outdated, by connection. */
   versionMarks?: Record<string, string>;
-  levels: Record<string, number>;
+  levelStore: LevelStore;
   agents?: Array<{
     name: string;
     handle: string;
@@ -67,10 +77,11 @@ const Reconnecting = () => (
 export function SidebarMembers({
   activeChannelId,
   selfName,
-  selfLevel,
+  selfLevelId,
+  levelPeers,
   peers,
   versionMarks = {},
-  levels,
+  levelStore,
   agents = [],
   agentStatusByFrom,
   peerVolumes = {},
@@ -97,7 +108,10 @@ export function SidebarMembers({
               </span>
             </span>
             {selfMic ? <SelfMicButton mic={selfMic} /> : null}
-            <LevelMeter level={selfLevel} />
+            <LevelMeter
+              store={levelStore}
+              read={(levels) => ownLevel(levels, selfLevelId, levelPeers)}
+            />
           </li>
           {peers.map((peer) => {
             const status = peer.label
@@ -153,7 +167,8 @@ export function SidebarMembers({
                 ) : null}
                 {isLost ? null : (
                   <LevelMeter
-                    level={
+                    store={levelStore}
+                    read={(levels) =>
                       peer.streamID || peer.label
                         ? (levels[peer.streamID ?? ""] ??
                           (peer.label ? levels[peer.label] : undefined) ??

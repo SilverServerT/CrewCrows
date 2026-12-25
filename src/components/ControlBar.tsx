@@ -1,3 +1,6 @@
+import { useSyncExternalStore } from "react";
+import { ownLevel, type LevelStore } from "../lib/levels";
+import type { VdoPeer } from "../lib/vdo";
 import type { Channel } from "../config";
 import { useSpeakingHold } from "../hooks/useSpeakingHold";
 import { CrowBadge } from "./CrowBadge";
@@ -10,7 +13,9 @@ type Props = {
   /** Microphone track published at all (chat-first joins start false). */
   micEnabled: boolean;
   /** Own microphone loudness 0..1 for the input meter, null when unknown. */
-  selfLevel: number | null;
+  levelStore: LevelStore;
+  selfLevelId: string | null;
+  levelPeers: VdoPeer[];
   /** Incoming call audio (speaker/headphones) is muted. */
   speakerMuted: boolean;
   onToggleMic: () => void;
@@ -41,7 +46,9 @@ export function ControlBar({
   camEnabled,
   connected,
   micEnabled,
-  selfLevel,
+  levelStore,
+  selfLevelId,
+  levelPeers,
   speakerMuted,
   onToggleMic,
   onToggleSpeaker,
@@ -59,6 +66,9 @@ export function ControlBar({
 }: Props) {
   const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
   const afk = channel?.mode === "idle";
+  const selfLevel = useSyncExternalStore(levelStore.subscribe, () =>
+    ownLevel(levelStore.get(), selfLevelId, levelPeers),
+  );
   const volPct =
     selfLevel === null
       ? 0

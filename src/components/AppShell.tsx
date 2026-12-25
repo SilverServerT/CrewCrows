@@ -101,7 +101,7 @@ import {
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
-import { mergeLevels } from "../lib/levels";
+import { createLevelStore, mergeLevels } from "../lib/levels";
 import {
   loadConnections,
   saveConnections,
@@ -523,7 +523,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     roomLookupRef.current = { peers, groups: presenceGroups, channelId: openRoomId };
   }, [peers, presenceGroups, openRoomId]);
-  const [levels, setLevels] = useState<Record<string, number>>({});
+  const [levelStore] = useState(createLevelStore);
+  const setLevels = levelStore.set;
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
   const [roomVideoCounts, setRoomVideoCounts] = useState<Record<string, number> | null>(null);
@@ -3353,21 +3354,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setGuestLoad((n) => n + 1);
   }, [iframeSrc, inlineReloadNonce, guestPage]);
 
-  // Self level: prefer the learned self streamID (from our own peer
-  // entry); fall back to the one loudness key matching no visible peer
-  // by streamID OR label (VDO may key loudness by label).
-  const rememberedSelfId = selfLevelId;
-  const unmatchedLevels = Object.keys(levels).filter(
-    (id) =>
-      !visiblePeers.some((p) => p.streamID === id || p.label === id),
-  );
-  const selfLevel =
-    rememberedSelfId && levels[rememberedSelfId] !== undefined
-      ? levels[rememberedSelfId]
-      : unmatchedLevels.length === 1
-        ? (levels[unmatchedLevels[0] ?? ""] ?? null)
-        : null;
-
   const typingNames = Object.keys(typingUsers).filter(
     (n) => n !== session.displayName,
   );
@@ -3568,13 +3554,14 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         agentStatusByFrom={agentStatusByFrom}
         agents={sidebarAgents}
         onOpenAgentsRoom={() => setAgentsRoomOpen(true)}
-        levels={levels}
+        levelStore={levelStore}
+        selfLevelId={selfLevelId}
+        levelPeers={visiblePeers}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={openPeerVolumeMenu}
         onTogglePeerMute={togglePeerMute}
         selfMic={selfMic}
         lostPeers={lostPeers}
-        selfLevel={selfLevel}
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
         onSelectMic={selectMic}
@@ -3907,7 +3894,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           camEnabled={camEnabled}
           connected={connected}
           micEnabled={micEnabled}
-          selfLevel={selfLevel}
+          levelStore={levelStore}
+          selfLevelId={selfLevelId}
+          levelPeers={visiblePeers}
           speakerMuted={speakerMuted}
           onToggleMic={toggleMic}
           onToggleSpeaker={toggleSpeaker}
