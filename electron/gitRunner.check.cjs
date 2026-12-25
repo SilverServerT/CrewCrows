@@ -678,10 +678,20 @@ describe("landing parser helpers", () => {
   });
 
   it("runner source has no force-push or hard-reset argv tokens", () => {
-    const src = fs.readFileSync(
+    // gitRunner.cjs and, once it exists, the electron/git/ folder behind it.
+    const folder = path.join(__dirname, "git");
+    const parts = fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+    const src = [
       path.join(__dirname, "gitRunner.cjs"),
-      "utf8",
-    );
+      ...parts
+        .filter((name) => name.endsWith(".cjs") && !name.endsWith(".check.cjs"))
+        .map((name) => path.join(folder, name)),
+    ]
+      .map((file) => fs.readFileSync(file, "utf8"))
+      .join("\n");
+    // An empty or wrong scan must not pass.
+    assert.match(src, /"push"/);
+    assert.match(src, /"worktree"/);
     assert.equal(src.includes("--force-with-lease"), false);
     assert.equal(src.includes("--no-verify"), false);
     assert.equal(/["']reset["']\s*,\s*["']--hard["']/.test(src), false);
