@@ -36,6 +36,7 @@ import {
 import { listMcpTools, type McpTool } from "../../lib/mcp";
 import {
   copyText,
+  isSameServer,
   mcpFailureTitle,
   probeTone,
   resolveFormUrl,
@@ -224,6 +225,14 @@ export function useConnectionForm() {
     });
   }
 
+  // A saved key belongs to the server it was saved for. With another address
+  // in the form it is neither sent nor kept.
+  const savedUrl = connections.find((c) => c.id === editingId)?.url;
+  const isKeyForOtherServer =
+    secretSaved &&
+    savedUrl !== undefined &&
+    !isSameServer(savedUrl, resolveFormUrl(template, url));
+
   /** Secret for the current form values: typed wins, else the saved one (unless clearing). */
   function formSecret(): ConnectionSecret | undefined {
     const typed = secretInput.trim();
@@ -235,7 +244,9 @@ export function useConnectionForm() {
           : {}),
       };
     }
-    if (editingId && !clearSecret) return getSecret(editingId);
+    if (editingId && !clearSecret && !isKeyForOtherServer) {
+      return getSecret(editingId);
+    }
     return undefined;
   }
 
@@ -275,9 +286,11 @@ export function useConnectionForm() {
       if (/name/i.test(result.error)) setDetailsOpen(true);
       return;
     }
+    // Before the new address is in use, so the old key never goes there.
+    if (isKeyForOtherServer) deleteSecret(result.connection.id);
     persist(result.connections);
     // Secret persistence (separate key) happens only on explicit Save:
-    // blank keeps any saved secret; "Remove saved key" purges it; a
+    // blank keeps the saved secret of the same server; "Remove saved key" purges it; a
     // username-only edit on a Basic connection updates the username.
     const savedId = result.connection.id;
     if (clearSecret) {
@@ -644,6 +657,7 @@ export function useConnectionForm() {
     basicUsername,
     secretSaved,
     clearSecret,
+    isKeyForOtherServer,
     fetchedModels,
     fetchedVoices,
     modelsStatus,

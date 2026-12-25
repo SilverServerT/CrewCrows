@@ -1,8 +1,9 @@
 /**
  * Connections provider key-page links + GitHub repo-scoped token guidance.
- * All state is fake local data; no external links are clicked and no network
- * requests are triggered.
+ * All state is fake local data; no external links are clicked and the only
+ * requests go to a small server the test starts on this computer.
  */
+import http from "node:http";
 import { assert, seedState } from "../lib.mjs";
 
 const GITHUB_FINE_URL =
@@ -137,6 +138,22 @@ function relHasNoopenerNoreferrer(rel) {
     .split(/\s+/)
     .filter(Boolean);
   return tokens.includes("noopener") && tokens.includes("noreferrer");
+}
+
+/** A model server on this computer that notes the key of every request. */
+async function startKeyServer() {
+  const keys = [];
+  const server = http.createServer((req, res) => {
+    keys.push(req.headers.authorization ?? "");
+    res.setHeader("Content-Type", "application/json");
+    res.end('{"data":[]}');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    keys,
+    url: `http://127.0.0.1:${server.address().port}/v1`,
+    close: () => server.close(),
+  };
 }
 
 export default [
@@ -515,6 +532,104 @@ export default [
       await ctx.artifact("connections-claude-code-room");
       await ctx.click(".agents-room__close");
       return { checks };
+    },
+  },
+  {
+    id: "connections-key-stays-with-server",
+    title: "A saved key goes only to the server it was saved for",
+    async run(ctx) {
+      const first = await startKeyServer();
+      const second = await startKeyServer();
+      try {
+        const KEY = "fake-qa-key";
+        await ctx.seed(
+          {
+            ...seedState({ layout: "stack", lastChannel: "general" }),
+            "crew.connections.v1": JSON.stringify([
+              { id: "c1", name: "Mine", kind: "llm", url: first.url, templateId: "openai" },
+            ]),
+            [SECRETS_KEY]: JSON.stringify({ c1: { secret: KEY } }),
+          },
+          { width: 1440, height: 900 },
+        );
+        const checks = [];
+        const authText = () =>
+          ctx.evaluate(
+            `document.querySelector('section[aria-labelledby="connections-step-auth"]').textContent.replace(/\\s+/g, " ")`,
+          );
+        const urlInput =
+          'section[aria-labelledby="connections-step-provider"] .field input';
+        const testForm = async (server) => {
+          const before = server.keys.length;
+          await ctx.clickByText("button", "Test connection", { exact: true });
+          for (let i = 0; i < 30 && server.keys.length === before; i += 1) {
+            await ctx.sleep(100);
+          }
+          return server.keys.slice(before);
+        };
+
+        await openConnectionsSettings(ctx);
+        await ctx.click('button[aria-label="Edit Mine"]');
+        await ctx.waitForSelector("#connections-secret", 3000);
+        const own = await testForm(first);
+        checks.push(
+          assert(
+            own.length > 0 && own.every((key) => key === `Bearer ${KEY}`),
+            "Its own server still gets the saved key",
+            { requests: own.length },
+          ),
+        );
+
+        await ctx.fill(urlInput, second.url);
+        await ctx.sleep(200);
+        const moved = await authText();
+        const other = await testForm(second);
+        checks.push(
+          assert(
+            other.length > 0 && other.every((key) => key === ""),
+            "Testing another server does not send it the saved key",
+            { requests: other.length, withKey: other.filter(Boolean).length },
+          ),
+        );
+        checks.push(
+          assert(
+            moved.includes("belongs to another server") &&
+              !moved.includes("leave blank to keep"),
+            "The key field says why a new key is needed",
+            moved,
+          ),
+        );
+        await ctx.artifact("connections-key-other-server");
+
+        await ctx.fill(urlInput, first.url);
+        await ctx.sleep(200);
+        checks.push(
+          assert(
+            (await authText()).includes("leave blank to keep"),
+            "Going back to the old address keeps the key",
+          ),
+        );
+
+        await ctx.fill(urlInput, second.url);
+        await ctx.clickByText("button", "Save connection", { exact: true });
+        await ctx.waitFor(
+          `!document.querySelector('form[aria-label="Edit connection"]')`,
+          3000,
+        );
+        const secrets = await ctx.readStorage(SECRETS_KEY);
+        const saved = await ctx.readStorage("crew.connections.v1");
+        checks.push(
+          assert(
+            saved?.[0]?.url === second.url && !secrets?.c1,
+            "Saving the new address removes the old key",
+            { url: saved?.[0]?.url, keyLeft: Boolean(secrets?.c1) },
+          ),
+        );
+        return { checks };
+      } finally {
+        first.close();
+        second.close();
+      }
     },
   },
 ];

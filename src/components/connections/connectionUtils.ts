@@ -80,6 +80,26 @@ export function resolveFormUrl(template: ConnectionTemplate, url: string): strin
   return trimmed;
 }
 
+/**
+ * Whether two connection addresses lead to the same server: same scheme, host
+ * and port, or the same command for a program on this device. A saved key is
+ * only used for the server it was saved for.
+ */
+export function isSameServer(a: string, b: string): boolean {
+  if (isStdioUrl(a) || isStdioUrl(b)) return a === b;
+  try {
+    const first = new URL(a);
+    const second = new URL(b);
+    return (
+      first.protocol === second.protocol &&
+      first.host !== "" &&
+      first.host === second.host
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Keep trailing spaces while typing a stdio command; only strip the prefix. */
 export function stdioInputValue(url: string): string {
   if (!isStdioUrl(url)) return url;

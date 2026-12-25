@@ -19,6 +19,7 @@ export function ConnectionAuthStep({ controller }: Props) {
     setClearSecret,
     secretSaved,
     clearSecret,
+    isKeyForOtherServer,
   } = controller;
 
   return (
@@ -71,7 +72,7 @@ export function ConnectionAuthStep({ controller }: Props) {
                     if (e.target.value) setClearSecret(false);
                   }}
                   placeholder={
-                    editingId && secretSaved
+                    editingId && secretSaved && !isKeyForOtherServer
                       ? "•••••••• saved on this device — leave blank to keep"
                       : template.id === "github-mcp"
                         ? "github_pat_… or ghp_…"
@@ -156,7 +157,15 @@ export function ConnectionAuthStep({ controller }: Props) {
                 MCP endpoint.
               </p>
             ) : null}
-            {editingId && secretSaved ? (
+            {editingId && isKeyForOtherServer ? (
+              <div className="connections__saved-key" role="status">
+                <span>
+                  The saved key belongs to another server. Enter the key for
+                  this one; the old key is removed when you save.
+                </span>
+              </div>
+            ) : null}
+            {editingId && secretSaved && !isKeyForOtherServer ? (
               <div className="connections__saved-key">
                 <span>
                   {clearSecret
