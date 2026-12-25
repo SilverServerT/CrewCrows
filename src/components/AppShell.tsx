@@ -74,21 +74,16 @@ import { useOwnPhones } from "../hooks/useOwnPhones";
 import { replacedStreams } from "../lib/linkHealth";
 import { usePeerVolumes } from "../hooks/usePeerVolumes";
 import { useScreenShare } from "../hooks/useScreenShare";
-import { applyAccent, loadAccent, saveAccent } from "../lib/accent";
-import {
-  applyThemeMode,
-  loadThemeMode,
-  resolveTheme,
-  saveThemeMode,
-  type ResolvedTheme,
-  type ThemeMode,
-} from "../lib/theme";
+import { useAppearance } from "../hooks/useAppearance";
+import { useOnboarding } from "../hooks/useOnboarding";
+import { usePanelSizes } from "../hooks/usePanelSizes";
+import { useUiSounds } from "../hooks/useUiSounds";
+import { mentionNames } from "../lib/mentionNames";
+import { UpdateBanner } from "./UpdateBanner";
 import {
   getDesktop,
-  type CrewUpdateInfo,
   type WhisperIntakeJob,
 } from "../lib/desktop";
-import { loadTime24h, saveTime24h } from "../lib/timeFormat";
 import {
   createJoinAnnouncementState,
   observeJoinPeers,
@@ -121,11 +116,6 @@ import {
   buildVdoUrl,
   isAgentGuest,
   isScreenShareLabel,
-  loadLayoutPreset,
-  saveLayoutPreset,
-  loadVideoQuality,
-  saveVideoQuality,
-  type VideoQualityId,
   createVdoBridge,
   isListedPeer,
   createVdoBridgeForTransport,
@@ -162,13 +152,6 @@ import {
   type WhisperInbox,
   type WhisperPlay,
 } from "../lib/whisperInbox";
-import {
-  loadUiSoundSettings,
-  playUiSound,
-  saveUiSoundSettings,
-  type UiSoundEvent,
-  type UiSoundSettings,
-} from "../lib/uiSounds";
 import {
   isAcceleratorReleaseKey,
   HOLD_INTERRUPT_GUARD_MS,
@@ -228,10 +211,6 @@ import {
   shouldShowMediaPrompt,
   type MediaPromptState,
 } from "../lib/mediaPrompt";
-import {
-  isCrewOnboardingDone,
-  markCrewOnboardingDone,
-} from "../lib/onboarding";
 import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
 import { ScreenShareGuest } from "./ScreenShareGuest";
@@ -386,41 +365,19 @@ const chatLimits = createChatLimits();
 
 export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCrew, onCreateCrew, onJoinCrew, onLeaveCrew, onRotateCrew, onUpdateCrew }: Props) {
   const desktop = useMemo(() => getDesktop(), []);
-  // Accent color + light/dark mode (auto follows the OS preference).
-  const [accent, setAccent] = useState<string>(loadAccent);
-  const [layoutPreset, setLayoutPreset] = useState<string>(loadLayoutPreset);
-  useEffect(() => {
-    saveLayoutPreset(layoutPreset);
-  }, [layoutPreset]);
-  const [videoQuality, setVideoQuality] =
-    useState<VideoQualityId>(loadVideoQuality);
-  useEffect(() => {
-    saveVideoQuality(videoQuality);
-  }, [videoQuality]);
-  // Chat timestamps default to 24-hour; the Settings toggle switches
-  // back to 12-hour. Persisted best-effort (crew.time24h.v1).
-  const [time24h, setTime24h] = useState<boolean>(loadTime24h);
-  useEffect(() => {
-    saveTime24h(time24h);
-  }, [time24h]);
-  const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
-    resolveTheme(loadThemeMode()),
-  );
-  useEffect(() => {
-    applyAccent(accent, resolvedTheme);
-    saveAccent(accent);
-  }, [accent, resolvedTheme]);
-  useEffect(() => {
-    const apply = () => setResolvedTheme(applyThemeMode(themeMode));
-    apply();
-    saveThemeMode(themeMode);
-    if (themeMode !== "auto") return;
-    const mq = window.matchMedia("(prefers-color-scheme: light)");
-    const onChange = () => apply();
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [themeMode]);
+  const {
+    accent,
+    setAccent,
+    layoutPreset,
+    setLayoutPreset,
+    videoQuality,
+    setVideoQuality,
+    time24h,
+    setTime24h,
+    themeMode,
+    setThemeMode,
+    resolvedTheme,
+  } = useAppearance();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<VdoBridge | null>(null);
   // Loudness bookkeeping: streamIDs of the currently visible peers, and
@@ -450,22 +407,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   const [micEnabled, setMicEnabled] = useState(false);
   const [camEnabled, setCamEnabled] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<CrewUpdateInfo | null>(null);
-  const [updateBusy, setUpdateBusy] = useState(false);
-
-  useEffect(() => {
-    if (!desktop) return;
-    return desktop.onUpdateEvent((info) => {
-      if (info.type === "error") {
-        setUpdateBusy(false);
-        return;
-      }
-      setUpdateInfo(info);
-      // Same-major updates auto-download in the main process; major
-      // jumps stay manual (releases page only).
-      if (info.type === "available") setUpdateBusy(!info.major);
-    });
-  }, [desktop]);
   const [peers, setPeers] = useState<VdoPeer[]>([]);
   const [presenceGroups, setPresenceGroups] = useState<PresenceStreamGroups>({
     byStream: {},
@@ -558,23 +499,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     selectedMainCam?.deviceId ?? physicalVideoDevices[0]?.deviceId;
   const [typingUsers, setTypingUsers] = useState<Record<string, number>>({});
   const [audioFilters, setAudioFilters] = useState<AudioFilters>(loadAudioFilters);
-  const [uiSoundSettings, setUiSoundSettings] =
-    useState<UiSoundSettings>(loadUiSoundSettings);
-  const uiSoundSettingsRef = useRef(uiSoundSettings);
-  useEffect(() => {
-    uiSoundSettingsRef.current = uiSoundSettings;
-  }, [uiSoundSettings]);
-  const playSound = useCallback((event: UiSoundEvent) => {
-    playUiSound(event, uiSoundSettingsRef.current);
-  }, []);
-  const changeUiSoundSettings = useCallback((next: UiSoundSettings) => {
-    const saved = saveUiSoundSettings(next);
-    uiSoundSettingsRef.current = saved;
-    setUiSoundSettings(saved);
-  }, []);
-  const testUiSound = useCallback((event: UiSoundEvent) => {
-    playUiSound(event, uiSoundSettingsRef.current, { force: true });
-  }, []);
+  const { uiSoundSettings, playSound, changeUiSoundSettings, testUiSound } =
+    useUiSounds();
   const [muteHotkey, setMuteHotkey] = useState<MuteHotkeySettings>(() =>
     loadMuteHotkeySettings(),
   );
@@ -676,48 +602,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setStalledLoad(null);
     setInlineReloadNonce((n) => n + 1);
   }, [channel, connected, stagePopped]);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem("crew.sidebarCollapsed.v1") === "1";
-    } catch {
-      return false;
-    }
-  });
-
-  const [chatWidth, setChatWidth] = useState<number>(() => {
-    try {
-      const raw = Number(localStorage.getItem("crew.chatWidth.v1"));
-      if (Number.isFinite(raw) && raw >= 180 && raw <= 560) return raw;
-      return typeof window !== "undefined" && window.innerWidth >= 1200
-        ? 460
-        : 300;
-    } catch {
-      return 300;
-    }
-  });
-  const handleChatWidthChange = useCallback((w: number) => {
-    setChatWidth(w);
-  }, []);
-  const handleChatWidthCommit = useCallback((w: number) => {
-    setChatWidth(w);
-    try {
-      localStorage.setItem("crew.chatWidth.v1", String(w));
-    } catch {
-      // Persistence is best-effort.
-    }
-  }, []);
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("crew.sidebarCollapsed.v1", next ? "1" : "0");
-      } catch {
-        // Persistence is best-effort.
-      }
-      return next;
-    });
-  }, []);
+  const {
+    sidebarCollapsed,
+    toggleSidebar,
+    chatWidth,
+    handleChatWidthChange,
+    handleChatWidthCommit,
+  } = usePanelSizes();
 
   // Latest control preferences for the bridge's joined-room callback,
   // which is attached once per connection.
@@ -735,10 +626,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     roomCountsRef.current = roomCounts;
   }, [roomCounts]);
-  const roomVideoCountsRef = useRef(roomVideoCounts);
-  useEffect(() => {
-    roomVideoCountsRef.current = roomVideoCounts;
-  }, [roomVideoCounts]);
   const roomCameraCountsRef = useRef(roomCameraCounts);
   useEffect(() => {
     roomCameraCountsRef.current = roomCameraCounts;
@@ -803,65 +690,17 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const [agentsRoomOpen, setAgentsRoomOpen] = useState(false);
   const closeAgentsRoom = useCallback(() => setAgentsRoomOpen(false), []);
-  // Onboarding wizard: auto-shows once per crew/device until completed or
-  // skipped; replayable from Settings without touching saved settings.
-  const [onboardingOpen, setOnboardingOpen] = useState(
-    () => !isCrewOnboardingDone(undefined, crew.id),
-  );
-  const [onboardingSuspended, setOnboardingSuspended] = useState(false);
-  const [onboardingRun, setOnboardingRun] = useState(0);
-  const resumeOnboardingRef = useRef(false);
-  // Settings popup/section are owned by Sidebar; requests are sent as a
-  // prop instead of driving its DOM from here.
-  const [settingsRequest, setSettingsRequest] = useState<{
-    section: string;
-    seq: number;
-  } | null>(null);
-
-  // AppShell is keyed by active crew id in App.tsx, so switching crews
-  // remounts this shell and re-evaluates onboarding from storage above.
-
-  const finishOnboarding = useCallback(
-    (options: { skipped?: boolean } = {}) => {
-      // First run marks completion; replaying an already-completed crew
-      // closes without overwriting its original completedAt.
-      if (!isCrewOnboardingDone(undefined, crew.id)) {
-        markCrewOnboardingDone(undefined, crew.id, options);
-      }
-      setOnboardingOpen(false);
-      setOnboardingSuspended(false);
-      resumeOnboardingRef.current = false;
-    },
-    [crew.id],
-  );
-
-  const openConnectionsSettings = useCallback(() => {
-    setAgentsRoomOpen(false);
-    setSettingsRequest((prev) => ({
-      section: "connections",
-      seq: (prev?.seq ?? 0) + 1,
-    }));
-  }, []);
-
-  const handleOpenConnectionsFromWizard = useCallback(() => {
-    resumeOnboardingRef.current = true;
-    setOnboardingSuspended(true);
-    openConnectionsSettings();
-  }, [openConnectionsSettings]);
-
-  const handleSettingsOpenChange = useCallback((open: boolean) => {
-    if (!open && resumeOnboardingRef.current) {
-      resumeOnboardingRef.current = false;
-      setOnboardingSuspended(false);
-    }
-  }, []);
-
-  const replayOnboarding = useCallback(() => {
-    resumeOnboardingRef.current = false;
-    setOnboardingSuspended(false);
-    setOnboardingRun((n) => n + 1);
-    setOnboardingOpen(true);
-  }, []);
+  const {
+    onboardingOpen,
+    onboardingSuspended,
+    onboardingRun,
+    settingsRequest,
+    finishOnboarding,
+    openConnectionsSettings,
+    handleOpenConnectionsFromWizard,
+    handleSettingsOpenChange,
+    replayOnboarding,
+  } = useOnboarding({ crewId: crew.id, closeAgentsRoom });
 
   // Hotload builds v1 (docs/hotload-design.md): announce-and-follow over
   // replica-per-device serving. Announced builds are ephemeral pipe
@@ -3453,76 +3292,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         onStopped={resetScreenShare}
       />
       {pictureDialog}
-      {updateInfo ? (
-        <div className="update-banner" role="status">
-          <span>
-            CrewCrows v{updateInfo.version}{" "}
-            {updateInfo.type === "downloaded"
-              ? "is ready to install."
-              : updateInfo.major
-                ? "is available (major release — manual install)."
-                : updateBusy
-                  ? "is downloading…"
-                  : "is available."}
-          </span>
-          {updateInfo.type === "downloaded" ? (
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={() => void desktop?.quitAndInstallUpdate()}
-            >
-              Restart to update
-            </button>
-          ) : updateInfo.major ? (
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={() => {
-                setUpdateInfo(null);
-                void desktop?.openReleases();
-              }}
-            >
-              Release page
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={updateBusy}
-                onClick={async () => {
-                  setUpdateBusy(true);
-                  const result = await desktop?.downloadUpdate();
-                  if (result && !result.ok) {
-                    setUpdateInfo(null);
-                    setUpdateBusy(false);
-                  }
-                }}
-              >
-                {updateBusy ? "Downloading…" : "Download"}
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => {
-                  setUpdateInfo(null);
-                  void desktop?.openReleases();
-                }}
-              >
-                Release page
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="btn btn--ghost"
-            aria-label="Dismiss update notice"
-            onClick={() => setUpdateInfo(null)}
-          >
-            ×
-          </button>
-        </div>
-      ) : null}
+      <UpdateBanner desktop={desktop} />
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleSidebar={toggleSidebar}
@@ -3627,43 +3397,12 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             channelName={channel?.name ?? null}
             channelKey={channel ? `${crew.id}:${channel.id}` : null}
             messages={chatMessages}
-            mentionNames={(() => {
-              const names: Array<{ name: string; owner?: string }> = [
-                { name: "crows" },
-                ...visibleHumanPeers
-                  .map((p) => p.label)
-                  .filter((label): label is string => Boolean(label))
-                  .map((name) => ({ name })),
-                ...localMentionAgents.map((a) => ({
-                  name: a.handle,
-                  owner: session.displayName,
-                })),
-                ...sharedAgents.map((s) => ({
-                  name: s.handle,
-                  owner: s.owner,
-                })),
-              ];
-              const counts = new Map<string, number>();
-              for (const n of names) {
-                const k = n.name.toLowerCase();
-                counts.set(k, (counts.get(k) ?? 0) + 1);
-              }
-              const out: string[] = [];
-              const seen = new Set<string>();
-              const pushName = (value: string) => {
-                const k = value.toLowerCase();
-                if (seen.has(k)) return;
-                seen.add(k);
-                out.push(value);
-              };
-              for (const n of names) {
-                pushName(n.name);
-                if ((counts.get(n.name.toLowerCase()) ?? 0) > 1 && n.owner) {
-                  pushName(`${n.name}@${n.owner}`);
-                }
-              }
-              return out;
-            })()}
+            mentionNames={mentionNames({
+              people: visibleHumanPeers,
+              ownAgents: localMentionAgents,
+              sharedAgents,
+              selfName: session.displayName,
+            })}
             mentionKinds={
               new Map(
                 localMentionAgents.flatMap((a) => [

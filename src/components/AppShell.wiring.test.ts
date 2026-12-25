@@ -21,6 +21,7 @@ import agentRosterLib from "../lib/agentRoster.ts?raw";
 import agentRoster from "../hooks/useAgentRoster.ts?raw";
 import agentWorkLine from "./AgentWorkLine.tsx?raw";
 import peerVolumes from "../hooks/usePeerVolumes.ts?raw";
+import uiSounds from "../hooks/useUiSounds.ts?raw";
 import roomCatalog from "../hooks/useRoomCatalog.ts?raw";
 
 /**
@@ -54,6 +55,7 @@ const source = [
   agentRosterLib,
   agentRoster,
   roomCatalog,
+  uiSounds,
   raw,
 ]
   .map(flat)
