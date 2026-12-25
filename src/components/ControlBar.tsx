@@ -1,4 +1,8 @@
 import type { Channel } from "../config";
+import { SoundBar } from "./SoundBar";
+import { useLevel } from "../hooks/useLevel";
+import { ownLevel, type LevelStore } from "../lib/levels";
+import type { VdoPeer } from "../lib/vdo";
 import { useSpeakingHold } from "../hooks/useSpeakingHold";
 import { CrowBadge } from "./CrowBadge";
 
@@ -9,8 +13,10 @@ type Props = {
   connected: boolean;
   /** Microphone track published at all (chat-first joins start false). */
   micEnabled: boolean;
-  /** Own microphone loudness 0..1 for the input meter, null when unknown. */
-  selfLevel: number | null;
+  /** Sound levels, and what tells which one is ours for the input meter. */
+  levelStore: LevelStore;
+  selfLevelId: string | null;
+  levelPeers: VdoPeer[];
   /** Incoming call audio (speaker/headphones) is muted. */
   speakerMuted: boolean;
   onToggleMic: () => void;
@@ -41,7 +47,9 @@ export function ControlBar({
   camEnabled,
   connected,
   micEnabled,
-  selfLevel,
+  levelStore,
+  selfLevelId,
+  levelPeers,
   speakerMuted,
   onToggleMic,
   onToggleSpeaker,
@@ -59,6 +67,9 @@ export function ControlBar({
 }: Props) {
   const camAllowed = channel?.mode === "video" || channel?.mode === "voice";
   const afk = channel?.mode === "idle";
+  const selfLevel = useLevel(levelStore, (levels) =>
+    ownLevel(levels, selfLevelId, levelPeers),
+  );
   const volPct =
     selfLevel === null
       ? 0
@@ -105,7 +116,7 @@ export function ControlBar({
                   : `Mic volume ${volPct}%`
               }
             >
-              <i style={{ width: `${volPct}%` }} />
+              <SoundBar percent={volPct} />
             </span>
           </>
         ) : (

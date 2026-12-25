@@ -86,6 +86,60 @@ after(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+describe("hotload:hash of a build that did not change", () => {
+  const hotloadServer = require("../hotloadServer.cjs");
+  const later = (t, ms) => {
+    const real = Date.now;
+    t.mock.method(Date, "now", () => real() + ms);
+  };
+  const hash = async (dir) => (await call("hotload:hash", "crew", "app", dir)).buildId;
+
+  it("reads the files once, and again after any change", async (t) => {
+    const scans = t.mock.method(hotloadServer, "scanDir");
+    const dir = build(path.join(home, "site"));
+    later(t, 10_000);
+    const first = await hash(dir);
+    assert.equal(await hash(dir), first);
+    assert.equal(scans.mock.callCount(), 1);
+
+    // Same size and same modified time, as some copy tools leave it.
+    const file = path.join(dir, "index.html");
+    const { atime, mtime } = fs.statSync(file);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fs.writeFileSync(file, "<h1>v2</h1>");
+    fs.utimesSync(file, atime, mtime);
+    const second = await hash(dir);
+    assert.notEqual(second, first);
+    assert.equal(second, (await hotloadServer.scanDir(dir)).buildId);
+  });
+
+  it("does not trust a build that was written a moment ago", async (t) => {
+    const scans = t.mock.method(hotloadServer, "scanDir");
+    const dir = build(path.join(home, "site"));
+    await hash(dir);
+    await hash(dir);
+    assert.equal(scans.mock.callCount(), 2);
+  });
+
+  it("still refuses a folder that became a project root", async (t) => {
+    const dir = build(path.join(home, "site"));
+    later(t, 10_000);
+    assert.ok(await hash(dir));
+    fs.mkdirSync(path.join(dir, "node_modules"));
+    assert.equal((await call("hotload:hash", "crew", "app", dir)).ok, false);
+  });
+
+  it("starting a preview always reads every file", async (t) => {
+    const dir = build(path.join(home, "site"));
+    later(t, 10_000);
+    const id = await hash(dir);
+    const read = t.mock.method(fs.promises, "readFile");
+    const started = await call("hotload:start", "crew", "app", dir);
+    assert.equal(started.session.buildId, id);
+    assert.ok(read.mock.calls.some((c) => String(c.arguments[0]).endsWith("index.html")));
+  });
+});
+
 describe("hotload channels", () => {
   it("registers every channel and shares what publish-build needs", () => {
     assert.deepEqual([...handlers.keys()].sort(), [

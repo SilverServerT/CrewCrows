@@ -220,6 +220,10 @@ function registerHotloadIpc({
 }) {
   const { validCrewId } = projects;
   const resolveHotDir = createHotDirResolver(projects);
+  // The renderer asks for this every few seconds in a build room.
+  const checkBuild = hotloadServer.createBuildCheck((dir) =>
+    hotloadServer.scanDir(dir),
+  );
   const { hotSessions, startHotSession } = createHotSessions({
     sendToWindow,
     getMainWindow,
@@ -288,7 +292,7 @@ function registerHotloadIpc({
           channelIdRaw,
           outputDirRaw,
         );
-        const scan = await hotloadServer.scanDir(dir);
+        const scan = await checkBuild(dir);
         return {
           ok: true,
           buildId: scan.buildId,

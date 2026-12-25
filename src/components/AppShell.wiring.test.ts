@@ -680,8 +680,13 @@ describe("joining the channel you are already in", () => {
 describe("work repeated on every render", () => {
   it("keeps the level state when a loudness message changes nothing", () => {
     expect(only("onLevels: (next: Record<string, number>) => {")).toContain(
-      flat("setLevels((prev) => mergeLevels(prev, next));"),
+      flat("levelStore.set((prev) => mergeLevels(prev, next));"),
     );
+  });
+
+  it("renders only the meters for a sound level, not the whole shell", () => {
+    expect(raw.includes("const [levelStore] = useState(createLevelStore);")).toBe(true);
+    expect(raw.includes("levelStore.get(")).toBe(false);
   });
 
   it("does not decrypt keys while listing the sidebar agents", () => {

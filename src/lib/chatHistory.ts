@@ -1,5 +1,6 @@
 /** Persistent per-channel chat history in localStorage. */
 
+import { chatSaveStatus } from "./chatSaveStatus";
 import { isValidHotBuildCard, type HotBuildCard } from "./hotload";
 
 export type { HotBuildCard } from "./hotload";
@@ -285,7 +286,9 @@ export function saveChatHistory(
     if (storable.length === 0) delete all[channelId];
     else all[channelId] = storable;
     storage.setItem(CHAT_HISTORY_KEY, JSON.stringify(all));
+    chatSaveStatus.report(true);
   } catch {
-    // Quota or parse failures are non-fatal: history is best-effort.
+    // Usually full storage. What was saved before stays; the owner is told.
+    chatSaveStatus.report(false);
   }
 }

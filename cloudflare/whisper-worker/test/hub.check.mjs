@@ -108,8 +108,24 @@ function installGlobals() {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// The hub hashes tokens on another thread, which can take longer than a few
+// timer ticks when the computer is busy. So wait for the hashes themselves.
+const hashing = new Set();
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = (...args) => {
+  const result = digest(...args);
+  hashing.add(result);
+  const done = () => hashing.delete(result);
+  result.then(done, done);
+  return result;
+};
 const settle = async () => {
   await tick();
+  while (hashing.size > 0) {
+    await Promise.allSettled(hashing);
+    await tick();
+  }
   await tick();
 };
 
