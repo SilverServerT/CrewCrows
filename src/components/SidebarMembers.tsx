@@ -34,7 +34,7 @@ function LevelMeter({
       aria-hidden
       title={level === null ? undefined : `Volume ${Math.round(pct)}%`}
     >
-      <i style={{ width: `${pct}%` }} />
+      <i style={{ transform: `scaleX(${pct / 100})` }} />
     </span>
   );
 }

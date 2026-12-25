@@ -115,7 +115,7 @@ export function ControlBar({
                   : `Mic volume ${volPct}%`
               }
             >
-              <i style={{ width: `${volPct}%` }} />
+              <i style={{ transform: `scaleX(${volPct / 100})` }} />
             </span>
           </>
         ) : (
