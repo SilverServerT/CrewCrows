@@ -26,6 +26,7 @@ import roomNotices from "../hooks/useRoomNotices.ts?raw";
 import typing from "../hooks/useTyping.ts?raw";
 import guestUrlLib from "../lib/guestUrl.ts?raw";
 import roomCatalog from "../hooks/useRoomCatalog.ts?raw";
+import peerMessages from "../lib/peerMessages.ts?raw";
 
 /**
  * AppShell is not rendered in unit tests, so these checks read its source.
@@ -61,6 +62,7 @@ const source = [
   uiSounds,
   roomNotices,
   typing,
+  peerMessages,
   raw,
 ]
   .map(flat)
@@ -174,10 +176,8 @@ describe("agent job provenance wiring", () => {
   });
 
   it("treats every job from the bridge as remote", () => {
-    const handler = only(
-      "onAgentJob: (job: CrewAgentJob, uuid: string | null) => {",
-    );
-    expect(handler).toContain(flat("ledger.acceptPeer(job, channel.id)"));
+    const handler = only("onAgentJob: (job, uuid) => {");
+    expect(handler).toContain(flat("ledger.acceptPeer(job, channelId)"));
     expect(blocksAfter("receiveAgentJob(")).toEqual([
       flat('(accepted, { provenance: "remote", rootId }, versionGate, uuid)'),
     ]);
@@ -186,11 +186,11 @@ describe("agent job provenance wiring", () => {
     // when the request was not accepted.
     expectOrder(handler, [
       "ledger.isOwn(job.jobId)",
-      "ledger.acceptPeer(job, channel.id)",
+      "ledger.acceptPeer(job, channelId)",
       // The connection the job arrived on, never a field of the job.
       "versionTracker.gateAgentJob(uuid, (versionGate) => {",
       "const rootId = remoteJobLimiter.openRoot();",
-      `if (!receiveAgentJob(accepted, { provenance: "remote", rootId },
+      `if (!deps.receiveAgentJob(accepted, { provenance: "remote", rootId },
         versionGate, uuid)) {`,
       "remoteJobLimiter.closeRoot(rootId);",
     ]);
@@ -241,8 +241,7 @@ describe("version check of requests from others", () => {
 
   it("learns versions from the connection and forgets them with it", () => {
     expect(source).toContain(
-      flat(`onPeerData: (uuid: string, data: Record<string, unknown>) =>
-        versionTracker.receive(uuid, data),`),
+      flat("onPeerData: (uuid, data) => versionTracker.receive(uuid, data),"),
     );
     expect(only("onPeers: (next: VdoPeer[]) => {")).toContain(
       "versionTracker.setPeers(next);",
@@ -414,8 +413,9 @@ describe("chat stays in its room", () => {
     expect(shell).toMatch(/constonHeardInRoom=useCallback\(.*?\},\[\]\);/);
   });
   it("checks the room before showing or storing anything", () => {
-    expect(shell).toContain("onChat:(msg:VdoChatMessage)=>{if(!isFromThisRoom(msg))return;");
-    expect(shell).toContain("if(!isFromThisRoom(typing))return;");
+    const entrance = flat(peerMessages);
+    expect(entrance).toContain("onChat:(msg)=>{if(!isFromThisRoom(msg))return;");
+    expect(entrance).toContain("if(!isFromThisRoom(typing))return;");
   });
   it("records a command for one's own agent as private", () => {
     expect(shell).toContain("if(handleLocalModelChat(channel.id,trimmed,()=>record(true)))return;record(false);");
@@ -514,7 +514,7 @@ describe("agent result wiring", () => {
       })`),
     ]);
     expect(blocksAfter("receiveAgentResult(")).toEqual([
-      flat("(result, channel.id, claimedOwner)"),
+      flat("(result, channelId, claimedOwner)"),
     ]);
     expect(count(source, "placeOwnAgentResult(")).toBe(1);
   });
@@ -692,7 +692,7 @@ describe("joining the channel you are already in", () => {
 
 describe("a flood of chat from one member", () => {
   it("counts every copy that comes in, except our own echo", () => {
-    const code = only("onChat: (msg: VdoChatMessage) => {");
+    const code = only("onChat: (msg) => {");
     const at = ["isFromThisRoom(msg)", "chatEcho.isOwnEcho(", "chatLimits.mayShow(msg)", "chatEcho.receive(", "appendChat("].map((call) => code.indexOf(flat(call)));
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
@@ -992,5 +992,37 @@ describe("stage call safety", () => {
     expect(code).toContain(flat('const capture = { noCapture: channel.mode === "idle" }'));
     expect(code).toContain(flat("handlers, capture)"));
     expect(code).toContain(flat("createVdoBridge(iframe, handlers, capture)"));
+  });
+});
+
+describe("the entrance for messages from others", () => {
+  it("is the only place that handles them, with live values", () => {
+    const shell = flat(raw);
+    const deps = only("createPeerMessageHandlers({", shell);
+    for (const part of [
+      "channelId: channel.id,",
+      "selfName: () => sessionRef.current.displayName,",
+      "crewId: () => crewRef.current.id,",
+      "roomMembers: () => roomLookupRef.current,",
+      "jobLedger: () => agentJobLedgerRef.current,",
+    ]) {
+      expect(deps).toContain(flat(part));
+    }
+    // A handler written here as well would replace the checked one.
+    for (const name of [
+      "onChat",
+      "onTyping",
+      "onChatSync",
+      "onPeerData",
+      "onAgentJob",
+      "onAgentResult",
+      "onAgentStatus",
+      "onLivePresence",
+      "onHotBuild",
+      "onHotViewing",
+      "onCrewRooms",
+    ]) {
+      expect(count(shell, `${name}:`), name).toBe(0);
+    }
   });
 });

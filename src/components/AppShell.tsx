@@ -1,10 +1,8 @@
 import {
-  belongsInRoom,
   guestChatRoute,
   isPeerInRoom,
   roomTargets,
   type HeardRooms,
-  type IncomingSource,
 } from "../lib/channelScope";
 import { agentWork } from "../lib/agentWork";
 import { parseImageMention, startImageMention } from "../lib/imageMention";
@@ -49,8 +47,6 @@ import { useAgentPresence } from "../hooks/useAgentPresence";
 import { useAgentRoster } from "../hooks/useAgentRoster";
 import {
   announceSharedAgents,
-  withAgentStatus,
-  withPeerAnnouncement,
 } from "../lib/agentPresence";
 import { useAgentDispatch } from "../hooks/useAgentDispatch";
 import { useAgentJobIntake } from "../hooks/useAgentJobIntake";
@@ -94,24 +90,19 @@ import {
 } from "../lib/desktop";
 import { presenceHeadFor } from "../lib/projectBind";
 import { isVirtualCamera } from "../lib/obsCamera";
-import {
-  type CrewAgentJob,
-  type CrewAgentResult,
-} from "../lib/agentJobs";
 import { createLevelStore, mergeLevels } from "../lib/levels";
 import {
   loadConnections,
   saveConnections,
 } from "../lib/connections";
-import type { CrewRoomCatalog } from "../lib/roomCatalog";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import { AgentWorkLine } from "./AgentWorkLine";
 import { AgentsRoom } from "./AgentsRoom";
 import type { Session } from "../lib/invite";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import { clearSession, updateDisplayName } from "../lib/invite";
-import { createChatLimits, MAX_NAMED_ENTRIES, withNewest } from "../lib/peerLimits";
-import { isOwnMessage } from "../lib/speakerName";
+import { createChatLimits } from "../lib/peerLimits";
+import { createPeerMessageHandlers } from "../lib/peerMessages";
 import {
   DEFAULT_AUDIO_FILTERS,
   buildPresenceUrl,
@@ -124,7 +115,6 @@ import {
   vdoDeviceIndex,
   type AudioFilters,
   type VdoBridge,
-  type VdoChatMessage,
   type VdoDevice,
   type VdoPeer,
   type PresenceScreenStream,
@@ -178,13 +168,8 @@ import {
   type LivePreviewSettings,
 } from "../lib/livePreview";
 import {
-  type CrewAgentStatus,
-} from "../lib/agentStatus";
-import {
   DEV_HOT_TAB_ID,
   ownHotTabId,
-  type CrewHotBuild,
-  type CrewHotViewing,
 } from "../lib/hotload";
 import { LIVE_PREVIEW_TOPIC_RE } from "../lib/livePreview";
 import { ChatPanel } from "./ChatPanel";
@@ -194,7 +179,7 @@ import {
   type ChatAiImageMeta,
   type ChatEntry,
 } from "../lib/chatHistory";
-import { newChatUid, type CrewChatSync } from "../lib/chatSync";
+import { newChatUid } from "../lib/chatSync";
 import type { ChannelUnread } from "../lib/chatRead";
 import { persistChatImage } from "../lib/chatImageStore";
 import {
@@ -2151,14 +2136,34 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       micGuardRef.current?.pageJoined();
       bridgeRef.current?.setMicMuted(prefsRef.current.micMuted);
     };
-    const isFromThisRoom = (source: IncomingSource) =>
-      belongsInRoom(
-        source,
-        roomLookupRef.current.peers,
-        roomLookupRef.current.groups,
-        channel.id,
-      );
     const handlers = {
+      ...createPeerMessageHandlers({
+        channelId: channel.id,
+        selfName: () => sessionRef.current.displayName,
+        crewId: () => crewRef.current.id,
+        roomMembers: () => roomLookupRef.current,
+        chatEcho,
+        chatLimits,
+        appendChat,
+        upgradeChatUid,
+        replaceChatImage,
+        persistChatImage,
+        notify,
+        hasFocus: () => document.hasFocus(),
+        receiveChatSync,
+        setTypingUsers,
+        versionTracker,
+        jobLedger: () => agentJobLedgerRef.current,
+        remoteJobLimiter,
+        receiveAgentJob,
+        receiveAgentResult,
+        setPeerSharedAnnouncements,
+        setAgentStatusByFrom,
+        setCrewLivePresence,
+        receiveHotBuild,
+        receiveHotViewing,
+        receiveRoomCatalog,
+      }),
       onCameraStream: cameraStack ? setCameraStreamId : undefined,
       onMicGuardReady: (load: unknown) => micGuardRef.current?.confirm(load),
       onPeers: (next: VdoPeer[]) => {
@@ -2229,70 +2234,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           setSelfLevelId(unmatched[0] ?? null);
         }
         levelStore.set((prev) => mergeLevels(prev, next));
-      },
-      onChat: (msg: VdoChatMessage) => {
-        if (!isFromThisRoom(msg)) return;
-        const selfName = sessionRef.current.displayName;
-        const now = Date.now();
-        if (chatEcho.isOwnEcho(msg, selfName, now)) return;
-        // Counts every copy that comes in, so before the copies are matched.
-        if (!chatLimits.mayShow(msg)) return;
-        const crewId = crewRef.current.id;
-        const chatChannelId = channel.id;
-        const verdict = chatEcho.receive(msg, now);
-        if (verdict.kind === "drop") return;
-        if (verdict.kind === "upgrade") {
-          // Only a copy with a uid can upgrade a row.
-          if (msg.uid) upgradeChatUid(verdict.id, msg.uid, chatChannelId, crewId);
-          return;
-        }
-        const from = msg.from || "Peer";
-        const entry: Omit<ChatEntry, "id"> = {
-          text: msg.text,
-          from,
-          self: isOwnMessage({ from, sender: msg.sender }, selfName),
-          time: msg.time,
-          ...(msg.uid ? { uid: msg.uid } : {}),
-          ...(msg.agent
-            ? {
-                agent: {
-                  name: msg.agent.name,
-                  ...(msg.agent.handle ? { handle: msg.agent.handle } : {}),
-                  ...(msg.agent.model ? { model: msg.agent.model } : {}),
-                },
-              }
-            : {}),
-          ...(msg.image !== undefined ? { image: msg.image } : {}),
-          ...(msg.imageName !== undefined
-            ? { imageName: msg.imageName }
-            : {}),
-          ...(msg.aiImage ? { aiImage: msg.aiImage } : {}),
-        };
-        const messageId = appendChat(entry, chatChannelId, crewId);
-        chatEcho.noteShown(msg, messageId, now);
-        if (msg.image) {
-          void persistChatImage(msg.image).then((imageRef) => {
-            if (imageRef !== msg.image) {
-              replaceChatImage(
-                messageId,
-                imageRef,
-                chatChannelId,
-                crewId,
-                entry,
-              );
-            }
-          });
-        }
-        if (
-          msg.from &&
-          msg.from !== selfName &&
-          msg.text &&
-          msg.text.toLowerCase().includes(selfName.toLowerCase()) &&
-          !document.hasFocus() &&
-          chatLimits.mayNotify(msg.sender ?? msg.from)
-        ) {
-          notify(`${msg.from} mentioned you`, msg.text.slice(0, 120));
-        }
       },
       onDevices: (all: VdoDevice[]) => {
         const applySelection = (
@@ -2442,75 +2383,6 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
             }
           }
         }
-      },
-      onTyping: (typing: { from: string; channelId?: string; sender?: string }) => {
-        const { from } = typing;
-        if (from === sessionRef.current.displayName) return;
-        if (!isFromThisRoom(typing)) return;
-        setTypingUsers((prev) => withNewest(prev, from, Date.now() + 3000));
-      },
-      onLivePresence: (presence: CrewLivePresence) => {
-        if (presence.from === sessionRef.current.displayName) return;
-        setCrewLivePresence((prev) => [
-          ...prev
-            .filter((p) => p.from !== presence.from)
-            .slice(1 - MAX_NAMED_ENTRIES),
-          presence,
-        ]);
-      },
-      onPeerData: (uuid: string, data: Record<string, unknown>) =>
-        versionTracker.receive(uuid, data),
-      onAgentJob: (job: CrewAgentJob, uuid: string | null) => {
-        // Everything arriving through the bridge is remote provenance.
-        // Drop echoes of jobs this device started itself; never trust the
-        // payload's from/origin label.
-        const ledger = agentJobLedgerRef.current;
-        if (ledger.isOwn(job.jobId)) return;
-        const accepted = ledger.acceptPeer(job, channel.id);
-        if (!accepted) return;
-        // Compatibility check, not a security one: a peer can lie about its
-        // version, so every check in receiveAgentJob still applies.
-        versionTracker.gateAgentJob(uuid, (versionGate) => {
-          const rootId = remoteJobLimiter.openRoot();
-          if (
-            !receiveAgentJob(
-              accepted,
-              { provenance: "remote", rootId },
-              versionGate,
-              uuid,
-            )
-          ) {
-            remoteJobLimiter.closeRoot(rootId);
-          }
-        });
-      },
-      onAgentResult: (result: CrewAgentResult, claimedOwner: string) => {
-        receiveAgentResult(result, channel.id, claimedOwner);
-      },
-      onHotBuild: (build: CrewHotBuild) => {
-        receiveHotBuild(build);
-      },
-      onCrewRooms: (catalog: CrewRoomCatalog) => {
-        receiveRoomCatalog(catalog);
-      },
-      onChatSync: (sync: CrewChatSync, sender: string | null) => {
-        receiveChatSync(sync, sender);
-      },
-      onHotViewing: (viewing: CrewHotViewing) => {
-        receiveHotViewing(viewing);
-      },
-      onAgentStatus: (status: CrewAgentStatus) => {
-        if (status.from === sessionRef.current.displayName) return;
-        if (status.detail.startsWith("shared:")) {
-          // Shared-agent presence is background metadata only: it feeds
-          // the roster/room visual indicator, never a visible status or
-          // chat notice.
-          setPeerSharedAnnouncements((prev) =>
-            withPeerAnnouncement(prev, status),
-          );
-          return;
-        }
-        setAgentStatusByFrom((prev) => withAgentStatus(prev, status));
       },
       onJoinedRoom: () => {
         if (guestPage.signal(true)) setConnected(true);

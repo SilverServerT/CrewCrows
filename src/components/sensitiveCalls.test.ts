@@ -56,8 +56,11 @@ describe("where sensitive calls may live", () => {
     ["buildVdoUrl(", { "lib/guestUrl.ts": 1, "lib/vdoUrl.ts": 2 }],
     ["createVdoBridge(", { [SHELL]: 1, "lib/vdoBridge.ts": 1 }],
     // Who may run what.
-    [".openRoot(", { [SHELL]: 1 }],
-    ['provenance: "remote"', { [SHELL]: 1, "lib/agentJobAuth.ts": 1 }],
+    [".openRoot(", { "lib/peerMessages.ts": 1 }],
+    [
+      'provenance: "remote"',
+      { "lib/agentJobAuth.ts": 1, "lib/peerMessages.ts": 1 },
+    ],
     [
       "LOCAL_LINEAGE",
       {
