@@ -4,6 +4,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { vi } from "vitest";
+import { useAgentResultOutbox } from "./useAgentResultOutbox";
 import { useAgentExecutor } from "./useAgentExecutor";
 import { remoteJobLimiter, useAgentJobDesk } from "./useAgentJobDesk";
 import { useAgentJobIntake } from "./useAgentJobIntake";
@@ -158,10 +159,12 @@ export function rig() {
       setMediaNotice,
     });
     inCrewRef = desk.inCrewRef;
+    const shareResult = useAgentResultOutbox(bridgeRef, []);
     const { executeAgentJob } = useAgentExecutor({
       ...desk,
       desktop: desktop as never,
       bridgeRef,
+      shareResult,
       channelIdRef,
       crewRef,
       customChannelsRef: { current: [] },
@@ -178,7 +181,7 @@ export function rig() {
     return useAgentJobIntake({
       ...desk,
       sessionRef,
-      bridgeRef,
+      shareResult,
       appendChat,
       executeAgentJob,
     });

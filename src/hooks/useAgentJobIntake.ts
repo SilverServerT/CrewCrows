@@ -25,7 +25,6 @@ import {
   type AgentRefusalReason,
   type AgentVersionGate,
 } from "../lib/peerVersion";
-import type { VdoBridge } from "../lib/vdo";
 
 /** Per app run, not per shell, like the other limits on peers. */
 const allowVersionRefusal = createKeyedThrottle(REFUSAL_LIMITS);
@@ -46,7 +45,7 @@ type Desk = ReturnType<typeof useAgentJobDesk>;
  */
 export function useAgentJobIntake({
   sessionRef,
-  bridgeRef,
+  shareResult,
   appendChat,
   executeAgentJob,
   agentJobDedupeRef,
@@ -61,7 +60,7 @@ export function useAgentJobIntake({
   appendAgentResult,
 }: {
   sessionRef: RefObject<Session>;
-  bridgeRef: RefObject<VdoBridge | null>;
+  shareResult: (result: CrewAgentResult) => void;
   appendChat: (entry: Omit<ChatEntry, "id">, channelId: string) => void;
   executeAgentJob: ReturnType<typeof useAgentExecutor>["executeAgentJob"];
   // From useAgentJobDesk.
@@ -98,11 +97,7 @@ export function useAgentJobIntake({
       });
       if (!result) return;
       agentResultDedupeRef.current.add(agentResultKey(result));
-      try {
-        bridgeRef.current?.send({ sendData: { crewAgentResult: result } });
-      } catch {
-        // Best-effort, like every result.
-      }
+      shareResult(result);
       // Shown here too, but it is no agent answer: no chime and no speech.
       const { from: name, handle, owner, text, ts } = result;
       appendChat(
@@ -116,7 +111,7 @@ export function useAgentJobIntake({
         channelId,
       );
     },
-    [appendChat, agentResultDedupeRef, bridgeRef],
+    [appendChat, agentResultDedupeRef, shareResult],
   );
 
   /**

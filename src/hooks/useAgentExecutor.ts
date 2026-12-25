@@ -25,6 +25,7 @@ import {
   nextJobAfterResult,
   type AgentShareSettings,
   type CrewAgentJob,
+  type CrewAgentResult,
 } from "../lib/agentJobs";
 import { buildAgentRepoCallbacks } from "../lib/agentRepoCallbacks";
 import { agentResultKey, placeOwnAgentResult } from "../lib/agentResults";
@@ -76,6 +77,7 @@ function isOwnersOwnStep(step: CrewAgentJob, selfName: string): boolean {
 export function useAgentExecutor({
   desktop,
   bridgeRef,
+  shareResult,
   channelIdRef,
   crewRef,
   customChannelsRef,
@@ -99,6 +101,7 @@ export function useAgentExecutor({
 }: {
   desktop: CrewDesktop | null;
   bridgeRef: RefObject<VdoBridge | null>;
+  shareResult: (result: CrewAgentResult) => void;
   channelIdRef: RefObject<string | null>;
   crewRef: RefObject<Crew>;
   customChannelsRef: RefObject<Channel[]>;
@@ -332,13 +335,7 @@ export function useAgentExecutor({
       });
       if (!result) return;
       agentResultDedupeRef.current.add(agentResultKey(result));
-      try {
-        bridgeRef.current?.send({
-          sendData: { crewAgentResult: result },
-        });
-      } catch {
-        // Broadcast is best-effort; local row still renders.
-      }
+      shareResult(result);
       const placement = placeOwnAgentResult(
         result,
         agentJobLedgerRef.current.get(job.jobId),
@@ -396,6 +393,7 @@ export function useAgentExecutor({
       routeAgentChatRef,
       sharedAgentsRef,
       bridgeRef,
+      shareResult,
       buildRoomAccessRef,
       channelIdRef,
       crewRef,

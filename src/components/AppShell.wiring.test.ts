@@ -846,11 +846,12 @@ describe("agent callbacks", () => {
         "sendAgentStatus",
         "sessionRef",
         "setMediaNotice",
+        "shareResult",
         "sharedAgentsRef",
         "takeFollowUp",
       ],
     ],
-    ["refuseAgentJob", ["agentResultDedupeRef", "appendChat", "bridgeRef"]],
+    ["refuseAgentJob", ["agentResultDedupeRef", "appendChat", "shareResult"]],
     [
       "dispatchAgentJob",
       [

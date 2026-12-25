@@ -56,6 +56,7 @@ import { useAgentDispatch } from "../hooks/useAgentDispatch";
 import { useAgentJobIntake } from "../hooks/useAgentJobIntake";
 import { useAgentSpeech } from "../hooks/useAgentSpeech";
 import { useAgentExecutor } from "../hooks/useAgentExecutor";
+import { useAgentResultOutbox } from "../hooks/useAgentResultOutbox";
 import { remoteJobLimiter, useAgentJobDesk } from "../hooks/useAgentJobDesk";
 import { useAgentShare } from "../hooks/useAgentShare";
 import { useChatStore } from "../hooks/useChatStore";
@@ -1050,9 +1051,11 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   // Burst protection for external/agent whisper sounds: at most one chime
   // every few seconds so image bursts don't overlap dozens of chimes.
   const intakeChimeLastRef = useRef<number | null>(null);
+  const shareResult = useAgentResultOutbox(bridgeRef, peers);
   const { executeAgentJob } = useAgentExecutor({
     desktop,
     bridgeRef,
+    shareResult,
     channelIdRef,
     crewRef,
     customChannelsRef,
@@ -1086,7 +1089,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
 
   const { receiveAgentJob, receiveAgentResult } = useAgentJobIntake({
     sessionRef,
-    bridgeRef,
+    shareResult,
     appendChat,
     executeAgentJob,
     agentJobDedupeRef,
