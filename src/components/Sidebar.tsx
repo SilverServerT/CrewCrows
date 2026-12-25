@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "react";
 import {
   useCallback,
   useEffect,
@@ -17,17 +16,19 @@ import type { VideoQualityId } from "../lib/vdo";
 import crowMark from "../assets/brand/crow-mark.webp";
 import crewLogo from "../assets/brand/crew-server-logo.webp";
 import { CrowAvatar } from "./CrowAvatar";
-import type { LevelStore } from "../lib/levels";
 import { CrowBadge } from "./CrowBadge";
 import { SidebarChannels } from "./SidebarChannels";
 import { SidebarCrews } from "./SidebarCrews";
 import { SidebarHeader } from "./SidebarHeader";
 import { SidebarMembers } from "./SidebarMembers";
+import { SidebarSettings } from "./SidebarSettings";
+import { ServerSettingsModal } from "./ServerSettingsModal";
 import type { AgentShareSettings as AgentShareSettingsType } from "../lib/agentJobs";
 import type { UiSoundEvent, UiSoundSettings } from "../lib/uiSounds";
 import type { MuteHotkeySettings } from "../lib/muteHotkey";
 import type { PeerVolumesMap } from "../lib/peerVolumes";
 import type { SelfMic } from "./PersonMuteButton";
+import { PhoneJoinModal } from "./PhoneJoinModal";
 import type {
   AudioFilters,
   VdoDevice,
@@ -35,10 +36,6 @@ import type {
 } from "../lib/vdo";
 import type { CrewAgentStatus } from "../lib/agentStatus";
 import type { ChannelUnread } from "../lib/chatRead";
-
-const SidebarSettings = lazy(() => import("./SidebarSettings").then((m) => ({ default: m.SidebarSettings })));
-const ServerSettingsModal = lazy(() => import("./ServerSettingsModal").then((m) => ({ default: m.ServerSettingsModal })));
-const PhoneJoinModal = lazy(() => import("./PhoneJoinModal").then((m) => ({ default: m.PhoneJoinModal })));
 
 type Props = {
   collapsed: boolean;
@@ -61,9 +58,8 @@ type Props = {
     /** True when the agent is shared with the crew (own or peer share). */
     shared?: boolean;
   }>;
-  levelStore: LevelStore;
-  selfLevelId: string | null;
-  levelPeers: VdoPeer[];
+  /** Per-stream loudness levels (streamID -> 0..1). */
+  levels: Record<string, number>;
   /** Device-local per-person volume/mute preferences. */
   peerVolumes?: PeerVolumesMap;
   onOpenPeerVolume?: (name: string, x: number, y: number) => void;
@@ -72,6 +68,7 @@ type Props = {
   selfMic?: SelfMic;
   lostPeers?: Array<{ streamID: string; label?: string }>;
   /** Own mic level when unambiguous, else null. */
+  selfLevel: number | null;
   micDevices: VdoDevice[];
   selectedMicId: string | null;
   onSelectMic: (deviceId: string | null, label: string | null) => void;
@@ -148,14 +145,13 @@ export function Sidebar({
   versionMarks,
   agentStatusByFrom,
   agents = [],
-  levelStore,
-  selfLevelId,
-  levelPeers,
+  levels,
   peerVolumes,
   onOpenPeerVolume,
   onTogglePeerMute,
   selfMic,
   lostPeers,
+  selfLevel,
   micDevices,
   selectedMicId,
   onSelectMic,
@@ -493,7 +489,7 @@ export function Sidebar({
         onOpenServerSettings={() => setServerSettingsOpen(true)}
       />
       {serverSettingsOpen ? (
-        <Suspense fallback={null}><ServerSettingsModal
+        <ServerSettingsModal
           open
           onClose={() => setServerSettingsOpen(false)}
           crews={crews}
@@ -502,7 +498,7 @@ export function Sidebar({
           onCreateCrew={onCreateCrew}
           onLeaveCrew={onLeaveCrew}
           onRotateCrew={onRotateCrew}
-        /></Suspense>
+        />
       ) : null}
 
       <SidebarChannels
@@ -520,7 +516,7 @@ export function Sidebar({
       />
 
       <div className="sidebar__section settings-zone">
-        {settingsOpen ? <Suspense fallback={null}><SidebarSettings
+        <SidebarSettings
           open={settingsOpen}
           onClose={closeSettings}
           crews={crews}
@@ -564,17 +560,16 @@ export function Sidebar({
           onSaveAgentShare={onSaveAgentShare}
           onRotateCrew={onRotateCrew}
           onReplayOnboarding={onReplayOnboarding}
-        /></Suspense> : null}
+        />
       </div>
 
       <SidebarMembers
         activeChannelId={activeChannelId}
         selfName={selfName}
+        selfLevel={selfLevel}
         peers={peers}
         versionMarks={versionMarks}
-        levelStore={levelStore}
-        selfLevelId={selfLevelId}
-        levelPeers={levelPeers}
+        levels={levels}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={onOpenPeerVolume}
         onTogglePeerMute={onTogglePeerMute}
@@ -649,14 +644,14 @@ export function Sidebar({
           </button>
         </div>
         {phoneJoinOpen ? (
-          <Suspense fallback={null}><PhoneJoinModal
+          <PhoneJoinModal
             guestLink={copyLink}
             displayName={selfName}
             accent={accent}
             theme={resolveTheme(themeMode)}
             channelName={(channels.find((c) => c.id === activeChannelId) ?? channels[0])?.name ?? ""}
             onClose={() => setPhoneJoinOpen(false)}
-          /></Suspense>
+          />
         ) : null}
       </footer>
     </aside>

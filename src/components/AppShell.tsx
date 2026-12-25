@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "react";
 import {
   belongsInRoom,
   guestChatRoute,
@@ -101,7 +100,7 @@ import {
   type CrewAgentJob,
   type CrewAgentResult,
 } from "../lib/agentJobs";
-import { createLevelStore, mergeLevels } from "../lib/levels";
+import { mergeLevels } from "../lib/levels";
 import {
   loadConnections,
   saveConnections,
@@ -109,6 +108,7 @@ import {
 import type { CrewRoomCatalog } from "../lib/roomCatalog";
 import { dataUrlToChatImage, grabStreamFrame } from "../lib/image";
 import { AgentWorkLine } from "./AgentWorkLine";
+import { AgentsRoom } from "./AgentsRoom";
 import type { Session } from "../lib/invite";
 import camSlotsBackdrop from "../assets/brand/cam-slots.webp?inline";
 import { clearSession, updateDisplayName } from "../lib/invite";
@@ -202,6 +202,7 @@ import {
 } from "../lib/hotload";
 import { LIVE_PREVIEW_TOPIC_RE } from "../lib/livePreview";
 import { ChatPanel } from "./ChatPanel";
+import { CodePanel } from "./CodePanel";
 import {
   clearChatHistory,
   type ChatAiImageMeta,
@@ -215,6 +216,7 @@ import {
 } from "../lib/agentJobAuth";
 import { ConfirmModal } from "./ConfirmModal";
 import { ControlBar } from "./ControlBar";
+import { CrewOnboardingWizard } from "./CrewOnboardingWizard";
 import { MediaEnablePrompt } from "./MediaEnablePrompt";
 import { PeerVolumeMenu } from "./PeerVolumeMenu";
 import {
@@ -231,10 +233,6 @@ import { Sidebar } from "./Sidebar";
 import { PresenceObserver } from "./PresenceObserver";
 import { ScreenShareGuest } from "./ScreenShareGuest";
 import { Stage } from "./Stage";
-
-const AgentsRoom = lazy(() => import("./AgentsRoom").then((m) => ({ default: m.AgentsRoom })));
-const CodePanel = lazy(() => import("./CodePanel").then((m) => ({ default: m.CodePanel })));
-const CrewOnboardingWizard = lazy(() => import("./CrewOnboardingWizard").then((m) => ({ default: m.CrewOnboardingWizard })));
 
 type StartResult = { ok: true } | { ok: false; error: string };
 
@@ -523,8 +521,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
   useEffect(() => {
     roomLookupRef.current = { peers, groups: presenceGroups, channelId: openRoomId };
   }, [peers, presenceGroups, openRoomId]);
-  const [levelStore] = useState(createLevelStore);
-  const setLevels = levelStore.set;
+  const [levels, setLevels] = useState<Record<string, number>>({});
   const [roomCounts, setRoomCounts] = useState<Record<string, number> | null>(null);
   const [roomAgentGroups, setRoomAgentGroups] = useState<Record<string, string[]>>({});
   const [roomVideoCounts, setRoomVideoCounts] = useState<Record<string, number> | null>(null);
@@ -3354,6 +3351,21 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     setGuestLoad((n) => n + 1);
   }, [iframeSrc, inlineReloadNonce, guestPage]);
 
+  // Self level: prefer the learned self streamID (from our own peer
+  // entry); fall back to the one loudness key matching no visible peer
+  // by streamID OR label (VDO may key loudness by label).
+  const rememberedSelfId = selfLevelId;
+  const unmatchedLevels = Object.keys(levels).filter(
+    (id) =>
+      !visiblePeers.some((p) => p.streamID === id || p.label === id),
+  );
+  const selfLevel =
+    rememberedSelfId && levels[rememberedSelfId] !== undefined
+      ? levels[rememberedSelfId]
+      : unmatchedLevels.length === 1
+        ? (levels[unmatchedLevels[0] ?? ""] ?? null)
+        : null;
+
   const typingNames = Object.keys(typingUsers).filter(
     (n) => n !== session.displayName,
   );
@@ -3554,14 +3566,13 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         agentStatusByFrom={agentStatusByFrom}
         agents={sidebarAgents}
         onOpenAgentsRoom={() => setAgentsRoomOpen(true)}
-        levelStore={levelStore}
-        selfLevelId={selfLevelId}
-        levelPeers={visiblePeers}
+        levels={levels}
         peerVolumes={peerVolumes}
         onOpenPeerVolume={openPeerVolumeMenu}
         onTogglePeerMute={togglePeerMute}
         selfMic={selfMic}
         lostPeers={lostPeers}
+        selfLevel={selfLevel}
         micDevices={micDevices}
         selectedMicId={micSelection?.deviceId ?? null}
         onSelectMic={selectMic}
@@ -3734,7 +3745,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     )}
                   />
                 </div>
-                <Suspense fallback={null}><CodePanel
+                <CodePanel
                   key={channel.id}
                   previewUrl={previewSettings.url}
                   topic={previewSettings.topic}
@@ -3816,7 +3827,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                     desktop ? () => void stopOwnHot() : undefined
                   }
                   hotloadUnavailable={!desktop}
-                /></Suspense>
+                />
               </>
             ) : (
               <Stage
@@ -3894,9 +3905,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           camEnabled={camEnabled}
           connected={connected}
           micEnabled={micEnabled}
-          levelStore={levelStore}
-          selfLevelId={selfLevelId}
-          levelPeers={visiblePeers}
+          selfLevel={selfLevel}
           speakerMuted={speakerMuted}
           onToggleMic={toggleMic}
           onToggleSpeaker={toggleSpeaker}
@@ -3929,7 +3938,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           you are back in a room.
         </ConfirmModal>
       ) : null}
-      {agentsRoomOpen ? <Suspense fallback={null}><AgentsRoom
+      <AgentsRoom
         open={agentsRoomOpen}
         onClose={closeAgentsRoom}
         onAsk={(agent, prompt, owner) =>
@@ -3948,9 +3957,9 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
         sharedAgents={peerSharedAgentsForRoom}
         onConnectionsChanged={refreshConnections}
         onOpenConnections={openConnectionsSettings}
-      /></Suspense> : null}
+      />
       {onboardingOpen ? (
-        <Suspense fallback={null}><CrewOnboardingWizard
+        <CrewOnboardingWizard
           key={`${crew.id}-${onboardingRun}`}
           crewName={crew.name}
           displayName={session.displayName}
@@ -3959,7 +3968,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
           onComplete={() => finishOnboarding()}
           onSkip={() => finishOnboarding({ skipped: true })}
           onOpenConnections={handleOpenConnectionsFromWizard}
-        /></Suspense>
+        />
       ) : null}
       {peerVolumeMenu ? (
         <PeerVolumeMenu
