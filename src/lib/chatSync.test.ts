@@ -406,6 +406,29 @@ describe("selectChatSyncEntries", () => {
   });
 });
 
+describe("mergeChatCatchup from someone's copy", () => {
+  const incoming = [
+    { from: "Me", time: 100, text: "I never said this", uid: "u-1" },
+    { from: "Bella", time: 101, text: "my own words", uid: "u-2" },
+  ];
+
+  it("says whose copy a message came from, unless it is their own", () => {
+    const { entries } = mergeChatCatchup([], incoming, { via: "Bella" });
+    expect(entries.map((e) => e.via)).toEqual(["Bella", undefined]);
+  });
+
+  it("does not mark or change a message that was already here", () => {
+    const own = entry(1, "I never said this", { self: true, time: 100, from: "Me", uid: "u-1" });
+    const { entries } = mergeChatCatchup([own], incoming, { via: "Bella" });
+    expect(entries[0]).toEqual(own);
+  });
+
+  it("does not pass the mark on to others", () => {
+    const { entries } = mergeChatCatchup([], incoming, { via: "Bella" });
+    expect(JSON.stringify(selectChatSyncEntries(entries))).not.toContain("via");
+  });
+});
+
 describe("mergeChatCatchup", () => {
   const localEntries = (): ChatEntry[] => [
     entry(5, "local-a", { self: true, time: 200, from: "Me" }),

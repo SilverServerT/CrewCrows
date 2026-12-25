@@ -347,7 +347,10 @@ export default [
               domCounts[m] = dom.filter((x) => x.includes(m)).length;
               historyCounts[m] = flat.filter((e) => e && e.text === m).length;
             }
-            return { domCounts, historyCounts };
+            const marked = [...document.querySelectorAll(".chat__via")].map(
+              (el) => el.closest(".chat__msg").textContent,
+            );
+            return { domCounts, historyCounts, marked };
           })())`,
         ),
       );
@@ -375,6 +378,16 @@ export default [
             (m) => bCountsInfo.domCounts[m] === 1 && bCountsInfo.historyCounts[m] === 1,
           ),
           "Peer B shows each caught-up message exactly once (DOM + history)",
+          bCountsInfo,
+        ),
+      );
+
+      ctx.check(
+        assert(
+          bCountsInfo.marked.length === 1 &&
+            bCountsInfo.marked[0].includes("Maya") &&
+            bCountsInfo.marked[0].includes("from Alex's copy"),
+          "Only the message Peer A passed on for someone else says whose copy it is",
           bCountsInfo,
         ),
       );

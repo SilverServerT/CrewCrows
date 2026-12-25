@@ -82,6 +82,8 @@ export type ChatSyncLimits = {
 };
 
 export type MergeChatCatchupOptions = {
+  /** Who sent this copy; kept on messages that name someone else. */
+  via?: string;
   max?: number;
 };
 
@@ -449,6 +451,10 @@ export function mergeChatCatchup(
       time: parsed.time,
       ...(parsed.uid ? { uid: parsed.uid } : {}),
       ...(parsed.agent ? { agent: parsed.agent } : {}),
+      // They could have put any words under this name.
+      ...(options.via && options.via !== parsed.from
+        ? { via: options.via }
+        : {}),
       // Possibly shortened: the full live result may complete it.
       ...(parsed.agent && parsed.text.length === CHAT_SYNC_MAX_TEXT
         ? { cut: true as const }

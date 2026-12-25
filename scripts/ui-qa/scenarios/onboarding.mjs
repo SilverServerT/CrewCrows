@@ -989,4 +989,83 @@ export default [
       return { checks };
     },
   },
+  {
+    id: "invite-link-asks-first",
+    title: "An invite link asks before it adds a crew or switches to it",
+    async run(ctx) {
+      await ctx.seed(seedState());
+      const checks = [];
+      const state = async () => ({
+        crews: ((await ctx.readStorage("crew.crews.v1")) ?? []).map((c) => c.room),
+        active: await ctx.evaluate(`localStorage.getItem("crew.activeCrew.v1")`),
+        popup: await ctx.evaluate(
+          `document.querySelector(".confirm-popup")?.textContent ?? ""`,
+        ),
+      });
+      const before = await state();
+      const openLink = async () => {
+        await ctx.evaluate(`location.hash = "#/join/${fakeInviteCode()}"`);
+        await ctx.reload();
+        return ctx.waitForSelector(".confirm-popup", 5000);
+      };
+
+      const asked = await openLink();
+      const open = await state();
+      checks.push(
+        assert(
+          asked &&
+            open.popup.includes("Joined QA Crew") &&
+            !open.crews.includes("crew-ui-qa-joined-room") &&
+            open.active === before.active,
+          "The link shows a question and changes nothing yet",
+          { before, open },
+        ),
+        assert(
+          !(await ctx.evaluate("location.hash")).includes("join"),
+          "The code is gone from the address",
+        ),
+      );
+
+      await ctx.artifact("invite-link-question");
+      await ctx.clickByText(".confirm-popup button", "Cancel", { exact: true });
+      const cancelled = await state();
+      checks.push(
+        assert(
+          !cancelled.popup && cancelled.crews.length === before.crews.length,
+          "Cancel leaves everything as it was",
+          cancelled,
+        ),
+      );
+
+      await openLink();
+      await ctx.clickByText(".confirm-popup button", "Join server", { exact: true });
+      const joined = await state();
+      checks.push(
+        assert(
+          joined.crews.includes("crew-ui-qa-joined-room") &&
+            joined.active !== before.active,
+          "Join adds the crew and opens it",
+          joined,
+        ),
+      );
+
+      const askedAgain = await openLink();
+      const known = await state();
+      // The welcome tour of the new crew is open too.
+      const onTop = await ctx.evaluate(`(() => {
+        const r = document.querySelector(".confirm-popup").getBoundingClientRect();
+        const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return Boolean(at?.closest(".confirm-popup"));
+      })()`);
+      checks.push(
+        assert(onTop, "The question lies on top of everything else"),
+        assert(
+          askedAgain && known.popup.includes("already have this server"),
+          "A link for a crew you have says so",
+          known,
+        ),
+      );
+      return { checks };
+    },
+  },
 ];

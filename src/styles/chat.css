@@ -336,6 +336,12 @@
   white-space: nowrap;
 }
 
+.chat__via {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  font-style: italic;
+}
+
 .emoji-picker {
   position: absolute;
   bottom: calc(100% + 8px);

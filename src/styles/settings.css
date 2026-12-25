@@ -653,11 +653,11 @@
 
 /* "Are you sure?" popup, also on top of another popup */
 .confirm-backdrop {
-  z-index: 42;
+  z-index: 130;
 }
 
 .confirm-popup {
-  z-index: 43;
+  z-index: 131;
   width: min(400px, calc(100vw - 2rem));
   height: auto;
   max-height: calc(100vh - 2rem);

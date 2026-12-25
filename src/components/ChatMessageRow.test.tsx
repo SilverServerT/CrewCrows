@@ -23,6 +23,24 @@ const render = (text: string) =>
 
 const TEXT = "Look ![A crow](https://pics.example.com/crow_(1).png)";
 
+describe("ChatMessageRow of an old message", () => {
+  const row = (via?: string) =>
+    renderToStaticMarkup(
+      <ChatMessageRow
+        message={{ id: 1, from: "Me", text: "hi", self: false, time: 0, via }}
+        time24h
+        speech="off"
+        push="off"
+        actions={actions}
+      />,
+    );
+
+  it("says whose copy it came from", () => {
+    expect(row("Bella")).toContain("from Bella&#x27;s copy");
+    expect(row()).not.toContain("copy");
+  });
+});
+
 describe("ChatMessageRow picture links", () => {
   afterEach(() => vi.unstubAllGlobals());
 

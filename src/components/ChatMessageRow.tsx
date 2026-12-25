@@ -100,6 +100,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           {formatChatTime(message.time, time24h)}
         </span>
         <span className="chat__from">{message.from}: </span>
+        {message.via ? (
+          <span
+            className="chat__via"
+            title={`You got this old message from ${message.via}, not from ${message.from}.`}
+          >
+            from {message.via}'s copy
+          </span>
+        ) : null}
       </span>
       {message.agent ? (
         <span

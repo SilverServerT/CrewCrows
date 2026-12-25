@@ -7,6 +7,7 @@ import { getDesktop } from "./lib/desktop";
 import { loadUiSoundSettings, playUiSound } from "./lib/uiSounds";
 import { AppShell } from "./components/AppShell";
 import { InviteGate } from "./components/InviteGate";
+import { ConfirmModal } from "./components/ConfirmModal";
 import { StartScreen } from "./components/StartScreen";
 import {
   clearSession,
@@ -25,6 +26,7 @@ import {
   crewJoinCodeFromLocation,
   createCrew,
   decodeCrewInvite,
+  findCrewByRoomPassword,
   loadActiveCrewId,
   loadCrews,
   canRotateCrewCredentials,
@@ -35,6 +37,7 @@ import {
   saveCrews,
   upsertCrew,
   type Crew,
+  type CrewInvitePayload,
 } from "./lib/crews";
 
 type StartResult = { ok: true } | { ok: false; error: string };
@@ -51,6 +54,13 @@ export default function App() {
     }),
   );
   const [activeCrewId, setActiveCrewId] = useState<string | null>(null);
+  // Any website can offer an invite link, so a link only asks.
+  const [linkInvite, setLinkInvite] = useState<CrewInvitePayload | null>(null);
+  const askToJoin = useCallback((code: string) => {
+    const payload = decodeCrewInvite(code);
+    // An open question stays as it is until it is answered.
+    if (payload) setLinkInvite((open) => open ?? payload);
+  }, []);
 
   useEffect(() => {
     const mode = loadThemeMode();
@@ -71,19 +81,9 @@ export default function App() {
 
     async function boot() {
       // Crew invite link opened in this app/web build: `#/join/<code>`.
-      let crewsList = loadCrews();
       const joinCode = crewJoinCodeFromLocation();
       if (joinCode) {
-        const payload = decodeCrewInvite(joinCode);
-        if (payload) {
-          const { crews: next, crew } = upsertCrew(
-            crewsList,
-            crewFromInvite(payload, crewsList.map((c) => c.id)),
-          );
-          crewsList = next;
-          saveCrews(crewsList);
-          saveActiveCrewId(crew.id);
-        }
+        askToJoin(joinCode);
         const url = new URL(window.location.href);
         if (url.hash.startsWith("#/join/") || url.hash.startsWith("#join/")) {
           url.hash = "";
@@ -91,8 +91,8 @@ export default function App() {
         window.history.replaceState({}, "", url.toString());
       }
 
-      // Before the await below: a deep link may add a crew meanwhile.
-      crewList.start(crewsList);
+      // Before the await below: a joined link may add a crew meanwhile.
+      crewList.start(loadCrews());
 
       const fromLink = tokenFromLocation();
       if (fromLink) {
@@ -115,31 +115,30 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [crewList]);
+  }, [askToJoin, crewList]);
 
   // crew://join/<code> deep links (packaged desktop only; no-op in a
-  // browser). Mirrors the `#/join/<code>` boot path above: decode,
-  // upsert (merging any new channels), persist, and activate. With no
-  // session yet the saved crew simply shows on the start screen.
+  // browser). Ask, like the `#/join/<code>` boot path above.
   useEffect(() => {
     const desktop = getDesktop();
     if (!desktop) return;
-    return desktop.onJoinLink((code) => {
-      const payload = decodeCrewInvite(code);
-      if (!payload) return;
+    return desktop.onJoinLink(askToJoin);
+  }, [askToJoin]);
+
+  /** Add the crew of an invite (merging any new channels) and open it. */
+  const addInvitedCrew = useCallback(
+    (payload: CrewInvitePayload) => {
       const current = crewList.current();
       const { crews: next, crew } = upsertCrew(
         current,
-        crewFromInvite(
-          payload,
-          current.map((c) => c.id),
-        ),
+        crewFromInvite(payload, current.map((c) => c.id)),
       );
       crewList.replace(next);
       setActiveCrewId(crew.id);
       saveActiveCrewId(crew.id);
-    });
-  }, [crewList]);
+    },
+    [crewList],
+  );
 
   /** Establish (or refresh) the local profile session for a display name. */
   const establishSession = useCallback(
@@ -200,17 +199,10 @@ export default function App() {
       }
       const established = establishSession(displayName);
       if (!established.ok) return established;
-      const current = crewList.current();
-      const { crews: next, crew } = upsertCrew(
-        current,
-        crewFromInvite(payload, current.map((c) => c.id)),
-      );
-      crewList.replace(next);
-      setActiveCrewId(crew.id);
-      saveActiveCrewId(crew.id);
+      addInvitedCrew(payload);
       return { ok: true };
     },
-    [crewList, establishSession],
+    [addInvitedCrew, establishSession],
   );
 
   const handleSwitchCrew = useCallback((crewId: string) => {
@@ -272,34 +264,69 @@ export default function App() {
   const activeCrew =
     crews.find((c) => c.id === activeCrewId) ?? resolveActiveCrew(crews);
 
+  const knownCrew =
+    linkInvite &&
+    findCrewByRoomPassword(crews, linkInvite.room, linkInvite.password);
+  const linkQuestion = linkInvite ? (
+    <ConfirmModal
+      title={knownCrew ? "Open server?" : "Join server?"}
+      confirmLabel={knownCrew ? "Open server" : "Join server"}
+      safe
+      onCancel={() => setLinkInvite(null)}
+      onConfirm={() => {
+        setLinkInvite(null);
+        addInvitedCrew(linkInvite);
+      }}
+    >
+      {knownCrew ? (
+        <>
+          You opened an invite link for <strong>{knownCrew.name}</strong>. You
+          already have this server.
+        </>
+      ) : (
+        <>
+          You opened an invite link for <strong>{linkInvite.name}</strong>. Join
+          only if you trust who sent it.
+        </>
+      )}{" "}
+      If you are in a call, you leave that call.
+    </ConfirmModal>
+  ) : null;
+
   if (!session || !activeCrew) {
     return (
-      <StartScreen
-        crews={crews}
-        initialName={session?.displayName ?? storedDisplayName()}
-        onEnterCrew={enterCrew}
-        onCreateCrew={handleCreateCrew}
-        onJoinCrew={handleJoinCrew}
-      />
+      <>
+        <StartScreen
+          crews={crews}
+          initialName={session?.displayName ?? storedDisplayName()}
+          onEnterCrew={enterCrew}
+          onCreateCrew={handleCreateCrew}
+          onJoinCrew={handleJoinCrew}
+        />
+        {linkQuestion}
+      </>
     );
   }
 
   return (
-    <AppShell
-      key={activeCrew.id}
-      crew={activeCrew}
-      crews={crews}
-      session={session}
-      onRename={(next) => {
-        setSession(next);
-      }}
-      onSignOut={handleSignOut}
-      onSwitchCrew={handleSwitchCrew}
-      onCreateCrew={handleCreateCrew}
-      onJoinCrew={handleJoinCrew}
-      onLeaveCrew={handleLeaveCrew}
-      onRotateCrew={handleRotateCrew}
-      onUpdateCrew={crewList.update}
-    />
+    <>
+      <AppShell
+        key={activeCrew.id}
+        crew={activeCrew}
+        crews={crews}
+        session={session}
+        onRename={(next) => {
+          setSession(next);
+        }}
+        onSignOut={handleSignOut}
+        onSwitchCrew={handleSwitchCrew}
+        onCreateCrew={handleCreateCrew}
+        onJoinCrew={handleJoinCrew}
+        onLeaveCrew={handleLeaveCrew}
+        onRotateCrew={handleRotateCrew}
+        onUpdateCrew={crewList.update}
+      />
+      {linkQuestion}
+    </>
   );
 }

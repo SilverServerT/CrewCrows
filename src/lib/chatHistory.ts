@@ -55,6 +55,8 @@ export type ChatEntry = {
   agent?: ChatAgentMeta;
   /** Globally unique stable message id used for cross-device catch-up dedupe. */
   uid?: string;
+  /** Local only: whose copy of the chat an old message came from. */
+  via?: string;
   /** Local only: an agent answer that catch-up may have shortened. */
   cut?: boolean;
   /** True for system lines (e.g. join notices); omitted otherwise. */
@@ -188,6 +190,7 @@ function parseEntry(value: unknown): ChatEntry | null {
   if (!isValidChatUid(e.uid)) delete out.uid;
   if (e.system !== true) delete out.system;
   if (e.private !== true) delete out.private;
+  if (typeof e.via !== "string") delete out.via;
   return out;
 }
 

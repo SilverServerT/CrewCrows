@@ -169,7 +169,7 @@ export function useChatSync({
       if (incoming.length === 0) return;
       const storageKey = `${crewId}:${sync.channelId}`;
       const local = loadChatHistory(storageKey);
-      const merged = mergeChatCatchup(local, incoming);
+      const merged = mergeChatCatchup(local, incoming, { via: sync.from });
       if (merged.added <= 0) return;
       saveChatHistory(storageKey, merged.entries);
       for (const entry of merged.entries) {
@@ -181,7 +181,7 @@ export function useChatSync({
         setChatMessages((prev) => {
           // Merge against the live list too so a concurrent local append
           // between the storage read and this update is never clobbered.
-          const next = mergeChatCatchup(prev, incoming);
+          const next = mergeChatCatchup(prev, incoming, { via: sync.from });
           for (const entry of next.entries) {
             if (typeof entry.id === "number" && entry.id > chatIdRef.current) {
               chatIdRef.current = entry.id;
