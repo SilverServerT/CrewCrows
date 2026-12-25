@@ -215,10 +215,15 @@ async function scanDir(dir, limits) {
   };
 }
 
-/** Cheap stat signature for the watcher stability gate (null on error). */
-function dirSignature(root) {
+/**
+ * Cheap look at every file's size and times (null on error). `newest` is the
+ * latest change. The change time also moves when a tool puts back an old
+ * modified time.
+ */
+function dirState(root) {
   try {
     const parts = [];
+    let newest = 0;
     let visited = 0;
     const walk = (absDir, relDir) => {
       const names = fs.readdirSync(absDir).sort();
@@ -228,20 +233,52 @@ function dirSignature(root) {
         const abs = path.join(absDir, name);
         const rel = relDir ? `${relDir}/${name}` : name;
         const st = fs.lstatSync(abs);
+        newest = Math.max(newest, st.mtimeMs, st.ctimeMs);
         if (st.isSymbolicLink()) {
           parts.push(`${rel}:link`);
         } else if (st.isDirectory()) {
+          parts.push(`${rel}/`);
           walk(abs, rel);
         } else if (st.isFile()) {
-          parts.push(`${rel}:${st.size}:${Math.round(st.mtimeMs)}`);
+          parts.push(`${rel}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`);
         }
       }
     };
     walk(root, "");
-    return parts.join("\n");
+    return { signature: parts.join("\n"), newest };
   } catch {
     return null;
   }
+}
+
+/** Stat signature for the watcher stability gate (null on error). */
+function dirSignature(root) {
+  return dirState(root)?.signature ?? null;
+}
+
+/** File times are coarse: a newer build could change again unnoticed. */
+const SETTLED_MS = 2000;
+const MAX_REMEMBERED = 8;
+
+/**
+ * `scanDir` for repeated checks of the same folders: reads the files again
+ * only when a size or time changed. Serving a build must use `scanDir`.
+ */
+function createBuildCheck(scanBuild = scanDir) {
+  const known = new Map(); // folder -> { signature, scan }
+  return async function checkBuild(dir) {
+    const state = dirState(dir);
+    const last = known.get(dir);
+    if (state && last?.signature === state.signature) return last.scan;
+    known.delete(dir);
+    const startedAt = Date.now();
+    const scan = await scanBuild(dir);
+    if (state && startedAt - state.newest > SETTLED_MS) {
+      known.set(dir, { signature: state.signature, scan });
+      if (known.size > MAX_REMEMBERED) known.delete(known.keys().next().value);
+    }
+    return scan;
+  };
 }
 
 /**
@@ -532,6 +569,7 @@ module.exports = {
   MIME_TYPES,
   HotSession,
   computeBuildIdFromEntries,
+  createBuildCheck,
   decideServePath,
   dirSignature,
   generateToken,
