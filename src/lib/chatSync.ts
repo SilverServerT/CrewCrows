@@ -19,6 +19,7 @@ import {
   agentAnswerKey,
   chatEntryKey,
 } from "./chatKeys";
+import { peerTime } from "./peerTime";
 
 export { CHAT_SYNC_MAX_TEXT, chatEntryKey };
 export type { ChatEntryKeyInput } from "./chatKeys";
@@ -153,7 +154,7 @@ function parseWireEntry(
   if (!text.trim()) return null;
   const from = cleanString(e.from, FROM_MAX_LENGTH);
   if (!from) return null;
-  const time = parseTs(e.time);
+  const time = parseTs(peerTime(e.time));
   if (time === undefined) return null;
   const uid = isValidChatUid(e.uid) ? e.uid : undefined;
   const agent = parseAgentMeta(e.agent);

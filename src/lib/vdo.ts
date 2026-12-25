@@ -35,6 +35,7 @@ import {
   type CrewChatSync,
 } from "./chatSync";
 import { isValidChatUid } from "./chatHistory";
+import { peerTime } from "./peerTime";
 
 export type AudioFilters = {
   echoCancellation: boolean;
@@ -1285,7 +1286,7 @@ export class VdoPeerTracker {
       this.handlers.onChat?.({
         text: chatRaw.msg,
         from: parseChatLabel(chatRaw.label) ?? "",
-        time: typeof chatRaw.time === "number" ? chatRaw.time : Date.now(),
+        time: peerTime(chatRaw.time) ?? Date.now(),
         ...origin(),
       });
       return;

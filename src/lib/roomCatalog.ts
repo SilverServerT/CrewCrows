@@ -6,6 +6,7 @@ import type {
 } from "../config";
 import { parseRoomProject } from "./roomProject";
 import { isChannelPreset } from "./roomPresets";
+import { peerTime } from "./peerTime";
 
 export type RoomCatalogEntry = {
   id: string;
@@ -114,8 +115,8 @@ export function parseCrewRoomCatalog(value: unknown): CrewRoomCatalog | null {
   const e = entry as Record<string, unknown>;
   const from = cleanFrom(e.from);
   if (!from || from.length > FROM_MAX_LENGTH) return null;
-  const ts = parseTs(e.ts);
-  if (ts === undefined) return null;
+  if (parseTs(e.ts) === undefined) return null;
+  const ts = parseTs(peerTime(e.ts)) ?? Date.now();
   if (!Array.isArray(e.rooms)) return null;
   const seen = new Set<string>();
   const rooms: RoomCatalogEntry[] = [];
@@ -134,10 +135,10 @@ function newerProject(
   local: RoomProject | undefined,
   incoming: RoomProject,
 ): boolean {
-  const incomingTs = incoming.updatedAt;
-  if (typeof incomingTs !== "number") return false;
-  const localTs = local?.updatedAt;
-  if (typeof localTs !== "number") return true;
+  const incomingTs = peerTime(incoming.updatedAt);
+  if (incomingTs === undefined) return false;
+  const localTs = peerTime(local?.updatedAt);
+  if (localTs === undefined) return true;
   return incomingTs > localTs;
 }
 
@@ -261,6 +262,8 @@ export function mergeRoomCatalog(
     }
     let project = room.project;
     if (project) {
+      const { updatedAt, ...undated } = project;
+      if (peerTime(updatedAt) === undefined) project = undated;
       const incomingHasMetadata = Boolean(
         project.repoUrl || project.defaultBranch || project.outputDir,
       );
