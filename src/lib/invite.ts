@@ -3,6 +3,8 @@ import { config } from "../config";
 const SESSION_KEY = "crew.session.v1";
 /** Last used display name, so the start screen can prefill it. */
 const DISPLAY_NAME_KEY = "crew.displayName.v1";
+/** Older versions kept the typed room password here. Only ever removed. */
+const OLD_ROOM_CODE_KEY = "crew.roomCode.plain.v1";
 
 export type Session = {
   /** Present for invite-link sessions. */
@@ -53,6 +55,7 @@ export async function isValidInviteToken(token: string): Promise<boolean> {
 
 export function readSession(): Session | null {
   try {
+    localStorage.removeItem(OLD_ROOM_CODE_KEY);
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Session;
@@ -142,9 +145,6 @@ export async function createPasswordSession(
   };
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    // Remember the entered code visibly for this device (same trust
-    // level as the stored invite token).
-    localStorage.setItem("crew.roomCode.plain.v1", password);
     rememberDisplayName(name);
   } catch {
     return { ok: false, error: "Storage unavailable in this browser." };

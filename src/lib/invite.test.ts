@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { config } from "../config";
 import {
   createLocalSession,
   createPasswordSession,
+  readSession,
   extractInviteToken,
   isValidInviteToken,
   sha256Hex,
@@ -112,5 +114,38 @@ describe("local crew profiles", () => {
 
   it("createLocalSession validates the display name", () => {
     expect(createLocalSession("   ").ok).toBe(false);
+  });
+});
+
+describe("a room password entered here", () => {
+  const OLD_KEY = "crew.roomCode.plain.v1";
+  const values = new Map<string, string>();
+
+  beforeEach(() => {
+    values.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("is not kept in readable form", async () => {
+    const password = "example-room-code";
+    vi.spyOn(config, "guestPasswordHash", "get").mockReturnValue(
+      await sha256Hex(password),
+    );
+    expect((await createPasswordSession(password, "Crow")).ok).toBe(true);
+    expect([...values.values()].join()).not.toContain(password);
+  });
+
+  it("is removed when an older version kept it", () => {
+    values.set(OLD_KEY, "example-room-code");
+    readSession();
+    expect(values.has(OLD_KEY)).toBe(false);
   });
 });
