@@ -1,7 +1,13 @@
 import { abortable } from "./abortable";
 import { AgentExecError } from "./agentExec";
 import { getDesktop } from "./desktop";
-import type { NetFetchArgs, NetFetchFn, NetFetchResult } from "./connections";
+import {
+  bridgeNetFetch,
+  isAbortError,
+  type NetFetchArgs,
+  type NetFetchFn,
+  type NetFetchResult,
+} from "./netBridge";
 
 /**
  * Shared request transport for shared-agent execution adapters.
@@ -29,20 +35,6 @@ export type AgentHttpResponse = {
   bodyText: string;
 };
 
-function bridgeNetFetch(): NetFetchFn | undefined {
-  try {
-    const win = (
-      globalThis as unknown as {
-        window?: { crewDesktop?: { netFetch?: unknown } };
-      }
-    ).window;
-    const fn = win?.crewDesktop?.netFetch;
-    return typeof fn === "function" ? (fn as NetFetchFn) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Best effort: a late answer is ignored whether or not this works. */
 function cancelInMain(deps: AgentTransportDeps, requestId: string): void {
   try {
@@ -53,20 +45,6 @@ function cancelInMain(deps: AgentTransportDeps, requestId: string): void {
   } catch {
     // Nothing to cancel with (older shell, tests).
   }
-}
-
-export function isAbortError(err: unknown): boolean {
-  if (err instanceof DOMException && err.name === "AbortError") return true;
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    ((err as { name?: unknown }).name === "AbortError" ||
-      (typeof (err as { message?: unknown }).message === "string" &&
-        (err as { message: string }).message.includes("net:timeout")))
-  ) {
-    return true;
-  }
-  return false;
 }
 
 export async function agentRequest(

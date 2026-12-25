@@ -4,11 +4,8 @@ import {
   templateById,
   type ConnectionTemplate,
 } from "./connectionTemplates";
-import type {
-  ConnectionEntry,
-  NetFetchFn,
-  NetFetchResult,
-} from "./connections";
+import type { ConnectionEntry } from "./connections";
+import { isAbortError, type NetFetchFn, type NetFetchResult } from "./netBridge";
 
 /**
  * MCP client (Streamable HTTP + local stdio dispatch).
@@ -390,20 +387,6 @@ class McpTransportError extends Error {
     super(kind === "timeout" ? "timeout" : "network");
     this.kind = kind;
   }
-}
-
-function isAbortError(err: unknown): boolean {
-  if (err instanceof DOMException && err.name === "AbortError") return true;
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    ((err as { name?: unknown }).name === "AbortError" ||
-      (typeof (err as { message?: unknown }).message === "string" &&
-        (err as { message: string }).message.includes("net:timeout")))
-  ) {
-    return true;
-  }
-  return false;
 }
 
 function lowerHeaders(

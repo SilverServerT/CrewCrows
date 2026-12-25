@@ -14,8 +14,8 @@ import {
   joinUrlPath,
   loadConnections,
   type ConnectionEntry,
-  type NetFetchFn,
 } from "./connections";
+import { bridgeNetFetch, isAbortError, type NetFetchFn } from "./netBridge";
 import { templateById } from "./connectionTemplates";
 
 export const ELEVENLABS_TTS_MODEL = "eleven_multilingual_v2";
@@ -145,33 +145,6 @@ export function validateTtsText(
     };
   }
   return { ok: true, text: trimmed };
-}
-
-function isAbortError(err: unknown): boolean {
-  if (err instanceof DOMException && err.name === "AbortError") return true;
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    ((err as { name?: unknown }).name === "AbortError" ||
-      (typeof (err as { message?: unknown }).message === "string" &&
-        (err as { message: string }).message.includes("net:timeout")))
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function bridgeNetFetch(): NetFetchFn | undefined {
-  try {
-    const fn = (
-      globalThis as unknown as {
-        window?: { crewDesktop?: { netFetch?: unknown } };
-      }
-    ).window?.crewDesktop?.netFetch;
-    return typeof fn === "function" ? (fn as NetFetchFn) : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

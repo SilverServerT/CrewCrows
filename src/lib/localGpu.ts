@@ -13,7 +13,8 @@
  * block a generation.
  */
 
-import type { ConnectionEntry, NetFetchFn } from "./connections";
+import type { ConnectionEntry } from "./connections";
+import { bridgeNetFetch, type NetFetchFn } from "./netBridge";
 
 export type LocalGpuBackend = "ollama" | "comfyui";
 
@@ -24,20 +25,6 @@ export type LocalGpuDeps = {
 };
 
 const GPU_TIMEOUT_MS = 15_000;
-
-function bridgeNetFetch(): NetFetchFn | undefined {
-  try {
-    const win = (
-      globalThis as unknown as {
-        window?: { crewDesktop?: { netFetch?: unknown } };
-      }
-    ).window;
-    const fn = win?.crewDesktop?.netFetch;
-    return typeof fn === "function" ? (fn as NetFetchFn) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function isLoopbackUrl(url: string): boolean {
   try {

@@ -9,7 +9,7 @@
  * renderer fetch in browser/dev/tests.
  */
 
-import type { NetFetchFn } from "./connections";
+import { bridgeNetFetch, isAbortError, type NetFetchFn } from "./netBridge";
 
 export const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 export const IMAGE_GEN_TIMEOUT_MS = 120_000;
@@ -119,33 +119,6 @@ export function parseGeminiImageResponse(
     dataUrl: `data:${image.mimeType};base64,${image.data}`,
     ...(texts.length > 0 ? { text: texts.join(" ").slice(0, 500) } : {}),
   };
-}
-
-function isAbortError(err: unknown): boolean {
-  if (err instanceof DOMException && err.name === "AbortError") return true;
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    ((err as { name?: unknown }).name === "AbortError" ||
-      (typeof (err as { message?: unknown }).message === "string" &&
-        (err as { message: string }).message.includes("net:timeout")))
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function bridgeNetFetch(): NetFetchFn | undefined {
-  try {
-    const fn = (
-      globalThis as unknown as {
-        window?: { crewDesktop?: { netFetch?: unknown } };
-      }
-    ).window?.crewDesktop?.netFetch;
-    return typeof fn === "function" ? (fn as NetFetchFn) : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function statusError(status: number): string {
