@@ -1,6 +1,6 @@
 # CrewCrows / Crew — Project Handoff
 
-_Last updated: 2026-12-24, at v1.26.0. Read this first if you are a new model/session picking this project up cold._
+_Last updated: 2026-12-25, preparing v1.27.0. Read this first if you are a new model/session picking this project up cold._
 
 ## 1. The goal (owner-stated, do not lose this)
 
@@ -171,6 +171,10 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
   `https://raw.githubusercontent.com/SilverServerT/CrewCrows/assets/src/assets/brand/cam-slots.webp`.
   App falls back to bundled copy offline/on error. To update artwork:
   push a new commit on `assets` only (raw branch URL revalidates ~5 min).
+- **Ready for v1.27.0 (not released yet):** mute buttons beside members and on camera
+  pictures, a crow with a countdown for a lost connection, a header picture that follows the
+  time of day, join from a phone with a QR code (trial), a screen or window picker for sharing,
+  saving files works again, and fixes from the security recheck.
 - **New in v1.26.0:** picture bots (`@name-img`, `@img`, two bots on one Gemini or
   Cloudflare connection, a question before paid pictures), picture links that load on a
   click, New project, Claude Code and NVIDIA connections, End now / End after queue, and
@@ -190,8 +194,9 @@ push/PR on lint, tests, Electron and worker checks, build and isolated UI QA;
   `<channel>:screen`, `buildScreenShareUrl`) so the main camera/mic/chat
   guest never reloads; OBS fallback is a second hidden camera guest
   (`buildObsShareUrl`). Screen guests stay out of the webcam mixer; chat
-  stills use renderer `getDisplayMedia` (no Electron `desktopCapturer`/picker IPC;
-  removed — enumeration hangs on Linux).
+  stills use renderer `getDisplayMedia`. Main answers both through
+  `electron/screenShare.cjs`: one owner click arms one request, then the desktop's own
+  chooser (Wayland) or Crew's question picks the source.
   View-link tiles need the **room-included** form (`?room=…&view=…&viewonly…`);
   bare `?view=` never connects for room publishers (spike-proven).
 - **Transparency does NOT composite:** `&transparent` guest + always-behind
@@ -240,8 +245,7 @@ The owner wants hardening and clean-up before new features. Next, in order:
    A writes in its own worktree → agent B reviews → sandbox runs tests → human lands.
 3. **Agent health checks** (`docs/agent-health-polling-idea.md`): skip unreachable
    local/LAN agents, cooldown after failures.
-4. **Dependency bump:** `electron-updater`/`semver` (moderate) and build-time `tar`
-   (high). Controlled bump, not `npm audit fix --force`.
+4. **Join from phone (trial):** test on real phones, iPhone included, then keep or remove it.
 
 The `AppShell.tsx` split is finished. Mic, join/leave and the bridge effect depend on each
 other's timing and stay together there.

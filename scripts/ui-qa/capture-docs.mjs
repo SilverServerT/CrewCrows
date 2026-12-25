@@ -3,7 +3,8 @@
  * Capture the README / docs screenshots into `docs/images/` using the same
  * isolated Electron harness as UI QA (`scripts/ui-qa/lib.mjs`):
  *
- *   - private Xvfb display + throwaway `HOME` profile under /tmp/opencode
+ *   - private Xvfb display + throwaway `HOME` profile in the system's temp
+ *     folder, or in the folder named by `CREW_DOCS_TMP`
  *   - never touches the live CrewCrows profile (`~/.config/crewcrows`)
  *   - all crews/rooms/messages/connections are fake local seed data
  *     (no real room ids, invite codes, API keys, repo paths or endpoints)
@@ -42,6 +43,9 @@ import {
   waitForDocument,
   waitForSelector,
 } from "./lib.mjs";
+
+// The chat times and the evening header belong together on any computer.
+process.env.TZ = "Europe/Amsterdam";
 
 const OUT_DIR = path.join(ROOT, "docs", "images");
 const FLUX_SRC = path.join(OUT_DIR, "flux-demo.jpg");
@@ -177,6 +181,99 @@ function agentsChat() {
   };
 }
 
+/** A new throwaway folder; `CREW_DOCS_TMP` moves it off a full `/tmp`. */
+function profileRoot() {
+  const base = process.env.CREW_DOCS_TMP;
+  if (!base) return tempRoot();
+  fs.mkdirSync(base, { recursive: true });
+  return fs.mkdtempSync(path.join(base, "crew-docs-"));
+}
+
+/**
+ * The app's clock starts at an ordinary evening on every load: just after the
+ * made-up chat, and always with the same picture behind the crew name.
+ */
+const EVENING_CLOCK = `if (location.protocol === "file:") {
+  const ahead = ${FIXED_TIME + 9 * 60000} - Date.now();
+  const realNow = Date.now;
+  const now = () => realNow() + ahead;
+  window.Date = new Proxy(Date, {
+    construct: (target, args) => new target(...(args.length ? args : [now()])),
+    get: (target, key) => (key === "now" ? now : Reflect.get(target, key)),
+  });
+}`;
+
+/** Made-up people whose "camera" shows a crow from the welcome drawing. */
+const CAMERA_CREW = [
+  { name: "Sam", left: "3%" },
+  { name: "Kim", left: "42%" },
+  { name: "Maya", lost: true },
+];
+
+/** Hands messages to the app as if they came from the stage's VDO page. */
+function fromStage(cdp, messages) {
+  return cdp.eval(`(() => {
+    for (const frame of document.querySelectorAll("iframe")) {
+      for (const data of ${JSON.stringify(messages)}) {
+        window.dispatchEvent(new MessageEvent("message", {
+          data, origin: "https://vdo.ninja", source: frame.contentWindow,
+        }));
+      }
+    }
+  })()`);
+}
+
+/** Three people with a camera in Tiles; the last one just lost connection. */
+async function showCameraCrew(cdp) {
+  const id = (name) => `docs${name}`;
+  const joined = CAMERA_CREW.flatMap(({ name }) => {
+    const who = { UUID: id(name), streamID: id(name) };
+    return [
+      { action: "view-connection", value: true, ...who },
+      { action: "view-connection-info", ...who, value: { label: name } },
+      { action: "new-video-track-added", ...who },
+    ];
+  });
+  const presence = Object.fromEntries(
+    CAMERA_CREW.map(({ name }) => [
+      id(name),
+      { label: name, group: ["general"], videoVisible: true, videoMuted: false },
+    ]),
+  );
+  const all = [...joined, { cib: "crew-presence", ...presence }];
+  const tiles = `document.querySelectorAll('.stage__tile[data-tile-video="on"]').length === 3`;
+  for (let i = 0; i < 20; i++) {
+    await fromStage(cdp, all);
+    if (await waitFor(cdp, tiles, 400)) break;
+  }
+  await cdp.eval(`(() => {
+    for (const { name, left } of ${JSON.stringify(CAMERA_CREW.filter((p) => !p.lost))}) {
+      const picture = document.createElement("div");
+      picture.style.cssText = "position:absolute;inset:0;z-index:1;pointer-events:none;" +
+        "background:url(./onboarding/welcome.webp) " + left + " 62% / 235%";
+      document.querySelector('[data-stream-id="docs' + name + '"]').append(picture);
+    }
+  })()`);
+  // Pictures came in until 5 seconds ago, then none.
+  const now = await cdp.eval("Date.now()");
+  const link = (pictures, ago) => ({
+    cib: "crew-links",
+    stats: {
+      inbound: {
+        [id("Maya")]: {
+          "Peer-to-Peer_Connection": { _timestamp: now - ago },
+          video: { _type: "video", _decodeFrames: pictures },
+        },
+      },
+    },
+  });
+  await fromStage(cdp, [link(10, 6000), link(20, 5000), link(20, 500)]);
+  if (!(await waitForSelector(cdp, ".stage .lost-connection", 3000))) {
+    throw new Error("no lost-connection crow");
+  }
+  await fromStage(cdp, all);
+}
+
 function log(...args) {
   console.log(...args);
 }
@@ -213,7 +310,7 @@ function baseSeed(fluxDataUrl, overrides = {}) {
   const crew = {
     id: CREW_ID,
     name: "Crew Hangout",
-    room: "crew-docs-fake-room",
+    room: overrides.room ?? "crew-docs-fake-room",
     password: "docs-fake-password",
     owned: true,
     channels,
@@ -350,7 +447,9 @@ async function main() {
 
   const display = findFreeDisplay();
   const xvfb = await startXvfb(display);
-  const home = tempRoot();
+  const home = profileRoot();
+  // New projects can't be inside a git project, and `CREW_DOCS_TMP` may be.
+  const projectsRoot = tempRoot();
   const port = await freePort();
   let app = null;
   let cdp = null;
@@ -361,6 +460,9 @@ async function main() {
     cdp = await connectCdp(app.page.webSocketDebuggerUrl);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: EVENING_CLOCK,
+    });
     await waitForDocument(cdp);
 
     const fluxDataUrl = loadFluxDataUrl(home);
@@ -579,7 +681,7 @@ async function main() {
 
     // 5c) New project: a folder with git, from a build room without a repo
     log("▶ new-project");
-    const projects = path.join(home, "projects");
+    const projects = path.join(projectsRoot, "projects");
     fs.mkdirSync(projects, { recursive: true });
     fs.writeFileSync(
       path.join(home, ".config", "crewcrows", "newproject.json"),
@@ -682,6 +784,13 @@ async function main() {
       `(() => {
         const el = document.querySelector("#settings-section-skills .skill-library__status");
         el?.scrollIntoView({ block: "end" });
+        // A little further, so no line of text is cut in half at the top.
+        for (let box = el?.parentElement; box; box = box.parentElement) {
+          if (box.scrollHeight > box.clientHeight && getComputedStyle(box).overflowY === "auto") {
+            box.scrollTop += 12;
+            break;
+          }
+        }
       })()`,
     );
     await sleep(500);
@@ -700,6 +809,8 @@ async function main() {
       { width: 1440, height: 900 },
     );
     await waitSel(".shell", 5000);
+    // Asking an agent only works once the room is connected.
+    await imagesLoaded();
     await clickText(".sidebar__agents-room", "Agents & models");
     await waitSel('.agents-room[role="dialog"] .agents-room__panel', 3000);
     await waitSel(".agents-room__row", 3000);
@@ -765,6 +876,52 @@ async function main() {
     await sleep(600);
     await shot("narrow");
 
+    // 9) Camera pictures with a mute button, and a crow for who dropped out
+    log("▶ lost-connection");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        layout: "tiles",
+        connections: [BUILDER_CONNECTION],
+        chatHistory: mainChat(fluxDataUrl),
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".stage__tiles", 5000);
+    await imagesLoaded();
+    await showCameraCrew(cdp);
+    await click('.stage__tile[data-stream-id="docsKim"] .person-mute');
+    await sleep(600);
+    await shot("lost-connection");
+
+    // 10) Join from phone. Its own room: anyone may scan the published code,
+    // and must not turn up in the other pictures.
+    log("▶ join-from-phone");
+    await seed(
+      baseSeed(fluxDataUrl, {
+        lastChannel: "general",
+        room: "crew-docs-fake-phone-room",
+        connections: [BUILDER_CONNECTION],
+        chatHistory: mainChat(fluxDataUrl),
+      }),
+      { width: 1440, height: 900 },
+    );
+    await waitSel(".shell", 5000);
+    await imagesLoaded();
+    await click('.controls-card__btn[aria-label="Join from phone"]');
+    if (!(await waitSel(".phone-join__qr", 3000))) throw new Error("no phone QR code");
+    // The picture is public: cover enough of the code that nobody can scan it.
+    await cdp.eval(`(() => {
+      const r = document.querySelector(".phone-join__qr").getBoundingClientRect();
+      const label = document.createElement("div");
+      label.textContent = "Example";
+      label.style.cssText = "position:fixed;z-index:99999;display:grid;place-items:center;border-radius:12px;background:#fff;color:#16241f;font:700 34px Nunito,sans-serif;border:3px solid #16241f;" +
+        "left:" + (r.x + r.width * 0.27) + "px;top:" + (r.y + r.height * 0.36) + "px;width:" + r.width * 0.46 + "px;height:" + r.height * 0.28 + "px";
+      document.body.append(label);
+    })()`);
+    await sleep(400);
+    await shot("join-from-phone");
+
     log("\nDocs screenshots captured into docs/images/.");
   } finally {
     try {
@@ -772,9 +929,11 @@ async function main() {
     } catch {}
     await stopChild(app?.child);
     await stopChild(xvfb);
-    try {
-      fs.rmSync(home, { recursive: true, force: true });
-    } catch {}
+    for (const dir of [home, projectsRoot]) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {}
+    }
   }
 }
 
