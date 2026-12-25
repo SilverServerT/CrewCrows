@@ -44,7 +44,7 @@ export function SidebarHeader({
           <h1
             className={`sidebar__brand${nameLines.first.length > FIRST_LINE_CHARS ? " sidebar__brand--long" : ""}`}
           >
-            {/* The version number is placed behind this part, in layout.css. */}
+            {/* The version number is placed behind this part, in sidebar.css. */}
             <span className="sidebar__brand-first">{nameLines.first}</span>
             {nameLines.rest ? <> <span className="sidebar__brand-rest">{nameLines.rest}</span></> : null}
           </h1>

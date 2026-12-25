@@ -1,0 +1,162 @@
+/* Per-person volume context menu + muted-for-me indicators */
+.member__agent--outdated {
+  border-color: color-mix(in srgb, var(--danger, #e07a6a) 40%, var(--line));
+  background: color-mix(in srgb, var(--danger, #e07a6a) 10%, transparent);
+  color: var(--text-dim);
+}
+.stage__tile-muted {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--danger, #e06c75);
+}
+.stage__tile-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  /* The grid around it ignores the mouse, and that is inherited. */
+  pointer-events: auto;
+}
+/* Shows when you point at the row or tile; stays while muted. */
+.person-mute {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.member:hover .person-mute,
+.stage__tile:hover .person-mute,
+.person-mute:focus-visible,
+.person-mute--on {
+  opacity: 1;
+}
+.person-mute:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.person-mute--on,
+.person-mute--on:hover {
+  color: var(--danger, #e06c75);
+}
+/* The Stack video is another page, so the app can't see the mouse on it. */
+.stage__stack-slot .person-mute {
+  opacity: 0.55;
+}
+.stage__stack-slot .person-mute:hover,
+.stage__stack-slot .person-mute:focus-visible,
+.stage__stack-slot .person-mute--on {
+  opacity: 1;
+}
+@media (hover: none) {
+  .person-mute {
+    opacity: 1;
+  }
+}
+.member > .person-mute {
+  margin: -0.2rem 0 -0.2rem auto;
+}
+.stage__stack-overlay {
+  position: absolute;
+  inset: var(--stage-pad);
+  z-index: 1;
+  pointer-events: none;
+}
+.stage__stack-slot {
+  position: absolute;
+}
+.stage__tile > .person-mute,
+.stage__stack-slot > .person-mute {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 3;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-color: var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 86%, transparent);
+  pointer-events: auto;
+}
+.stage__tile > .person-mute:hover,
+.stage__stack-slot > .person-mute:hover {
+  background: var(--bg-elevated);
+}
+.stage__tile-muted {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  z-index: 3;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 82%, transparent);
+}
+.peer-volume-menu {
+  position: fixed;
+  z-index: 80;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  font-size: 0.84rem;
+}
+.peer-volume-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.peer-volume-menu__head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peer-volume-menu__close {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.2rem;
+}
+.peer-volume-menu__slider {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 2.6rem;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--text-dim);
+}
+.peer-volume-menu__slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.peer-volume-menu__slider span:last-child {
+  text-align: right;
+  color: var(--text);
+}
+.peer-volume-menu__actions {
+  display: flex;
+  gap: 0.4rem;
+}
+.peer-volume-menu__actions .btn {
+  flex: 1 1 0;
+  padding: 0.32rem 0.45rem;
+  font-size: 0.76rem;
+}

@@ -1,7 +1,10 @@
 @import "./fonts.css";
 @import "./styles/tokens.css";
 @import "./styles/base.css";
-@import "./styles/layout.css";
+@import "./styles/sidebar.css";
+@import "./styles/controls.css";
+@import "./styles/room-popup.css";
+@import "./styles/people.css";
 @import "./styles/settings.css";
 @import "./styles/stage.css";
 @import "./styles/chat.css";

@@ -1,0 +1,132 @@
+.sidebar__section--channels {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+/* One-click room presets in the New room popup. */
+.room-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.room-preset {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 0.2rem 0.65rem;
+  min-width: 0;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.room-preset:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.room-preset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.room-preset:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.room-preset__icon {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 10px;
+  background: var(--bg-deep);
+  color: var(--accent-text, var(--accent));
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.room-preset__top {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.room-preset__label {
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.room-preset__soon {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-dim);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.room-preset__desc {
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.create-room-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 0.5rem;
+}
+
+.new-project-form,
+.new-project-form label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.new-project-form p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.new-project-base {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.new-project-form label,
+.new-project-form p {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+/* Keep both buttons their natural size, as in Server settings. */
+.create-room-popup .room-create__btn {
+  width: auto;
+}
+
+@media (max-width: 520px) {
+  .room-presets,
+  .create-room-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
