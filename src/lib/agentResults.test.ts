@@ -50,6 +50,37 @@ function place(
   });
 }
 
+describe("an answer whose name differs from its connection", () => {
+  const asked = () => {
+    const ledger = new AgentJobLedger();
+    ledger.rememberOwn(job({ targetOwner: "Bella" }), "local");
+    return ledger;
+  };
+  const judge = (owner: string, claimedOwner: string, ledger = asked()) =>
+    placePeerAgentResult(result({ owner }), {
+      known: ledger.get("job-1"),
+      ranHereAs: ledger.ranHereAs("job-1"),
+      selfName: SELF,
+      currentChannelId: HERE,
+      claimedOwner,
+    });
+
+  it("still arrives when its owner took another name meanwhile", () => {
+    expect(judge("Bella 2", "Bella")).toMatchObject({ channelId: HERE, followUp: false });
+    expect(judge("Bella", "Bella 2")).toMatchObject({ channelId: HERE, followUp: true });
+  });
+
+  it("is dropped when neither name was asked", () => {
+    expect(judge("Mallory", "Mallory")).toBeNull();
+  });
+
+  it("is dropped when it answers a job of this device", () => {
+    const ledger = asked();
+    ledger.markRunHere("job-1", SELF);
+    expect(judge("Bella", SELF, ledger)).toBeNull();
+  });
+});
+
 describe("placePeerAgentResult", () => {
   it("files the answer to the user's own job and allows a follow-up", () => {
     const ledger = new AgentJobLedger();

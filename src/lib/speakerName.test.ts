@@ -9,6 +9,13 @@ describe("speakerName", () => {
     expect(speakerName("🐦", "🐦")).toBe("🐦");
   });
 
+  it("knows a name again after VDO.Ninja rewrote its signs", () => {
+    expect(speakerName("<3 Kim", "&lt;3 Kim")).toBe("<3 Kim");
+    expect(speakerName("&lt;3 Kim", "&lt;3 Kim")).toBe("<3 Kim");
+    expect(speakerName('Kim "K" Lee', "Kim &quot;K&quot; Lee")).toBe('Kim "K" Lee');
+    expect(speakerName("Alex", "&lt;3 Kim")).toBe("<3 Kim");
+  });
+
   it("shows the connection's name when the message says another one", () => {
     expect(speakerName("Alex", "Sam")).toBe("Sam");
     expect(speakerName("", "Sam (phone)")).toBe("Sam (phone)");

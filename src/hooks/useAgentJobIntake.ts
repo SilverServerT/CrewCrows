@@ -192,12 +192,13 @@ export function useAgentJobIntake({
   );
 
   const receiveAgentResult = useCallback(
-    (result: CrewAgentResult, currentChannelId: string) => {
+    (result: CrewAgentResult, currentChannelId: string, claimedOwner: string) => {
       const placement = placePeerAgentResult(result, {
         known: agentJobLedgerRef.current.get(result.jobId),
         ranHereAs: agentJobLedgerRef.current.ranHereAs(result.jobId),
         selfName: sessionRef.current.displayName,
         currentChannelId,
+        claimedOwner,
       });
       // Validate before deduping: a dropped result must not block the real one.
       if (!placement) return;
