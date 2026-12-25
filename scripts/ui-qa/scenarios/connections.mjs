@@ -599,6 +599,10 @@ export default [
             moved,
           ),
         );
+        await ctx.evaluate(
+          `document.getElementById("connections-secret").scrollIntoView({ block: "center", behavior: "instant" })`,
+        );
+        await ctx.sleep(200);
         await ctx.artifact("connections-key-other-server");
 
         await ctx.fill(urlInput, first.url);
