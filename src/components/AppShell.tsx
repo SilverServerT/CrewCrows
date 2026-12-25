@@ -141,6 +141,7 @@ import { shouldPlayBurstChime } from "../lib/intakeLimits";
 import {
   createWhisperInbox,
   createWhisperLedger,
+  whisperRoom,
   speechOutcome,
   type WhisperInbox,
   type WhisperPlay,
@@ -1468,8 +1469,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       intakeChimeLastRef.current = now;
       playSound("whisper");
     }
+    const channelId = whisperRoom(
+      job.channelId,
+      channelIdRef.current,
+      channelsRef.current.map((c) => c.id),
+    );
+    if (image && job.channelId && !channelId) {
+      setMediaNotice("An agent image was for a room this crew doesn't have.");
+      return "dropped";
+    }
     if (!image) {
-      const channelId = job.channelId ?? channelIdRef.current;
       // A public whisper from elsewhere is only played on this device.
       if (job.public && channelId && mayPublish) {
         const currentCrew = crewRef.current;
@@ -1504,8 +1513,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     const crewId = crewRef.current.id;
     const activeChannel = channelIdRef.current;
     const targetChannel =
-      job.channelId ||
-      activeChannel ||
+      channelId ||
       loadLastChannelId(crewId) ||
       crewRef.current.channels[0]?.id ||
       null;

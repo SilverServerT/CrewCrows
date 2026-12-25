@@ -42,6 +42,19 @@ export function speechOutcome(result: {
   return result.stopped ?? (result.ok ? "played" : "failed");
 }
 
+/**
+ * Room a whisper goes to: the one it asks for, else the open one. Null when
+ * there is none, or when this crew has no such room: do not pick another.
+ */
+export function whisperRoom(
+  asked: string | undefined,
+  open: string | null,
+  rooms: readonly string[],
+): string | null {
+  if (!asked) return open;
+  return rooms.includes(asked) ? asked : null;
+}
+
 /** What happened to each whisper on this device since the app started. */
 export function createWhisperLedger() {
   const finished = new Set<string>();

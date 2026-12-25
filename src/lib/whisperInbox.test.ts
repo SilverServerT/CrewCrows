@@ -4,6 +4,7 @@ import {
   createWhisperInbox,
   createWhisperLedger,
   speechOutcome,
+  whisperRoom,
   WHISPER_MAX_ATTEMPTS,
   WHISPER_RETRY_DELAYS_MS,
   type WhisperOutcome,
@@ -242,5 +243,19 @@ describe("speechOutcome", () => {
     expect(speechOutcome({ ok: false, error: "x" })).toBe("failed");
     expect(speechOutcome({ ok: true, stopped: "unheard" })).toBe("unheard");
     expect(speechOutcome({ ok: true, stopped: "cut" })).toBe("cut");
+  });
+});
+
+describe("whisperRoom", () => {
+  const rooms = ["general", "build"];
+
+  it("uses the room that was asked for, else the open one", () => {
+    expect(whisperRoom("build", "general", rooms)).toBe("build");
+    expect(whisperRoom(undefined, "general", rooms)).toBe("general");
+    expect(whisperRoom(undefined, null, rooms)).toBeNull();
+  });
+
+  it("does not guess when this crew has no such room", () => {
+    expect(whisperRoom("removed-room", "general", rooms)).toBeNull();
   });
 });
