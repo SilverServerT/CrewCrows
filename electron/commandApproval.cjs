@@ -5,6 +5,18 @@
 
 const SAFE_DISPLAY_ARG_RE = /^[A-Za-z0-9_./:@%+=,-]+$/;
 
+/** Draws nothing, reorders the text, or is a space that isn't one. */
+const HIDDEN_CHARACTERS =
+  /(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}]/gu;
+
+/** Spell hidden characters out, so the dialog shows what will really run. */
+function showHidden(text) {
+  return text.replace(
+    HIDDEN_CHARACTERS,
+    (char) => `\\u{${char.codePointAt(0).toString(16)}}`,
+  );
+}
+
 /** Human-readable command text for a native approval dialog (full args). */
 function formatCommandArgv(argv) {
   if (!Array.isArray(argv)) return "";
@@ -12,7 +24,7 @@ function formatCommandArgv(argv) {
     .map((arg) => {
       const text = String(arg);
       if (SAFE_DISPLAY_ARG_RE.test(text)) return text;
-      return `'${text.replace(/'/g, `'\\''`)}'`;
+      return `'${showHidden(text).replace(/'/g, `'\\''`)}'`;
     })
     .join(" ");
 }
@@ -31,7 +43,8 @@ function createCommandApprover({ ask, autoApprove } = {}) {
         return true;
       }
       if (typeof ask !== "function") return false;
-      const ok = ask(detail, options) === true;
+      const shown = String(detail ?? "").split("\n").map(showHidden).join("\n");
+      const ok = ask(shown, options) === true;
       if (!ok) return false;
       approved.add(key);
       return true;

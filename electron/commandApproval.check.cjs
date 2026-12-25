@@ -14,6 +14,26 @@ describe("build command approval", () => {
     assert.ok(text.length >= arg.length);
   });
 
+  it("spells out characters that would hide or reorder part of the command", () => {
+    assert.equal(
+      formatCommandArgv(["node", "a\u202Eb", "c\u3164d", "e\u2003f", "g\nh"]),
+      "node 'a\\u{202e}b' 'c\\u{3164}d' 'e\\u{2003}f' 'g\\u{a}h'",
+    );
+    assert.equal(formatCommandArgv(["echo", "h\u00e9 ho"]), "echo 'h\u00e9 ho'");
+  });
+
+  it("shows the owner the spelled out text for every kind of approval", () => {
+    const asked = [];
+    const approver = createCommandApprover({
+      ask: (detail) => {
+        asked.push(detail);
+        return true;
+      },
+    });
+    approver.approve("mcp:x", "server \u202Etxt\nsecond line");
+    assert.deepEqual(asked, ["server \\u{202e}txt\nsecond line"]);
+  });
+
   it("prompts for every new command and caches the accepted one", () => {
     const asked = [];
     const approver = createCommandApprover({
