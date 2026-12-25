@@ -164,7 +164,8 @@ Body fields:
 - `text`: string, trimmed 0..2500 chars (required unless `image` is supplied).
 - `image`: optional image data URL (`data:image/jpeg|jpg|png|webp;base64,...`,
   max 400000 chars). When present, Crew posts the image to the chat channel
-  (with `text` as optional caption) instead of speaking it.
+  (with `text` as optional caption) instead of speaking it. Requires token permission
+  `public` (otherwise `403`), because the whole crew sees it.
 - `imageName`: optional filename shown with the image, max 200 chars.
 - `public`: boolean, default `false`; `true` requires token permission `public`
   (otherwise `403`).
@@ -204,7 +205,7 @@ It exposes two tools: `whisper` (spoken text) and `send_image` (post a generated
 }
 ```
 
-`text` is required (1..2500 chars); `public` requires the token's `public`
+`text` is required (1..2500 chars); `public` and `send_image` require the token's `public`
 permission; `channelId`/`sender` are optional. `send_image` takes `image` (a
 `data:image/(jpeg|jpg|png|webp);base64,...` URL) plus optional `caption`, `name`,
 `channelId`, and `sender`. Delivery uses the same queue and `targetOwner` routing as

@@ -195,7 +195,8 @@ export function validateWhisperPayload(input, record) {
     if (typeof input.public !== "boolean") return fail(400, "invalid_public");
     isPublic = input.public;
   }
-  if (isPublic && !hasPermission(record, "public")) {
+  // A picture goes to the crew's chat, so everyone sees it.
+  if ((isPublic || image) && !hasPermission(record, "public")) {
     return fail(403, "public_not_allowed");
   }
 

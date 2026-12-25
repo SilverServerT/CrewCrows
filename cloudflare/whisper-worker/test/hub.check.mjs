@@ -694,7 +694,7 @@ async function makeDuoHub(state = makeState()) {
   const hub = new WhisperHub(state, { ADMIN_TOKEN: ADMIN });
   for (const [ownerName, token] of [["Duo", DUO_TOKEN], ["Agent", AGENT_TOKEN]]) {
     await hub.fetch(
-      adminPost({ crewId: "room", ownerName, token, permissions: ["send", "receive"] }),
+      adminPost({ crewId: "room", ownerName, token, permissions: ["send", "receive", "public"] }),
     );
   }
   return { hub, state };

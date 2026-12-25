@@ -213,6 +213,20 @@ test("validateWhisperPayload gates public flag on permission", () => {
   assert.equal(validateWhisperPayload({ text: "hi", public: "yes" }, sendRecord).status, 400);
 });
 
+test("a picture is seen by the whole crew, so it needs the public permission", () => {
+  const image = "data:image/png;base64," + "A".repeat(40);
+  const sendOnly = { ...sendRecord, permissions: ["send"] };
+  for (const body of [{ image }, { image, text: "caption" }, { image, public: false }]) {
+    assert.deepEqual(validateWhisperPayload(body, sendOnly), {
+      ok: false,
+      status: 403,
+      error: "public_not_allowed",
+    });
+    assert.equal(validateWhisperPayload(body, sendRecord).ok, true);
+  }
+  assert.equal(validateWhisperPayload({ text: "hi" }, sendOnly).ok, true);
+});
+
 test("buildJob produces spec shape", () => {
   const job = buildJob(
     { text: "hello", public: false, sender: "Bob", channelId: "general" },
