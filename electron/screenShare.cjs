@@ -33,11 +33,18 @@ const CLICKS = /^(mouse(Down|Up)|rawKeyDown|key(Down|Up)|touch(Start|End)|gestur
  */
 function createClickWatch({ now = Date.now, withinMs = CLICK_MS } = {}) {
   let last = -Infinity;
+  const isRecent = () => now() - last <= withinMs;
   return {
     seen: (input) => {
       if (CLICKS.test(input?.type)) last = now();
     },
-    isRecent: () => now() - last <= withinMs,
+    isRecent,
+    /** The same, for something that may happen only once per click. */
+    use: () => {
+      const recent = isRecent();
+      last = -Infinity;
+      return recent;
+    },
   };
 }
 

@@ -168,6 +168,17 @@ export function tempRoot() {
   return fs.mkdtempSync(path.join(base, "crew-ui-qa-"));
 }
 
+const openedLinksFile = (home) => path.join(home, "opened-links.log");
+
+/** Addresses the test app sent to the browser outside it, oldest first. */
+export function openedLinks(home) {
+  try {
+    return fs.readFileSync(openedLinksFile(home), "utf8").trim().split("\n");
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Environment for a test Electron. A private display alone is not enough:
  * over the session bus the app would still reach the owner's desktop, such as
@@ -177,6 +188,14 @@ export function isolatedEnv({ display, home, extra = {} }) {
   if (!display || !home) throw new Error("isolatedEnv needs display and home");
   const runtimeDir = path.join(home, "runtime");
   fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+  // A link opened outside the app must not start a real browser: note it.
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(
+    path.join(bin, "xdg-open"),
+    `#!/bin/sh\nprintf '%s\\n' "$1" >> '${openedLinksFile(home)}'\n`,
+    { mode: 0o755 },
+  );
   const {
     WAYLAND_DISPLAY: _wayland,
     WAYLAND_SOCKET: _socket,
@@ -187,6 +206,7 @@ export function isolatedEnv({ display, home, extra = {} }) {
   } = process.env;
   return {
     ...env,
+    PATH: `${bin}${path.delimiter}${env.PATH ?? ""}`,
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_RUNTIME_DIR: runtimeDir,

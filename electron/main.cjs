@@ -325,13 +325,30 @@ function confirmLocalCommandOnce(key, detail, options = {}) {
 /**
  * Links that try to open a new window (chat links use target=_blank)
  * go to the user's default browser instead of spawning app windows.
+ * One per click: a call page or preview can also ask by itself.
  */
 function installExternalLinkHandler(win) {
+  const clicks = createClickWatch();
+  win.webContents.on("input-event", (_event, input) => clicks.seen(input));
+  // Clicks and keys inside frames only show up here.
+  win.webContents.on("before-mouse-event", (_event, input) => clicks.seen(input));
+  win.webContents.on("before-input-event", (_event, input) => clicks.seen(input));
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (mayOpenOutside(url)) {
+    if (clicks.use() && mayOpenOutside(url)) {
       void shell.openExternal(url).catch(() => {});
     }
     return { action: "deny" };
+  });
+}
+
+/** Keeps the page in a frame where it belongs; Crew's own page may move it. */
+function installFrameGuard(win) {
+  win.webContents.on("will-frame-navigate", (event) => {
+    if (event.isMainFrame) return;
+    if (event.initiator && event.initiator === win.webContents.mainFrame) return;
+    if (!trust.mayFrameNavigate(event.frame?.url, event.url)) {
+      event.preventDefault();
+    }
   });
 }
 
@@ -432,6 +449,7 @@ function createMainWindow(pinned) {
 
   applyAlwaysOnTop(win, mainPinned);
   installExternalLinkHandler(win);
+  installFrameGuard(win);
 
   // Deliver a deep-link join code queued before this window loaded.
   // Bound to this window instance: a stale window finishing load after
@@ -448,7 +466,7 @@ function createMainWindow(pinned) {
   win.webContents.on("will-navigate", (event, url) => {
     if (!trust.mayMainNavigate(url)) event.preventDefault();
   });
-  // Also fires for frames in the page (VDO.Ninja, previews): leave those alone.
+  // Also fires for frames in the page (VDO.Ninja, previews): not for those.
   win.webContents.on("will-redirect", (event, url) => {
     if (event.isMainFrame && !trust.mayMainNavigate(url)) event.preventDefault();
   });
@@ -513,6 +531,7 @@ function createStageWindow(url, title) {
 
   applyAlwaysOnTop(win, stagePinned);
   installExternalLinkHandler(win);
+  installFrameGuard(win);
   const blockStageNavigation = (event, url) => {
     if (!trust.mayStageNavigate(url)) event.preventDefault();
   };
@@ -584,6 +603,7 @@ function createScreenWindow(url, title) {
   });
   screenWindow = win;
   installExternalLinkHandler(win);
+  installFrameGuard(win);
   const blockScreenNavigation = (event, targetUrl) => {
     if (!trust.mayScreenNavigate(targetUrl)) event.preventDefault();
   };

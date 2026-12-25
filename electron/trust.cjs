@@ -52,6 +52,20 @@ function webOriginOf(raw) {
   }
 }
 
+/** A live build on this computer (hotloadServer.cjs). */
+function isLiveBuildUrl(raw) {
+  try {
+    const { protocol, hostname, pathname } = new URL(raw);
+    return (
+      protocol === "http:" &&
+      hostname === "127.0.0.1" &&
+      /^\/hot\/[a-f0-9]{32}(\/|$)/.test(pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The dev server to load instead of dist. Never in an installed app. */
 function devUrlFor({ isPackaged, env }) {
   const url = env.CREW_DEV_URL;
@@ -118,6 +132,14 @@ function createTrust({
     mayMainNavigate: isOwnPage,
     mayStageNavigate: isStagePageUrl,
     mayScreenNavigate: isVdoOriginUrl,
+    /**
+     * Where a page inside a frame may send itself. Not asked when Crew's own
+     * page changes the frame. The owner's own preview address may go anywhere.
+     */
+    mayFrameNavigate: (from, to) =>
+      isVdoOriginUrl(from) || isLiveBuildUrl(from)
+        ? hasOrigin(to, webOriginOf(from))
+        : true,
 
     isMainContents: (contents) => {
       const win = alive(mainWindow());

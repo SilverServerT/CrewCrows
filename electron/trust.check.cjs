@@ -114,6 +114,25 @@ describe("pages", () => {
     }
   });
 
+  it("keeps a call page and a live build on their own address", () => {
+    const { trust } = rig();
+    const call = `${VDO}/?room=a`;
+    const build = `http://127.0.0.1:4100/hot/${"0a".repeat(16)}/`;
+    assert.equal(trust.mayFrameNavigate(call, `${VDO}/?room=b`), true);
+    assert.equal(trust.mayFrameNavigate(build, `${build}level2.html?x=1`), true);
+    for (const from of [call, build]) {
+      for (const to of ["https://example.com/", "http://127.0.0.1:4101/", "http://localhost:4100/", "about:blank", ...LOOKALIKES]) {
+        assert.equal(trust.mayFrameNavigate(from, to), false, `${from} ${to}`);
+      }
+    }
+    // The owner's own preview address may send you on, for example to sign in.
+    assert.equal(trust.mayFrameNavigate("http://localhost:5174/", "https://example.com/"), true);
+    // A frame's first page is Crew's choice.
+    for (const from of ["", "about:blank", undefined]) {
+      assert.equal(trust.mayFrameNavigate(from, call), true);
+    }
+  });
+
   it("opens only web and mail links outside the app", () => {
     for (const url of ["https://a.b", "HTTP://a.b", "mailto:a@b.c"]) {
       assert.equal(mayOpenOutside(url), true, url);
@@ -247,7 +266,6 @@ describe("main.cjs", () => {
       "isAllowedFrame: trust.isShareFrame,",
       "trust.mayCheckPermission(permission, requestingOrigin, details)",
       "return trust.isTrustedIpcSender(channel, event);",
-      "if (mayOpenOutside(url)) {",
     ]) {
       assert.equal(count(part), 1, part);
     }
@@ -261,6 +279,11 @@ describe("main.cjs", () => {
     }
     // The function itself, then one call per window.
     assert.equal(count("installExternalLinkHandler(win)"), windows + 1);
+    assert.equal(count("if (clicks.use() && mayOpenOutside(url)) {"), 1);
+    assert.equal(count("installFrameGuard(win)"), windows + 1);
+    // Without these a click or key inside a frame opens nothing.
+    assert.equal(count('win.webContents.on("before-mouse-event", (_event, input) => clicks.seen(input));'), 1);
+    assert.equal(count('win.webContents.on("before-input-event", (_event, input) => clicks.seen(input));'), 1);
     assert.equal(count('win.webContents.on("will-navigate",'), windows);
     assert.equal(count('win.webContents.on("will-redirect",'), windows);
     // Redirects in frames inside the main page are not its business.

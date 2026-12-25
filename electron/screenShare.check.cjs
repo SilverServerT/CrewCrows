@@ -123,3 +123,13 @@ test("only a recent real click or key press counts as the owner", () => {
     assert.equal(watch.isRecent(), false, type);
   }
 });
+
+test("a click can be used once", () => {
+  const watch = createClickWatch({ now: () => 5000 });
+  assert.equal(watch.use(), false);
+  watch.seen({ type: "mouseUp" });
+  assert.equal(watch.use(), true);
+  assert.equal(watch.use(), false);
+  watch.seen({ type: "mouseUp" });
+  assert.equal(watch.use(), true);
+});
