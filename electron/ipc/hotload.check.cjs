@@ -8,7 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { after, afterEach, before, beforeEach, describe, it } = require("node:test");
 
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "crew-hot-")));
+// native: Windows runners hand out a short temp path (RUNNER~1), the app stores the long one.
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "crew-hot-")));
 const userData = path.join(root, "profile");
 const home = path.join(root, "home");
 const outside = path.join(root, "outside");
@@ -195,7 +196,9 @@ describe("hotload sessions", () => {
     assert.match(session.url, /^http:\/\/127\.0\.0\.1:\d+\/hot\/[a-f0-9]{32}\/$/);
     assert.equal(await answers(session.url), 200);
     assert.deepEqual(designated(), { crew: { app: dir } });
-    assert.equal(fs.statSync(designatedFile()).mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(designatedFile()).mode & 0o777, 0o600);
+    }
     const status = await call("hotload:status", "crew", "app");
     assert.deepEqual(status, {
       designated: true,
