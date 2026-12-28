@@ -72,6 +72,7 @@ import { useAppearance } from "../hooks/useAppearance";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { useSidebarCollapsed } from "../hooks/useSidebarCollapsed";
 import { useRoomNotices } from "../hooks/useRoomNotices";
+import { useRoomReading } from "../hooks/useRoomReading";
 import { useTyping } from "../hooks/useTyping";
 import { useUiSounds } from "../hooks/useUiSounds";
 import { createChatEcho } from "../lib/chatEcho";
@@ -972,6 +973,16 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     },
     [versionTracker],
   );
+  const { reading, setReading, forgetRoom: forgetRoomReading } = useRoomReading({
+    desktop,
+    crewId: crew.id,
+    channelId: channel?.id ?? null,
+    connected,
+    selfName: session.displayName,
+    appendChat,
+    sendToCrew,
+    onTrouble: setMediaNotice,
+  });
   const sendChatImage = useCallback(
     (
       dataUrl: string,
@@ -1699,6 +1710,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
       }
       // The room is gone: its persisted history must not linger forever.
       clearChatHistory(`${crew.id}:${id}`);
+      forgetRoomReading(id);
       persistCustomChannels(
         customChannelsRef.current.filter((c) => c.id !== id),
       );
@@ -1707,6 +1719,7 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
     [
       channel,
       crew.id,
+      forgetRoomReading,
       leaveChannel,
       persistCustomChannels,
       pruneChatImages,
@@ -2726,6 +2739,8 @@ export function AppShell({ session, crew, crews, onRename, onSignOut, onSwitchCr
                 ? (dataUrl, name) => desktop.saveImageAs({ dataUrl, name })
                 : undefined
             }
+            reading={reading}
+            onChangeReading={desktop ? setReading : undefined}
           />
           <div className="stage-wrap">
             <Stage

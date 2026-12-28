@@ -1,3 +1,4 @@
+import { ROOM_READING_KEY } from "./roomReading";
 import { ACTIVE_CREW_KEY, BUILTIN_CREW_ID, LAST_CHANNEL_KEY, type Crew } from "./crews";
 import { CHAT_HISTORY_KEY } from "./chatHistory";
 import { CHAT_READ_KEY } from "./chatRead";
@@ -18,6 +19,7 @@ const CREW_KEYS = [
   CHAT_READ_KEY,
   LAST_CHANNEL_KEY,
   ONBOARDING_STORAGE_KEY,
+  ROOM_READING_KEY,
   // Only written by version 1.28 and older.
   "crew.buildroom.access.v1",
   "crew.knowledge.approvals.v1",

@@ -1,3 +1,4 @@
+import { RoomReadingSwitch } from "./RoomReadingSwitch";
 import {
   useEffect,
   useLayoutEffect,
@@ -82,6 +83,10 @@ type Props = {
     dataUrl: string,
     name: string,
   ) => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
+  /** PixelCrow reads along in this room. */
+  reading?: boolean;
+  /** Desktop only: turn that on or off. */
+  onChangeReading?: (on: boolean) => void;
 };
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
@@ -125,6 +130,8 @@ export function ChatPanel({
   screenSharePreview,
   onPopOutScreen,
   onDownloadImage,
+  reading = false,
+  onChangeReading,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -492,9 +499,19 @@ export function ChatPanel({
       onDragLeave={() => setDragOver(false)}
       onDrop={onDrop}
     >
-      <h2 className="sidebar__label chat__title">
-        Chat{channelName ? ` · ${channelName}` : ""}
-      </h2>
+      <div className="chat__head">
+        <h2 className="sidebar__label chat__title">
+          Chat{channelName ? ` · ${channelName}` : ""}
+        </h2>
+        {channelName && onChangeReading ? (
+          <RoomReadingSwitch
+            key={channelKey}
+            roomName={channelName}
+            on={reading}
+            onChange={onChangeReading}
+          />
+        ) : null}
+      </div>
       <ScreenSharePreview
         preview={screenSharePreview}
         onPopOutScreen={onPopOutScreen}

@@ -22,6 +22,7 @@ const { registerForgetCrewIpc } = require("./ipc/forgetCrew.cjs");
 const { registerMcpIpc } = require("./ipc/mcp.cjs");
 const { registerMediaIpc } = require("./ipc/media.cjs");
 const { registerNetIpc } = require("./ipc/net.cjs");
+const { registerRoomReaderIpc } = require("./ipc/roomReader.cjs");
 const { registerSecretsIpc } = require("./ipc/secrets.cjs");
 const { registerVoiceIpc } = require("./ipc/voice.cjs");
 const { registerWhispersIpc } = require("./ipc/whispers.cjs");
@@ -671,6 +672,10 @@ function registerIpc() {
     ...shared,
     userDataDir: () => app.getPath("userData"),
     getCloudWhisperConfig: () => cloudWhisperConfig,
+  });
+  registerRoomReaderIpc({
+    ...shared,
+    userDataDir: () => app.getPath("userData"),
   });
   registerNetIpc(shared);
   registerMcpIpc({ ...shared, confirmLocalCommandOnce });

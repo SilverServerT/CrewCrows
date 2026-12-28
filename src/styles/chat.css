@@ -54,6 +54,36 @@
   padding: 0;
 }
 
+.chat__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.room-reading {
+  flex: none;
+  /* No taller than the title, so the chat keeps its space. */
+  margin-block: -0.3rem;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.room-reading:hover {
+  background: var(--bg-hover);
+}
+
+.room-reading--on {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .chat__messages {
   flex: 1;
   min-height: 0;

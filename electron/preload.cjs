@@ -137,6 +137,17 @@ contextBridge.exposeInMainWorld("crewDesktop", {
   /** Load one https picture linked in chat; only ever on a click. */
   loadPictureLink: (url) =>
     ipcRenderer.invoke("picture-link:load", typeof url === "string" ? url : ""),
+  /** Save new messages of a room PixelCrow may read. */
+  appendRoomMessages: (args) => ipcRenderer.invoke("room-reader:append", args),
+  /** Take what PixelCrow wants to say in these rooms out of its outbox. */
+  takeRoomPosts: (args) => ipcRenderer.invoke("room-reader:take-posts", args),
+  /** Delete what was saved of a room for PixelCrow. */
+  forgetRoomMessages: (crewId, channelId) =>
+    ipcRenderer.invoke(
+      "room-reader:forget",
+      String(crewId || ""),
+      String(channelId || ""),
+    ),
   /** Save an image via one native Save dialog (validated data URL + name). */
   saveImageAs: (args) =>
     ipcRenderer.invoke("image:save-as", {

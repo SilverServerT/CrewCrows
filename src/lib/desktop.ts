@@ -169,6 +169,19 @@ export type CrewDesktop = {
   pruneChatImages: (
     refs: string[],
   ) => Promise<{ ok: boolean; removed: number }>;
+  /** Save new messages of a room PixelCrow may read; known ones are skipped. */
+  appendRoomMessages: (args: {
+    crewId: string;
+    channelId: string;
+    messages: RoomMessage[];
+  }) => Promise<{ ok: true; added: number } | { ok: false; error: string }>;
+  /** Take what PixelCrow wants to say in these rooms out of its outbox. */
+  takeRoomPosts: (args: {
+    crewId: string;
+    channelIds: string[];
+  }) => Promise<Array<{ channelId: string; uid: string; text: string }>>;
+  /** Delete what was saved of a room for PixelCrow. */
+  forgetRoomMessages: (crewId: string, channelId: string) => Promise<boolean>;
   /** Save an image via one native Save dialog; resolves ok/canceled/error. */
   saveImageAs: (args: {
     dataUrl: string;
@@ -180,6 +193,20 @@ export type CrewDesktop = {
   sealSecret: (plain: string) => string | null;
   /** Unseal a stored connection secret; null on failure/unavailable. */
   unsealSecret: (sealed: string) => string | null;
+};
+
+/** A person's chat message as an outside AI may read it. */
+export type RoomMessage = {
+  uid: string;
+  time: number;
+  from: string;
+  text: string;
+  /** Typed on this computer. Other names are only what people call themselves. */
+  here?: boolean;
+  /** Whose copy of the chat it came from, when it was sent while we were away. */
+  via?: string;
+  /** Stored picture, `crew-image://`. */
+  image?: string;
 };
 
 export type WhisperIntakeConfig = {

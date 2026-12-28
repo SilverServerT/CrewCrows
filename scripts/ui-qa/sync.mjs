@@ -37,6 +37,7 @@ import chat from "./sync/scenarios/chat.mjs";
 import agents from "./sync/scenarios/agents.mjs";
 import devices from "./sync/scenarios/devices.mjs";
 import screen from "./sync/scenarios/screen.mjs";
+import roomReading from "./sync/scenarios/room-reading.mjs";
 import rotate from "./sync/scenarios/rotate.mjs";
 import versions from "./sync/scenarios/versions.mjs";
 import layout from "./sync/scenarios/layout.mjs";
@@ -144,6 +145,7 @@ const ORDER = [
   "sync-presence-chat",
   "sync-chat-catchup",
   "sync-chat-rooms",
+  "sync-room-reading",
   "sync-agent-rename",
   "sync-agent-job",
   "sync-agent-one-answer",
@@ -156,7 +158,7 @@ const ORDER = [
   "sync-peer-tiles",
   "sync-single-camera-layout",
 ];
-const ALL = [lostConnection, connection, chat, agents, devices, screen, rotate, versions, layout].flat();
+const ALL = [lostConnection, connection, chat, roomReading, agents, devices, screen, rotate, versions, layout].flat();
 const SCENARIOS = ORDER.map((id) => {
   const found = ALL.find((s) => s.id === id);
   if (!found) throw new Error(`No scenario ${id}`);
