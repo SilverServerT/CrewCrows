@@ -51,14 +51,18 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     );
   }
   const speaking = speech === "speaking";
+  // An AI from outside the app speaks under its own name, with its owner behind
+  // it. The app's own agents are known by their @handle.
+  const outsideAi = message.agent && !message.agent.handle ? message.agent : null;
+  const speaker = outsideAi?.name ?? message.from;
   return (
     <div
-      className={`chat__msg${message.self ? " chat__msg--self" : ""}${
+      className={`chat__msg${message.self && !outsideAi ? " chat__msg--self" : ""}${
         speech === "off" ? "" : " chat__msg--speakable"
       }`}
     >
       <span className="chat__msg-head">
-        <CrowAvatar name={message.from || "Peer"} size={24} />
+        <CrowAvatar name={speaker || "Peer"} size={24} />
         {message.agent ? (
           <span className="chat__ai-badge" title="AI agent">
             AI
@@ -79,7 +83,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         <span className="chat__time">
           {formatChatTime(message.time, time24h)}
         </span>
-        <span className="chat__from">{message.from}: </span>
+        <span className="chat__from">{speaker}: </span>
         {message.via ? (
           <span
             className="chat__via"
@@ -94,9 +98,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           className="chat__agent-meta"
           title={`Agent: ${message.agent.name}`}
         >
-          {message.agent.handle
-            ? `@${message.agent.handle}`
-            : message.agent.name}
+          {outsideAi ? `${message.from}'s AI` : `@${message.agent.handle}`}
           {message.agent.model ? ` · ${message.agent.model}` : ""}
         </span>
       ) : null}

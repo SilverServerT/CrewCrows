@@ -65,10 +65,11 @@ describe("deleteCrewData", () => {
       "crew.chatRead.v1": perCrew,
       "crew.lastChannel.v1": perCrew,
       "crew.onboarding.v1": perCrew,
+      "crew.roomReading.v1": perRoom,
     });
     rememberLeftCrew(crew(), s);
     deleteCrewData("crew-old", s);
     expect(s.all()).not.toMatch(/crew-old\b|made-up/);
-    expect(s.all().match(/crew-old2/g)).toHaveLength(8);
+    expect(s.all().match(/crew-old2/g)).toHaveLength(9);
   });
 });

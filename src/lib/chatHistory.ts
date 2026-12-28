@@ -221,6 +221,14 @@ export function clearChatHistory(
   }
 }
 
+const savedListeners = new Set<(channelId: string) => void>();
+
+/** Called with the key of a history after each save that worked. */
+export function onChatSaved(listener: (channelId: string) => void): () => void {
+  savedListeners.add(listener);
+  return () => void savedListeners.delete(listener);
+}
+
 export function saveChatHistory(
   channelId: string,
   entries: ChatEntry[],
@@ -240,6 +248,7 @@ export function saveChatHistory(
     else all[channelId] = storable;
     storage.setItem(CHAT_HISTORY_KEY, JSON.stringify(all));
     chatSaveStatus.report(true);
+    savedListeners.forEach((listener) => listener(channelId));
   } catch {
     // Usually full storage. What was saved before stays; the owner is told.
     chatSaveStatus.report(false);

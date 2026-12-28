@@ -1,5 +1,6 @@
 // Leaving a crew for good: delete what main stores about it on this device.
 const { forgetFolderLinks } = require("../oldFolderLinks.cjs");
+const { forgetRooms } = require("../roomReader.cjs");
 
 function registerForgetCrewIpc({
   ipcHandle,
@@ -18,6 +19,7 @@ function registerForgetCrewIpc({
     const cloudWhisperConfig = getCloudWhisperConfig();
     const done = [
       forgetFolderLinks(userDataDir(), crewId),
+      forgetRooms(userDataDir(), crewId),
       cloudWhisperConfig ? cloudWhisperConfig.forgetRoom(room) : false,
     ];
     return done.every(Boolean)
